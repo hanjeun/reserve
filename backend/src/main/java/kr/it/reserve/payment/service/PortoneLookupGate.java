@@ -48,12 +48,27 @@ final class PortoneLookupGate {
         boolean probing() { return !probeToken.isEmpty(); }
     }
 
+    enum PauseCause {
+        AUTHENTICATION("authentication"),
+        AUTHORIZATION("authorization"),
+        RATE_LIMIT("rate_limit"),
+        UPSTREAM("upstream"),
+        TRANSPORT("transport"),
+        INVALID_PROBE("invalid_probe");
+
+        private final String code;
+
+        PauseCause(String code) {
+            this.code = code;
+        }
+    }
+
     private final Clock clock;
     private final StringRedisTemplate redis;
     private final RedisFailureBackoff backoff = new RedisFailureBackoff();
     private final boolean shared;
     private final String key;
-    private record Pending(long until, String reason) {}
+    private record Pending(long until, PauseCause cause) {}
     private final AtomicReference<Pending> unrecorded = new AtomicReference<>();
     private long localUntil;
     private long localDelay;
@@ -85,7 +100,7 @@ final class PortoneLookupGate {
         Pending pending = unrecorded.get();
         if (pending != null) {
             long delay = Math.max(1, pending.until() - clock.millis());
-            if (transition("pause", "", delay) == 1) suspended(pending.reason(), Duration.ofMillis(delay));
+            if (transition("pause", "", delay) == 1) suspended(pending.cause(), Duration.ofMillis(delay));
             unrecorded.compareAndSet(pending, null);
         }
         String token = UUID.randomUUID().toString();
@@ -105,26 +120,26 @@ final class PortoneLookupGate {
         log.info("Automatic PortOne checks resumed after a verified lookup");
     }
 
-    void pause(Permit permit, Duration delay, String reason) {
+    void pause(Permit permit, Duration delay, PauseCause cause) {
         try {
             if (transition("pause", permit.probeToken(), delay.toMillis()) == 1) {
-                suspended(reason, delay);
+                suspended(cause, delay);
             }
         } catch (PortoneService.AutomaticLookupDeferredException unavailable) {
             // 응답 직후 공유 저장이 실패해도 이 프로세스의 다음 발신 전에 차단을 먼저 전달한다.
-            var pending = new Pending(clock.millis() + delay.toMillis(), reason);
+            var pending = new Pending(clock.millis() + delay.toMillis(), cause);
             unrecorded.accumulateAndGet(pending, (old, next) -> old == null || next.until() > old.until() ? next : old);
         }
     }
 
-    private void suspended(String reason, Duration delay) {
-        log.error("Automatic PortOne checks suspended: reason={}, retryAfterSeconds={}", reason, delay.toSeconds());
+    private void suspended(PauseCause cause, Duration delay) {
+        log.error("Automatic PortOne checks suspended: reason={}, retryAfterSeconds={}", cause.code, delay.toSeconds());
         if (Sentry.isEnabled()) {
             try {
                 // 차단을 발견한 HTTP 요청의 사용자·주소·breadcrumb을 운영 알림에 넣지 않는다.
                 Sentry.getCurrentScopes().configureScope(ScopeType.COMBINED, configured -> {
                     var alert = new Scope(configured.getOptions());
-                    alert.setTag("reason", reason);
+                    alert.setTag("reason", cause.code);
                     configured.getClient().captureMessage("Automatic PortOne checks suspended", SentryLevel.ERROR, alert);
                 });
             } catch (RuntimeException unavailable) {

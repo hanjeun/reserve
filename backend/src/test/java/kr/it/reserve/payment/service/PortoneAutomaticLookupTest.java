@@ -14,6 +14,7 @@ import kr.it.reserve.config.RestTemplateConfig;
 import kr.it.reserve.global.error.PaymentException;
 import kr.it.reserve.global.redis.RedisNamespace;
 import kr.it.reserve.payment.dto.PortoneV2PaymentResponse;
+import kr.it.reserve.payment.service.PortoneLookupGate.PauseCause;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,6 +46,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -89,8 +91,9 @@ class PortoneAutomaticLookupTest {
 
     private void advance(Duration duration) { now.addAndGet(duration.toMillis()); }
 
-    @Test
-    void onePauseSendsOneOperatorAlertWithoutTheRequestScope() {
+    @ParameterizedTest
+    @CsvSource({"401,authentication", "403,authorization", "429,rate_limit", "503,upstream"})
+    void onePauseSendsOneOperatorAlertWithoutTheRequestScope(int status, String expectedCode) {
         try (var sentry = org.mockito.Mockito.mockStatic(Sentry.class)) {
             var scopes = mock(IScopes.class);
             var requestScope = mock(IScope.class);
@@ -104,15 +107,18 @@ class PortoneAutomaticLookupTest {
             }).when(scopes).configureScope(eq(ScopeType.COMBINED), any());
             when(requestScope.getClient()).thenReturn(client);
 
-            gate.pause(PortoneLookupGate.Permit.NORMAL, Duration.ofMinutes(30), "authentication");
-            gate.pause(PortoneLookupGate.Permit.NORMAL, Duration.ofMinutes(30), "authentication");
+            server.expect(requestTo(GET)).andRespond(withStatus(HttpStatus.valueOf(status))
+                    .body("synthetic provider detail"));
+            automaticDeferred();
+            automaticDeferred();
+            server.verify();
 
             var alert = ArgumentCaptor.forClass(IScope.class);
             verify(client).captureMessage(eq("Automatic PortOne checks suspended"), eq(SentryLevel.ERROR), alert.capture());
             assertThat(alert.getValue().getRequest()).isNull();
             assertThat(alert.getValue().getUser()).isNull();
             assertThat(alert.getValue().getBreadcrumbs()).isEmpty();
-            assertThat(alert.getValue().getTags()).containsOnlyKeys("reason");
+            assertThat(alert.getValue().getTags()).containsOnly(entry("reason", expectedCode));
         }
     }
 
@@ -151,7 +157,7 @@ class PortoneAutomaticLookupTest {
     @Test
     void onlyCurrentProbeCanRecoverAndFailedProbePreservesTheLongerCooldown() {
         var early = gate.acquire();
-        gate.pause(early, PortoneLookupGate.AUTHENTICATION_DELAY, "authentication");
+        gate.pause(early, PortoneLookupGate.AUTHENTICATION_DELAY, PauseCause.AUTHENTICATION);
         gate.recovered(early);
         advance(Duration.ofMinutes(30));
         var crashed = gate.acquire();
@@ -160,7 +166,7 @@ class PortoneAutomaticLookupTest {
         advance(Duration.ofMinutes(2));
         var replacement = gate.acquire();
         assertThatThrownBy(() -> gate.recovered(crashed)).isInstanceOf(PortoneService.AutomaticLookupDeferredException.class);
-        gate.pause(replacement, Duration.ofMinutes(1), "transport");
+        gate.pause(replacement, Duration.ofMinutes(1), PauseCause.TRANSPORT);
         advance(Duration.ofMinutes(60).minusMillis(1));
         assertThatThrownBy(gate::acquire).isInstanceOf(PortoneService.AutomaticLookupDeferredException.class);
         advance(Duration.ofMillis(1));
@@ -279,7 +285,7 @@ class PortoneAutomaticLookupTest {
                 assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
                 if (total > 1) assertThat(client.getPaymentInfo("manual-order").isPaid()).isTrue();
                 else assertThatThrownBy(() -> client.getPaymentInfo("manual-order")).isInstanceOf(PortoneService.RequestNotSentException.class);
-                gate.pause(PortoneLookupGate.Permit.NORMAL, PortoneLookupGate.AUTHENTICATION_DELAY, "authentication");
+                gate.pause(PortoneLookupGate.Permit.NORMAL, PortoneLookupGate.AUTHENTICATION_DELAY, PauseCause.AUTHENTICATION);
                 advance(PortoneLookupGate.AUTHENTICATION_DELAY);
                 assertThatThrownBy(() -> client.getAutomaticPaymentInfo("blocked-order"))
                         .isInstanceOf(PortoneService.AutomaticLookupDeferredException.class);

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import kr.it.reserve.global.error.PaymentException;
 import kr.it.reserve.payment.dto.PortoneV2CancelResponse;
 import kr.it.reserve.payment.dto.PortoneV2PaymentResponse;
+import kr.it.reserve.payment.service.PortoneLookupGate.PauseCause;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -171,7 +172,7 @@ public class PortoneService {
             throw new PaymentException("결제 정보 조회 실패 (" + e.getStatusCode() + ")", HttpStatus.INTERNAL_SERVER_ERROR);
         } catch (HttpServerErrorException e) {
             if (automatic) {
-                lookupGate.pause(permit, PortoneLookupGate.TRANSIENT_DELAY, "upstream");
+                lookupGate.pause(permit, PortoneLookupGate.TRANSIENT_DELAY, PauseCause.UPSTREAM);
                 throw new AutomaticLookupDeferredException();
             }
             log.error("Portone V2 server error: paymentId={}, status={}",
@@ -179,7 +180,7 @@ public class PortoneService {
             throw new PaymentException("포트원 서버 오류 (" + e.getStatusCode() + ")", HttpStatus.INTERNAL_SERVER_ERROR);
         } catch (Exception e) {
             if (automatic) {
-                lookupGate.pause(permit, PortoneLookupGate.TRANSIENT_DELAY, "transport");
+                lookupGate.pause(permit, PortoneLookupGate.TRANSIENT_DELAY, PauseCause.TRANSPORT);
                 throw new AutomaticLookupDeferredException();
             }
             log.error("Portone V2 payment retrieval network error: paymentId={}, errorType={}",
@@ -189,21 +190,21 @@ public class PortoneService {
     }
 
     private AutomaticLookupDeferredException deferInvalidProbe(PortoneLookupGate.Permit permit) {
-        lookupGate.pause(permit, PortoneLookupGate.TRANSIENT_DELAY, "invalid_probe");
+        lookupGate.pause(permit, PortoneLookupGate.TRANSIENT_DELAY, PauseCause.INVALID_PROBE);
         return new AutomaticLookupDeferredException();
     }
 
     private boolean pauseOnProviderRejection(PortoneLookupGate.Permit permit, HttpClientErrorException response) {
         var status = response.getStatusCode();
         if (status == HttpStatus.UNAUTHORIZED || status == HttpStatus.FORBIDDEN) {
-            String reason = status == HttpStatus.FORBIDDEN ? "authorization" : "authentication";
-            lookupGate.pause(permit, PortoneLookupGate.AUTHENTICATION_DELAY, reason);
+            var cause = status == HttpStatus.FORBIDDEN ? PauseCause.AUTHORIZATION : PauseCause.AUTHENTICATION;
+            lookupGate.pause(permit, PortoneLookupGate.AUTHENTICATION_DELAY, cause);
             return true;
         }
         if (status == HttpStatus.TOO_MANY_REQUESTS) {
             var headers = response.getResponseHeaders();
             var delay = lookupGate.rateLimitDelay(headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER));
-            lookupGate.pause(permit, delay, "rate_limit");
+            lookupGate.pause(permit, delay, PauseCause.RATE_LIMIT);
             return true;
         }
         return false;

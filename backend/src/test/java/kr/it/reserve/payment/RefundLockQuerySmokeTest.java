@@ -58,7 +58,8 @@ class RefundLockQuerySmokeTest {
     @DisplayName("미결 원장 조회(생성자 표현식)가 SQL 로 실행된다")
     void unresolvedProjectionExecutes() {
         assertThatCode(() -> refundAttemptRepository
-                .findUnresolvedBefore(RefundAttempt.UNRESOLVED, LocalDateTime.now()))
+                .findUnresolvedBefore(RefundAttempt.UNRESOLVED, LocalDateTime.now(), 0,
+                        refundAttemptRepository.findMaximumAttemptId(), PageRequest.of(0, 100)))
                 .doesNotThrowAnyException();
 
         assertThat(refundAttemptRepository.countByStatusIn(RefundAttempt.UNRESOLVED)).isZero();

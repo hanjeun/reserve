@@ -66,7 +66,7 @@ class PortoneWebhookPaymentRecoveryTest {
                 .status(Payment.PaymentStatus.READY)
                 .build();
         PortoneV2PaymentResponse pgPayment = paidPgPayment();
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
         when(paymentRepository.findByMerchantUid(MERCHANT_UID)).thenReturn(Optional.of(payment));
         when(paymentService.recoverPaidPaymentFromPg(MERCHANT_UID, pgPayment))
                 .thenReturn(PaymentService.PaidRecoveryResult.RECOVERED);
@@ -97,7 +97,7 @@ class PortoneWebhookPaymentRecoveryTest {
                   ]
                 }
                 """);
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
         when(paymentRepository.findByMerchantUid(MERCHANT_UID)).thenReturn(Optional.of(payment));
         when(refundAttemptRepository.findByPaymentIdOrderByCreatedAtAsc(10L)).thenReturn(List.of(pending));
         when(pending.isUnresolved()).thenReturn(true);
@@ -245,7 +245,7 @@ class PortoneWebhookPaymentRecoveryTest {
                 .status(Payment.PaymentStatus.REFUND_PENDING)
                 .build();
         PortoneV2PaymentResponse pgPayment = paidPgPayment();
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
         when(paymentRepository.findByMerchantUid(MERCHANT_UID)).thenReturn(Optional.of(payment));
         when(refundAttemptRepository.findByPaymentIdOrderByCreatedAtAsc(11L)).thenReturn(List.of());
 
@@ -270,7 +270,7 @@ class PortoneWebhookPaymentRecoveryTest {
         when(first.isUnresolved()).thenReturn(true);
         when(second.isUnresolved()).thenReturn(true);
         when(paymentRepository.findByMerchantUid(MERCHANT_UID)).thenReturn(Optional.of(payment));
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(paidPgPayment());
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(paidPgPayment());
         when(refundAttemptRepository.findByPaymentIdOrderByCreatedAtAsc(15L))
                 .thenReturn(List.of(first, second));
 
@@ -368,7 +368,7 @@ class PortoneWebhookPaymentRecoveryTest {
         assertThat(webhookService.processMerchantUid(MERCHANT_UID))
                 .isEqualTo(PortoneWebhookService.ProcessingResult.IGNORED_UNKNOWN_PAYMENT);
 
-        verify(portoneService, never()).getPaymentInfo(anyString());
+        verify(portoneService, never()).getAutomaticPaymentInfo(anyString());
         verify(paymentService, never()).recoverPaidPaymentFromPg(
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.any(PortoneV2PaymentResponse.class));
@@ -382,7 +382,7 @@ class PortoneWebhookPaymentRecoveryTest {
                 .status(Payment.PaymentStatus.READY)
                 .build();
         when(paymentRepository.findByMerchantUid(MERCHANT_UID)).thenReturn(Optional.of(payment));
-        when(portoneService.getPaymentInfo(MERCHANT_UID))
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID))
                 .thenThrow(new PaymentException("not found", HttpStatus.NOT_FOUND));
 
         assertThatThrownBy(() -> webhookService.processMerchantUid(MERCHANT_UID))
@@ -419,7 +419,7 @@ class PortoneWebhookPaymentRecoveryTest {
             RefundAttempt pending,
             PortoneV2PaymentResponse pgPayment) {
         when(paymentRepository.findByMerchantUid(MERCHANT_UID)).thenReturn(Optional.of(payment));
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
         when(refundAttemptRepository.findByPaymentIdOrderByCreatedAtAsc(payment.getId()))
                 .thenReturn(List.of(pending));
     }

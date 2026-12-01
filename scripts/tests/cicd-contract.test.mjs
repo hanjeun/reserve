@@ -142,7 +142,7 @@ test('production forwards reservation protection settings and validates them bef
     const start = script.indexOf('case "$RESERVE_RESERVATION_SHARED_LIMITS_ENABLED"');
     const end = script.indexOf('case "$RESERVE_IMAGE_REFERENCE"', start);
     assert.ok(start >= 0 && end > start && end < script.indexOf('sudo docker pull'));
-    assert.match(script, /\[ "\$RESERVE_RESERVATION_SHARED_LIMITS_ENABLED" = true \]; then\s+sudo [^\n]+ check-redis/);
+    assert.match(script, /check-network\s+sudo [^\n]+ check-redis/);
     const defaults = { [shared]: 'false', [prefix + 'ENABLED']: 'false', RESERVE_REDIS_ENABLED: 'false',
         RESERVE_REDIS_USERNAME: '', APP_FRONTEND_URL: 'https://app.reserve.it.kr',
         [prefix + 'SITE_KEY']: '', [prefix + 'SECRET_KEY']: '', [prefix + 'HOSTNAME']: '' };
@@ -251,6 +251,22 @@ test('IP protection deployment keeps activation explicit and rejects missing pre
         ['RESERVE_REDIS_ENABLED', 'false'], ['RESERVE_REDIS_USERNAME', 'default']]) {
         assert.notEqual(run({ ...enabled, [name]: value }).status, 0);
     }
+});
+
+test('production payment checks require shared Redis before target startup', () => {
+    const script = deployment.steps.find(entry => entry.name === 'Docker compose up (target)').with.script;
+    const error = script.indexOf('Automatic payment checks require');
+    const start = script.lastIndexOf('[ "$RESERVE_REDIS_ENABLED" = true ]', error);
+    const end = script.indexOf('\n', script.indexOf('A dedicated Redis password is required for automatic payment checks', error));
+    assert.ok(start >= 0 && start < error && error < end && end < script.indexOf('sudo docker pull'));
+    const run = (enabled, username, password) => spawnSync(process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash',
+        ['-eu', '-c', script.slice(start, end)], { encoding: 'utf8', timeout: 5000, env: {
+            ...process.env, RESERVE_REDIS_ENABLED: enabled, RESERVE_REDIS_USERNAME: username, RESERVE_REDIS_PASSWORD: password,
+        } });
+    assert.equal(run('true', 'reserve_app', 'fixture').status, 0);
+    assert.notEqual(run('false', 'reserve_app', 'fixture').status, 0);
+    assert.notEqual(run('true', 'default', 'fixture').status, 0);
+    assert.notEqual(run('true', 'reserve_app', '').status, 0);
 });
 
 test('proxy boundary and Redis readiness run before target startup without replacing the memory guard', () => {

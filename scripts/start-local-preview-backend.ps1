@@ -6,12 +6,23 @@ param(
     [switch]$DisableBackgroundJobs,
     [switch]$EnableUnpaidExpiry,
     [switch]$AllowOneAdminMfaReset,
-    [switch]$RequireAdminMfa
+    [switch]$RequireAdminMfa,
+    [ValidateRange(1, [long]::MaxValue)][long]$UnpaidExpiryReservationId,
+    [ValidateRange(1, 15)][int]$UnpaidExpiryMinutes
 )
 
 $ErrorActionPreference = 'Stop'
-if ($EnableUnpaidExpiry -and (-not $DisableBackgroundJobs -or $StartupCheck)) {
-    throw 'Unpaid expiry requires -DisableBackgroundJobs and cannot run during StartupCheck.'
+$hasExpiryTarget = $PSBoundParameters.ContainsKey('UnpaidExpiryReservationId')
+$hasExpiryLimit = $PSBoundParameters.ContainsKey('UnpaidExpiryMinutes')
+if ($EnableUnpaidExpiry) {
+    if (-not $DisableBackgroundJobs -or $StartupCheck) {
+        throw 'Unpaid expiry requires -DisableBackgroundJobs and cannot run during StartupCheck.'
+    }
+    if (-not $hasExpiryTarget -or -not $hasExpiryLimit) {
+        throw 'Unpaid expiry requires -UnpaidExpiryReservationId and -UnpaidExpiryMinutes (1 to 15).'
+    }
+} elseif ($hasExpiryTarget -or $hasExpiryLimit) {
+    throw 'Unpaid expiry options require -EnableUnpaidExpiry.'
 }
 if ($AllowOneAdminMfaReset -and (-not $DisableBackgroundJobs -or $StartupCheck)) {
     throw 'One-time admin MFA reset requires -DisableBackgroundJobs and cannot run during StartupCheck.'
@@ -81,8 +92,14 @@ try {
             '--reserve.reservation-retention.enabled=false', '--reserve.reservation-retention.purge-enabled=false',
             '--reserve.reservation-consent.enabled=false')
     }
+    # 이전 JAR나 로컬 설정에 남은 전체 예약 조회를 명령줄에서 차단한다.
+    $launchArguments += '--reserve.preview.unpaid-expiry-enabled=false'
     if ($EnableUnpaidExpiry) {
-        $launchArguments += '--reserve.preview.unpaid-expiry-enabled=true'
+        $launchArguments += @('--reserve.preview.scoped-unpaid-expiry-enabled=true',
+            "--reserve.preview.unpaid-expiry-reservation-id=$UnpaidExpiryReservationId",
+            "--reserve.preview.unpaid-expiry-minutes=$UnpaidExpiryMinutes")
+    } else {
+        $launchArguments += '--reserve.preview.scoped-unpaid-expiry-enabled=false'
     }
     if ($AllowOneAdminMfaReset) {
         $launchArguments += '--reserve.preview.admin-mfa-reset-once=true'

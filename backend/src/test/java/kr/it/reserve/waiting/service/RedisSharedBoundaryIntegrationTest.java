@@ -19,14 +19,17 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -84,6 +87,51 @@ class RedisSharedBoundaryIntegrationTest {
             if (second != null) second.close();
         } finally {
             if (owned) command(null, "rm", "-f", NAME);
+        }
+    }
+
+    @Test
+    void portoneRecoveryElectsOneReadProbeAcrossNodesAndFencesLateSuccess() throws Exception {
+        var script = new DefaultRedisScript<Long>();
+        script.setLocation(new ClassPathResource("redis/portone-lookup.lua"));
+        script.setResultType(Long.class);
+        var left = first.getBean(StringRedisTemplate.class);
+        var right = second.getBean(StringRedisTemplate.class);
+        String key = RedisNamespace.LOCAL.prefix() + "payment:pg-lookup:v1:synthetic-" + UUID.randomUUID();
+        var keys = List.of(key);
+        String cap = "21600000";
+        try {
+            assertThat(left.execute(script, keys, "acquire", "initial", "120000", cap)).isEqualTo(1L);
+            assertThat(right.execute(script, keys, "pause", "", "1800000", cap)).isEqualTo(1L);
+            assertThat(left.execute(script, keys, "pause", "", "60000", cap)).isZero();
+            assertThat(left.execute(script, keys, "acquire", "blocked", "120000", cap)).isZero();
+            assertThat(right.execute(script, keys, "recover", "", "0", cap)).isZero();
+            left.opsForHash().put(key, "until", "1");
+            try (var workers = Executors.newFixedThreadPool(2)) {
+                var start = new CountDownLatch(1);
+                var firstProbe = workers.submit(() -> {
+                    start.await();
+                    return left.execute(script, keys, "acquire", "one", "120000", cap);
+                });
+                var secondProbe = workers.submit(() -> {
+                    start.await();
+                    return right.execute(script, keys, "acquire", "two", "120000", cap);
+                });
+                start.countDown();
+                assertThat(List.of(firstProbe.get(5, TimeUnit.SECONDS), secondProbe.get(5, TimeUnit.SECONDS)))
+                        .containsExactlyInAnyOrder(2L, 0L);
+            }
+            String owner = (String) left.opsForHash().get(key, "probe");
+            assertThat(left.execute(script, keys, "recover", "stale", "0", cap)).isZero();
+            assertThat(right.execute(script, keys, "pause", owner, "60000", cap)).isZero();
+            assertThat(right.opsForHash().get(key, "delay")).isEqualTo("3600000");
+            left.opsForHash().put(key, "until", "1");
+            assertThat(right.execute(script, keys, "acquire", "replacement", "120000", cap)).isEqualTo(2L);
+            assertThat(left.execute(script, keys, "recover", owner, "0", cap)).isZero();
+            assertThat(right.execute(script, keys, "recover", "replacement", "0", cap)).isEqualTo(1L);
+            assertThat(left.execute(script, keys, "acquire", "normal", "120000", cap)).isEqualTo(1L);
+        } finally {
+            left.delete(key);
         }
     }
 

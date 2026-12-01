@@ -447,11 +447,10 @@ jobs:
             if [ "$OAUTH_SECURITY_EVENTS_KAKAO_ENABLED" = true ]; then
               : "${KAKAO_APP_ID:?Kakao app ID is required for signed provider events}"
             fi
-            case "$RESERVE_REDIS_ENABLED" in
-              true) : "${RESERVE_REDIS_PASSWORD:?A dedicated Redis password is required when Redis is enabled}" ;;
-              false) ;;
-              *) echo 'RESERVE_REDIS_ENABLED must be true or false'; exit 1 ;;
-            esac
+            [ "$RESERVE_REDIS_ENABLED" = true ] && [ "$RESERVE_REDIS_USERNAME" = reserve_app ] || {
+              echo 'Automatic payment checks require the restricted Redis application user'; exit 1;
+            }
+            : "${RESERVE_REDIS_PASSWORD:?A dedicated Redis password is required for automatic payment checks}"
             case "$RESERVE_SERVICE_ADMISSION_ENABLED" in
               true)
                 [ "$RESERVE_REDIS_ENABLED" = true ] || { echo 'Service admission requires Redis'; exit 1; }
@@ -532,10 +531,7 @@ jobs:
             sudo bash /home/ubuntu/scripts/check-auth-limits-image.sh "$RESERVE_SECURITY_AUTH_LIMITS_ENABLED" "$RESERVE_IMAGE_REFERENCE" "$CURRENT_IMAGE"
             sudo bash /home/ubuntu/scripts/check-release-compatibility-image.sh "$RESERVE_IMAGE_REFERENCE" "$CURRENT_IMAGE"
             sudo python3 /home/ubuntu/scripts/prepare-ip-protection.py check-network
-            if [ "$RESERVE_SECURITY_IP_PROTECTION_ENABLED" = true ] || [ "$RESERVE_SECURITY_AUTH_LIMITS_ENABLED" = true ] ||
-               [ "$RESERVE_RESERVATION_SHARED_LIMITS_ENABLED" = true ]; then
-              sudo --preserve-env=RESERVE_SECURITY_AUTH_LIMITS_ENABLED python3 /home/ubuntu/scripts/prepare-ip-protection.py check-redis
-            fi
+            sudo --preserve-env=RESERVE_SECURITY_AUTH_LIMITS_ENABLED python3 /home/ubuntu/scripts/prepare-ip-protection.py check-redis
             if [ "$RESERVE_SECURITY_AUTH_LIMITS_ENABLED" = true ]; then
               sudo --preserve-env=RESERVE_SECURITY_AUTH_LIMITS_FINGERPRINT_KEY,RESERVE_SECURITY_AUTH_LIMITS_EPOCH python3 /home/ubuntu/scripts/prepare-ip-protection.py check-auth-limits
             fi

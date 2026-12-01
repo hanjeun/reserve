@@ -225,7 +225,7 @@ public class PaymentService {
         if (snapshot == null) return new ExpiryPaymentObservation(null, null, null, null);
         try {
             return new ExpiryPaymentObservation(snapshot.paymentId(), snapshot.merchantUid(),
-                    portoneService.getPaymentInfo(snapshot.merchantUid()), null);
+                    portoneService.getAutomaticPaymentInfo(snapshot.merchantUid()), null);
         } catch (RuntimeException e) {
             return new ExpiryPaymentObservation(snapshot.paymentId(), snapshot.merchantUid(), null,
                     e instanceof PaymentException failure && failure.getStatus() == HttpStatus.NOT_FOUND
@@ -291,6 +291,9 @@ public class PaymentService {
             return ExpiryPaymentDecision.NOT_PAID;
         }
         if (observation.errorCode() != null || observation.payment() == null) {
+            if (PortoneService.AutomaticLookupDeferredException.class.getSimpleName().equals(observation.errorCode())) {
+                return ExpiryPaymentDecision.UNCERTAIN;
+            }
             recordIssue(EXPIRY_CHECK_SOURCE, PaymentReconciliationIssue.IssueType.EXPIRY_RECHECK_FAILED,
                     payment, observation.errorCode() == null ? "EMPTY_PG_RESPONSE" : observation.errorCode());
             log.warn("Payment expiry recheck deferred: paymentId={}", payment.getId());

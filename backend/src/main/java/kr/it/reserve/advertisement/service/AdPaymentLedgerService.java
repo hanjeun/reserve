@@ -269,6 +269,12 @@ public class AdPaymentLedgerService {
         attempt.release();
     }
 
+    public void deferAutomaticLookup(Claim claim) {
+        lockByUid(claim.merchantUid());
+        AdPaymentAttempt attempt = attempts.findForUpdate(claim.merchantUid()).orElseThrow();
+        if (attempt.ownsLease(claim.token())) attempt.deferLookup();
+    }
+
     public void deferUnsentRefund(RefundCommand command) {
         lockByUid(command.merchantUid());
         AdPaymentAttempt attempt = attempts.findForUpdate(command.merchantUid()).orElseThrow();

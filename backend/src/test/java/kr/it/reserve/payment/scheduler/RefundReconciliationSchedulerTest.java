@@ -18,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageRequest;
 
 import java.util.Optional;
 import java.util.List;
@@ -31,6 +32,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
 
 @ExtendWith(MockitoExtension.class)
 class RefundReconciliationSchedulerTest {
@@ -48,23 +50,19 @@ class RefundReconciliationSchedulerTest {
     private RefundReconciliationScheduler scheduler;
 
     @Test
-    void onlyExplicitlyUnsentIntentsAreDispatchedBeforeReadOnlyReconciliation() {
-        when(refundAttemptRepository.findPreparedBefore(eq(RefundAttempt.READY_TO_DISPATCH), any(), any()))
-                .thenReturn(List.of(41L));
-        when(refundAttemptRepository.findUnresolvedBefore(eq(RefundAttempt.UNRESOLVED), any()))
-                .thenReturn(List.of());
+    void deferredLookupDoesNotConsumeAnObservationOrSendARefund() {
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenThrow(PortoneService.AutomaticLookupDeferredException.class);
 
-        scheduler.reconcileUnresolvedRefunds();
+        scheduler.reconcileOne(view(null));
 
-        verify(paymentService).dispatchPreparedRefund(41L);
-        verifyNoInteractions(portoneService);
+        verifyNoInteractions(paymentService, refundLedgerService, paymentRepository, reconciliationIssueService);
+        verify(portoneService, never()).cancelPayment(anyString(), anyInt(), anyString(), anyString(), anyInt());
     }
 
     @Test
     void aPreparedIntentThatCouldNotBeClaimedIsNotMisreadAsAnUnknownPgResult() {
-        when(refundAttemptRepository.findPreparedBefore(eq(RefundAttempt.READY_TO_DISPATCH), any(), any()))
-                .thenReturn(List.of(20L));
-        when(refundAttemptRepository.findUnresolvedBefore(eq(RefundAttempt.UNRESOLVED), any()))
+        when(refundAttemptRepository.findMaximumAttemptId()).thenReturn(20L);
+        when(refundAttemptRepository.findUnresolvedBefore(eq(RefundAttempt.UNRESOLVED), any(), eq(0L), eq(20L), eq(PageRequest.of(0, 100))))
                 .thenReturn(List.of(view(null)));
         when(refundAttemptRepository.existsByIdAndStatusAndFailureReason(
                 20L, RefundAttempt.Status.REQUESTED, RefundAttempt.READY_TO_DISPATCH)).thenReturn(true);
@@ -73,6 +71,30 @@ class RefundReconciliationSchedulerTest {
 
         verify(paymentService).dispatchPreparedRefund(20L);
         verifyNoInteractions(portoneService, refundLedgerService);
+    }
+
+    @Test
+    void boundedPagesRevisitPersistentFailuresAfterReachingTheOriginalHighWaterMark() {
+        var page = PageRequest.of(0, 100);
+        var first = java.util.stream.LongStream.rangeClosed(1, 100)
+                .mapToObj(id -> new UnresolvedRefundView(id, id, "order-" + id, 3000, null, "test", 0)).toList();
+        var last = new UnresolvedRefundView(101L, 101L, "order-101", 3000, null, "test", 0);
+        when(refundAttemptRepository.findMaximumAttemptId()).thenReturn(101L, 200L);
+        when(refundAttemptRepository.findUnresolvedBefore(eq(RefundAttempt.UNRESOLVED), any(), eq(0L), eq(101L), eq(page)))
+                .thenReturn(first);
+        when(refundAttemptRepository.findUnresolvedBefore(eq(RefundAttempt.UNRESOLVED), any(), eq(100L), eq(101L), eq(page)))
+                .thenReturn(List.of(last));
+        when(refundAttemptRepository.findUnresolvedBefore(eq(RefundAttempt.UNRESOLVED), any(), eq(0L), eq(200L), eq(page)))
+                .thenReturn(List.of(first.getFirst()));
+        when(portoneService.getAutomaticPaymentInfo(anyString())).thenThrow(PortoneService.AutomaticLookupDeferredException.class);
+
+        scheduler.reconcileUnresolvedRefunds();
+        scheduler.reconcileUnresolvedRefunds();
+        scheduler.reconcileUnresolvedRefunds();
+
+        verify(portoneService).getAutomaticPaymentInfo("order-101");
+        verify(portoneService, times(2)).getAutomaticPaymentInfo("order-1");
+        verifyNoInteractions(paymentService, refundLedgerService);
     }
 
     @Test
@@ -90,7 +112,7 @@ class RefundReconciliationSchedulerTest {
                   ]
                 }
                 """);
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
         when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentService.confirmPendingRefund(view, 2_000, 3_000, "cancel-1"))
                 .thenReturn(true);
@@ -108,7 +130,7 @@ class RefundReconciliationSchedulerTest {
         Payment payment = pendingPayment(5_000);
         payment.setStatus(Payment.PaymentStatus.PARTIAL_REFUNDED);
         when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(payment("""
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(payment("""
                 {"status":"PARTIAL_CANCELLED","amount":{"total":10000,"cancelled":5000},
                  "cancellations":[{"id":"old","status":"SUCCEEDED","totalAmount":2000},
                  {"id":"cancel-1","status":"SUCCEEDED","totalAmount":3000}]}
@@ -135,7 +157,7 @@ class RefundReconciliationSchedulerTest {
                   ]
                 }
                 """);
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
         when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
 
         scheduler.reconcileOne(view);
@@ -161,7 +183,7 @@ class RefundReconciliationSchedulerTest {
                   ]
                 }
                 """);
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
         when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
 
         scheduler.reconcileOne(view);
@@ -192,7 +214,7 @@ class RefundReconciliationSchedulerTest {
                   ]
                 }
                 """);
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
         when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentService.confirmPendingRefund(view, 2_000, 3_000, "cancel-1"))
                 .thenReturn(false);
@@ -214,16 +236,15 @@ class RefundReconciliationSchedulerTest {
     @DisplayName("진행 중인 새 행을 포함해 미결 원장이 둘이면 오래된 행도 자동 처리하지 않는다")
     void multipleUnresolvedAttemptsIncludingRecentOneRequireReview() {
         UnresolvedRefundView view = view("cancel-old");
-        when(refundAttemptRepository.findUnresolvedBefore(
-                org.mockito.ArgumentMatchers.eq(RefundAttempt.UNRESOLVED),
-                org.mockito.ArgumentMatchers.any()))
+        when(refundAttemptRepository.findMaximumAttemptId()).thenReturn(20L);
+        when(refundAttemptRepository.findUnresolvedBefore(eq(RefundAttempt.UNRESOLVED), any(), eq(0L), eq(20L), eq(PageRequest.of(0, 100))))
                 .thenReturn(List.of(view));
         when(refundAttemptRepository.countByPaymentIdAndStatusIn(10L, RefundAttempt.UNRESOLVED))
                 .thenReturn(2L);
 
         scheduler.reconcileUnresolvedRefunds();
 
-        verify(portoneService, never()).getPaymentInfo(org.mockito.ArgumentMatchers.anyString());
+        verify(portoneService, never()).getAutomaticPaymentInfo(org.mockito.ArgumentMatchers.anyString());
         verify(reconciliationIssueService).recordIssue(
                 "REFUND:10",
                 PaymentReconciliationIssue.IssueType.REFUND_STATE_UNCERTAIN,
@@ -254,7 +275,7 @@ class RefundReconciliationSchedulerTest {
                 {"status":"PARTIAL_CANCELLED","amount":{"total":10000,"cancelled":3000},
                  "cancellations":[{"id":"cancel-1","status":"SUCCEEDED","totalAmount":3000}]}
                 """);
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
         when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
         when(paymentService.confirmLedgerBackedRefund(view, 0, 3_000, "cancel-1")).thenReturn(true);
 

@@ -38,6 +38,7 @@ public class RefundReconciliationScheduler {
 
     /** 방금 만들어진 원장 행은 건드리지 않는다 — 지금 환불이 진행 중일 수 있다. */
     private static final Duration SETTLE_DELAY = Duration.ofMinutes(2);
+    private static final int BATCH_SIZE = 100;
 
     /** 이 횟수를 넘도록 결말이 안 나면 자동 판정을 포기하고 사람을 부른다. */
     private static final int GIVE_UP_AFTER_ATTEMPTS = 20;
@@ -48,6 +49,8 @@ public class RefundReconciliationScheduler {
     private final PaymentService paymentService;
     private final RefundLedgerService refundLedgerService;
     private final PaymentReconciliationIssueService reconciliationIssueService;
+    private long afterId;
+    private long throughId;
 
     /**
      * 5분마다. 미결 건이 없으면 아무 일도 하지 않는다(정상 상태).
@@ -56,39 +59,35 @@ public class RefundReconciliationScheduler {
      */
     @Scheduled(fixedDelay = 5 * 60 * 1000, initialDelay = 60 * 1000)
     @Transactional(propagation = Propagation.NEVER)
-    public void reconcileUnresolvedRefunds() {
+    public synchronized void reconcileUnresolvedRefunds() {
         LocalDateTime cutoff = LocalDateTime.now(Clock.systemDefaultZone()).minus(SETTLE_DELAY);
-        for (Long attemptId : refundAttemptRepository.findPreparedBefore(
-                RefundAttempt.READY_TO_DISPATCH, cutoff, PageRequest.of(0, 100))) {
-            try {
-                paymentService.dispatchPreparedRefund(attemptId);
-            } catch (RuntimeException e) {
-                log.error("Prepared refund dispatch deferred: attemptId={}, errorType={}",
-                        attemptId, e.getClass().getSimpleName());
-            }
+        if (throughId == 0) throughId = refundAttemptRepository.findMaximumAttemptId();
+        if (throughId == 0) return;
+        List<UnresolvedRefundView> unresolved = refundAttemptRepository.findUnresolvedBefore(
+                RefundAttempt.UNRESOLVED, cutoff, afterId, throughId, PageRequest.of(0, BATCH_SIZE));
+        // 이번 순회에서 새 주문이 계속 생겨도 앞쪽 미결 건을 다시 볼 기회를 보장한다.
+        if (unresolved.size() < BATCH_SIZE || unresolved.getLast().attemptId() >= throughId) {
+            afterId = 0;
+            throughId = 0;
+        } else {
+            afterId = unresolved.getLast().attemptId();
         }
-        List<UnresolvedRefundView> unresolved =
-                refundAttemptRepository.findUnresolvedBefore(RefundAttempt.UNRESOLVED, cutoff);
-
-        if (unresolved.isEmpty()) {
-            return;
-        }
+        if (unresolved.isEmpty()) return;
         log.info("Refund reconciliation started: unresolved={}", unresolved.size());
 
         for (UnresolvedRefundView view : unresolved) {
-            if (refundAttemptRepository.existsByIdAndStatusAndFailureReason(
-                    view.attemptId(), RefundAttempt.Status.REQUESTED, RefundAttempt.READY_TO_DISPATCH)) continue;
-            // 목록은 2분 이전 행만 담지만, 중복 판정은 방금 생긴 미결까지 전부 센다.
-            // 그렇지 않으면 오래된 행 하나 + 진행 중인 새 행 하나를 단일 시도로 오인한다.
-            if (refundAttemptRepository.countByPaymentIdAndStatusIn(
-                    view.paymentId(), RefundAttempt.UNRESOLVED) > 1) {
-                recordIssue(view, "MULTIPLE_UNRESOLVED_REFUND_ATTEMPTS");
-                log.error("Refund reconciliation skipped - multiple unresolved attempts for one payment: "
-                                + "paymentId={}, merchantUid={}. Resolve manually in the PortOne console.",
-                        view.paymentId(), view.merchantUid());
-                continue;
-            }
             try {
+                if (refundAttemptRepository.existsByIdAndStatusAndFailureReason(
+                        view.attemptId(), RefundAttempt.Status.REQUESTED, RefundAttempt.READY_TO_DISPATCH)) {
+                    paymentService.dispatchPreparedRefund(view.attemptId());
+                    continue;
+                }
+                // 방금 생긴 미결도 중복 판정에 포함하고 발신 전 원장은 PG 상태로 추정하지 않는다.
+                if (refundAttemptRepository.countByPaymentIdAndStatusIn(view.paymentId(), RefundAttempt.UNRESOLVED) > 1) {
+                    recordIssue(view, "MULTIPLE_UNRESOLVED_REFUND_ATTEMPTS");
+                    log.error("Refund reconciliation skipped for multiple unresolved attempts: paymentId={}", view.paymentId());
+                    continue;
+                }
                 reconcileOne(view);
             } catch (Exception e) {
                 // 한 건이 터져도 나머지는 계속 본다.
@@ -113,17 +112,19 @@ public class RefundReconciliationScheduler {
         String cancellationId = view.cancellationId();
         int priorAttempts = view.resolveAttempts();
 
-        refundLedgerService.recordResolveAttempt(attemptId);
-
         PortoneV2PaymentResponse pgPayment;
         try {
-            pgPayment = portoneService.getPaymentInfo(merchantUid);
+            pgPayment = portoneService.getAutomaticPaymentInfo(merchantUid);
+        } catch (PortoneService.AutomaticLookupDeferredException deferred) {
+            return;
         } catch (Exception e) {
+            refundLedgerService.recordResolveAttempt(attemptId);
             log.warn("Refund reconciliation could not read PG state: merchantUid={}, attempts={}",
                     merchantUid, priorAttempts + 1);
             warnIfStuck(attemptId, merchantUid, priorAttempts + 1);
             return;
         }
+        refundLedgerService.recordResolveAttempt(attemptId);
 
         Payment payment = paymentRepository.findById(paymentId).orElse(null);
         if (payment == null) {

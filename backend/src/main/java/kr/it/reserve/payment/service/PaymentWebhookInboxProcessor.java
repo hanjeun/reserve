@@ -56,6 +56,7 @@ public class PaymentWebhookInboxProcessor {
     }
 
     public void retryNow(String webhookId) {
+        // 관리자는 이 항목의 대기 시간만 건너뛴다. 공급자 차단과 처리 중 lease는 유지한다.
         process(webhookId, true);
     }
 

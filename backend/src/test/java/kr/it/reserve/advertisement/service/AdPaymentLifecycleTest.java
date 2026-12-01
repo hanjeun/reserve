@@ -260,10 +260,26 @@ class AdPaymentLifecycleTest {
 
     @Test void duplicatePaidCallbacksAreIdempotentAndKnownWebhookRoutesToAds() throws Exception {
         reports("PAID", 0);
+        when(pg.getAutomaticPaymentInfo(uid)).thenReturn(payment(uid, "PAID", 0));
         assertThat(webhooks.processMerchantUid(uid)).isEqualTo(PortoneWebhookService.ProcessingResult.PROCESSED);
         assertThat(payments.verify(uid, ownerId).getStatus()).isEqualTo("ACTIVE");
         assertThat(payments.verify(uid, ownerId).getStatus()).isEqualTo("ACTIVE");
         assertThat(attempts.findByAdIdOrderByIdAsc(adId)).hasSize(1);
+        verify(pg, never()).cancelPayment(anyString(), any(), anyString(), anyString());
+    }
+
+    @Test void pausedAutomaticLookupReleasesItsLeaseWithoutChangingPriorPaymentEvidence() {
+        var original = attempt();
+        when(pg.getAutomaticPaymentInfo(uid)).thenThrow(PortoneService.AutomaticLookupDeferredException.class);
+        assertThatThrownBy(() -> payments.reconcileAutomatically(uid))
+                .isInstanceOf(PortoneService.AutomaticLookupDeferredException.class);
+
+        var deferred = attempt();
+        assertThat(deferred.getState()).isEqualTo(original.getState());
+        assertThat(deferred.getPgStatus()).isEqualTo(original.getPgStatus());
+        assertThat(deferred.getLastCheckedAt()).isEqualTo(original.getLastCheckedAt());
+        assertThat(deferred.getLeaseToken()).isNull();
+        verify(pg, never()).getPaymentInfo(uid);
         verify(pg, never()).cancelPayment(anyString(), any(), anyString(), anyString());
     }
 

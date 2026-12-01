@@ -133,7 +133,7 @@ class PaymentRecoveryTest {
         Payment payment = readyPayment(4L, reservation);
         stubReadyPaymentForExpiry(payment);
         PortoneV2PaymentResponse pgPayment = paidPgPayment();
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
 
         PaymentService.ExpiryPaymentDecision decision =
                 paymentService.reconcileBeforeReservationExpiry(100L);
@@ -148,7 +148,7 @@ class PaymentRecoveryTest {
     void expiryRecheckFailureDefersCancellation() {
         Payment payment = readyPayment(5L, payableReservation(Reservation.ReservationStatus.PENDING));
         stubReadyPaymentForExpiry(payment);
-        when(portoneService.getPaymentInfo(MERCHANT_UID))
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID))
                 .thenThrow(new IllegalStateException("temporary PG outage"));
 
         PaymentService.ExpiryPaymentDecision decision =
@@ -172,7 +172,7 @@ class PaymentRecoveryTest {
         stubReadyPaymentForExpiry(payment);
         PortoneV2PaymentResponse pgPayment = mock(PortoneV2PaymentResponse.class);
         when(pgPayment.getStatus()).thenReturn("READY");
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenReturn(pgPayment);
 
         PaymentService.ExpiryPaymentDecision decision =
                 paymentService.reconcileBeforeReservationExpiry(100L);
@@ -192,7 +192,7 @@ class PaymentRecoveryTest {
     @Test void expiryReleasesOnlyAnAuthoritativelyMissingPayment() {
         Payment payment = readyPayment(20L, payableReservation(Reservation.ReservationStatus.PENDING));
         stubReadyPaymentForExpiry(payment);
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenThrow(PaymentException.notFound());
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenThrow(PaymentException.notFound());
         assertThat(paymentService.reconcileBeforeReservationExpiry(100L))
                 .isEqualTo(PaymentService.ExpiryPaymentDecision.NOT_PAID);
         assertThat(payment.getStatus()).isEqualTo(Payment.PaymentStatus.FAILED);
@@ -203,7 +203,7 @@ class PaymentRecoveryTest {
         stubReadyPaymentForExpiry(payment);
         Payment other = Payment.builder().id(22L).status(Payment.PaymentStatus.REFUND_PENDING).build();
         when(paymentRepository.findAllByReservationIdForUpdate(100L)).thenReturn(List.of(payment, other));
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenThrow(PaymentException.notFound());
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenThrow(PaymentException.notFound());
         assertThat(paymentService.reconcileBeforeReservationExpiry(100L))
                 .isEqualTo(PaymentService.ExpiryPaymentDecision.UNCERTAIN);
         assertThat(payment.getStatus()).isEqualTo(Payment.PaymentStatus.READY);
@@ -213,7 +213,7 @@ class PaymentRecoveryTest {
         Payment payment = readyPayment(23L, payableReservation(Reservation.ReservationStatus.PENDING));
         stubReadyPaymentForExpiry(payment);
         when(reconciliationIssueService.hasFinancialConflict(100L)).thenReturn(true);
-        when(portoneService.getPaymentInfo(MERCHANT_UID)).thenThrow(PaymentException.notFound());
+        when(portoneService.getAutomaticPaymentInfo(MERCHANT_UID)).thenThrow(PaymentException.notFound());
         assertThat(paymentService.reconcileBeforeReservationExpiry(100L))
                 .isEqualTo(PaymentService.ExpiryPaymentDecision.UNCERTAIN);
         assertThat(payment.getStatus()).isEqualTo(Payment.PaymentStatus.READY);

@@ -30,14 +30,8 @@ public interface RefundAttemptRepository extends JpaRepository<RefundAttempt, Lo
     @Query("SELECT ra.paymentId FROM RefundAttempt ra WHERE ra.id = :id")
     Optional<Long> findPaymentId(@Param("id") Long id);
 
-    @Query("""
-            SELECT ra.id FROM RefundAttempt ra
-             WHERE ra.status = 'REQUESTED' AND ra.failureReason = :marker
-               AND ra.createdAt < :cutoff
-             ORDER BY ra.createdAt ASC, ra.id ASC
-            """)
-    List<Long> findPreparedBefore(@Param("marker") String marker,
-                                  @Param("cutoff") LocalDateTime cutoff, Pageable pageable);
+    @Query("SELECT COALESCE(MAX(ra.id), 0) FROM RefundAttempt ra")
+    long findMaximumAttemptId();
 
     boolean existsByIdAndStatusAndFailureReason(Long id, RefundAttempt.Status status, String failureReason);
 
@@ -53,11 +47,13 @@ public interface RefundAttemptRepository extends JpaRepository<RefundAttempt, Lo
                        ra.cancellationId, ra.reason, ra.resolveAttempts)
             FROM RefundAttempt ra
             WHERE ra.status IN :statuses AND ra.createdAt < :cutoff
-            ORDER BY ra.createdAt ASC
+              AND ra.id > :afterId AND ra.id <= :throughId
+            ORDER BY ra.id ASC
             """)
     List<UnresolvedRefundView> findUnresolvedBefore(
             @Param("statuses") Collection<RefundAttempt.Status> statuses,
-            @Param("cutoff") LocalDateTime cutoff);
+            @Param("cutoff") LocalDateTime cutoff, @Param("afterId") long afterId,
+            @Param("throughId") long throughId, Pageable pageable);
 
     /** 관리자 화면용 — 최신순 전건. */
     Page<RefundAttempt> findAllByOrderByCreatedAtDesc(Pageable pageable);

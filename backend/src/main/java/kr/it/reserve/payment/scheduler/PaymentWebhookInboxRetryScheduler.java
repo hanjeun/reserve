@@ -2,6 +2,7 @@ package kr.it.reserve.payment.scheduler;
 
 import kr.it.reserve.payment.service.PaymentWebhookInboxProcessor;
 import kr.it.reserve.payment.service.PaymentWebhookInboxStateService;
+import kr.it.reserve.payment.service.PortoneService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -21,6 +22,8 @@ public class PaymentWebhookInboxRetryScheduler {
         for (String webhookId : inboxStateService.findRetryableWebhookIds()) {
             try {
                 inboxProcessor.retry(webhookId);
+            } catch (PortoneService.AutomaticLookupDeferredException deferred) {
+                return;
             } catch (RuntimeException e) {
                 log.warn("PortOne webhook inbox retry failed: webhookId={}, errorType={}",
                         webhookId, e.getClass().getSimpleName());

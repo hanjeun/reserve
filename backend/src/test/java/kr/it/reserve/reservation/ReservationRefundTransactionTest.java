@@ -7,6 +7,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import kr.it.reserve.email.service.EmailService;
 import kr.it.reserve.global.common.ServiceTime;
+import kr.it.reserve.global.error.PaymentException;
 import kr.it.reserve.global.error.MemberException;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
@@ -31,6 +32,7 @@ import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.repository.ReservationRepository;
 import kr.it.reserve.reservation.service.ReservationService;
 import kr.it.reserve.reservation.scheduler.ReservationExpiryProcessor;
+import kr.it.reserve.reservation.scheduler.ReservationElapsedProcessor;
 import kr.it.reserve.reservation.scheduler.ReservationElapsedScheduler;
 import kr.it.reserve.store.entity.Store;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,6 +84,7 @@ class ReservationRefundTransactionTest {
     @Autowired RefundDispatchService dispatch;
     @Autowired ReservationExpiryProcessor expiry;
     @Autowired ReservationElapsedScheduler elapsed;
+    @Autowired ReservationElapsedProcessor elapsedProcessor;
     @Autowired MemberService memberService;
     @MockitoSpyBean MemberRepository members;
     @MockitoSpyBean RefundLedgerService ledger;
@@ -309,7 +312,7 @@ class ReservationRefundTransactionTest {
             reservation.getStore().setPaymentTimeoutMinutes(1);
             reservation.getStore().setAllowLatePayment(false);
         });
-        when(pg.getPaymentInfo(uid)).thenAnswer(ignored -> {
+        when(pg.getAutomaticPaymentInfo(uid)).thenAnswer(ignored -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             // 별도 연결에서도 두 행을 잠글 수 있어야 PG 대기 중 잠금을 보유하지 않은 것이다.
             tx.executeWithoutResult(status -> {
@@ -416,7 +419,35 @@ class ReservationRefundTransactionTest {
         Reservation result = reservationRepository.findById(reservationId).orElseThrow();
         assertThat(result.getStatus()).isEqualTo(Reservation.ReservationStatus.PENDING);
         assertThat(payments.findReadyByReservationId(reservationId)).hasSize(1);
+        verify(pg, never()).getAutomaticPaymentInfo(anyString());
         verify(pg, never()).getPaymentInfo(anyString());
+        verify(pg, never()).cancelPayment(anyString(), anyInt(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void elapsedLatePaymentIsHeldWhileLookupIsPausedAndClosesOnlyAfterConfirmedAbsence() {
+        tx.executeWithoutResult(ignored -> {
+            var reservation = reservationRepository.findById(reservationId).orElseThrow();
+            reservation.setReservationDate(ServiceTime.today().minusDays(1));
+            reservation.setDepositPaid(false);
+            reservation.getStore().setAllowLatePayment(true);
+            payments.findById(paymentId).orElseThrow().setStatus(Payment.PaymentStatus.READY);
+        });
+        when(pg.getAutomaticPaymentInfo(uid)).thenThrow(PortoneService.AutomaticLookupDeferredException.class)
+                .thenAnswer(ignored -> {
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                    throw PaymentException.notFound();
+                });
+        var now = ServiceTime.now();
+
+        assertThat(elapsedProcessor.processOne(reservationId, now))
+                .isEqualTo(ReservationElapsedProcessor.Result.DEFERRED);
+        assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus()).isEqualTo(Reservation.ReservationStatus.PENDING);
+        assertThat(payments.findById(paymentId).orElseThrow().getStatus()).isEqualTo(Payment.PaymentStatus.READY);
+        assertThat(elapsedProcessor.processOne(reservationId, now))
+                .isEqualTo(ReservationElapsedProcessor.Result.CANCELLED);
+        assertThat(payments.findById(paymentId).orElseThrow().getStatus()).isEqualTo(Payment.PaymentStatus.FAILED);
+        assertThat(attempts.findByPaymentIdOrderByCreatedAtAsc(paymentId)).isEmpty();
         verify(pg, never()).cancelPayment(anyString(), anyInt(), anyString(), anyString(), anyInt());
     }
 

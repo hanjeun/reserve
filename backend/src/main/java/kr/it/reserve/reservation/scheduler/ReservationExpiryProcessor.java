@@ -57,8 +57,6 @@ public class ReservationExpiryProcessor {
             return ExpiryResult.PAYMENT_RECOVERED;
         }
         if (paymentDecision == PaymentService.ExpiryPaymentDecision.UNCERTAIN) {
-            log.warn("[ExpiryScheduler] Expiry deferred because payment state is uncertain: reservationId={}",
-                    reservation.getId());
             return ExpiryResult.DEFERRED;
         }
 

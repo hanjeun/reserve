@@ -1,6 +1,7 @@
 package kr.it.reserve.payment.controller;
 
 import kr.it.reserve.payment.service.PaymentWebhookInboxProcessor;
+import kr.it.reserve.payment.service.PortoneService;
 import kr.it.reserve.payment.service.PortoneWebhookVerifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +43,9 @@ public class PortoneWebhookController {
             // 저장된 결제 ID로 다시 PG 권위 상태를 조회할 수 있다.
             inboxProcessor.receive(webhookId, rawBody);
             return ResponseEntity.ok().build();
+        } catch (PortoneService.AutomaticLookupDeferredException deferred) {
+            // 상점 단위 차단에서 이미 알렸다. 재전송과 내구 inbox 재처리는 계속 허용한다.
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         } catch (Exception e) {
             // 5xx 를 돌려주어 PortOne 의 재전송을 유도한다(클래스 주석 참고).
             log.error("PortOne webhook processing failed: webhookId={}, errorType={}",

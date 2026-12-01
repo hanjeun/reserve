@@ -62,7 +62,7 @@ public class PortoneWebhookService {
     public ProcessingResult processMerchantUid(String merchantUid) {
         Payment payment = paymentRepository.findByMerchantUid(merchantUid).orElse(null);
         if (payment == null && adPaymentService.isKnown(merchantUid)) {
-            if (!adPaymentService.reconcile(merchantUid, null)) {
+            if (!adPaymentService.reconcileAutomatically(merchantUid)) {
                 throw new IllegalStateException("Advertisement payment reconciliation deferred");
             }
             return ProcessingResult.PROCESSED;
@@ -74,7 +74,9 @@ public class PortoneWebhookService {
 
         PortoneV2PaymentResponse pgPayment;
         try {
-            pgPayment = portoneService.getPaymentInfo(merchantUid);
+            pgPayment = portoneService.getAutomaticPaymentInfo(merchantUid);
+        } catch (PortoneService.AutomaticLookupDeferredException deferred) {
+            throw deferred;
         } catch (Exception e) {
             // 여기서 예외를 밖으로 내보내면 컨트롤러가 5xx 를 주고 PortOne 이 재전송한다.
             // 일시적 장애라면 재전송이 오히려 도움이 되므로 컨트롤러 쪽에서 판단하게 그대로 던진다.

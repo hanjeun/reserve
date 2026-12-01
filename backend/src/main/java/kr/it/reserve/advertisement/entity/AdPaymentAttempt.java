@@ -83,6 +83,11 @@ public class AdPaymentAttempt {
 
     public void release() { leaseToken = null; leaseUntil = null; }
 
+    public void deferLookup() {
+        if (!UNRESOLVED.contains(state)) nextCheckAt = null;
+        release();
+    }
+
     public void observed(String status, Long cancelled, LocalDateTime now) {
         pgStatus = status;
         cancelledAmount = cancelled;
@@ -113,7 +118,9 @@ public class AdPaymentAttempt {
             return;
         }
         observed(notFound ? "NOT_FOUND" : "UNAVAILABLE", null, now);
+        LocalDateTime retryAt = nextCheckAt;
         requireReview(code);
+        if (retryAt != null && retryAt.isAfter(nextCheckAt)) nextCheckAt = retryAt;
     }
 
     public void requestCancel(Long actorId) {

@@ -60,6 +60,7 @@ it.each([
     const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
         return photoRects[items().indexOf(this)] ?? measure.call(this);
     });
+    const bodyClick = vi.fn();
     try {
         await user.upload(picker, files);
         if (widths.length === 3) expect(list.closest('.reserve-picture-upload')).toHaveClass('reserve-picture-upload--trigger-hidden');
@@ -83,7 +84,14 @@ it.each([
         await waitFor(() => expect(items()).toEqual(order.map(index => nodes[index])));
         expect(document.querySelector('.reserve-image-preview')).not.toBeInTheDocument();
         expect(displacement).toContain(`translate3d(${(rect.width + gap) * Math.sign(from - to)}px,`);
+        // 드래그 직후의 클릭 차단이 풀려야 다음 입력이 미리보기 버튼에 전달된다.
+        document.body.addEventListener('click', bodyClick);
+        await waitFor(() => {
+            fireEvent.click(document.body, { detail: 1, bubbles: false });
+            expect(bodyClick).toHaveBeenCalledOnce();
+        });
     } finally {
+        document.body.removeEventListener('click', bodyClick);
         bounds.mockRestore();
     }
 

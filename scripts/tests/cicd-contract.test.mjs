@@ -23,6 +23,38 @@ const staging = cd.jobs['stage-release'];
 const detectionScript = read('scripts/detect-active-upstream.sh');
 const step = (job, id) => job.steps.find(entry => entry.id === id);
 
+test('candidate and recovery must be able to use the existing application log before startup', () => {
+    const transfer = deployment.steps.find(entry => entry.name === 'Deploy deployment guards to EC2');
+    assert.ok(transfer.with.source.split(',').includes('scripts/check-release-log-access.sh'));
+    const start = deployment.steps.find(entry => entry.name === 'Docker compose up (target)').with.script;
+    const call = 'sudo bash /home/ubuntu/scripts/check-release-log-access.sh "$RESERVE_IMAGE_REFERENCE" "$CURRENT_IMAGE"';
+    assert.ok(start.indexOf(call) > start.indexOf('sudo docker pull "$RESERVE_IMAGE_REFERENCE"'));
+    assert.ok(start.indexOf(call) < start.indexOf('sudo -E docker compose'));
+    const guard = read('scripts/check-release-log-access.sh').replaceAll('\r\n', '\n');
+    const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+    const images = ['sha256:' + 'a'.repeat(64), 'sha256:' + 'b'.repeat(64)];
+    const mock = [
+        'docker() {',
+        '  [[ "$*" == *"--pull=never --network none --read-only --cap-drop ALL"* && "$*" == *"--security-opt no-new-privileges"* ]] || return 92',
+        '  [[ "$*" == *"--mount type=bind,src=/var/log/reserve,dst=/var/log/reserve"* && "$*" == *"--entrypoint sh"* ]] || return 93',
+        '  [[ "$*" != *"--user"* && "$*" != *"$DENIED"* ]] || return 94',
+        '  echo inspected',
+        '}',
+    ].join('\n');
+    const run = (references, denied = 'unmatched-digest') => spawnSync(bash, ['-c', mock + '\n' + guard, '_', ...references], {
+        encoding: 'utf8', timeout: 5000, env: { ...process.env, DENIED: denied },
+    });
+    const ok = run(images);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.equal(ok.stdout.trim(), 'inspected\ninspected');
+    for (const denied of images) assert.notEqual(run(images, denied).status, 0);
+    for (const refs of [[], [images[0]], [images[0], 'reserve:latest']]) {
+        const invalid = run(refs);
+        assert.equal(invalid.status, 2);
+        assert.equal(invalid.stdout, '');
+    }
+});
+
 test('actual JAR review and profile compatibility is mandatory in image build, CI and both deployment boundaries', () => {
     const dockerfile = read('backend/Dockerfile');
     assert.match(dockerfile, /COPY --chown=appuser:appgroup tools\/VerifyReleaseCompatibility\.java/);

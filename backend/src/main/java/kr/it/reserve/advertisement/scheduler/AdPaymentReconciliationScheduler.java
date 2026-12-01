@@ -4,6 +4,7 @@ import kr.it.reserve.advertisement.repository.AdPaymentAttemptRepository;
 import kr.it.reserve.advertisement.repository.AdvertisementRepository;
 import kr.it.reserve.advertisement.service.AdPaymentLedgerService;
 import kr.it.reserve.advertisement.service.AdPaymentService;
+import kr.it.reserve.payment.service.PortoneService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -31,7 +32,8 @@ public class AdPaymentReconciliationScheduler {
             catch (RuntimeException e) { log.error("Advertisement ledger import failed: adId={}, errorType={}", id, e.getClass().getSimpleName()); }
         }
         for (String uid : attempts.findDue(LocalDateTime.now(Clock.systemDefaultZone()), PageRequest.of(0, 10))) {
-            try { payments.reconcile(uid, null); }
+            try { payments.reconcileAutomatically(uid); }
+            catch (PortoneService.AutomaticLookupDeferredException deferred) { return; }
             catch (RuntimeException e) { log.error("Advertisement payment reconciliation failed: errorType={}", e.getClass().getSimpleName()); }
         }
     }

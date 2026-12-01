@@ -52,14 +52,24 @@ public class AdPaymentService {
         return uid != null && (attempts.findAdId(uid).isPresent() || ads.findIdByMerchantUid(uid).isPresent());
     }
 
-    /** 웹훅/관리자/스케줄러의 공통 관문. false는 이미 처리 중이거나 조회 실패여서 재시도가 필요하다는 뜻이다. */
     public boolean reconcile(String uid, Long ownerId) {
+        return reconcile(uid, ownerId, false);
+    }
+
+    public boolean reconcileAutomatically(String uid) {
+        return reconcile(uid, null, true);
+    }
+
+    private boolean reconcile(String uid, Long ownerId, boolean automatic) {
         validateUid(uid);
         AdPaymentLedgerService.Claim claim = ledger.claim(uid, ownerId);
         if (claim == null) return false;
         PortoneV2PaymentResponse payment;
         try {
-            payment = portone.getPaymentInfo(uid);
+            payment = automatic ? portone.getAutomaticPaymentInfo(uid) : portone.getPaymentInfo(uid);
+        } catch (PortoneService.AutomaticLookupDeferredException deferred) {
+            ledger.deferAutomaticLookup(claim);
+            throw deferred;
         } catch (RuntimeException e) {
             ledger.recordLookupFailure(claim, e instanceof PaymentException pe && pe.getStatus() == HttpStatus.NOT_FOUND);
             log.warn("Advertisement payment lookup deferred: errorType={}", e.getClass().getSimpleName());

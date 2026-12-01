@@ -1,6 +1,7 @@
 package kr.it.reserve.payment;
 
 import kr.it.reserve.global.error.PaymentException;
+import kr.it.reserve.payment.controller.PortoneWebhookController;
 import kr.it.reserve.payment.dto.PortoneWebhookSignal;
 import kr.it.reserve.payment.entity.PaymentWebhookInbox;
 import kr.it.reserve.payment.service.PaymentWebhookInboxProcessor;
@@ -8,6 +9,8 @@ import kr.it.reserve.payment.service.PaymentWebhookInboxStateService;
 import kr.it.reserve.payment.service.PaymentWebhookInboxStateService.InboxSnapshot;
 import kr.it.reserve.payment.service.PaymentWebhookInboxStateService.InboxWork;
 import kr.it.reserve.payment.service.PortoneWebhookService;
+import kr.it.reserve.payment.service.PortoneService;
+import kr.it.reserve.payment.service.PortoneWebhookVerifier;
 import kr.it.reserve.payment.service.PortoneWebhookService.ProcessingResult;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,11 +24,13 @@ import org.springframework.http.HttpStatus;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -156,5 +161,24 @@ class PaymentWebhookInboxProcessorTest {
         verify(inboxStateService, never()).claim(WEBHOOK_ID);
         verify(webhookService).processMerchantUid(MERCHANT_UID);
         verify(inboxStateService).markProcessed(WEBHOOK_ID);
+    }
+
+    @Test
+    void providerPausePreservesTheInboxForBothRedeliveryAndAdministratorReplay() {
+        var verifier = mock(PortoneWebhookVerifier.class);
+        when(verifier.isValid(WEBHOOK_ID, "time", "signed", BODY)).thenReturn(true);
+        when(webhookService.parseSignal(BODY)).thenReturn(new PortoneWebhookSignal("Transaction.Paid", MERCHANT_UID, true));
+        when(inboxStateService.register(eq(WEBHOOK_ID), anyString(), eq(MERCHANT_UID), anyString()))
+                .thenAnswer(call -> new InboxSnapshot(WEBHOOK_ID, call.getArgument(3), PaymentWebhookInbox.InboxStatus.RECEIVED));
+        var work = Optional.of(new InboxWork(WEBHOOK_ID, MERCHANT_UID));
+        when(inboxStateService.claim(WEBHOOK_ID)).thenReturn(work);
+        when(inboxStateService.forceClaim(WEBHOOK_ID)).thenReturn(work);
+        when(webhookService.processMerchantUid(MERCHANT_UID)).thenThrow(PortoneService.AutomaticLookupDeferredException.class);
+
+        var response = new PortoneWebhookController(verifier, processor).receive(WEBHOOK_ID, "time", "signed", BODY);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThatThrownBy(() -> processor.retryNow(WEBHOOK_ID)).isInstanceOf(PortoneService.AutomaticLookupDeferredException.class);
+        verify(inboxStateService, org.mockito.Mockito.times(2)).markFailed(WEBHOOK_ID, "AutomaticLookupDeferredException");
+        verify(inboxStateService, never()).markProcessed(WEBHOOK_ID);
     }
 }

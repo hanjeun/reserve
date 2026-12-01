@@ -59,12 +59,14 @@ public class ReservationElapsedScheduler {
 
         int cancelled = 0;
         int unconfirmed = 0;
+        int deferred = 0;
         int failed = 0;
         for (Long reservationId : elapsed) {
             try {
                 switch (processor.processOne(reservationId, now)) {
                     case CANCELLED -> cancelled++;
                     case UNCONFIRMED -> unconfirmed++;
+                    case DEFERRED -> deferred++;
                     case SKIPPED -> { }
                 }
             } catch (RuntimeException e) {
@@ -73,8 +75,8 @@ public class ReservationElapsedScheduler {
                         reservationId, e.getClass().getSimpleName());
             }
         }
-        log.info("[ElapsedScheduler] processed {} candidates: {} cancelled, {} unconfirmed, {} failed",
-                elapsed.size(), cancelled, unconfirmed, failed);
+        log.info("[ElapsedScheduler] processed {} candidates: {} cancelled, {} unconfirmed, {} deferred, {} failed",
+                elapsed.size(), cancelled, unconfirmed, deferred, failed);
         if (elapsed.size() == BATCH_SIZE) {
             log.warn("[ElapsedScheduler] batch was full ({}) - more remain, will continue next run", BATCH_SIZE);
         }

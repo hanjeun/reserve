@@ -46,8 +46,14 @@ test('both app containers remove kernel capabilities and cannot gain privileges'
     assert.equal(service.privileged, undefined);
     assert.equal(service.network_mode, undefined);
   }
-  assert.match(read('backend/Dockerfile'), /apk upgrade --no-cache/);
-  assert.match(read('backend/Dockerfile'), /USER appuser/);
+  const dockerfile = read('backend/Dockerfile');
+  const group = dockerfile.indexOf('RUN addgroup -S -g 101 appgroup &&');
+  const user = dockerfile.indexOf('adduser -S -u 100 -G appgroup appuser &&');
+  const install = dockerfile.indexOf('RUN apk add --no-cache amazon-corretto-21=');
+  const upgrade = dockerfile.indexOf('apk upgrade --no-cache &&');
+  const verify = dockerfile.indexOf('test "$(id -u appuser):$(id -g appuser)" = "100:101"');
+  assert.ok(group >= 0 && group < user && user < install && install < upgrade);
+  assert.ok(upgrade < verify && verify < dockerfile.indexOf('USER appuser'));
 });
 
 test('runtime privilege failures stop deployment before health checks or cutover', t => {

@@ -301,7 +301,7 @@ jobs:
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
           fingerprint: ${{ env.RESERVE_SSH_FINGERPRINT }}
-          source: "scripts/check-deployment-memory.sh,scripts/check-auth-limits-image.sh,scripts/check-release-compatibility-image.sh,scripts/prepare-ip-protection.py,scripts/redis-app.rules"
+          source: "scripts/check-deployment-memory.sh,scripts/check-auth-limits-image.sh,scripts/check-release-compatibility-image.sh,scripts/check-release-log-access.sh,scripts/prepare-ip-protection.py,scripts/redis-app.rules"
           target: "/home/ubuntu/"
 
       - name: Recheck source CI before target startup
@@ -530,6 +530,7 @@ jobs:
             CURRENT_IMAGE=$(sudo docker inspect --format '{{.Image}}' "${{ env.CURRENT_UPSTREAM }}")
             sudo bash /home/ubuntu/scripts/check-auth-limits-image.sh "$RESERVE_SECURITY_AUTH_LIMITS_ENABLED" "$RESERVE_IMAGE_REFERENCE" "$CURRENT_IMAGE"
             sudo bash /home/ubuntu/scripts/check-release-compatibility-image.sh "$RESERVE_IMAGE_REFERENCE" "$CURRENT_IMAGE"
+            sudo bash /home/ubuntu/scripts/check-release-log-access.sh "$RESERVE_IMAGE_REFERENCE" "$CURRENT_IMAGE"
             sudo python3 /home/ubuntu/scripts/prepare-ip-protection.py check-network
             sudo --preserve-env=RESERVE_SECURITY_AUTH_LIMITS_ENABLED python3 /home/ubuntu/scripts/prepare-ip-protection.py check-redis
             if [ "$RESERVE_SECURITY_AUTH_LIMITS_ENABLED" = true ]; then

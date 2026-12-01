@@ -622,8 +622,43 @@ test('required CI checks remain present and independent deployment requires veri
     assert.ok(backend.steps.indexOf(shell) < backend.steps.indexOf(step(backend, 'backend_package')));
     assert.match(cd.jobs['verify-source'].if, /github\.ref == 'refs\/heads\/main'/);
     assert.match(cd.jobs['verify-source'].if, /github\.sha == inputs\.source_sha/);
-    assert.match(workflow.jobs['dispatch-cd'].if, /github\.event_name == 'push'/);
     assert.equal(workflow.concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}");
+});
+
+test('CD dispatch accepts verified browser reuse only after all four direct checks succeed on a main push', () => {
+    const dispatch = workflow.jobs['dispatch-cd'];
+    const jobs = ['test-backend', 'test-frontend', 'build-backend', 'build-frontend'];
+    assert.deepEqual(dispatch.needs, jobs);
+    const conditions = dispatch.if.split(/\s*&&\s*/);
+    assert.ok(conditions.includes('always()'));
+    const mainPush = { repository: 'hanjeun/reserve', event_name: 'push', ref: 'refs/heads/main' };
+    const passed = Object.fromEntries(jobs.map(job => [job, 'success']));
+    const allows = ({ github = mainPush, results = passed, cancelled = false, browserSkipped = false } = {}) => {
+        const satisfied = new Set([
+            'always()',
+            ...Object.entries(github).map(([key, value]) => `github.${key} == '${value}'`),
+            ...Object.entries(results).map(([job, result]) => `needs.${job}.result == '${result}'`),
+        ]);
+        if (!cancelled) satisfied.add('!cancelled()');
+        if (!cancelled && !browserSkipped && Object.values(results).every(value => value === 'success')) {
+            satisfied.add('success()');
+        }
+        return conditions.every(condition => satisfied.has(condition));
+    };
+    assert.equal(allows(), true);
+    assert.equal(allows({ browserSkipped: true }), true);
+    assert.equal(allows({ cancelled: true }), false);
+    for (const [field, value] of [
+        ['repository', 'fork/reserve'], ['event_name', 'pull_request'], ['event_name', 'workflow_dispatch'],
+        ['ref', 'refs/heads/dev'], ['ref', 'refs/tags/v1.0.0'],
+    ]) {
+        assert.equal(allows({ github: { ...mainPush, [field]: value } }), false, `${field}=${value}`);
+    }
+    for (const job of jobs) {
+        for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
+            assert.equal(allows({ results: { ...passed, [job]: result } }), false, `${job}=${result}`);
+        }
+    }
 });
 
 test('backend tests are explicit, required, and run before packaging', () => {

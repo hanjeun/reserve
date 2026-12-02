@@ -1,4 +1,4 @@
-import { adKeys, adminKeys, benefitKeys, favoriteKeys, reservationKeys, storeKeys } from './queryKeys';
+import { adKeys, adminKeys, benefitKeys, favoriteKeys, reservationKeys, reviewKeys, storeKeys } from './queryKeys';
 
 /*
  * 쓰기가 바꾸는 서버 데이터를 기준으로 관련 캐시를 함께 무효화한다. 활성 쿼리만 즉시 다시 조회하며 완료를 기다릴 수 있도록 Promise를 반환한다.

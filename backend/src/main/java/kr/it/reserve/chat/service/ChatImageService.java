@@ -1,5 +1,6 @@
 package kr.it.reserve.chat.service;
 
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.chat.dto.ChatAttachmentPayload;
 import kr.it.reserve.chat.dto.ChatMessageResponse;
 import kr.it.reserve.chat.dto.SendChatImageRequest;
@@ -35,6 +36,7 @@ public class ChatImageService {
     private final ChatModerationService moderation;
     private final ChatReportEvidenceRepository evidence;
     private final ChatReportAuditService audit;
+    private final ResourceRateLimiter resourceLimits;
     // 압축 이미지와 암호문을 동시에 보유하는 작업 수를 제한한다. 대기열은 만들지 않는다.
     private final Semaphore transfers = new Semaphore(2);
 
@@ -42,28 +44,41 @@ public class ChatImageService {
 
     public ChatMessageResponse send(Member member, Long roomId, MultipartFile file, SendChatImageRequest request) {
         cipher.requireKey();
-        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(), () -> {
-            var image = ImageFileValidator.inspect(file);
-            String prefix = FileStoragePaths.chatImage(member.getId(), roomId);
-            int orientation = JpegOrientation.read(image.bytes());
-            byte[] thumbnail = ChatImageThumbnail.create(image.bytes(), orientation);
-            String key = storage.storeEncryptedChatImage(cipher.encrypt(image.bytes(), prefix),
-                    cipher.encrypt(thumbnail, thumbnailContext(prefix)), prefix);
-            int width = orientation >= 5 ? image.height() : image.width();
-            int height = orientation >= 5 ? image.width() : image.height();
-            return new ChatAttachmentPayload(key, image.contentType(), width, height, image.bytes().length,
-                    file.getOriginalFilename());
-        }));
+        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(),
+                () -> storeNewAttachment(member, file, () -> {
+                    var image = ImageFileValidator.inspect(file);
+                    String prefix = FileStoragePaths.chatImage(member.getId(), roomId);
+                    int orientation = JpegOrientation.read(image.bytes());
+                    byte[] thumbnail = ChatImageThumbnail.create(image.bytes(), orientation);
+                    String key = storage.storeEncryptedChatImage(cipher.encrypt(image.bytes(), prefix),
+                            cipher.encrypt(thumbnail, thumbnailContext(prefix)), prefix);
+                    int width = orientation >= 5 ? image.height() : image.width();
+                    int height = orientation >= 5 ? image.width() : image.height();
+                    return new ChatAttachmentPayload(key, image.contentType(), width, height, image.bytes().length,
+                            file.getOriginalFilename());
+                })));
     }
 
     public ChatMessageResponse sendDocument(Member member, Long roomId, MultipartFile file, SendChatImageRequest request) {
         cipher.requireKey();
-        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(), () -> {
-            var document = ChatDocumentValidator.inspect(file);
-            String prefix = FileStoragePaths.chatDocument(member.getId(), roomId);
-            String key = storage.storeEncryptedChatDocument(cipher.encrypt(document.bytes(), prefix), prefix);
-            return new ChatAttachmentPayload(key, document.contentType(), null, null, document.bytes().length, file.getOriginalFilename());
-        }));
+        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(),
+                () -> storeNewAttachment(member, file, () -> {
+                    var document = ChatDocumentValidator.inspect(file);
+                    String prefix = FileStoragePaths.chatDocument(member.getId(), roomId);
+                    String key = storage.storeEncryptedChatDocument(cipher.encrypt(document.bytes(), prefix), prefix);
+                    return new ChatAttachmentPayload(key, document.contentType(), null, null, document.bytes().length, file.getOriginalFilename());
+                })));
+    }
+
+    /** 방 권한과 기존 메시지 확인을 마친 새 첨부만 파일 한도를 소비한다. */
+    private ChatAttachmentPayload storeNewAttachment(Member member, MultipartFile file, Supplier<ChatAttachmentPayload> store) {
+        if (file == null || file.isEmpty()) return store.get();
+        Runnable release = resourceLimits.upload(member.getId(), ResourceRateLimiter.Upload.CHAT, 1, file.getSize());
+        try {
+            return store.get();
+        } finally {
+            release.run();
+        }
     }
 
     @Transactional(readOnly = true)

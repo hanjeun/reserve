@@ -1,7 +1,7 @@
 package kr.it.reserve.chat;
 
 import kr.it.reserve.chat.dto.ChatMessageResponse;
-import kr.it.reserve.chat.dto.ChatAttachmentPayload;
+import kr.it.reserve.chat.dto.SendChatImageRequest;
 import kr.it.reserve.chat.dto.ChatReportContextResponse;
 import kr.it.reserve.chat.entity.ChatMessage;
 import kr.it.reserve.chat.entity.ChatReportAccessAudit;
@@ -13,6 +13,7 @@ import kr.it.reserve.file.service.FileStorageService;
 import kr.it.reserve.file.util.ChatDocumentValidator;
 import kr.it.reserve.global.error.ChatException;
 import kr.it.reserve.global.error.FileException;
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.repository.MemberRepository;
@@ -25,7 +26,6 @@ import org.springframework.mock.web.MockMultipartFile;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.function.Supplier;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -40,7 +40,8 @@ class ChatImageAccessTest {
     private final ChatImageCipher cipher = new ChatImageCipher(Base64.getEncoder().encodeToString(new byte[32]));
     private final ChatReportEvidenceRepository evidence = mock(ChatReportEvidenceRepository.class);
     private final ChatReportAuditService audit = mock(ChatReportAuditService.class);
-    private final ChatImageService images = new ChatImageService(chats, messages, storage, cipher, moderation, evidence, audit);
+    private final ResourceRateLimiter resourceLimits = mock(ResourceRateLimiter.class);
+    private final ChatImageService images = new ChatImageService(chats, messages, storage, cipher, moderation, evidence, audit, resourceLimits);
     private final Member customer = Member.builder().id(1L).role(Role.USER).build();
     private final Member admin = Member.builder().id(9L).role(Role.ADMIN).build();
     private final ChatRoom room = ChatRoom.builder().id(10L).member(customer).storeId(5L).type(ChatRoom.RoomType.STORE).build();
@@ -120,9 +121,27 @@ class ChatImageAccessTest {
         when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
         when(stores.findById(5L)).thenReturn(Optional.of(Store.builder().id(5L).build()));
         room.setBlocked(kr.it.reserve.chat.entity.SenderRole.MEMBER, true, java.time.LocalDateTime.now());
-        Supplier<ChatAttachmentPayload> upload = mock(Supplier.class);
-        assertThatThrownBy(() -> chats.sendAttachment(customer, 10L, "", "photo-id", upload)).isInstanceOf(ChatException.class);
-        verifyNoInteractions(upload);
+        var request = new SendChatImageRequest();
+        request.setClientMessageId("blocked-upload");
+        var upload = new MockMultipartFile("file", "photo.png", "image/png", new byte[]{1});
+        assertThatThrownBy(() -> images.send(customer, 10L, upload, request)).isInstanceOf(ChatException.class);
+        assertThatThrownBy(() -> images.sendDocument(customer, 10L, upload, request)).isInstanceOf(ChatException.class);
+        verifyNoInteractions(resourceLimits, storage);
+    }
+
+    @Test void failedPhotoValidationReleasesTheNewUploadSlot() {
+        when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
+        when(stores.findById(5L)).thenReturn(Optional.of(Store.builder().id(5L).build()));
+        var request = new SendChatImageRequest();
+        request.setClientMessageId("invalid-photo");
+        var upload = new MockMultipartFile("file", "photo.png", "image/png", new byte[]{1});
+        Runnable release = mock(Runnable.class);
+        when(resourceLimits.upload(1L, ResourceRateLimiter.Upload.CHAT, 1, upload.getSize())).thenReturn(release);
+
+        assertThatThrownBy(() -> images.send(customer, 10L, upload, request)).isInstanceOf(FileException.class);
+        verify(release).run();
+        verifyNoInteractions(storage);
+        verify(messages, never()).save(any());
     }
 
     @Test void documentUsesTheChatSendTransactionAndTheSameRequestDoesNotWriteStorageTwice() {
@@ -137,9 +156,11 @@ class ChatImageAccessTest {
             return prefix + "/opaque.bin";
         });
         when(messages.save(any(ChatMessage.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        var request = new kr.it.reserve.chat.dto.SendChatImageRequest();
+        var request = new SendChatImageRequest();
         request.setClientMessageId("document-1");
         var upload = new MockMultipartFile("file", "자료.TXT", "application/octet-stream", text);
+        Runnable release = mock(Runnable.class);
+        when(resourceLimits.upload(1L, ResourceRateLimiter.Upload.CHAT, 1, text.length)).thenReturn(release);
 
         assertThat(images.sendDocument(customer, 10L, upload, request).getFileName()).isEqualTo("자료.TXT");
         var saved = org.mockito.ArgumentCaptor.forClass(ChatMessage.class);
@@ -148,6 +169,8 @@ class ChatImageAccessTest {
         assertThat(images.sendDocument(customer, 10L, upload, request).getImageUrl()).isNull();
         assertThat(room.getLastMessagePreview()).isEqualTo("파일");
         verify(storage, times(1)).storeEncryptedChatDocument(any(), eq(prefix));
+        verify(resourceLimits).upload(1L, ResourceRateLimiter.Upload.CHAT, 1, text.length);
+        verify(release).run();
     }
 
     @Test void documentDownloadUsesParticipantScopeAndCannotEnterInlinePhotoRoutes() {

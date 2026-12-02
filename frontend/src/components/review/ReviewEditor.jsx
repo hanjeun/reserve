@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import { Checkbox, Rate, Upload } from 'antd';
 import { Avatar, Card, FormField, FormInput, FormTextArea } from '../common';
 import ImageUploadButton from '../common/ImageUploadButton';
-import LoadingUpload from '../common/LoadingUpload';
+import SortableImageUpload from '../common/SortableImageUpload';
 import { CheckOutlined, CloseOutlined, StarFilled } from '../common/icons';
 import useFormErrors from '../../hooks/useFormErrors';
 import useImagePreview from '../../hooks/useImagePreview';
@@ -25,14 +25,15 @@ export default function ReviewEditor({ review, profile, reservationDate, submitt
     const visibleProfile = !alias && profile?.nickname ? profile : null;
     const [photos, setPhotos] = useState(() => (review?.photos ?? []).map((photo, index) => ({
         uid: `saved-${photo.id}`, photoId: photo.id, name: `사진 ${index + 1}`, status: 'done', url: photo.url,
-        thumbUrl: photo.thumbnailUrl ?? photo.url,
+        thumbUrl: photo.displayUrl ?? photo.thumbnailUrl ?? photo.url,
     })));
     const [hover, setHover] = useState(0);
     const [photoError, setPhotoError] = useState('');
     const { errors, validate, clearError } = useFormErrors();
     const { handlePreview, previewNode, suppressLinkNavigation } = useImagePreview({ showImageLoading: true });
-    const attachmentDrag = useMediaStripDrag(':scope > *', '.ant-upload-list-picture-card');
+    const attachmentDrag = useMediaStripDrag(':scope > .ant-upload-list-item-container', '.ant-upload-list-picture-card', '.reserve-sortable-upload-item');
     const objectUrls = useRef(new Set());
+    const nextPhotoId = useRef(0);
     useEffect(() => {
         const urls = objectUrls.current;
         return () => { for (const url of urls) URL.revokeObjectURL(url); urls.clear(); };
@@ -48,7 +49,7 @@ export default function ReviewEditor({ review, profile, reservationDate, submitt
             const added = batch.map(item => {
                 const url = URL.createObjectURL(item);
                 objectUrls.current.add(url);
-                return { uid: item.uid, name: item.name, status: 'done', url, thumbUrl: url, originFileObj: item };
+                return { uid: `local-${nextPhotoId.current++}`, name: item.name, status: 'done', url, thumbUrl: url, originFileObj: item };
             });
             setPhotos(current => [...current, ...added]);
             setPhotoError('');
@@ -79,10 +80,23 @@ export default function ReviewEditor({ review, profile, reservationDate, submitt
             if (content.length < 10) error.content = '내용을 10자 이상 입력해주세요.';
         })) return;
         const savedIds = new Set(photos.map(photo => photo.photoId));
-        const removedPhotoIds = (review?.photos ?? []).filter(photo => !savedIds.has(photo.id)).map(photo => photo.id);
+        const originalPhotos = review?.photos ?? [];
+        const removedPhotoIds = originalPhotos.filter(photo => !savedIds.has(photo.id)).map(photo => photo.id);
         const payload = { rating: fields.rating, title, content };
         if (alias !== savedAlias) payload.authorAlias = alias ?? '';
-        onSubmit(payload, photos.map(photo => photo.originFileObj).filter(Boolean), removedPhotoIds);
+        const files = [];
+        const photoOrder = photos.map(photo => {
+            if (photo.photoId) return `e${photo.photoId}`;
+            const token = `n${files.length}`;
+            files.push(photo.originFileObj);
+            return token;
+        });
+        if (review) {
+            const appendOrder = originalPhotos.filter(photo => savedIds.has(photo.id)).map(photo => `e${photo.id}`)
+                .concat(files.map((_, index) => `n${index}`));
+            if (photoOrder.some((token, index) => token !== appendOrder[index])) payload.photoOrder = photoOrder;
+        }
+        onSubmit(payload, files, removedPhotoIds);
     };
 
     return <form className="reserve-review-editor reserve-review-scroll-target reserve-store-section-target" ref={editorRef}
@@ -128,12 +142,13 @@ export default function ReviewEditor({ review, profile, reservationDate, submitt
                                 attachmentDrag.onClickCapture(event);
                                 if (!event.defaultPrevented) suppressLinkNavigation(event);
                             }}>
-                            <LoadingUpload listType="picture-card" fileList={photos} multiple showTrigger={photos.length < MAX_PHOTOS} accept={PHOTO_TYPES.join(',')} hasControlInside={false}
+                            <SortableImageUpload listType="picture-card" fileList={photos} onReorder={setPhotos} showTrigger={photos.length < MAX_PHOTOS}
+                                multiple accept={PHOTO_TYPES.join(',')} hasControlInside={false}
                                 aria-label="리뷰 사진 선택" beforeUpload={selectPhotos} disabled={submitting}
                                 onPreview={file => handlePreview(file, photos)} onRemove={removePhoto}
                                 showUploadList={{ showPreviewIcon: true, showRemoveIcon: !submitting, showDownloadIcon: false }}>
                                 <ImageUploadButton />
-                            </LoadingUpload>
+                            </SortableImageUpload>
                         </div>
                     </FormField>
                     <Checkbox checked={useAccount} disabled={submitting} onChange={event => setAccountChoice(event.target.checked)}>

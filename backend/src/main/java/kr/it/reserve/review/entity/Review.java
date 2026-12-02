@@ -44,7 +44,7 @@ public class Review {
     private Reservation reservation;
 
     @OneToMany(mappedBy = "review", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("id ASC")
+    @OrderBy("displayOrder ASC, id ASC")
     @org.hibernate.annotations.BatchSize(size = 40)
     @Builder.Default
     private List<ReviewPhoto> photos = new ArrayList<>();

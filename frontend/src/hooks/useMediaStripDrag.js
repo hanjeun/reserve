@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import useReducedMotion from './useReducedMotion';
+import useTouchTapGuard from './useTouchTapGuard';
 
 const scrollEnd = node => Math.max(0, node.scrollWidth - node.clientWidth);
 const clamp = (node, value) => Math.max(0, Math.min(scrollEnd(node), value));
@@ -12,7 +13,7 @@ const adjacent = (points, value, forward) => {
 };
 
 /** 터치 스크롤·확대는 브라우저에 맡기고 마우스 가로 드래그만 처리한다. */
-export default function useMediaStripDrag(itemSelector, scrollSelector) {
+export default function useMediaStripDrag(itemSelector, scrollSelector, sortItemSelector) {
     const gesture = useRef(null);
     const owner = useRef(null);
     const frame = useRef(0);
@@ -20,6 +21,7 @@ export default function useMediaStripDrag(itemSelector, scrollSelector) {
     const motionNode = useRef(null);
     const ignoreClickUntil = useRef(0);
     const reducedMotion = useReducedMotion();
+    const { onClickCapture: guardTap, ...touchHandlers } = useTouchTapGuard();
     const scrollNode = wrapper => scrollSelector ? wrapper.querySelector(scrollSelector) : wrapper;
     const photoPoints = node => {
         const left = node.getBoundingClientRect().left;
@@ -72,7 +74,7 @@ export default function useMediaStripDrag(itemSelector, scrollSelector) {
 
     const finish = (event, cancelled = false) => {
         const drag = gesture.current;
-        if (drag?.id !== event.pointerId) return;
+        if (!drag || drag.id !== event.pointerId) return;
         const { node } = drag;
         cancelAnimationFrame(frame.current);
         frame.current = 0;
@@ -89,6 +91,7 @@ export default function useMediaStripDrag(itemSelector, scrollSelector) {
     };
 
     return {
+        ...touchHandlers,
         ref: owner,
         onKeyDown(event) {
             if (event.target !== event.currentTarget || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -102,7 +105,8 @@ export default function useMediaStripDrag(itemSelector, scrollSelector) {
         },
         onPointerDown(event) {
             stopMotion();
-            if (event.isPrimary === false || event.pointerType !== 'mouse' || event.button !== 0) return;
+            if (event.isPrimary === false || event.pointerType !== 'mouse' || event.button !== 0
+                || sortItemSelector && event.target.closest(sortItemSelector)) return;
             ignoreClickUntil.current = 0;
             const node = scrollNode(event.currentTarget);
             if (!node || !scrollEnd(node)) return;
@@ -144,6 +148,8 @@ export default function useMediaStripDrag(itemSelector, scrollSelector) {
         onWheel: stopMotion,
         onDragStart: event => event.preventDefault(),
         onClickCapture(event) {
+            guardTap(event);
+            if (event.defaultPrevented) return;
             if (event.detail && (Date.now() < ignoreClickUntil.current || gesture.current?.dragging)) {
                 event.preventDefault();
                 event.stopPropagation();

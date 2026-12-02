@@ -55,20 +55,29 @@ describe('review read states', () => {
         expect(reviewService.getReviewsByStore).toHaveBeenLastCalledWith(12, expect.any(AbortSignal), { limit: 10, ...cursor });
     });
 
-    it('uses the thumbnail in both lists and requests the original for an opened photo', async () => {
+    it('offers a sharper overview photo at higher density and fetches the original on opening', async () => {
         const url = '/api/reviews/51/photos/31';
         const thumbnailUrl = url + '?size=thumbnail';
+        const displayUrl = url + '?size=display';
         reviewService.getReviewsByStore.mockResolvedValue([{ id: 51, title: '사진 리뷰', rating: 5,
-            photos: [{ id: 31, url, thumbnailUrl, width: 500, height: 300 }] }]);
+            photos: [{ id: 31, url, thumbnailUrl, displayUrl, width: 1600, height: 840 }] }]);
         const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
             .mockReturnValue({ left: 10, right: 110, top: 10, bottom: 70, width: 100, height: 60 });
         try {
-            const { container } = renderReviews();
+            renderReviews();
             const overview = await screen.findByRole('region', { name: '리뷰 사진 모아보기' });
             const tile = within(overview).getByRole('button', { name: '리뷰 사진 1 크게 보기' });
-            await waitFor(() => expect(container.querySelectorAll('img[src="' + thumbnailUrl + '"]')).toHaveLength(2));
+            const card = within(screen.getByRole('article')).getByRole('group', { name: '리뷰 사진 1장' });
+            const cardImage = card.querySelector('img');
+            const overviewImage = tile.querySelector('img');
+            expect(overviewImage).toHaveAttribute('src', thumbnailUrl);
+            expect(overviewImage).toHaveAttribute('srcset', `${thumbnailUrl} 1x, ${displayUrl} 2x`);
+            expect(overviewImage).toHaveAttribute('loading', 'lazy');
+            expect(card).toHaveClass('reserve-review-media-strip');
+            await waitFor(() => expect(cardImage).toHaveAttribute('src', displayUrl));
+            expect(cardImage).toHaveAttribute('loading', 'lazy');
             expect(document.querySelector('img[src="' + url + '"]')).toBeNull();
-            fireEvent.click(tile);
+            fireEvent.click(cardImage);
             const dialog = await screen.findByRole('dialog');
             const photo = dialog.querySelector('img[src="' + url + '"]');
             expect(photo).toBeInTheDocument();
@@ -149,6 +158,64 @@ describe('review read states', () => {
             { title: review.title, content: review.content, rating: 5 }, [], []));
         const updated = await screen.findByRole('article');
         await waitFor(() => expect(within(updated).getByRole('button', { name: '리뷰 메뉴' })).toHaveFocus());
+    });
+
+    it('reorders saved photos after a touch hold and sends the new order on save', async () => {
+        auth.user = { id: 7 };
+        auth.isLoggedIn = true;
+        const photos = [31, 32].map(id => {
+            const url = `/api/reviews/12/photos/${id}`;
+            return { id, url, thumbnailUrl: `${url}?size=thumbnail`, displayUrl: `${url}?size=display`, width: 1200, height: 630 };
+        });
+        const review = { id: 12, mine: true, title: '방문 후기', content: '친절하게 설명해주셨어요.', rating: 5, photos };
+        reviewService.getReviewsByStore.mockResolvedValue([review]);
+        reviewService.updateReview.mockResolvedValue({ ...review, photos: [photos[1], photos[0]] });
+        renderReviews();
+        fireEvent.click(within(await screen.findByRole('article')).getByRole('button', { name: '리뷰 메뉴' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: '리뷰 수정' }));
+
+        const editor = await screen.findByRole('form', { name: '리뷰 수정' });
+        for (const label of ['취소', '저장']) {
+            const button = within(editor).getByRole('button', { name: label });
+            expect(button).toHaveClass('reserve-card-action');
+            expect(button.querySelector('.reserve-card-action-content')).toHaveTextContent(label);
+        }
+        const attachments = within(editor).getByRole('group', { name: '첨부한 리뷰 사진' });
+        const items = () => Array.from(attachments.querySelectorAll('.reserve-sortable-upload-item'));
+        const [first, second] = items();
+        const thumbnail = first.querySelector('.reserve-photo-upload-thumbnail');
+        expect(thumbnail.querySelector('.reserve-photo-upload-image')).toHaveAttribute('src', photos[0].displayUrl);
+        expect(thumbnail.querySelectorAll('.reserve-photo-actions > button')).toHaveLength(2);
+        const measure = HTMLElement.prototype.getBoundingClientRect;
+        const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+            const index = items().indexOf(this);
+            if (index < 0) return measure.call(this);
+            const x = index * 110;
+            return { x, y: 0, left: x, top: 0, width: 100, height: 100, right: x + 100, bottom: 100 };
+        });
+        const preview = within(first).getByRole('button', { name: '사진 1 미리보기' });
+        const touch = (clientX, clientY = 40) => [{ identifier: 1, clientX, clientY, target: preview }];
+        try {
+            fireEvent.touchStart(preview, { touches: touch(40), changedTouches: touch(40) });
+            expect(first).not.toHaveClass('is-dragging');
+            await waitFor(() => expect(first).toHaveClass('is-dragging'));
+            fireEvent.touchMove(preview, { touches: touch(40, 160), changedTouches: touch(40, 160) });
+            expect(first.style.transform).toBe('translate3d(0px, 0px, 0)');
+            expect(items()[0]).toBe(first);
+            fireEvent.touchMove(preview, { touches: touch(150, 160), changedTouches: touch(150, 160) });
+            await waitFor(() => expect(second.style.transform).toMatch(/translate3d\(-110px,/));
+            expect(first.style.transform).toBe('translate3d(110px, 0px, 0)');
+            fireEvent.touchEnd(preview, { touches: [], changedTouches: touch(150, 160) });
+            fireEvent.click(preview, { detail: 1 });
+            await waitFor(() => expect(items()[0]).toBe(second));
+            expect(document.querySelector('.reserve-image-preview')).not.toBeInTheDocument();
+
+            fireEvent.click(within(editor).getByRole('button', { name: '저장' }));
+            await waitFor(() => expect(reviewService.updateReview).toHaveBeenCalledWith(12,
+                { title: review.title, content: review.content, rating: 5, photoOrder: ['e32', 'e31'] }, [], []));
+        } finally {
+            bounds.mockRestore();
+        }
     });
 
     it('opens the eligible visit directly and keeps the redundant create button out after cancel or consumption', async () => {
@@ -334,7 +401,8 @@ describe('review read states', () => {
             const row = editor.querySelector('.reserve-review-attachments');
             expect(row).toHaveAttribute('data-discovery-swipe-ignore', 'true');
             const list = row.querySelector('.ant-upload-list-picture-card');
-            await waitFor(() => expect(list.querySelectorAll('.ant-upload-list-item-container')).toHaveLength(2));
+            await waitFor(() => expect(list.querySelectorAll('.reserve-photo-upload-thumbnail')).toHaveLength(2));
+            expect(within(list).getByRole('img', { name: 'first.png' })).toHaveAttribute('src', 'blob:first.png');
             Object.defineProperties(list, { scrollWidth: { value: 390 }, clientWidth: { value: 160 }, scrollTo: { value: vi.fn() } });
             const pointer = (type, clientX, buttons) => {
                 const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0, buttons });
@@ -571,6 +639,37 @@ describe('review read states', () => {
         pointer('pointerup', 129, 43, 1500);
         expect(scrollTo).not.toHaveBeenCalled();
         expect(strip.scrollLeft).toBeLessThan(300);
+    });
+
+    it('blocks a preview after a native photo swipe and accepts a fresh tap', async () => {
+        const photos = [1, 2].map(id => ({ id, url: `/api/reviews/12/photos/${id}`, width: 300, height: 200 }));
+        reviewService.getReviewsByStore.mockResolvedValue([{ id: 12, rating: 5, title: '사진 리뷰', photos }]);
+        const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue({ left: 10, right: 310, top: 10, bottom: 210, width: 300, height: 200 });
+        try {
+            renderReviews();
+            const strip = await screen.findByRole('group', { name: /리뷰 사진 2장/ });
+            const photo = await within(strip).findByAltText('리뷰 사진 1');
+            const start = [{ identifier: 1, clientX: 155, clientY: 40 }];
+            const end = [{ identifier: 1, clientX: 82, clientY: 40 }];
+            fireEvent.touchStart(photo, { touches: start, changedTouches: start });
+            expect(fireEvent.touchMove(photo, { touches: end, changedTouches: end })).toBe(true);
+            fireEvent.touchEnd(photo, { touches: [], changedTouches: end });
+            expect(fireEvent.click(photo, { detail: 1 })).toBe(false);
+            expect(document.querySelector('.reserve-image-preview')).toBeNull();
+
+            fireEvent.touchStart(photo, { touches: start, changedTouches: start });
+            fireEvent(photo, Object.assign(new Event('pointercancel', { bubbles: true }), { pointerType: 'touch', pointerId: 1 }));
+            fireEvent.touchEnd(photo, { touches: [], changedTouches: start });
+            expect(fireEvent.click(photo, { detail: 1 })).toBe(false);
+
+            fireEvent.touchStart(photo, { touches: start, changedTouches: start });
+            fireEvent.touchEnd(photo, { touches: [], changedTouches: start });
+            fireEvent.click(photo, { detail: 1 });
+            expect(await screen.findByRole('dialog')).toBeInTheDocument();
+        } finally {
+            bounds.mockRestore();
+        }
     });
     it('moves to an adjacent narrow photo with the arrow keys', async () => {
         const photos = [1, 2, 3, 4, 5, 6].map(id => ({ id, url: `/api/reviews/12/photos/${id}`, width: 100, height: 200 }));

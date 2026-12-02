@@ -11,6 +11,8 @@ import kr.it.reserve.review.service.ReviewPhotos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpHeaders;
@@ -57,11 +59,12 @@ class ReviewPhotoControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    @Test
-    void browserCanRevalidateAPhotoWithoutDownloadingItsBytesAgain() throws Exception {
-        String url = "/api/reviews/19/photos/23?size=thumbnail";
-        String etag = "\"synthetic-version-thumbnail\"";
-        when(service.getPhoto(eq(19L), eq(23L), eq(true), any())).thenAnswer(call -> {
+    @ParameterizedTest
+    @CsvSource({"thumbnail,THUMBNAIL", "display,DISPLAY"})
+    void browserCanRevalidateAPhotoWithoutDownloadingItsBytesAgain(String size, ReviewPhotos.Size expectedSize) throws Exception {
+        String url = "/api/reviews/19/photos/23?size=" + size;
+        String etag = "\"synthetic-" + size + "\"";
+        when(service.getPhoto(eq(19L), eq(23L), eq(expectedSize), any())).thenAnswer(call -> {
             Predicate<String> conditional = call.getArgument(3);
             return new ReviewService.PhotoRead(etag, conditional.test(etag) ? null
                     : new ReviewPhotos.ImageContent(new byte[]{1, 2}, "image/png"));

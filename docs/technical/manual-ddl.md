@@ -35,6 +35,7 @@
 | [reservation-no-show-management.sql](../../backend/src/main/resources/db/manual/reservation-no-show-management.sql) | 수동 방문 확인 시각, 노쇼 복구 상태, 가게별 수동 예약 제한 |
 | [reservation-cancellation-actor.sql](../../backend/src/main/resources/db/manual/reservation-cancellation-actor.sql) | 예약 취소 주체와 과거 내역의 미확인 상태 |
 | [store-booking-opening.sql](../../backend/src/main/resources/db/manual/store-booking-opening.sql) | 예약 오픈 일시와 적용할 방문일 범위 |
+| [store-list-image-shape.sql](../../backend/src/main/resources/db/manual/store-list-image-shape.sql) | 가게 목록 사진의 정사각형 표시 설정. 기존 가게는 원래 비율을 사용하고, 설정을 생략한 수정은 저장값을 유지해요. |
 | [reservation-notifications.sql](../../backend/src/main/resources/db/manual/reservation-notifications.sql) | 예약 알림 발송 대기·전달·회원별 읽음 기록 |
 | [chat-conversation-leave.sql](../../backend/src/main/resources/db/manual/chat-conversation-leave.sql) | 채팅 나가기의 참가자별 목록 상태 |
 | [inquiry-inbound-email.sql](../../backend/src/main/resources/db/manual/inquiry-inbound-email.sql) | 지원 이메일 발신 주소 길이와 Resend의 수신 식별자 고유 제약 |
@@ -46,6 +47,7 @@
 | [reservation-retention.sql](../../backend/src/main/resources/db/manual/reservation-retention.sql) | 예약 증거의 사건별 파기 보류와 해제 이력 |
 | [waiting-customer-hidden.sql](../../backend/src/main/resources/db/manual/waiting-customer-hidden.sql) | 취소된 웨이팅을 고객의 조회에서만 숨기는 시각 |
 | [review-photos.sql](../../backend/src/main/resources/db/manual/review-photos.sql) | 리뷰 사진의 참조와 원본 비율 |
+| [review-photo-order.sql](../../backend/src/main/resources/db/manual/review-photo-order.sql) | 리뷰 사진 표시 순서. `review-photos.sql` 적용 후 실행하며, 기존 사진은 수정 전까지 ID 순서를 유지해요. |
 | [review-moderation.sql](../../backend/src/main/resources/db/manual/review-moderation.sql) | 리뷰 숨김과 가게 답변 |
 | [service-report.sql](../../backend/src/main/resources/db/manual/service-report.sql) | 리뷰·예약 신고 사건과 접수·처리·이의 내역 |
 | [review-interactions.sql](../../backend/src/main/resources/db/manual/review-interactions.sql) | 리뷰별 닉네임, 좋아요·댓글 저장 |

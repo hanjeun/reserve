@@ -102,5 +102,5 @@ export default function ReviewComments({ id, queryKey, open, signedIn, onLogin, 
 }
 ReviewComments.propTypes = {
     id: PropTypes.number.isRequired, queryKey: PropTypes.array.isRequired, open: PropTypes.bool.isRequired, signedIn: PropTypes.bool,
-    onLogin: PropTypes.func.isRequired, onInteractions: PropTypes.func.isRequired,
+    onLogin: PropTypes.func, onInteractions: PropTypes.func.isRequired,
 };

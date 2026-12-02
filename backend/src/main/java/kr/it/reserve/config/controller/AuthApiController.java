@@ -16,6 +16,7 @@ import kr.it.reserve.member.dto.MemberResponse;
 import kr.it.reserve.member.dto.MemberSignupRequest;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.MemberStatus;
+import kr.it.reserve.member.mfa.MfaProperties;
 import kr.it.reserve.member.service.MemberService;
 import jakarta.validation.Valid;
 import java.util.Map;
@@ -50,6 +51,7 @@ public class AuthApiController {
     @org.springframework.beans.factory.annotation.Autowired
     private kr.it.reserve.member.service.LoginMethodService loginMethods;
     @org.springframework.beans.factory.annotation.Autowired private kr.it.reserve.member.mfa.MfaService mfa;
+    @org.springframework.beans.factory.annotation.Autowired private MfaProperties mfaProperties;
     @org.springframework.beans.factory.annotation.Autowired(required = false) private kr.it.reserve.global.security.ip.IpLoginProtection ipProtection;
     private static final String ACCESS_TOKEN_COOKIE = "access_token";
 
@@ -78,13 +80,13 @@ public class AuthApiController {
         return ApiResponse.success(new SessionStatus(member == null ? null : MemberResponse.fromEntity(member), refreshPossible), "로그인 상태예요.");
     }
 
-    public record LoginPolicy(long idleSeconds, long absoluteSeconds, long browserIdleSeconds) { }
+    public record LoginPolicy(long idleSeconds, long absoluteSeconds, long browserIdleSeconds, boolean passkeyLoginEnabled) { }
     @GetMapping("/login-policy")
     public ApiResponse<LoginPolicy> loginPolicy(HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         var remembered = jwtProperties.sessionLifetime(true, true);
         return ApiResponse.success(new LoginPolicy(remembered.idle().toSeconds(), remembered.absolute().toSeconds(),
-                jwtProperties.getBrowserSessionIdleLifetime().toSeconds()), "로그인 유지 정책이에요.");
+                jwtProperties.getBrowserSessionIdleLifetime().toSeconds(), mfaProperties.isEnabled()), "로그인 유지 정책이에요.");
     }
 
     public record RememberLoginOffer(String reference) { }

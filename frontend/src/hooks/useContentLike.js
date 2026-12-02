@@ -1,7 +1,8 @@
 import { useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { interactionKeys, useFeedInteractions } from './feedInteractionQueries';
+import useContentInteractionStatus from './useContentInteractionStatus';
 import { benefitKeys } from './queryKeys';
 import service from '../services/feedInteractionService';
 import useAuthStore from '../store/useAuthStore';
@@ -20,12 +21,7 @@ export default function useContentLike(type, targetId, initialStatus, pageUpdate
     const lock = useRef(false);
     const capability = type === 'NEWS' ? config.data?.newsEnabled : type === 'COMMENT' ? config.data?.commentLikesEnabled : config.data?.enabled;
     const enabled = capability === true && Number.isSafeInteger(targetId) && targetId > 0;
-    const key = interactionKeys.status(type, targetId);
-    const fromPage = pageUpdatedAt > 0 && Boolean(initialStatus);
-    const query = useQuery({ queryKey: key, queryFn: ({ signal }) => service.status(type, targetId, signal), enabled: enabled && !fromPage,
-        initialData: fromPage ? undefined : initialStatus, staleTime: 30_000, retry: false });
-    const usePageStatus = fromPage && (!query.data || query.dataUpdatedAt < pageUpdatedAt);
-    const status = fromPage ? { data: usePageStatus ? initialStatus : query.data, isError: false, isPending: false } : query;
+    const { status, usePageStatus, refetch } = useContentInteractionStatus(type, targetId, enabled, initialStatus, pageUpdatedAt);
     const like = useMutation({ mutationFn: async ({ liked, session, targetType, id }) => {
         assertCurrentSession(session);
         const saved = await service.setLike(targetType, id, liked);
@@ -41,6 +37,7 @@ export default function useContentLike(type, targetId, initialStatus, pageUpdate
         if (!context || !isCurrentSession(context.session)) return;
         client.setQueryData(context.key, saved);
         void client.invalidateQueries({ queryKey: ['feed', 'interactions', 'mine'] });
+        if (targetType === 'POST') void client.invalidateQueries({ queryKey: ['feed', 'me', 'posts'] });
         if (targetType === 'NEWS') void client.invalidateQueries({ queryKey: benefitKeys.all() });
         message.success(saved.liked ? '좋아요를 눌렀어요.' : '좋아요를 취소했어요.');
     }, onError: (error, _, context) => {
@@ -49,7 +46,7 @@ export default function useContentLike(type, targetId, initialStatus, pageUpdate
     }, onSettled: () => { lock.current = false; } });
     const click = () => {
         if (lock.current || status.isPending || !enabled) return;
-        if (status.isError) { void query.refetch(); return; }
+        if (status.isError) { void refetch(); return; }
         if (!user) {
             const from = { pathname: location.pathname, search: location.search, hash: location.hash };
             saveRedirect(`${from.pathname}${from.search}${from.hash}`);

@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
+import { store } from './fixtures/reservation-release-preview';
 
 test.use({ screenshot: 'off', trace: 'off', video: 'off' });
 
@@ -95,13 +96,21 @@ test('personal activity gives review and feed text and photos the full content c
         rating: 5, title: '방문 후기', content, photos: [photo], createdAt: '2026-11-01T10:30:00' }];
     state.posts = [{ id: 8, publicId: postId, mine: true, state: 'PUBLISHED', author: profile,
         content, images: [photo], createdAt: '2026-11-01T10:30:00' }];
+    await page.route('**/api/favorites/my*', route => route.fulfill({ json: { success: true,
+        data: [{ id: 1, storeId: 12, storePublicId: storeId, storeName: '관심 가게', storeCategory: '카페' }] } }));
 
     await page.goto('/my-activity?tab=reviews');
+    const tabs = page.getByRole('radiogroup', { name: '내 활동 종류' });
+    await expect(tabs).toBeVisible();
+    const { x, width } = await tabs.boundingBox();
+    expect(width).toBeLessThanOrEqual(640);
     for (const tab of ['내 리뷰', '내 게시글']) {
         if (tab === '내 게시글') await page.getByRole('radio', { name: tab }).click();
-        const card = page.getByRole('region', { name: tab }).getByRole('article');
+        const region = page.getByRole('region', { name: tab });
+        const card = region.getByRole('article');
         const body = card.getByText(content, { exact: true });
         await expect(body).toBeVisible();
+        expect(await region.boundingBox()).toMatchObject({ x, width });
         await expect(card.locator('.reserve-feed-media-item')).toBeVisible();
         const bounds = await body.evaluate(node => {
             const article = node.closest('article');
@@ -118,9 +127,159 @@ test('personal activity gives review and feed text and photos the full content c
         expect(Math.abs(bounds.rightEdge - bounds.textRight)).toBeLessThanOrEqual(1);
         expect(bounds.textWidth).toBeGreaterThan(bounds.rowWidth / 2);
         expect(bounds.photoWidth).toBeGreaterThan(bounds.textWidth / 2);
-        const link = tab === '내 리뷰' ? card.getByRole('link', { name: '테스트 가게' }) : card.getByRole('link', { name: '게시물 상세 보기' });
-        await expect(link).toHaveAttribute('href', tab === '내 리뷰' ? '/store/' + storeId : '/feed/posts/' + postId);
+        const link = card.getByRole('link', { name: tab === '내 리뷰' ? '가게에서 이 리뷰 보기 · 방문 후기' : '게시물 상세 보기', exact: true });
+        await expect(link).toHaveAttribute('href', tab === '내 리뷰' ? `/store/${storeId}?reviewId=7` : `/feed/posts/${postId}`);
     }
+
+    await tabs.getByRole('radio', { name: '찜' }).click();
+    const favorites = page.getByRole('region', { name: '찜', exact: true });
+    await expect(favorites.getByText('관심 가게', { exact: true })).toBeVisible();
+    expect(await page.getByRole('heading', { name: '내 활동', exact: true }).boundingBox()).toMatchObject({ x });
+    expect(await tabs.boundingBox()).toMatchObject({ x, width });
+    expect(await favorites.boundingBox()).toMatchObject({ x, width });
+    const grid = favorites.locator('.rsv-fav-grid');
+    expect(await grid.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length)).toBe(width >= 504 ? 2 : 1);
+});
+
+const reviewAppearance = card => card.evaluate(article => {
+    const byline = article.querySelector('.reserve-feed-post-byline');
+    const rating = article.querySelector('.reserve-review-stars');
+    const menu = article.querySelector('.reserve-feed-more');
+    const title = article.querySelector('.reserve-review-title');
+    const style = getComputedStyle(rating);
+    const box = element => {
+        const { width, height } = element.getBoundingClientRect();
+        return [width, height];
+    };
+    return {
+        padding: getComputedStyle(article).padding, bylineWrap: getComputedStyle(byline).flexWrap,
+        ratingSize: style.fontSize, ratingColor: style.color, star: box(rating.querySelector('svg')),
+        menu: box(menu), titleSize: getComputedStyle(title).fontSize, titleMargin: getComputedStyle(title).marginBottom,
+        avatar: box(article.querySelector('.reserve-feed-post-avatar')), bodyInset: title.getBoundingClientRect().left - byline.getBoundingClientRect().left,
+    };
+});
+
+test('personal reviews match the store card and use the same keyboard owner menu', async ({ page }) => {
+    const state = await setup(page, 'MEMBER');
+    const storeId = '00000000-0000-4000-8000-000000000012';
+    const row = { id: 7, mine: true, storeId: 12, storePublicId: storeId, storeName: '테스트 가게', authorAlias: '익명 손님',
+        rating: 4, title: '다시 방문한 후기', content: '직접 다녀온 가게의 방문 후기예요.', createdAt: '2026-11-01T10:30:00' };
+    state.reviews = [row];
+    const answer = (route, data) => route.fulfill({ json: { success: true, data } });
+    await page.route('**/api/stores/' + storeId, route => answer(route, { ...store, id: 12, publicId: storeId, address: null, reviewCount: 1 }));
+    await page.route('**/api/reviews/store/12*', route => answer(route, { content: [row], next: null }));
+    await page.goto('/my-activity?tab=reviews');
+    const review = page.getByRole('region', { name: '내 리뷰' }).getByRole('article');
+    await expect(review.getByText('테스트 가게', { exact: true })).toHaveCount(0);
+    const menu = review.getByRole('button', { name: '리뷰 메뉴' });
+    await menu.focus();
+    await menu.press('ArrowDown');
+    await expect(page.getByRole('menuitem', { name: '리뷰 삭제' })).toBeVisible();
+    await page.getByRole('menuitem', { name: '리뷰 수정' }).press('Enter');
+    const form = page.getByRole('form', { name: '리뷰 수정' });
+    await expect(form.getByRole('textbox', { name: '리뷰 제목' })).toBeFocused();
+    await expect(form.getByRole('checkbox', { name: '내 계정으로 작성' })).not.toBeChecked();
+    await form.getByRole('button', { name: '취소' }).press('Enter');
+    await expect(menu).toBeFocused();
+    const activityAppearance = await reviewAppearance(review);
+    expect(activityAppearance.ratingSize).toBe('15px');
+    await review.getByRole('link', { name: '가게에서 이 리뷰 보기 · 다시 방문한 후기' }).press('Enter');
+    const target = page.getByRole('article').filter({ hasText: row.content });
+    await expect(target).toBeFocused();
+    await expect(target.getByRole('button', { name: '리뷰 메뉴' })).toBeVisible();
+    expect(await reviewAppearance(target)).toEqual(activityAppearance);
+});
+
+test('personal activity keeps photo and reaction targets independent from card navigation', async ({ page, isMobile }) => {
+    await page.emulateMedia({ reducedMotion: isMobile ? 'reduce' : 'no-preference' });
+    const state = await setup(page, 'MEMBER');
+    const storeId = '00000000-0000-4000-8000-000000000012';
+    const postId = '00000000-0000-4000-8000-000000000008';
+    const photos = [41, 42].map(id => {
+        const url = `/api/reviews/7/photos/${id}`;
+        return { id, url, thumbnailUrl: `${url}?size=thumbnail`, width: 640, height: 480 };
+    });
+    const reviewStatus = { liked: false, likeCount: 2, commentCount: 1 };
+    const postStatus = { type: 'POST', targetId: 8, liked: false, likeCount: 4, commentCount: 1 };
+    state.reviews = [{ id: 7, mine: true, storeId: 12, storePublicId: storeId, storeName: '테스트 가게',
+        authorAlias: '익명 손님', rating: 5, title: '방문 후기', content: '사진을 두 장 남겼어요.',
+        photos, interactions: reviewStatus, createdAt: '2026-11-01T10:30:00' }];
+    state.posts = [{ id: 8, publicId: postId, mine: true, state: 'PUBLISHED', author: profile, content: '작성한 게시글이에요.',
+        images: [], interactionStatus: postStatus, createdAt: '2026-11-01T10:30:00' }];
+    const answer = (route, data) => route.fulfill({ json: { success: true, data } });
+    await page.route('**/api/stores/' + storeId, route => answer(route, { ...store, id: 12, publicId: storeId, address: null, reviewCount: 21 }));
+    const focusReads = [];
+    await page.route('**/api/reviews/store/12*', route => {
+        const focusId = new URL(route.request().url()).searchParams.get('focusId');
+        focusReads.push(focusId);
+        const newer = Array.from({ length: 10 }, (_, i) => ({
+            id: 21 - i, rating: 4, content: '최근 방문 후기 ' + i, createdAt: '2026-11-10T10:00:00',
+        }));
+        return answer(route, { content: focusId === '7' ? [...newer, state.reviews[0]] : newer, next: null });
+    });
+    await page.route('**/api/reviews/7/photos/*', route => route.fulfill({ body: image, contentType: 'image/png' }));
+    await page.route('**/api/reviews/7/like', route => {
+        expect(route.request().method()).toBe('PUT');
+        expect(route.request().postDataJSON()).toEqual({ liked: true });
+        Object.assign(reviewStatus, { liked: true, likeCount: 3 });
+        return answer(route, { liked: true, likeCount: 3 });
+    });
+    await page.route('**/api/reviews/7/comments*', route => answer(route, pageData([
+        { id: 31, authorName: '다른 방문자', content: '이 리뷰에 남긴 댓글이에요.', createdAt: '2026-11-01T11:00:00Z', mine: false },
+    ])));
+    await page.route('**/api/feed/interactions/config', route => answer(route, { enabled: true }));
+    await page.route('**/api/feed/likes/POST/8', route => {
+        if (route.request().method() === 'PUT') {
+            expect(route.request().postDataJSON()).toEqual({ liked: true });
+            Object.assign(postStatus, { liked: true, likeCount: 5 });
+        }
+        return answer(route, postStatus);
+    });
+    await page.route(`**/api/feed/posts/${postId}`, route => answer(route, state.posts[0]));
+    await page.route('**/api/feed/posts/8/comments*', route => answer(route, pageData([])));
+
+    await page.goto('/my-activity?tab=reviews');
+    const review = page.getByRole('region', { name: '내 리뷰' }).locator('article.reserve-review-scroll-target');
+    const secondPhoto = review.getByAltText('리뷰 사진 2', { exact: true });
+    await secondPhoto.scrollIntoViewIfNeeded();
+    await expect(secondPhoto).toHaveAttribute('src', photos[1].thumbnailUrl);
+    if (isMobile) await secondPhoto.tap();
+    else await secondPhoto.click();
+    const viewer = page.locator('.reserve-image-preview');
+    await expect(viewer.locator('.ant-image-preview-progress')).toHaveText('2 / 2');
+    await expect(viewer.locator('.ant-image-preview-img')).toHaveAttribute('src', photos[1].url);
+    await viewer.locator('.ant-image-preview-close').click();
+    await expect(viewer).toBeHidden();
+    await expect(page).toHaveURL('/my-activity?tab=reviews');
+    await review.getByRole('button', { name: '좋아요', exact: true }).click();
+    await expect(review.getByRole('button', { name: '좋아요 취소' })).toHaveText('3');
+    await review.getByRole('button', { name: '댓글 보기' }).click();
+    await expect(review.getByRole('region', { name: '리뷰 댓글' })).toContainText('이 리뷰에 남긴 댓글이에요.');
+    await expect(page).toHaveURL('/my-activity?tab=reviews');
+    await review.getByRole('button', { name: '댓글 접기' }).click();
+    const cardPadding = { position: { x: 6, y: 6 } };
+    if (isMobile) await review.tap(cardPadding);
+    else await review.click(cardPadding);
+    await expect(page).toHaveURL(`/store/${storeId}?reviewId=7`);
+    const target = page.locator('article.reserve-review-scroll-target').filter({ hasText: '사진을 두 장 남겼어요.' });
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport();
+    expect(focusReads).toEqual(['7']);
+    await page.goBack();
+    await page.getByRole('radio', { name: '내 게시글' }).click();
+
+    const post = page.getByRole('region', { name: '내 게시글' }).getByRole('article');
+    await expect(post.getByRole('button', { name: '게시물 공유' })).toBeVisible();
+    await post.getByRole('button', { name: '좋아요', exact: true }).click();
+    await expect(post.getByRole('button', { name: '좋아요 취소' })).toHaveText('5');
+    await expect.poll(() => postStatus.liked).toBe(true);
+    await expect(page).toHaveURL('/my-activity?tab=posts');
+    const postPath = `/feed/posts/${postId}`;
+    await post.getByRole('link', { name: '댓글 보기' }).click();
+    await expect(page).toHaveURL(`${postPath}#comments`);
+    await page.goBack();
+    await post.getByRole('link', { name: '게시물 상세 보기', exact: true }).click();
+    await expect(page).toHaveURL(postPath);
 });
 
 test('benefits write icon opens the approval writer directly and keeps a photo application private until approved', async ({

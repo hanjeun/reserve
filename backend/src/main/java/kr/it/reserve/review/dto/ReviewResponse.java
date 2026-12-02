@@ -46,10 +46,11 @@ public class ReviewResponse {
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy.MM.dd");
         String alias = review.getAuthorAlias();
         PublicReviewAuthor visibleProfile = alias == null ? author : null;
+        boolean published = review.isPublished();
         return ReviewResponse.builder()
                 .id(review.getId())
                 .storeId(review.getStore().getId())
-                .storePublicId(review.isPublished() ? review.getStore().getPublicId() : null)
+                .storePublicId(published ? review.getStore().getPublicId() : null)
                 .storeName(review.getStore().getName())
                 .memberId(mine ? review.getMember().getId() : null)
                 .memberName(alias != null ? alias : visibleProfile == null ? FALLBACK_NAME : visibleProfile.nickname())
@@ -65,7 +66,7 @@ public class ReviewResponse {
                 .ownerRepliedAt(review.getOwnerRepliedAt())
                 .moderationHidden(review.isModerationHidden())
                 .photos(photoList(review))
-                .interactions(interactions)
+                .interactions(published ? interactions : null)
                 .createdAt(review.getCreatedAt())
                 .createdAtFormatted(review.getCreatedAt() != null ? 
                         review.getCreatedAt().format(formatter) : "")

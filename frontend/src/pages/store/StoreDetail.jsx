@@ -22,6 +22,7 @@ import { httpStatusOf } from '../../utils/listErrorMessage';
 import { getDetailImageUrl } from '../../utils';
 import { isNearby } from '../../utils/distance';
 import { normalizeStoreRating } from '../../utils/storeRating';
+import { selectedReviewId } from '../../utils/storeReviewNavigation';
 import useLocationStore from '../../store/useLocationStore';
 import useMessengerStore from '../../store/useMessengerStore';
 import { breakpoints, colors, radius, fontWeight } from '../../styles/tokens';
@@ -344,7 +345,7 @@ const StoreDetail = ({ onReservationSuccess } = {}) => {
         onCompletedReservationRetry: refetchReviewEligibility,
         autoOpenWrite: stateOpenWrite,
         reviewNavigationKey,
-        focusReviewId: stateOpenReviewId,
+        focusReviewId: selectedReviewId(searchParams, stateOpenReviewId),
     };
 
     return (

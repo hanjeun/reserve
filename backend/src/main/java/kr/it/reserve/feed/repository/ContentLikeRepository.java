@@ -30,6 +30,19 @@ public interface ContentLikeRepository extends JpaRepository<ContentLike, Long> 
             """)
     List<NewsLikeSummary> summarizeNewsLikes(List<Long> newsIds, Long viewerId);
 
+    interface PostLikeSummary {
+        Long getPostId();
+        long getLikeCount();
+        long getViewerLikes();
+    }
+
+    @Query("""
+            SELECT item.post.id AS postId, COUNT(item) AS likeCount,
+                   SUM(CASE WHEN item.member.id = :viewerId THEN 1 ELSE 0 END) AS viewerLikes
+            FROM ContentLike item WHERE item.post.id IN :postIds GROUP BY item.post.id
+            """)
+    List<PostLikeSummary> summarizePostLikes(List<Long> postIds, Long viewerId);
+
     Page<ContentLike> findByMember_IdOrderByCreatedAtDescIdDesc(Long member, Pageable page);
     Page<ContentLike> findByMember_IdAndPostIsNotNullOrderByCreatedAtDescIdDesc(Long member, Pageable page);
     Page<ContentLike> findByMember_IdAndNewsIsNotNullOrderByCreatedAtDescIdDesc(Long member, Pageable page);

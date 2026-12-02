@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -6,6 +6,7 @@ import ReviewList from './ReviewList';
 import reviewService from '../../services/reviewService';
 import feedService from '../../services/feedService';
 import { reviewKeys } from '../../hooks/queryKeys';
+import { rememberReviewDeparture } from '../../utils/storeReviewNavigation';
 
 const auth = vi.hoisted(() => ({ user: null, isLoggedIn: false, sessionRevision: 0 }));
 const confirm = vi.hoisted(() => vi.fn());
@@ -25,9 +26,9 @@ vi.mock('../../store/useAuthStore', () => ({
         subscribe: () => () => {},
     }),
 }));
-const renderReviews = (props = {}) => {
+const renderReviews = (props = {}, initialEntries) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const wrapper = ({ children }) => <MemoryRouter><QueryClientProvider client={client}>{children}</QueryClientProvider></MemoryRouter>;
+    const wrapper = ({ children }) => <MemoryRouter initialEntries={initialEntries}><QueryClientProvider client={client}>{children}</QueryClientProvider></MemoryRouter>;
     return { ...render(<ReviewList storeId={12} {...props} />, { wrapper }), client };
 };
 
@@ -213,6 +214,77 @@ describe('review read states', () => {
         renderReviews();
         expect(screen.getByRole('status', { name: '리뷰를 불러오는 중' })).toHaveAttribute('aria-busy', 'true');
         expect(screen.queryByText(/아직 리뷰가 없어요/)).toBeNull();
+    });
+
+    describe('a link to a selected review', () => {
+        const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+        const scroll = vi.fn();
+        const page = { content: [{ id: 73, title: '선택한 예전 리뷰', rating: 4 }, { id: 101, title: '최근 리뷰', rating: 5 }],
+            next: { beforeId: 101, beforeDate: '2026-10-01T12:00:00' } };
+        const nextFrame = () => act(() => new Promise(resolve => window.requestAnimationFrame(resolve)));
+        beforeEach(() => {
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
+        });
+        afterEach(() => {
+            if (descriptor) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', descriptor);
+            else delete HTMLElement.prototype.scrollIntoView;
+        });
+
+        it.each([[false, 'smooth'], [true, 'instant']])('waits for the focused page and moves once with reduced motion %s', async (reduced, behavior) => {
+            const original = window.matchMedia;
+            const preference = vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+                ...original(query), matches: query === '(prefers-reduced-motion: reduce)' && reduced,
+            }));
+            try {
+                let finish;
+                reviewService.getReviewsByStore.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+                const { rerender, client } = renderReviews({ focusReviewId: 73, reviewNavigationKey: 'initial' });
+                expect(screen.getByRole('status', { name: '리뷰를 불러오는 중' })).toBeInTheDocument();
+                expect(scroll).not.toHaveBeenCalled();
+                expect(reviewService.getReviewsByStore).toHaveBeenCalledExactlyOnceWith(12, expect.any(AbortSignal), { limit: 10, focusId: 73 });
+                await act(async () => finish(page));
+                const article = (await screen.findByText('선택한 예전 리뷰')).closest('article');
+                await waitFor(() => expect(article).toHaveFocus());
+                expect(scroll).toHaveBeenCalledExactlyOnceWith({ behavior, block: 'start' });
+                expect(scroll.mock.contexts[0]).toBe(article);
+                const more = screen.getByRole('button', { name: '리뷰 더 보기' });
+                more.focus();
+                reviewService.getReviewsByStore.mockResolvedValueOnce({ ...page, content: [...page.content] });
+                await act(async () => { await client.invalidateQueries({ queryKey: reviewKeys.byStore(12) }); });
+                rerender(<ReviewList storeId={12} focusReviewId={73} reviewNavigationKey="same-review" />);
+                await nextFrame();
+                expect(scroll).toHaveBeenCalledTimes(1);
+                expect(more).toHaveFocus();
+            } finally {
+                preference.mockRestore();
+            }
+        });
+
+        it('leaves an ordinary entry alone and focuses only the notice for an unavailable review', async () => {
+            reviewService.getReviewsByStore.mockResolvedValue({ content: [page.content[1]], next: page.next });
+            const { rerender } = renderReviews();
+            const recent = (await screen.findByText('최근 리뷰')).closest('article');
+            await nextFrame();
+            expect(scroll).not.toHaveBeenCalled();
+            expect(recent).not.toHaveFocus();
+            rerender(<ReviewList storeId={12} focusReviewId={91} />);
+            const notice = await screen.findByText('이 가게에서 해당 리뷰를 볼 수 없어요.');
+            await waitFor(() => expect(notice).toHaveFocus());
+            expect(scroll.mock.contexts).toEqual([notice]);
+            expect(reviewService.getReviewsByStore).toHaveBeenCalledTimes(2);
+            expect(reviewService.getReviewsByStore).toHaveBeenLastCalledWith(12, expect.any(AbortSignal), { limit: 10, focusId: 91 });
+        });
+
+        it('leaves the restored history position and focus alone when a reader returns to the same entry', async () => {
+            const entry = { key: 'visited-review', pathname: '/store/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', search: '?reviewId=73' };
+            rememberReviewDeparture(entry, { key: 'other-entry', pathname: '/my-page', search: '' }, { left: 0, top: 820 });
+            reviewService.getReviewsByStore.mockResolvedValueOnce(page);
+            renderReviews({ focusReviewId: 73 }, [entry]);
+            const article = (await screen.findByText('선택한 예전 리뷰')).closest('article');
+            await nextFrame();
+            expect(scroll).not.toHaveBeenCalled();
+            expect(article).not.toHaveFocus();
+        });
     });
 
     it('waits for the selected reservation and scrolls to its composer once', async () => {

@@ -2,14 +2,17 @@ package kr.it.reserve.feed.service;
 
 import jakarta.persistence.EntityManager;
 import kr.it.reserve.feed.FeedPolicy;
+import kr.it.reserve.feed.FeedInteractionPolicy;
 import kr.it.reserve.feed.FeedException;
 import kr.it.reserve.feed.dto.FeedDto;
+import kr.it.reserve.feed.dto.FeedInteractionDto;
 import kr.it.reserve.feed.entity.FeedComment;
 import kr.it.reserve.feed.entity.FeedPost;
 import kr.it.reserve.feed.entity.FeedProfile;
 import kr.it.reserve.feed.entity.ContentLike;
 import kr.it.reserve.feed.repository.FeedMediaRepository;
 import kr.it.reserve.feed.repository.FeedCommentRepository;
+import kr.it.reserve.feed.repository.ContentLikeRepository;
 import kr.it.reserve.feed.repository.FeedPostRepository;
 import kr.it.reserve.feed.repository.FeedProfileRepository;
 import kr.it.reserve.file.service.FileStorageService;
@@ -38,6 +41,7 @@ import java.time.LocalDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @DataJpaTest(showSql = false, properties = "spring.datasource.driver-class-name=org.h2.Driver")
 class FeedRegionQueryTest {
@@ -45,6 +49,7 @@ class FeedRegionQueryTest {
     @Autowired FeedProfileRepository profiles;
     @Autowired FeedPostRepository posts;
     @Autowired FeedCommentRepository comments;
+    @Autowired ContentLikeRepository likes;
     @Autowired ReviewRepository reviews;
     @Autowired FeedMediaRepository media;
     @Autowired MemberRepository members;
@@ -52,10 +57,11 @@ class FeedRegionQueryTest {
     @Autowired PromotionRepository promotions;
     @Autowired EntityManager entityManager;
     private FeedService feeds;
+    private final FeedInteractionPolicy interactions = mock(FeedInteractionPolicy.class);
 
     @BeforeEach void configure() {
         feeds = new FeedService(new FeedPolicy(true), profiles, posts, comments, new FeedProfileReviewReader(reviews), media, members, stores, promotions,
-                mock(FileStorageService.class), mock(FileDeletionOutboxService.class));
+                mock(FileStorageService.class), mock(FileDeletionOutboxService.class), interactions, likes);
         ReflectionTestUtils.setField(feeds, "entityManager", entityManager);
     }
 
@@ -151,6 +157,44 @@ class FeedRegionQueryTest {
                 .extracting(FeedDto.Post::id).containsExactly(newest.getId());
         assertThat(feeds.publicPosts(0, 20, null, false, null).getContent())
                 .extracting(FeedDto.Post::id).containsExactly(newest.getId(), second.getId(), first.getId());
+    }
+
+    @Test void myPostsReturnOnlyPublicInteractionCountsAndKeepTheViewersOwnLike() {
+        var owner = member("post-owner");
+        var author = profile(owner);
+        author.setVisibility(FeedProfile.Visibility.PRIVATE);
+        var other = member("post-reader");
+        var reader = profile(other);
+        var post = post(author, null, null, false);
+        var empty = post(author, null, null, false);
+        var hidden = post(author, null, null, false);
+        hidden.setVisibility(true, NOW);
+        post(author, null, null, true);
+        var foreign = post(reader, null, null, false);
+        likes.save(ContentLike.create(owner, post, null, NOW));
+        likes.save(ContentLike.create(other, post, null, NOW));
+        likes.save(ContentLike.create(other, foreign, null, NOW));
+        comments.save(FeedComment.create(post, reader, null, "공개 댓글", null, NOW));
+        var hiddenParent = comments.save(FeedComment.create(post, reader, null, "숨긴 댓글", null, NOW));
+        hiddenParent.visibility(true, NOW);
+        comments.save(FeedComment.create(post, reader, hiddenParent, "숨긴 답글", null, NOW));
+        entityManager.flush();
+
+        when(interactions.isEnabled()).thenReturn(true);
+        var page = feeds.myPosts(owner.getId(), false, 0, 10);
+        assertThat(page).extracting(FeedDto.Post::id).containsExactlyInAnyOrder(post.getId(), empty.getId(), hidden.getId());
+        assertThat(page).extracting(FeedDto.Post::interactionStatus).containsExactlyInAnyOrder(
+                new FeedInteractionDto.Status("POST", post.getId(), true, 2, comments.countVisible(post.getId(), LocalDateTime.now())),
+                new FeedInteractionDto.Status("POST", empty.getId(), false, 0, 0), null);
+        assertThat(comments.countVisible(post.getId(), LocalDateTime.now())).isEqualTo(1);
+        assertThat(feeds.myPosts(owner.getId(), true, 0, 10)).singleElement().extracting(FeedDto.Post::interactionStatus).isNull();
+        assertThat(feeds.myPosts(other.getId(), false, 0, 10)).singleElement().extracting(FeedDto.Post::interactionStatus)
+                .isEqualTo(new FeedInteractionDto.Status("POST", foreign.getId(), true, 1, 0));
+
+        ReflectionTestUtils.setField(author, "hidden", true);
+        assertThat(feeds.myPosts(owner.getId(), false, 0, 10)).allMatch(item -> item.interactionStatus() == null);
+        when(interactions.isEnabled()).thenReturn(false);
+        assertThat(feeds.myPosts(other.getId(), false, 0, 10)).allMatch(item -> item.interactionStatus() == null);
     }
 
     @Test void profileScopeGuardsEveryActivityAndDefaultsExistingThreadsToTheirOriginalExposure() {

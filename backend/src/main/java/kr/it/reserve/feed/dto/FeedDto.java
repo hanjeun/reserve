@@ -1,5 +1,6 @@
 package kr.it.reserve.feed.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.constraints.*;
 import kr.it.reserve.feed.entity.FeedProfile.Visibility;
 import kr.it.reserve.review.dto.PublicReviewAuthor;
@@ -44,7 +45,13 @@ public final class FeedDto {
                        String conditions, String periodStatus, boolean feedEnabled, long revision) {}
     public record Post(Long id, String content, String region, OffsetDateTime createdAt, OffsetDateTime updatedAt,
                        long revision, String state, boolean mine, Profile author, List<Image> images,
-                       StoreLink store, PromotionLink promotion, News news, String publicId) {
+                       StoreLink store, PromotionLink promotion, News news, String publicId,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) FeedInteractionDto.Status interactionStatus) {
+        public Post(Long id, String content, String region, OffsetDateTime createdAt, OffsetDateTime updatedAt,
+                    long revision, String state, boolean mine, Profile author, List<Image> images,
+                    StoreLink store, PromotionLink promotion, News news, String publicId) {
+            this(id, content, region, createdAt, updatedAt, revision, state, mine, author, images, store, promotion, news, publicId, null);
+        }
         public Post(Long id, String content, String region, OffsetDateTime createdAt, OffsetDateTime updatedAt,
                     long revision, String state, boolean mine, Profile author, List<Image> images,
                     StoreLink store, PromotionLink promotion, News news) {

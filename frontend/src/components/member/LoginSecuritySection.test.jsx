@@ -118,7 +118,7 @@ it('네이버·패스키·인증 앱을 한 줄에 표시하고 패스키를 취
     expect(fixture.mfaPost).not.toHaveBeenCalled();
 
     fireEvent.click(passkey);
-    await waitFor(() => expect(fixture.passkey).toHaveBeenCalledExactlyOnceWith('synthetic-options', false, expect.any(AbortSignal)));
+    await waitFor(() => expect(fixture.passkey).toHaveBeenCalledExactlyOnceWith('synthetic-options', false, expect.any(AbortSignal), undefined));
     expect(fixture.mfaPost.mock.calls[0].slice(0, 2)).toEqual(['/api/member/login-methods/confirm', { action: 'DEVICES', password: undefined }]);
     const heading = await screen.findByRole('heading', { name: '기기 관리 본인 확인' });
     const panel = heading.closest('.reserve-login-security-panel');

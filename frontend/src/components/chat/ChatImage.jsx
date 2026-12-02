@@ -162,7 +162,7 @@ export default function ChatImage({ url, thumbnailUrl, roomId, width, height, co
     const ratio = pictureWidth > 0 && pictureHeight > 0 ? pictureWidth / pictureHeight : 1;
     const aspectRatio = pictureWidth > 0 && pictureHeight > 0 ? `${pictureWidth} / ${pictureHeight}` : '1';
     const frame = compact
-        ? { width: 112 * Math.min(1, ratio), height: 112 * Math.min(1, 1 / ratio) }
+        ? { width: 76 * Math.min(1, ratio), height: 76 * Math.min(1, 1 / ratio) }
         : { width: 240, aspectRatio };
     const loaded = current?.loaded === true;
     const fallback = Boolean(current?.error && thumbnailUrl);

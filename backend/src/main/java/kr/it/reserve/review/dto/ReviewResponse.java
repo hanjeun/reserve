@@ -16,6 +16,7 @@ public class ReviewResponse {
 
     private Long id;
     private Long storeId;
+    private String storePublicId;
     private String storeName;
     private Long memberId;
     private String memberName;
@@ -48,6 +49,7 @@ public class ReviewResponse {
         return ReviewResponse.builder()
                 .id(review.getId())
                 .storeId(review.getStore().getId())
+                .storePublicId(review.isPublished() ? review.getStore().getPublicId() : null)
                 .storeName(review.getStore().getName())
                 .memberId(mine ? review.getMember().getId() : null)
                 .memberName(alias != null ? alias : visibleProfile == null ? FALLBACK_NAME : visibleProfile.nickname())

@@ -31,53 +31,26 @@ const useIsWideRow = (breakpoint = 576) => {
 };
 
 const ReservationRowSkeletonItem = ({ isWide, actionCount, showPrice }) => {
-  // 액션 골격의 크기와 개수는 실제 텍스트 버튼을 기준으로 둔다.
-
-  const actionBones = (
-    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexShrink: 0 }}>
-      {skeletonKeys(actionCount, 'act').map((key) => (
-        <Bone key={key} width={40} height={14} borderRadius={4} />
-      ))}
-    </div>
-  );
-
-  // 줄 높이는 실제 ReservationRow와 같은 값을 유지한다.
-
-  const line = { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 };
-  const line1 = { ...line, height: isWide ? 20 : 18 };
-  const line2 = { ...line, height: 18 };
-  const line3 = { ...line, height: 16 };
-
   return (
-    <div className="reserve-reservation-row-skeleton" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--reserve-store-list-column-gap)', flexWrap: 'nowrap' }}>
-        <span className="reserve-store-list-row-image"><Bone width="100%" height="100%" /></span>
-
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
-          {/* 줄1 — 가게명 | 상태 라벨 */}
-          <div style={line1}>
+    <div className={showPrice ? 'reserve-reservation-row-skeleton reserve-reservation-row--priced' : 'reserve-reservation-row-skeleton'}>
+      <div className="reserve-reservation-row-main">
+        <div className="reserve-reservation-row-skeleton-content">
+          <span className="reserve-store-list-row-image"><Bone width="100%" height="100%" /></span>
+          <div className="reserve-reservation-row-copy" style={{ flex: 1, overflow: 'hidden' }}>
             <Bone width={isWide ? '35%' : '45%'} height={isWide ? 17 : 15} />
-            <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
-              <Bone width={52} height={15} />
-            </div>
-          </div>
-
-          {/* 줄2 — 예약번호(손님·사업자 모두 표시) | 금액 */}
-          <div style={line2}>
             <Bone width={isWide ? 120 : '50%'} height={13} />
-            {showPrice && <div style={{ marginLeft: 'auto', flexShrink: 0 }}><Bone width={64} height={15} /></div>}
-          </div>
-
-          {/*
-           * 날짜·시간 영역만 줄어들게 하고 넘친 골격은 잘라 액션과 겹치지 않게 한다.
-           */}
-          <div style={line3}>
-            <div style={{ display: 'flex', gap: 8, flex: 1, minWidth: 0, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', gap: 8 }}>
               <Bone width={72} height={12} />
               <Bone width={48} height={12} />
             </div>
-            <div style={{ marginLeft: 'auto', flexShrink: 0 }}>{actionBones}</div>
           </div>
+        </div>
+        <div className="reserve-reservation-row-side">
+          <Bone width={52} height={15} />
+          {showPrice && <Bone width={64} height={15} />}
+          {actionCount > 0 && <div className="reserve-reservation-actions reserve-list-row-actions">
+            {skeletonKeys(actionCount, 'act').map(key => <Bone key={key} width={40} height={14} borderRadius={4} />)}
+          </div>}
         </div>
       </div>
     </div>

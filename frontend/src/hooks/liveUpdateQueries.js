@@ -25,6 +25,15 @@ export function parseLiveUpdate(raw) {
 const feedRead = key => key[0] === 'feed' && ['posts', 'post', 'author', 'regions'].includes(key[1]);
 const feedOwn = key => key[0] === 'feed' && key[1] === 'me' && key[2] === 'posts';
 const profileReviews = key => key[0] === 'feed' && key[1] === 'author' && key[3] === 'reviews';
+const hasReview = (rows, id) => rows?.some(row => same(row.id, id));
+const customerReviewRead = (query, storeId) => {
+    const key = query.queryKey;
+    if (key[0] !== 'reservations' || key[1] !== 'manage' || key[2] !== 'customers') return false;
+    if (key[5] === 'detail') return key[8] === 'reviews' && affected(key[6], storeId);
+    if (key[5] !== 'list') return false;
+    if (key[6] != null || !storeId) return affected(key[6], storeId);
+    return query.state?.fetchStatus === 'fetching' || (query.state?.data?.content?.some(row => same(row.storeId, storeId)) ?? true);
+};
 const interaction = (key, kind) => key[0] === 'feed' && key[1] === 'interactions' && key[2] === kind;
 const storeRead = key => key[0] === 'stores' && ['list', 'detail', 'my', 'regions'].includes(key[1]) && !key.includes('edit');
 const reservationRead = key => key[0] === 'reservations' && ['my', 'manage'].includes(key[1]);
@@ -74,7 +83,8 @@ export function liveUpdateMatches(query, event) {
         return profileReviews(key) || key[0] === 'waiting-stores' || key[0] === 'favorites' && key[1] === 'my'
             || key[0] === 'store-news' && key[1] === 'stores';
     }
-    if (domain === 'REVIEW') return profileReviews(key) || key[0] === 'reviews' && affected(key[2], storeId || parentId)
+    if (domain === 'REVIEW') return profileReviews(key) || customerReviewRead(query, storeId || parentId)
+        || key[0] === 'reviews' && (key[1] === 'mine' ? !id || hasReview(query.state?.data?.content, id) : affected(key[2], storeId || parentId))
         || storeRead(key) && (key[1] !== 'detail' || detailAffected(query, key[2], storeId || parentId));
     if (domain === 'FAVORITE') return key[0] === 'favorites' && (key[1] === 'my' || affected(key[2], storeId || id))
         || key[0] === 'feed' && key[1] === 'posts' && (key[2]?.favoriteOnly || key[2]?.view === 'favorites');
@@ -174,6 +184,18 @@ export function nextLiveRefreshDelay(client, live, now = Date.now()) {
     return Number.isFinite(delay) ? Math.max(250, delay) : null;
 }
 
+function hasPreviousAuthor(query, event) {
+    const key = query.queryKey;
+    const data = query.state.data;
+    if (profileReviews(key)) return hasReview(data?.content, event.entityId) || query.state.fetchStatus === 'fetching';
+    if (customerReviewRead(query, event.storeId)) return true;
+    if (key[0] !== 'reviews' || key[1] !== 'store' || !same(key[2], event.storeId)) return false;
+    if (key[3] === 'comments') return same(key[4], event.entityId);
+    const rows = data?.pages?.flatMap(page => page.content) ?? [];
+    const review = rows.find(row => same(row.id, event.entityId));
+    return review ? !review.mine : query.state.fetchStatus === 'fetching';
+}
+
 /* 진행 중인 조회 뒤에 이벤트가 도착하면 완료 뒤 한 번 더 조회한다. */
 export function createLiveQueryRefresh(client, current, live = () => ({})) {
     const following = new Map();
@@ -186,6 +208,11 @@ export function createLiveQueryRefresh(client, current, live = () => ({})) {
                 || events.some(event => liveUpdateMatches(query, event)));
         };
         const queries = client.getQueryCache().findAll({ predicate: matches });
+        // 익명 전환 전 응답과 진행 중인 조회는 새 공개 범위를 확인할 때까지 재사용하지 않는다.
+        const identityChanges = events.filter(event => event.domain === 'REVIEW' && event.operation === 'INVALIDATED' && event.entityId);
+        if (identityChanges.length) {
+            for (const query of queries) if (identityChanges.some(event => hasPreviousAuthor(query, event))) query.reset();
+        }
         void client.invalidateQueries({ predicate: matches, refetchType: 'none' });
         for (const query of queries) {
             if (!query.isActive()) continue;

@@ -61,12 +61,13 @@ public class ReviewInteractions {
     public Page<Comment> list(Long id, Member viewer, int page) {
         Review review = published(reviews.findById(id));
         var result = comments.findVisible(id, LocalDateTime.now(), PageRequests.bounded(page, 20));
-        var authors = profiles.reviewAuthors(result.stream()
-                .map(row -> row.getMember().getId()).distinct().toList(), viewer);
+        Long reviewerId = review.getMember().getId();
+        String reviewerAlias = review.getAuthorAlias();
+        var authors = profiles.reviewAuthors(result.stream().map(row -> row.getMember().getId())
+                .filter(idToShow -> reviewerAlias == null || !reviewerId.equals(idToShow)).distinct().toList(), viewer);
         return result.map(row -> {
             Long memberId = row.getMember().getId();
-            boolean reviewer = review.getMember().getId().equals(memberId);
-            String alias = reviewer ? review.getAuthorAlias() : null;
+            String alias = reviewerId.equals(memberId) ? reviewerAlias : null;
             var profile = alias == null ? authors.get(memberId) : null;
             String name = alias != null ? alias : profile == null ? ReviewResponse.FALLBACK_NAME : profile.nickname();
             return new Comment(row.getId(), row.getContent(), row.getCreatedAt().atOffset(ZoneOffset.UTC),

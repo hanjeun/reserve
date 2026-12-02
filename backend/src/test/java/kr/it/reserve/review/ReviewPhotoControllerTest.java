@@ -32,6 +32,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -94,11 +95,40 @@ class ReviewPhotoControllerTest {
     void multipartUpdateBindsOnlyTheExplicitPhotoRemovals() throws Exception {
         mvc.perform(multipart(HttpMethod.PUT, "/api/reviews/19")
                         .file(json("review", """
-                                {"rating":4,"title":"방문 후기","content":"수정한 방문 후기입니다."}
+                                {"rating":4,"title":"방문 후기","content":"수정한 방문 후기입니다.","authorAlias":""}
                                 """))
                         .file(json("removedPhotoIds", "[23]")))
                 .andExpect(status().isOk());
-        verify(service).updateReview(eq(19L), any(ReviewUpdateRequest.class), eq(member), eq(List.of(23L)), eq(List.of()));
+        var request = ArgumentCaptor.forClass(ReviewUpdateRequest.class);
+        verify(service).updateReview(eq(19L), request.capture(), eq(member), eq(List.of(23L)), eq(List.of()));
+        assertThat(request.getValue().getAuthorAlias()).isEmpty();
+    }
+
+    @Test
+    void jsonNullAliasPreservesTheModeAndRequiresAValidRating() throws Exception {
+        String url = "/api/reviews/19";
+        mvc.perform(put(url).contentType("application/json").content("""
+                {"rating":4,"title":"후기","content":"수정한 후기","authorAlias":null}
+                """)).andExpect(status().isOk());
+        var request = ArgumentCaptor.forClass(ReviewUpdateRequest.class);
+        verify(service).updateReview(eq(19L), request.capture(), eq(member));
+        assertThat(request.getValue().getAuthorAlias()).isNull();
+        mvc.perform(put(url).contentType("application/json").content("""
+                {"rating":null,"title":"후기","content":"수정한 후기","authorAlias":""}
+                """)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void myReviewPaginationUsesTheSessionMemberAndKeepsTheLegacyList() throws Exception {
+        when(service.getMyReviews(member, 1, 10)).thenReturn(org.springframework.data.domain.Page.empty(
+                org.springframework.data.domain.PageRequest.of(1, 10)));
+        mvc.perform(get("/api/reviews/my").param("page", "1").param("memberId", "99"))
+                .andExpect(status().isOk()).andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+        verify(service).getMyReviews(member, 1, 10);
+        mvc.perform(get("/api/reviews/my").param("size", "3")).andExpect(status().isOk());
+        verify(service).getMyReviews(member, 0, 3);
+        mvc.perform(get("/api/reviews/my")).andExpect(status().isOk());
+        verify(service).getMyReviews(member);
     }
 
     @Test

@@ -40,6 +40,8 @@ class BusinessCustomerReviewQueryTest {
         long third = review(customer, store, 5, "합성 최신", latest, "합성 답변", false, null);
         review(customer, store, 1, "합성 숨김", latest.plusDays(1), null, true, null);
         review(customer, store, 2, "합성 삭제", latest.plusDays(1), null, false, latest);
+        long anonymous = review(customer, store, 1, "합성 익명", latest.plusDays(2), null, false, null);
+        jdbc.update("UPDATE review SET author_alias = ? WHERE review_id = ?", "익명", anonymous);
         review(otherCustomer, store, 2, "다른 고객", latest.plusDays(1), null, false, null);
         review(customer, otherStore, 2, "다른 가게", latest.plusDays(1), null, false, null);
 

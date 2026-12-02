@@ -19,6 +19,8 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -146,9 +148,26 @@ public class EntityUpdateStream {
 
     @Scheduled(fixedDelay = 15_000)
     public synchronized void heartbeat() {
-        enqueue(() -> subscribers.forEach((emitter, subscriber) -> {
-            if (valid(emitter, subscriber)) send(emitter, "heartbeat", Map.of(), null);
-        }));
+        enqueue(this::sendHeartbeats);
+    }
+
+    private void sendHeartbeats() {
+        var snapshot = Map.copyOf(subscribers);
+        var identities = snapshot.values().stream().map(Subscriber::identity).filter(Objects::nonNull).toList();
+        Set<UpdateStreamAccess.Identity> current;
+        try { current = identities.isEmpty() ? Set.of() : access.currentForHeartbeat(identities); }
+        catch (RuntimeException unavailable) {
+            snapshot.forEach((emitter, subscriber) -> {
+                if (subscriber.identity() != null) disconnect(emitter, false);
+                else if (subscribers.containsKey(emitter)) send(emitter, "heartbeat", Map.of(), null);
+            });
+            return;
+        }
+        snapshot.forEach((emitter, subscriber) -> {
+            if (!subscribers.containsKey(emitter)) return;
+            if (subscriber.identity() == null || current.contains(subscriber.identity())) send(emitter, "heartbeat", Map.of(), null);
+            else disconnect(emitter, true);
+        });
     }
 
     private void enqueue(Runnable work) {
@@ -174,15 +193,18 @@ public class EntityUpdateStream {
         boolean current;
         try { current = access.current(subscriber.identity()); }
         catch (RuntimeException unavailable) {
-            subscribers.remove(emitter);
-            complete(emitter);
+            disconnect(emitter, false);
             return false;
         }
         if (current) return true;
-        subscribers.remove(emitter);
-        send(emitter, "session-ended", Map.of(), null);
-        complete(emitter);
+        disconnect(emitter, true);
         return false;
+    }
+
+    private void disconnect(SseEmitter emitter, boolean sessionEnded) {
+        if (subscribers.remove(emitter) == null) return;
+        if (sessionEnded) send(emitter, "session-ended", Map.of(), null);
+        complete(emitter);
     }
 
     private void complete(SseEmitter emitter) {

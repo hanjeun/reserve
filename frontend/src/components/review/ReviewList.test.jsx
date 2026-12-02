@@ -93,6 +93,13 @@ describe('review read states', () => {
         renderReviews({ completedReservation: { reservationId: 91, reviewId: null } });
 
         const composer = await screen.findByRole('form', { name: '리뷰 작성' });
+        const useAccount = within(composer).getByRole('checkbox', { name: '내 계정으로 작성' });
+        expect(useAccount).not.toBeChecked();
+        expect(within(composer).getByText('익명')).toBeInTheDocument();
+        expect(within(composer).queryByRole('img', { name: '프로필' })).toBeNull();
+        expect(useAccount.compareDocumentPosition(within(composer).getByRole('button', { name: '리뷰 등록' }))
+            & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        fireEvent.click(useAccount);
         await waitFor(() => expect(within(composer).getByRole('img', { name: '프로필' })).toHaveAttribute('src', expectedPhoto));
         const [ownReview, otherReview] = screen.getAllByRole('article');
         expect(within(ownReview).getByRole('img', { name: '프로필' })).toHaveAttribute('src', expectedPhoto);
@@ -103,6 +110,7 @@ describe('review read states', () => {
         fireEvent.click(await screen.findByRole('menuitem', { name: '리뷰 수정' }));
         const editor = screen.getByRole('form', { name: '리뷰 수정' });
         expect(within(editor).getByRole('img', { name: '프로필' })).toHaveAttribute('src', expectedPhoto);
+        expect(within(editor).getByRole('checkbox', { name: '내 계정으로 작성' })).toBeChecked();
         expect(within(editor).getByText('내 프로필 닉네임')).toBeInTheDocument();
         expect(within(editor).queryByRole('button', { name: '리뷰 표시 이름 변경' })).toBeNull();
     });
@@ -110,7 +118,7 @@ describe('review read states', () => {
     it('keeps an existing anonymous review anonymous even when the writer now has a visible profile', async () => {
         auth.user = { id: 7 };
         auth.isLoggedIn = true;
-        const review = { id: 12, mine: true, memberName: '느긋한 거북이', authorAlias: '느긋한 거북이',
+        const review = { id: 12, mine: true, memberName: '오래된 계정 이름', authorAlias: '느긋한 거북이',
             authorPublicId: '11111111-1111-4111-8111-111111111111', authorAvatarUrl: 'https://example.invalid/old.jpg',
             title: '방문 후기', content: '친절하게 설명해주셨어요.', rating: 5 };
         feedService.myProfile.mockResolvedValue({ visibility: 'PUBLIC', nickname: '내 프로필', avatarUrl: 'https://example.invalid/current.jpg' });
@@ -118,14 +126,23 @@ describe('review read states', () => {
         reviewService.updateReview.mockResolvedValue(review);
         renderReviews();
         const card = await screen.findByRole('article');
+        expect(within(card).getByText('느긋한 거북이')).toBeInTheDocument();
+        expect(within(card).queryByText(review.memberName)).toBeNull();
         expect(within(card).queryByRole('link')).toBeNull();
         expect(within(card).queryByRole('img', { name: '프로필' })).toBeNull();
         fireEvent.click(within(card).getByRole('button', { name: '리뷰 메뉴' }));
         fireEvent.click(await screen.findByRole('menuitem', { name: '리뷰 수정' }));
         const editor = await screen.findByRole('form', { name: '리뷰 수정' });
         expect(within(editor).getByText('느긋한 거북이')).toBeInTheDocument();
+        const useAccount = within(editor).getByRole('checkbox', { name: '내 계정으로 작성' });
+        expect(useAccount).not.toBeChecked();
         expect(within(editor).queryByRole('img', { name: '프로필' })).toBeNull();
         expect(within(editor).getByRole('textbox', { name: '리뷰 제목' })).toHaveFocus();
+        fireEvent.click(useAccount);
+        expect(within(editor).getByText('내 프로필')).toBeInTheDocument();
+        fireEvent.click(useAccount);
+        expect(within(editor).getByText('느긋한 거북이')).toBeInTheDocument();
+        expect(reviewService.updateReview).not.toHaveBeenCalled();
         fireEvent.click(within(editor).getByRole('button', { name: '저장' }));
         await waitFor(() => expect(reviewService.updateReview).toHaveBeenCalledWith(12,
             { title: review.title, content: review.content, rating: 5 }, [], []));
@@ -166,21 +183,29 @@ describe('review read states', () => {
         await waitFor(() => expect(container.querySelector('.reserve-review-removal')).toBeNull());
     });
     it('submits a review only for the eligible completed reservation and trims its text', async () => {
-        const created = { id: 73, memberName: '시험 회원', rating: 5, title: '방문 후기', content: '편안하고 친절한 서비스였습니다.' };
+        const created = { id: 73, authorAlias: '익명', memberName: '익명', rating: 5, title: '방문 후기', content: '편안하고 친절한 서비스였습니다.' };
         reviewService.getReviewsByStore.mockResolvedValue([]);
-        reviewService.createReview.mockResolvedValue(created);
-        renderReviews({ completedReservation: { reservationId: 91, reviewId: null } });
+        let finish;
+        reviewService.createReview.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+        const { client } = renderReviews({ completedReservation: { reservationId: 91, reviewId: null } });
         const editor = await screen.findByRole('form', { name: '리뷰 작성' });
-        expect(within(editor).getByText('리저브 이용자')).toBeInTheDocument();
+        expect(within(editor).getByText('익명')).toBeInTheDocument();
         fireEvent.change(within(editor).getByPlaceholderText('리뷰 제목을 입력해주세요'), { target: { value: '  방문 후기  ' } });
         fireEvent.change(screen.getByPlaceholderText('서비스, 분위기 등 솔직한 경험을 공유해주세요 (10자 이상)'),
             { target: { value: '  편안하고 친절한 서비스였습니다.  ' } });
         fireEvent.click(screen.getAllByRole('radio')[4]);
         fireEvent.click(screen.getByRole('button', { name: /리뷰 등록$/ }));
         await waitFor(() => expect(reviewService.createReview).toHaveBeenCalledWith({
-            reservationId: 91, rating: 5, title: '방문 후기', content: '편안하고 친절한 서비스였습니다.',
+            reservationId: 91, rating: 5, title: '방문 후기', content: '편안하고 친절한 서비스였습니다.', authorAlias: '익명',
         }));
+        const key = reviewKeys.byStore(12);
+        act(() => client.setQueryData(key, {
+            pages: [{ content: [], next: null }, { content: [{ ...created, memberName: '이전 이름', authorAlias: null }], next: null }],
+            pageParams: [null, { beforeId: 74 }],
+        }));
+        await act(async () => finish(created));
         await waitFor(() => expect(screen.queryByRole('button', { name: /리뷰 등록$/ })).not.toBeInTheDocument());
+        expect(client.getQueryData(key).pages.flatMap(page => page.content)).toEqual([created]);
     });
 
     it('shows the existing card skeleton during the initial request', () => {
@@ -253,6 +278,7 @@ describe('review read states', () => {
             fireEvent.change(within(editor).getByRole('textbox', { name: '리뷰 제목' }), { target: { value: created.title } });
             fireEvent.change(within(editor).getByRole('textbox', { name: '리뷰 내용' }), { target: { value: created.content } });
             fireEvent.click(within(editor).getAllByRole('radio')[4]);
+            fireEvent.click(within(editor).getByRole('checkbox', { name: '내 계정으로 작성' }));
             fireEvent.click(within(editor).getByRole('button', { name: '리뷰 등록' }));
             await waitFor(() => expect(reviewService.createReview).toHaveBeenCalledWith({
                 reservationId: 91, rating: 5, title: created.title, content: created.content,
@@ -269,6 +295,70 @@ describe('review read states', () => {
             else delete URL.revokeObjectURL;
         }
     });
+    it.each([true, false])('saves an edited review under the selected identity only on submit (useAccount=%s)', async useAccount => {
+        auth.user = { id: 7 };
+        auth.isLoggedIn = true;
+        const publicId = '11111111-1111-4111-8111-111111111111';
+        const profile = { visibility: 'PUBLIC', nickname: '내 공개 프로필', avatarUrl: 'https://example.invalid/account.png' };
+        const entry = { id: 12, mine: true, rating: 5, title: '방문 후기', content: '친절하게 설명해주셨어요.' };
+        const linked = { ...entry, memberName: profile.nickname, authorAlias: null, authorPublicId: publicId, authorAvatarUrl: profile.avatarUrl };
+        const oldAlias = { ...entry, memberName: '기존 별칭', authorAlias: '기존 별칭' };
+        reviewService.getReviewsByStore.mockResolvedValue([useAccount ? oldAlias : linked]);
+        feedService.myProfile.mockResolvedValue(profile);
+        reviewService.updateReview.mockResolvedValue(useAccount ? linked : { ...entry, memberName: '익명', authorAlias: '익명' });
+        renderReviews();
+        const card = await screen.findByRole('article');
+        fireEvent.click(within(card).getByRole('button', { name: '리뷰 메뉴' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: '리뷰 수정' }));
+        const editor = await screen.findByRole('form', { name: '리뷰 수정' });
+        const checkbox = within(editor).getByRole('checkbox', { name: '내 계정으로 작성' });
+        expect(checkbox.checked).toBe(!useAccount);
+        fireEvent.click(checkbox);
+        expect(within(editor).getByText(useAccount ? profile.nickname : '익명')).toBeInTheDocument();
+        expect(reviewService.updateReview).not.toHaveBeenCalled();
+        fireEvent.click(within(editor).getByRole('button', { name: '저장' }));
+        await waitFor(() => expect(reviewService.updateReview).toHaveBeenCalledExactlyOnceWith(12,
+            { rating: 5, title: entry.title, content: entry.content, authorAlias: useAccount ? '' : '익명' }, [], []));
+        const saved = await screen.findByRole('article');
+        if (useAccount) expect(within(saved).getByRole('link', { name: profile.nickname })).toHaveAttribute('href', '/feed/u/' + publicId);
+        else {
+            expect(within(saved).getByText('익명')).toBeInTheDocument();
+            expect(within(saved).queryByRole('link')).toBeNull();
+            expect(within(saved).queryByRole('img', { name: '프로필' })).toBeNull();
+        }
+    });
+
+    it('links public commenters and drops the prior thread identity when a review becomes anonymous', async () => {
+        const ownerId = '11111111-1111-4111-8111-111111111111';
+        const commenterId = '22222222-2222-4222-8222-222222222222';
+        const review = { id: 12, memberName: '리뷰 작성자', authorPublicId: ownerId, rating: 4, title: '방문 리뷰',
+            interactions: { liked: false, likeCount: 0, commentCount: 2 } };
+        const owner = { id: 51, authorName: '리뷰 작성자', authorPublicId: ownerId, authorAvatarUrl: 'https://example.invalid/owner.png', content: '작성자의 댓글' };
+        const commenter = { id: 52, authorName: '공개 댓글 회원', authorPublicId: commenterId, content: '다른 회원의 댓글' };
+        const page = content => ({ content, size: 20, totalPages: 1, totalElements: content.length });
+        reviewService.getReviewsByStore.mockResolvedValue([review]);
+        reviewService.listComments.mockResolvedValueOnce(page([owner, commenter]));
+        const { client } = renderReviews();
+        fireEvent.click(await screen.findByRole('button', { name: '댓글 보기' }));
+        const thread = await screen.findByRole('region', { name: '리뷰 댓글' });
+        expect(await within(thread).findByRole('link', { name: '리뷰 작성자의 프로필' })).toHaveAttribute('href', '/feed/u/' + ownerId);
+        expect(within(thread).getByRole('link', { name: '공개 댓글 회원' })).toHaveAttribute('href', '/feed/u/' + commenterId);
+
+        let finish;
+        reviewService.listComments.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        act(() => client.setQueryData(reviewKeys.byStore(12), {
+            pages: [{ content: [{ ...review, authorAlias: '익명' }], next: null }], pageParams: [null],
+        }));
+        await waitFor(() => expect(finish).toBeTypeOf('function'));
+        expect(within(thread).queryByRole('link', { name: '리뷰 작성자의 프로필' })).toBeNull();
+        expect(within(thread).queryByText(owner.authorName)).toBeNull();
+        await act(async () => finish(page([{ ...owner, authorName: '익명', authorPublicId: null, authorAvatarUrl: null }, commenter])));
+        const anonymous = await within(thread).findByRole('article', { name: '익명의 댓글' });
+        expect(within(anonymous).queryByRole('link')).toBeNull();
+        expect(within(anonymous).queryByRole('img', { name: '프로필' })).toBeNull();
+        expect(within(thread).getByRole('link', { name: '공개 댓글 회원의 프로필' })).toHaveAttribute('href', '/feed/u/' + commenterId);
+    });
+
     it('uses the feed composer and scrolls to the returned comment once it appears in the list', async () => {
         auth.user = { id: 7 };
         auth.isLoggedIn = true;

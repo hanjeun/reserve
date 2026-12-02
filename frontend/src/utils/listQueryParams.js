@@ -1,5 +1,6 @@
 import { OWNER_STORE_SORT_OPTIONS, PUBLIC_STORE_SORT_OPTIONS } from '../constants/api';
 import { SERVICE_DOMAIN_OPTIONS } from '../constants/categories';
+import { MY_ACTIVITY_TABS } from '../constants/myActivity';
 import { REGION_OPTIONS } from '../constants/regions';
 import { RESERVATION_SORT_OPTIONS, RESERVATION_STATUS_FILTER_OPTIONS } from '../constants/status';
 import { hasDistanceCoordinates } from './distanceSort';
@@ -30,6 +31,8 @@ const isPage = value => /^[1-9]\d*$/.test(value)
 const schemas = {
     '/my-stores': { view: VIEW_MODES, domain: domains, sort: ownerSorts },
     '/my-favorites': { view: VIEW_MODES, kind: new Set(['all', 'stores', 'posts', 'news', 'comments']) },
+    '/my-activity': { tab: valuesOf(MY_ACTIVITY_TABS), page: value => isPage(value) && Number(value) <= 10000,
+        view: VIEW_MODES, kind: new Set(['all', 'stores', 'posts', 'news', 'comments', 'people']) },
     '/my-reservations': { view: VIEW_MODES, status: reservationStatuses, sort: reservationSorts, page: isPage,
         tab: new Set(['reservation', 'waiting']), waitingPage: value => isPage(value) && Number(value) <= 100_000,
         waitingStatus: new Set(['ALL', 'WAITING', 'CALLED', 'SEATED', 'CANCELLED']),
@@ -68,6 +71,10 @@ export function normalizeListQueryParams(pathname, searchParams) {
     const schema = schemas[path];
     if (!schema) return next;
     const defaultValues = { ...defaults[path] };
+    if (path === '/my-activity' && next.get('tab') === 'favorites') {
+        next.delete('page');
+        defaultValues.kind = 'all';
+    }
     if (path === '/my-reservations') {
         Object.assign(defaultValues, next.get('tab') === 'waiting'
             ? { waitingStatus: 'ALL', waitingSort: 'recent', waitingPage: '1' }

@@ -5,13 +5,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class FileStorageDeletionBoundaryTest {
 
@@ -26,6 +31,23 @@ class FileStorageDeletionBoundaryTest {
         ReflectionTestUtils.setField(fileStorageService, "cloudfrontDomain", "cdn.example.test");
         ReflectionTestUtils.setField(fileStorageService, "envPrefix", "local");
         ReflectionTestUtils.setField(fileStorageService, "s3Client", s3Client);
+    }
+
+    @Test
+    void absentThumbnailStillDeletesOriginalAndMissingBucketPropagates() {
+        String base = "local/users/1/chat/2/00000000-0000-0000-0000-000000000001";
+        String original = base + ".with-thumb.bin";
+        var thumbnailRequest = DeleteObjectRequest.builder().bucket("test-bucket").key(base + ".thumb.bin").build();
+        var originalRequest = DeleteObjectRequest.builder().bucket("test-bucket").key(original).build();
+        when(s3Client.deleteObject(thumbnailRequest)).thenThrow(NoSuchKeyException.builder().statusCode(404).build());
+
+        fileStorageService.deleteFileRequired(original);
+        verify(s3Client).deleteObject(originalRequest);
+
+        var missingBucket = S3Exception.builder().statusCode(404)
+                .awsErrorDetails(AwsErrorDetails.builder().errorCode("NoSuchBucket").build()).build();
+        when(s3Client.deleteObject(originalRequest)).thenThrow(missingBucket);
+        assertThatThrownBy(() -> fileStorageService.deleteFileRequired(original)).isSameAs(missingBucket);
     }
 
     @Test

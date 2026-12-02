@@ -50,10 +50,11 @@ export const adKeys = {
     active: (type) => ['ads', 'active', type],
 };
 
-// 리뷰 — 가게별 목록이 핵심(내 리뷰 목록 API는 따로 없음, 가게 상세에서만 조회)
+// 리뷰 목록은 가게별 공개 조회와 로그인 회원의 작성 내역을 구분한다.
 export const reviewKeys = {
     all:      () => ['reviews'],
     byStore:  (storeId) => ['reviews', 'store', storeId],
+    mine:     (memberId, page) => memberId == null ? ['reviews', 'mine'] : ['reviews', 'mine', memberId, page],
 };
 
 // 즐겨찾기 — 목록 + 개별 가게 찜 여부

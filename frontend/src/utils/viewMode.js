@@ -1,5 +1,5 @@
 export const VIEW_MODES = new Set(['cards', 'list']);
-export const viewStorageKey = pathname => `reserve:view-mode:${pathname}`;
+export const viewStorageKey = pathname => `reserve:view-mode:${pathname === '/my-activity' ? '/my-favorites' : pathname}`;
 
 /** 청크 로딩과 실제 목록이 동일한 URL/탭 저장값 우선순위를 사용한다. */
 export function resolveViewMode(pathname, searchParams, defaultView) {

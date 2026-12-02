@@ -51,7 +51,7 @@ const MyReservations = lazy(() => import('./pages/reservation/MyReservations'));
 const Waiting = lazyPublicPage('/waiting', () => import('./pages/discovery/Waiting'));
 const BusinessPanel = lazy(() => import('./pages/business/BusinessPanel'));
 const MyPage = lazy(() => import('./pages/member/MyPage'));
-const MyFavorites = lazy(() => import('./pages/favorite/MyFavorites'));
+const MyActivity = lazy(() => import('./pages/member/MyActivity'));
 const PaymentResult = lazy(() => import('./pages/payment/PaymentResult'));
 const AdminPanel = lazy(() => import('./pages/admin/AdminPanel'));
 const Terms = lazyPublicPage('/terms', () => import('./pages/legal/Terms'));
@@ -300,7 +300,8 @@ function AppRoutes() {
                         <Route path="/reservation-notice/:storeId" element={<ReservationNotice />} />
                         <Route path="/feed/notifications" element={<FeedNotifications />} />
                         <Route path="/my-reservations" element={<MyReservations />} />
-                        <Route path="/my-favorites" element={<MyFavorites />} />
+                        <Route path="/my-activity" element={<MyActivity />} />
+                        <Route path="/my-favorites" element={<MyActivity legacyFavorites />} />
                         <Route path="/drafts" element={<Drafts />} />
                         <Route path="/payment/result" element={<PaymentResult />} />
                         <Route path="/my-page" element={<MyPage />} />

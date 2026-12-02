@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import useChatThread from '../useChatThread';
+import useAuthStore from '../../store/useAuthStore';
 
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 
@@ -202,12 +203,22 @@ describe('chat retraction delta boundaries', () => {
         hook.rerender({ changed: replacement });
         await waitFor(() => expect(pollChanges).toHaveBeenCalledTimes(2));
         expect(pollChanges).toHaveBeenLastCalledWith(1, 100, 0);
-        await act(async () => { window.dispatchEvent(new Event('focus')); });
-        expect(pollChanges).toHaveBeenLastCalledWith(1, 100, 0);
-        expect(poll).toHaveBeenLastCalledWith(1, 51);
-        poll.mockRejectedValueOnce(new Error('message polling failed'));
-        await act(async () => { window.dispatchEvent(new Event('focus')); });
-        expect(pollChanges).toHaveBeenLastCalledWith(1, 101, 0);
+        vi.useFakeTimers();
+        try {
+            await act(async () => { window.dispatchEvent(new Event('focus')); });
+            expect(pollChanges).toHaveBeenCalledTimes(2);
+            await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+            expect(pollChanges).toHaveBeenLastCalledWith(1, 100, 0);
+            expect(poll).toHaveBeenLastCalledWith(1, 51);
+            poll.mockRejectedValueOnce(new Error('message polling failed'));
+            await act(async () => { window.dispatchEvent(new Event('focus')); });
+            expect(pollChanges).toHaveBeenCalledTimes(3);
+            await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+            expect(pollChanges).toHaveBeenLastCalledWith(1, 101, 0);
+        } finally {
+            hook.unmount();
+            vi.useRealTimers();
+        }
         expect(onChanged).toHaveBeenCalledTimes(1);
         expect(replacement).not.toHaveBeenCalled();
     });
@@ -230,7 +241,7 @@ describe('chat retraction delta boundaries', () => {
             } else {
                 poll.mockReturnValueOnce(currentMessages.promise);
                 hook.rerender({ callback: vi.fn() });
-                await waitFor(() => expect(poll).toHaveBeenCalledTimes(2));
+                expect(poll).toHaveBeenCalledTimes(1);
             }
             await act(async () => { oldMessages.resolve([{ id: 99, content: '이전 조회' }]); });
             expect(pollChanges).not.toHaveBeenCalled();
@@ -239,6 +250,7 @@ describe('chat retraction delta boundaries', () => {
                 await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
                 expect(poll).toHaveBeenLastCalledWith(1, 99);
             } else {
+                expect(poll).toHaveBeenCalledTimes(2);
                 expect(hook.result.current.messages).toEqual([{ id: 1 }]);
                 await act(async () => { currentMessages.resolve([{ id: 2 }]); });
                 expect(hook.result.current.messages).toEqual([{ id: 1 }, { id: 2 }]);
@@ -251,25 +263,24 @@ describe('chat retraction delta boundaries', () => {
     });
 
     it('retries a superseded pending retraction without applying its response or advancing the cursor', async () => {
-        const previousChanges = deferred();
+        const previousChanges = deferred(), nextChanges = deferred();
         const load = vi.fn().mockResolvedValue({ roomId: 1, messages: [{ id: 2, content: '원문' }] });
         const poll = vi.fn().mockResolvedValue([]);
-        const pollChanges = vi.fn().mockReturnValueOnce(previousChanges.promise).mockResolvedValue({
-            messages: [{ id: 2, retracted: true, content: '취소' }], nextRevision: 7,
-        });
+        const pollChanges = vi.fn().mockReturnValueOnce(previousChanges.promise).mockReturnValueOnce(nextChanges.promise);
         const firstChanged = vi.fn(), currentChanged = vi.fn();
         const hook = renderHook(({ changed }) => useChatThread({
             threadKey: 'A', myRole: 'MEMBER', load, poll, pollChanges, send: vi.fn(), onChanged: changed, pollMs: 60000,
         }), { initialProps: { changed: firstChanged } });
         await waitFor(() => expect(pollChanges).toHaveBeenCalledTimes(1));
         hook.rerender({ changed: currentChanged });
-        await waitFor(() => expect(poll).toHaveBeenCalledTimes(2));
+        expect(poll).toHaveBeenCalledTimes(1);
         await act(async () => { previousChanges.resolve({ messages: [{ id: 2, retracted: true }], nextRevision: 7 }); });
         expect(hook.result.current.messages).toEqual([{ id: 2, content: '원문' }]);
         expect(firstChanged).not.toHaveBeenCalled();
-        expect(pollChanges).toHaveBeenCalledTimes(1);
-        await act(async () => { window.dispatchEvent(new Event('focus')); });
+        expect(poll).toHaveBeenCalledTimes(2);
+        expect(pollChanges).toHaveBeenCalledTimes(2);
         expect(pollChanges).toHaveBeenLastCalledWith(1, 0, 0);
+        await act(async () => { nextChanges.resolve({ messages: [{ id: 2, retracted: true, content: '취소' }], nextRevision: 7 }); });
         expect(hook.result.current.messages[0]).toMatchObject({ retracted: true, content: '취소' });
         expect(currentChanged).toHaveBeenCalledTimes(1);
     });
@@ -311,6 +322,7 @@ describe('chat pending read notifications', () => {
     it('replays a deferred final empty batch after async rejection and hidden focus without notifying every empty poll', async () => {
         const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
         const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        const now = vi.spyOn(Date, 'now');
         const load = vi.fn().mockResolvedValue({ roomId: 1, messages: [] });
         const batch = Array.from({ length: 50 }, (_, index) => ({ id: index + 1 }));
         const poll = vi.fn().mockResolvedValueOnce(batch).mockResolvedValue([]);
@@ -336,6 +348,7 @@ describe('chat pending read notifications', () => {
             await act(async () => { window.dispatchEvent(new Event('focus')); });
             expect(poll).toHaveBeenCalledTimes(3);
             visibility.mockReturnValue('visible');
+            now.mockReturnValue(Date.now() + 60_000);
             await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
             expect(poll).toHaveBeenLastCalledWith(1, 50);
             expect(onPolled).toHaveBeenLastCalledWith(1, [], { caughtUp: true, readThroughId: 50 });
@@ -352,6 +365,7 @@ describe('chat pending read notifications', () => {
             expect(onPolled).toHaveBeenCalledTimes(4);
         } finally {
             hook.unmount();
+            now.mockRestore();
             focus.mockRestore();
             visibility.mockRestore();
         }
@@ -412,7 +426,9 @@ describe('chat initial-load and same-room retry boundaries', () => {
         await act(async () => { window.dispatchEvent(new Event('focus')); });
         expect(poll).toHaveBeenLastCalledWith(1, 100);
         expect(onPolled).toHaveBeenCalledTimes(1);
-        await act(async () => { window.dispatchEvent(new Event('focus')); });
+        const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+        try { await act(async () => { window.dispatchEvent(new Event('focus')); }); }
+        finally { now.mockRestore(); }
         expect(poll).toHaveBeenLastCalledWith(1, 100);
         expect(hook.result.current.messages.at(-2).id).toBe(101);
         expect(onPolled).toHaveBeenLastCalledWith(1, [{ id: 101, content: '다음 배치' }], { caughtUp: true, readThroughId: 101 });
@@ -580,6 +596,104 @@ describe('chat initial-load and same-room retry boundaries', () => {
             vi.useRealTimers();
             visibility.mockRestore();
         }
+    });
+
+    it('honors server backoff across wake events and recovers both cursors after a transient failure', async () => {
+        vi.useFakeTimers();
+        const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        const load = vi.fn().mockResolvedValue({ roomId: 8, messages: [{ id: 9 }] });
+        const poll = vi.fn().mockRejectedValueOnce({ status: 429, retryAfterSeconds: 90 })
+            .mockRejectedValueOnce({ status: 503 }).mockResolvedValue([{ id: 10 }]);
+        const pollChanges = vi.fn().mockResolvedValue({ messages: [] });
+        let hook;
+        try {
+            await act(async () => { hook = renderHook(() => useChatThread({ threadKey: 'A', load, poll, pollChanges })); });
+            await act(async () => {
+                window.dispatchEvent(new Event('focus'));
+                window.dispatchEvent(new Event('online'));
+                await vi.advanceTimersByTimeAsync(89_999);
+            });
+            expect(poll).toHaveBeenCalledTimes(1);
+            expect(pollChanges).not.toHaveBeenCalled();
+            await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+            expect(poll).toHaveBeenCalledTimes(2);
+            await act(async () => { await vi.advanceTimersByTimeAsync(15_999); });
+            expect(pollChanges).not.toHaveBeenCalled();
+            await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+            expect(poll).toHaveBeenLastCalledWith(8, 9);
+            expect(pollChanges).toHaveBeenCalledExactlyOnceWith(8, 0, 0);
+            expect(hook.result.current.messages.map(message => message.id)).toEqual([9, 10]);
+        } finally { hook?.unmount(); focus.mockRestore(); vi.useRealTimers(); }
+    });
+
+    it.each([401, 403, 404, 410])('clears a denied thread and suppresses both reads until explicit reload (%i)', async status => {
+        vi.useFakeTimers();
+        const load = vi.fn().mockResolvedValue({ roomId: 8, messages: [{ id: 9, content: 'private' }] });
+        const poll = vi.fn().mockResolvedValue([]);
+        const pollChanges = vi.fn().mockRejectedValueOnce({ status }).mockResolvedValue({ messages: [] });
+        let hook;
+        try {
+            await act(async () => {
+                hook = renderHook(({ onLoaded }) => useChatThread({ threadKey: 'A', load, poll, pollChanges, onLoaded }),
+                    { initialProps: { onLoaded: vi.fn() } });
+            });
+            expect(hook.result.current).toMatchObject({ loadError: true, roomId: null, messages: [], thread: null });
+            hook.rerender({ onLoaded: vi.fn() });
+            await act(async () => { window.dispatchEvent(new Event('focus')); await vi.advanceTimersByTimeAsync(300_000); });
+            expect(load).toHaveBeenCalledTimes(1);
+            expect(poll).toHaveBeenCalledTimes(1);
+            expect(pollChanges).toHaveBeenCalledTimes(1);
+            await act(async () => { hook.result.current.reload(); });
+            expect(load).toHaveBeenCalledTimes(2);
+            expect(hook.result.current).toMatchObject({ roomId: 8, loadError: false, messages: [{ id: 9 }] });
+        } finally { hook?.unmount(); vi.useRealTimers(); }
+    });
+
+    it('slows quiet and unfocused windows, pauses offline, and picks up new activity on return', async () => {
+        vi.useFakeTimers();
+        const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+        const load = vi.fn().mockResolvedValue({ roomId: 1, messages: [] });
+        const poll = vi.fn().mockResolvedValue([]);
+        const pollChanges = vi.fn().mockResolvedValue({});
+        let hook;
+        try {
+            await act(async () => { hook = renderHook(() => useChatThread({ threadKey: 'A', load, poll, pollChanges })); });
+            await act(async () => { await vi.advanceTimersByTimeAsync(23_999); });
+            expect(poll).toHaveBeenCalledTimes(2);
+            await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+            expect(poll).toHaveBeenCalledTimes(3);
+            focus.mockReturnValue(false);
+            await act(async () => { window.dispatchEvent(new Event('blur')); await vi.advanceTimersByTimeAsync(29_999); });
+            expect(pollChanges).toHaveBeenCalledTimes(3);
+            await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+            expect(pollChanges).toHaveBeenCalledTimes(4);
+            online.mockReturnValue(false);
+            await act(async () => { window.dispatchEvent(new Event('offline')); await vi.advanceTimersByTimeAsync(90_000); });
+            expect(poll).toHaveBeenCalledTimes(4);
+            online.mockReturnValue(true);
+            focus.mockReturnValue(true);
+            poll.mockResolvedValueOnce([{ id: 5 }]);
+            await act(async () => { window.dispatchEvent(new Event('online')); await vi.advanceTimersByTimeAsync(4000); });
+            expect(poll).toHaveBeenCalledTimes(6);
+            expect(poll).toHaveBeenLastCalledWith(1, 5);
+        } finally { hook?.unmount(); focus.mockRestore(); online.mockRestore(); vi.useRealTimers(); }
+    });
+
+    it('opens the same room afresh when the signed-in session changes after access was denied', async () => {
+        const revision = useAuthStore.getState().sessionRevision;
+        const load = vi.fn().mockResolvedValueOnce({ roomId: 8, messages: [{ id: 1 }] })
+            .mockResolvedValueOnce({ roomId: 8, messages: [{ id: 2 }] });
+        const poll = vi.fn().mockRejectedValueOnce({ status: 403 }).mockResolvedValue([]);
+        const changes = vi.fn().mockResolvedValue({});
+        const hook = renderHook(() => useChatThread({ threadKey: 'A', load, poll, pollChanges: changes }));
+        try {
+            await waitFor(() => expect(hook.result.current.loadError).toBe(true));
+            act(() => useAuthStore.setState({ sessionRevision: revision + 1 }));
+            await waitFor(() => expect(changes).toHaveBeenCalledExactlyOnceWith(8, 0, 0));
+            expect(load).toHaveBeenCalledTimes(2);
+            expect(hook.result.current.messages).toEqual([{ id: 2 }]);
+        } finally { hook.unmount(); useAuthStore.setState({ sessionRevision: revision }); }
     });
 
 });

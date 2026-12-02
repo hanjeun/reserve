@@ -1,4 +1,4 @@
-import { adKeys, adminKeys, benefitKeys, favoriteKeys, reservationKeys, storeKeys } from './queryKeys';
+import { adKeys, adminKeys, benefitKeys, favoriteKeys, reservationKeys, reviewKeys, storeKeys } from './queryKeys';
 
 /*
  * 쓰기가 바꾸는 서버 데이터를 기준으로 관련 캐시를 함께 무효화한다. 활성 쿼리만 즉시 다시 조회하며 완료를 기다릴 수 있도록 Promise를 반환한다.
@@ -17,6 +17,7 @@ export const invalidateFavoriteData = (queryClient) =>
  */
 export const invalidateReviewData = (queryClient) =>
     invalidateAll(queryClient, [
+        reviewKeys.mine(),
         storeKeys.all(),        // 가게 상세 헤더·목록 카드·사업자 통계의 별점·리뷰 수
         favoriteKeys.my(),      // 즐겨찾기 카드의 별점·리뷰 수
         reservationKeys.my(),

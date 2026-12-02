@@ -85,9 +85,11 @@ it.each([false, true])('목록 오른쪽은 버튼이 없어도 상세를 열지
     const open = vi.fn(); const cancel = vi.fn();
     const actions = withActions ? [<button key="cancel" onClick={cancel}>취소</button>] : [];
     const { container } = render(<ReservationRow reservation={pending} onOpenDetail={open} renderActions={() => actions} />);
-    const guard = container.querySelector('.reserve-reservation-row__action-guard');
-    expect(guard).toHaveAttribute('aria-hidden', 'true');
-    fireEvent.click(guard);
+    const side = container.querySelector('.reserve-reservation-row-side');
+    const detail = screen.getByRole('button', { name: '합성 가게 예약 상세 보기' });
+    expect(side).toBeInTheDocument();
+    expect(detail).not.toContainElement(side);
+    fireEvent.click(side);
     expect(open).not.toHaveBeenCalled(); expect(cancel).not.toHaveBeenCalled();
     if (withActions) {
         fireEvent.click(screen.getByRole('button', { name: '취소' }));

@@ -83,6 +83,19 @@ describe('HeaderAccountMenu logout', () => {
         expect(message.warning).toHaveBeenCalledWith('이 기기에서 로그아웃했어요. 서버 연결은 확인하지 못했어요.');
     });
 
+    it.each(['USER', 'BUSINESS', 'ADMIN'])('opens personal activity and keeps the store workspace role-gated for %s', async role => {
+        authState.user = { ...authState.user, role };
+        render(<HeaderAccountMenu />);
+        await userEvent.click(screen.getByRole('button', { name: '내 활동' }));
+        expect(navigate).toHaveBeenCalledWith('/my-activity', undefined);
+        const stores = screen.queryByRole('button', { name: '내 가게' });
+        if (role === 'USER') expect(stores).not.toBeInTheDocument();
+        else {
+            await userEvent.click(stores);
+            expect(navigate).toHaveBeenCalledWith('/my-stores', undefined);
+        }
+    });
+
     it.each(['BUSINESS', 'ADMIN'])('puts one divider before the first management link for %s', role => {
         authState.user = { ...authState.user, role };
         render(<HeaderAccountMenu />);

@@ -102,15 +102,47 @@ describe('scoped UI interaction styles', () => {
         const card = declarations(buttons.nodes.find(node => node.type === 'rule' && node.selectors.includes(cardPressedSelector)));
         expect(card).toMatchObject({ transform: 'scale(0.98)', opacity: '0.88' });
         const reservationCard = '.reserve-reservation-summary-card:has(.reserve-tap-card__trigger:active)';
-        const reservationRow = '.reserve-reservation-row:has(.reserve-tap-card__trigger:active)';
+        const reservationDetail = '.reserve-reservation-row-detail';
+        const reservationContent = '.reserve-reservation-row-detail-content';
+        const reservationPressedContent = `${reservationDetail}:active > ${reservationContent} > span`;
         expect(buttons.nodes.find(node => node.type === 'rule' && node.selectors.includes(reservationCard)).selectors).toContain(cardPressedSelector);
-        expect(normalRule(reservationRow)).toBe(normalRule(link + ':active'));
+        expect(normalRule(reservationDetail + ':active')).toBeUndefined();
+        expect(declarations(normalRule(reservationPressedContent))).toMatchObject({ transform: 'translateY(1px)', opacity: '0.92' });
+        expect(declarations(normalRule(`.reserve-reservation-row--priced ${reservationContent}`))).toMatchObject({
+            display: 'grid', 'grid-template-columns': 'var(--reserve-store-list-image-size) minmax(0, 1fr)',
+            flex: '1 1 0', 'min-width': '0', 'align-items': 'center', gap: 'inherit',
+        });
+        const pricedReservation = '.reserve-reservation-row--priced';
+        const waitingRow = '.reserve-myreservation-row > .reserve-reservation-row:not(.reserve-reservation-row--priced)';
+        const storedMotion = '(prefers-reduced-motion: no-preference)';
+        expect(declarations(findRule(surfaces, `${pricedReservation} ${reservationPressedContent}`, storedMotion))).toMatchObject({ transform: 'none', opacity: '1' });
+        expect(declarations(findRule(surfaces, `${pricedReservation} ${reservationContent}`, storedMotion))).toMatchObject({
+            'transform-origin': 'left center', transition: 'transform 0.12s ease, opacity 0.12s ease',
+        });
+        expect(declarations(findRule(surfaces, `${pricedReservation} ${reservationDetail}:active > ${reservationContent}`, storedMotion))).toMatchObject(card);
+        expect(findRule(surfaces, `${pricedReservation} ${reservationDetail}:active + .reserve-reservation-row-side`, storedMotion)).toBeUndefined();
+        expect(declarations(findRule(surfaces, `${waitingRow} ${reservationPressedContent}`, storedMotion))).toMatchObject(card);
+        expect(findRule(surfaces, '.reserve-reservation-row:has(.reserve-tap-card__trigger:active)')).toBeUndefined();
+        expect(declarations(findRule(surfaces, reservationDetail + ':focus-visible')).outline)
+            .toBe('var(--reserve-focus-ring)');
+        expect(declarations(normalRule(reservationDetail))).toMatchObject({ flex: '1 1 0', 'padding-inline': '0 var(--reserve-store-list-column-gap)' });
+        expect(declarations(normalRule('.reserve-reservation-row-main'))['align-items']).toBe('stretch');
+        expect(declarations(normalRule('.reserve-reservation-row-side'))).toMatchObject({
+            'grid-auto-rows': 'minmax(var(--reserve-reservation-side-line-height), max-content)', 'align-items': 'center',
+            'min-width': 'min(56%, clamp(160px, 26%, 300px))',
+        });
+        const pricedRows = '.reserve-reservation-row--priced :is(.reserve-reservation-row-copy, .reserve-reservation-row-side)';
+        expect(declarations(normalRule(pricedRows))).toMatchObject({
+            'grid-template-rows': 'minmax(var(--reserve-reservation-title-line-height), max-content) minmax(18px, max-content) minmax(var(--reserve-reservation-side-line-height), max-content)',
+            'row-gap': '4px',
+        });
+        expect(declarations(normalRule('.reserve-reservation-row--priced'))['--reserve-reservation-side-line-height']).toBe('24px');
         const actionRow = 'button.reserve-store-list-row-link:enabled';
         expect(normalRule(actionRow + ':active')).toBe(normalRule(link + ':active'));
-        expect(findRule(surfaces, reservationRow, '(min-width: 768px)')).toBeUndefined();
+        expect(findRule(surfaces, reservationPressedContent, '(min-width: 768px)')).toBeUndefined();
         expect(declarations(findRule(surfaces, actionRow + ':active', '(prefers-reduced-motion: reduce)')).transform).toBe('none');
         expect(declarations(findRule(buttons, reservationCard, '(prefers-reduced-motion: reduce)')).transform).toBe('none');
-        expect(declarations(findRule(surfaces, reservationRow, '(prefers-reduced-motion: reduce)')).transform).toBe('none');
+        expect(declarations(findRule(surfaces, reservationPressedContent, '(prefers-reduced-motion: reduce)')).transform).toBe('none');
         expect(findRule(surfaces, '.reserve-store-card-shell:has(.reserve-store-card-hit:active)')).toBeUndefined();
         expect(declarations(findRule(buttons, cardSelector, '(prefers-reduced-motion: reduce)')).transition).toBe('none');
         expect(declarations(findRule(buttons, cardPressedSelector, '(prefers-reduced-motion: reduce)')).transform).toBe('none');

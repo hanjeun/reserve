@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bone, Button, DataState } from '../common';
 import AnimatedContent from '../common/AnimatedContent';
 import LoadingStatus from '../common/LoadingStatus';
@@ -27,7 +27,9 @@ export default function ReviewComments({ id, queryKey, open, signedIn, onLogin, 
     const { message, confirm } = useMessage();
     const { data, error, isError, isFetching, isPending, isPlaceholderData, refetch } = useQuery({
         queryKey: [...queryKey, page], queryFn: ({ signal }) => reviewService.listComments(id, page, signal),
-        placeholderData: keepPreviousData, retry: false,
+        // 같은 리뷰의 공개 범위가 유지될 때만 이전 페이지의 작성자를 보여준다.
+        placeholderData: (previous, query) => queryKey.every((part, index) => query?.queryKey[index] === part) ? previous : undefined,
+        retry: false,
     });
     const ready = !isPending && !isPlaceholderData && !isError;
     const commentSelector = page === 0 && posted?.id != null ? '[data-list-item-id="comment:' + posted.id + '"]' : undefined;

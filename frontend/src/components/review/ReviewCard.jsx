@@ -23,7 +23,7 @@ export default function ReviewCard({ review, cardRef, mine, signedIn, onEdit, on
     const { message } = useMessage();
     const { id, interactions, authorAlias, authorAvatarUrl, authorPublicId } = review;
     const path = authorAlias ? null : authorPath(authorPublicId);
-    const name = review.memberName || '리저브 이용자';
+    const name = authorAlias || review.memberName || '리저브 이용자';
     const avatar = <Avatar src={authorAlias ? undefined : authorAvatarUrl} size={36} referrerPolicy="no-referrer" />;
     const liked = Boolean(interactions?.liked);
     const like = useMutation({

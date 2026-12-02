@@ -16,6 +16,7 @@ import MessengerListHeading from './MessengerListHeading';
 import MessengerHome from './MessengerHome';
 import MessengerConversationRow from './MessengerConversationRow';
 import MessengerContent from './MessengerContent';
+import api from '../../api/axios';
 import ChatBubbleList from './ChatBubbleList';
 import { conversationTitle, SUPPORT_LABEL } from './messengerIdentity';
 import { getMessengerImageUrl, MESSENGER_BRAND_AVATAR, MESSENGER_COVER_IMAGE } from './messengerImages';
@@ -372,6 +373,52 @@ describe('messenger home and stable support identity wiring', () => {
         await waitFor(() => expect(chatService.getAdminSupportRoom).toHaveBeenCalledWith(21));
         expect(container.querySelector('.reserve-messenger-thread-heading strong')).toHaveTextContent('한재은');
         expect(container.querySelector('.reserve-messenger-thread-avatar img')).toHaveAttribute('src', customerPhoto);
+    });
+    it.each([
+        { title: '프로 사장님', pro: true, replyTo: 3 },
+        { title: '무료 사장님', pro: false, replyTo: 3 },
+        { title: '다른 메시지의 초안', pro: true, replyTo: 4 },
+    ])('$title uses the room-scoped draft without sending', async ({ pro, replyTo }) => {
+        const user = userEvent.setup();
+        const path = '/api/chat/store-inbox/77/reply-draft';
+        const sourceUrl = '/business?tab=chat-intro&chatIntroStore=31';
+        const answer = '건물 뒤 주차장을 이용해주세요.';
+        const originalGet = api.get.bind(api);
+        const get = vi.spyOn(api, 'get').mockImplementation((url, ...args) => {
+            if (url === '/api/member/plan') return Promise.resolve({ business: true, pro, storeLimit: 5 });
+            if (url === path) return Promise.resolve({ answer, sourceTitle: '주차 되나요?', sourceUrl, messageId: replyTo });
+            return originalGet(url, ...args);
+        });
+        useAuthStore.setState({ user: { id: 8, role: 'BUSINESS', name: '사장님' }, isLoggedIn: true });
+        useMessengerStore.setState({ view: 'conversations',
+            sessionIdentity: messengerIdentityOf(useAuthStore.getState()) });
+        chatService.listStoreInbox.mockResolvedValue(page([{ roomId: 77, type: 'STORE', storeId: 31, storeName: '가게',
+            counterpartName: '합성 고객', viewerRole: 'OWNER', unread: 1 }]));
+        chatService.getStoreInboxRoom.mockResolvedValue({ roomId: 77, type: 'STORE', storeId: 31, title: '합성 고객',
+            viewerRole: 'OWNER', canSend: true, messages: [{ id: 3, senderRole: 'MEMBER', content: '주차 되나요?' }] });
+
+        renderContent();
+        await user.click(await screen.findByRole('button', { name: /합성 고객/ }));
+        const form = await screen.findByRole('textbox', { name: '메시지 입력' });
+        await waitFor(() => expect(get).toHaveBeenCalledWith('/api/member/plan', expect.any(Object)));
+        if (pro) {
+            await user.click(await screen.findByRole('button', { name: '답변 초안' }));
+            expect(get).toHaveBeenCalledWith(path);
+            if (replyTo === 3) {
+                const panel = (await screen.findByRole('button', { name: '초안 넣기' })).closest('.reserve-support-draft');
+                expect(within(panel).getByRole('link', { name: '주차 되나요?' })).toHaveAttribute('href', sourceUrl);
+                await user.click(within(panel).getByRole('button', { name: '초안 넣기' }));
+                expect(form).toHaveValue(answer);
+            } else {
+                expect(await screen.findByText('직접 확인이 필요한 문의예요.')).toBeInTheDocument();
+                expect(form).toHaveValue('');
+            }
+        } else {
+            expect(screen.queryByRole('button', { name: '답변 초안' })).not.toBeInTheDocument();
+            await user.type(form, '직접 작성한 답변');
+            expect(form).toHaveValue('직접 작성한 답변');
+        }
+        expect(chatService.sendStoreInbox).not.toHaveBeenCalled();
     });
 });
 

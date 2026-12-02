@@ -6,6 +6,8 @@ import kr.it.reserve.chat.entity.ChatIntro;
 import kr.it.reserve.chat.entity.ChatIntroItem;
 import kr.it.reserve.chat.repository.ChatIntroRepository;
 import kr.it.reserve.global.error.ChatException;
+import kr.it.reserve.global.common.PublicId;
+import kr.it.reserve.feed.news.service.StoreNewsService;
 import kr.it.reserve.file.service.FileStorageService;
 import kr.it.reserve.file.service.FileDeletionOutboxService;
 import kr.it.reserve.file.util.FileStoragePaths;
@@ -18,11 +20,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.text.Normalizer;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** 자동 문답은 화면 안내이며 서버 메시지나 미읽음 수를 만들지 않는다. */
 @Service
@@ -38,11 +45,15 @@ public class ChatIntroService {
     static final String SUPPORT_AVATAR_PREFIX = FileStoragePaths.supportAvatar();
     public static final int MAX_QUESTION = 40;
     public static final int MAX_ANSWER = 300;
+    private static final Pattern FAQ_SEPARATOR = Pattern.compile("[^\\p{L}\\p{N}]+");
+    private static final Pattern FAQ_SUFFIX = Pattern.compile("(?<=[가-힣]{2})(?:은|는|이|가|을|를|에|도|요)$");
+    private static final Set<String> FAQ_FILLERS = Set.of("가요", "되나", "되나요", "돼요", "있나", "있나요", "있어", "있어요", "어떻게", "알려줘", "알려주세", "해주세요", "해주세", "혹시", "가능한", "가능해", "가능", "문의", "부탁드려");
 
     private final ChatIntroRepository introRepository;
     private final StoreRepository storeRepository;
     private final FileStorageService fileStorageService;
     private final FileDeletionOutboxService fileDeletionOutboxService;
+    private final StoreNewsService storeNewsService;
 
     public ChatIntroResponse getSupportIntro() {
         return introRepository.findByScopeKey(ChatIntro.SUPPORT_SCOPE)
@@ -52,18 +63,92 @@ public class ChatIntroService {
 
     public ChatIntroResponse getStoreIntro(Long storeId) {
         findExistingStore(storeId);
+        return readStoreIntro(storeId);
+    }
+
+    private ChatIntroResponse readStoreIntro(Long storeId) {
         return introRepository.findByScopeKey(ChatIntro.storeScope(storeId))
                 .map(ChatIntroResponse::from)
                 .orElseGet(ChatIntroResponse::empty);
+    }
+
+    public ChatIntroResponse.ReplySource previewStoreReply(Member owner, Long storeId, String question) {
+        requireStoreFaqAccess(owner, storeId);
+        return matchStoreReply(storeId, question, false);
+    }
+
+    public ChatIntroResponse.ReplySource draftStoreReply(Member owner, Long storeId, String question) {
+        requireStoreFaqAccess(owner, storeId);
+        return matchStoreReply(storeId, question, true);
+    }
+
+    static void requireStoreFaqPro(Member owner) {
+        if (owner == null || !owner.isBusiness() || !owner.hasPro(Instant.now())) {
+            throw new ChatException("프로를 이용 중인 사업자만 답변을 미리 볼 수 있어요.", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    private void requireStoreFaqAccess(Member owner, Long storeId) {
+        requireStoreFaqPro(owner);
+        Store store = findExistingStore(storeId);
+        if (store.isSuspended() || !ownsStore(owner, store)) {
+            throw new ChatException("운영 중인 내 가게의 답변만 미리 볼 수 있어요.", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    private ChatIntroResponse.ReplySource matchStoreReply(Long storeId, String question, boolean exactOnly) {
+        if (question == null || question.isBlank() || question.length() > 240) return null;
+        String normalized = faqText(question);
+        if (StoreFaqConditions.containsPrivateContext(normalized)
+                || ReplyDraftPolicy.needsManualReview(StoreFaqConditions.withoutQuantities(normalized))) return null;
+        String literal = FAQ_SEPARATOR.matcher(normalized).replaceAll("");
+        if (literal.isEmpty()) return null;
+        var items = readStoreIntro(storeId).items().stream().filter(item -> item.answer() != null && !item.answer().isBlank()).toList();
+        var exact = items.stream().filter(item -> literal.equals(FAQ_SEPARATOR.matcher(faqText(item.question())).replaceAll(""))).toList();
+        var articles = storeNewsService.replyArticles(storeId, question.strip());
+        int sources = exact.size() + articles.size();
+        if (sources > 1) return null;
+        if (exact.size() == 1) return faqSource(storeId, exact.getFirst());
+        if (articles.size() == 1) {
+            var article = articles.getFirst();
+            String path = PublicId.path("/benefits/", article.publicId());
+            return path != null && question.strip().equals(article.title()) && article.content() != null && !article.content().isBlank()
+                    ? new ChatIntroResponse.ReplySource(article.title(), article.content(), path) : null;
+        }
+        var conditions = StoreFaqConditions.from(normalized);
+        if (exactOnly && conditions.isEmpty()) return null;
+
+        Set<String> words = faqWords(normalized);
+        var matched = items.stream().filter(item -> {
+            var topics = faqWords(faqText(item.question()));
+            return !topics.isEmpty() && topics.stream().allMatch(topic -> words.stream().anyMatch(word -> word.startsWith(topic)))
+                    && conditions.isSupportedBy(normalized, faqText(item.question() + " " + item.answer()));
+        }).toList();
+        return matched.size() == 1 ? faqSource(storeId, matched.getFirst()) : null;
+    }
+
+    private static ChatIntroResponse.ReplySource faqSource(Long storeId, ChatIntroResponse.Item item) {
+        return new ChatIntroResponse.ReplySource(item.question(), item.answer(), "/business?tab=chat-intro&chatIntroStore=" + storeId);
+    }
+
+    private static String faqText(String text) {
+        return Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+    }
+
+    private static Set<String> faqWords(String normalized) {
+        return Arrays.stream(FAQ_SEPARATOR.split(normalized)).map(word -> FAQ_SUFFIX.matcher(word).replaceFirst(""))
+                .filter(word -> word.length() >= 2 && !FAQ_FILLERS.contains(word)).collect(Collectors.toSet());
+    }
+
+    private static boolean ownsStore(Member owner, Store store) {
+        return owner != null && owner.isBusiness() && store.getOwner() != null && store.getOwner().getId().equals(owner.getId());
     }
 
     /** 사장님 본인 가게만 바꿀 수 있다. 사업자 역할이 아니면 과거 소유 관계가 남아 있어도 거절한다. */
     @Transactional
     public ChatIntroResponse updateStoreIntro(Member owner, Long storeId, ChatIntroRequest request) {
         Store store = findExistingStore(storeId);
-        boolean ownsStore = owner != null && owner.isBusiness()
-                && store.getOwner() != null && store.getOwner().getId().equals(owner.getId());
-        if (!ownsStore) {
+        if (!ownsStore(owner, store)) {
             throw new ChatException("내 가게의 자동 응답만 바꿀 수 있어요.", HttpStatus.FORBIDDEN);
         }
         // 입력을 먼저 검증한다 — 틀린 요청이 빈 설정 행부터 만들지 않게.

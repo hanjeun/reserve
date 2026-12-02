@@ -12,6 +12,8 @@ import ReservationNotificationShortcut from './ReservationNotificationShortcut';
 import CollapsibleContent from '../common/CollapsibleContent';
 import ConversationRowActions from './ConversationRowActions';
 import { afterMessageRead, chatUnreadCounts } from './chatUnread';
+import useMemberPlan from '../../hooks/useMemberPlan';
+import { API_ENDPOINTS } from '../../constants';
 import useChatImageDraft from '../../hooks/useChatImageDraft';
 import { chatAttachmentKind } from '../../utils/chatAttachments';
 import useChatThread, { newClientMessageId } from '../../hooks/useChatThread';
@@ -23,7 +25,7 @@ import { chatKeys } from '../../hooks/queryKeys';
 import { chatService } from '../../services';
 import useAuthStore from '../../store/useAuthStore';
 import useMessengerStore, { messengerIdentityOf } from '../../store/useMessengerStore';
-import { hasAdminAccess, hasOwnerAccess } from '../../constants/roles';
+import { hasAdminAccess, hasOwnerAccess, USER_ROLES } from '../../constants/roles';
 import { breakpoints } from '../../styles/tokens';
 import { httpStatusOf } from '../../utils/listErrorMessage';
 import {
@@ -523,6 +525,15 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         selection, thread, selectedRow, supportName: supportIdentity.name,
     });
     // 고객지원·가게 문의의 첫 안내는 해당 관리 설정을 사용한다.
+    const lastMessage = messages.at(-1);
+    const pendingReply = !loading && !loadError && !focusedMessageId && Number.isSafeInteger(lastMessage?.id)
+        && lastMessage?.senderRole === 'MEMBER' && !lastMessage.hidden && !lastMessage.retracted && !lastMessage.expired
+        && Boolean(lastMessage.content?.trim());
+    const storeDraftCandidate = showThread && pendingReply && selection.kind === 'owner' && thread?.viewerRole === 'OWNER'
+        && thread.canSend === true && user?.role === USER_ROLES.BUSINESS && !lastMessage.imageUrl && !lastMessage.fileUrl;
+    const { data: plan } = useMemberPlan(storeDraftCandidate);
+    const replyDraftTarget = storeDraftCandidate && plan?.business && plan.pro
+        ? { path: API_ENDPOINTS.CHAT.STORE_REPLY_DRAFT(selection.roomId), messageId: lastMessage.id } : null;
     const introScope = chatIntroScope(selection);
     const { intro } = useChatIntro(introScope, { enabled: Boolean(introScope) });
     const { showIntro, showStoreIntro } = introVisibilityOf({
@@ -696,6 +707,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                         closed: Boolean(focusedMessageId) || !loading && !loadError && thread?.canSend === false,
                         disabledMessage: focusedMessageId ? '최신 대화로 이동하면 답장할 수 있어요.' : disabledMessageOf(thread?.sendDisabledReason),
                         showOwnerReplies: selection.kind === 'owner' && thread?.viewerRole === 'OWNER',
+                        replyDraftTarget,
                         draftKey: selectionKey,
                         sending,
                         onDraftChange: changeDraft,

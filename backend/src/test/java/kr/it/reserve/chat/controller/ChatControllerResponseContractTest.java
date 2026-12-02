@@ -1,5 +1,8 @@
 package kr.it.reserve.chat.controller;
 
+import kr.it.reserve.chat.service.ChatIntroService;
+import kr.it.reserve.chat.dto.ChatIntroResponse;
+import kr.it.reserve.chat.dto.ReplyDraftResponse;
 import kr.it.reserve.chat.dto.ChatMessageResponse;
 import kr.it.reserve.chat.dto.ChatReportContextResponse;
 import kr.it.reserve.chat.dto.ChatReportResponse;
@@ -275,6 +278,7 @@ class ChatControllerResponseContractTest {
                         f -> f.chat.sendStoreMessage(STORE_ID, f.sendRequest, f.httpRequest)),
                 login("ChatApi.storeInbox", f -> f.chat.storeInbox(PAGE, true)),
                 login("ChatApi.openStoreInbox", f -> f.chat.openStoreInbox(ROOM_ID)),
+                login("ChatApi.storeReplyDraft", f -> f.chat.storeReplyDraft(ROOM_ID)),
                 login("ChatApi.markStoreInboxOpened", f -> f.chat.markStoreInboxOpened(ROOM_ID)),
                 login("ChatApi.replyStoreMessage",
                         f -> f.chat.replyStoreMessage(ROOM_ID, f.sendRequest, f.httpRequest)),
@@ -311,6 +315,25 @@ class ChatControllerResponseContractTest {
         assertThat(body.getData()).isEqualTo(data);
     }
 
+    @Test
+    void storeReplyDraftUsesTheRoomStoreAndSeparatesTheReplyFromSending() {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(fixture.member, null, List.of()));
+        when(fixture.chatService.getStoreReplyQuestion(fixture.member, ROOM_ID))
+                .thenReturn(new ChatService.StoreReplyQuestion(STORE_ID, MESSAGE_ID, "주차 되나요?"));
+        when(fixture.introService.draftStoreReply(fixture.member, STORE_ID, "주차 되나요?"))
+                .thenReturn(new ChatIntroResponse.ReplySource("주차 되나요?", "건물 뒤 주차장을 이용해주세요.", "/business?tab=chat-intro&chatIntroStore=" + STORE_ID));
+
+        var response = fixture.chat.storeReplyDraft(ROOM_ID);
+
+        assertSuccess(response, new ReplyDraftResponse("건물 뒤 주차장을 이용해주세요.", "주차 되나요?",
+                "/business?tab=chat-intro&chatIntroStore=" + STORE_ID, MESSAGE_ID), "답변 초안을 확인했어요.");
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+        verify(fixture.chatService).getStoreReplyQuestion(fixture.member, ROOM_ID);
+        verify(fixture.introService).draftStoreReply(fixture.member, STORE_ID, "주차 되나요?");
+        verifyNoMoreInteractions(fixture.chatService, fixture.introService);
+    }
+
     private static final class Fixture {
         private final ChatService chatService = mock(ChatService.class);
         private final ChatModerationService moderationService = mock(ChatModerationService.class);
@@ -318,7 +341,8 @@ class ChatControllerResponseContractTest {
         private final RateLimiter rateLimiter = mock(RateLimiter.class);
         private final ReservationNotificationService reservationNotifications = mock(ReservationNotificationService.class);
         private final AdminChatController admin = new AdminChatController(chatService, moderationService, imageService, rateLimiter);
-        private final ChatApiController chat = new ChatApiController(chatService, moderationService, rateLimiter, reservationNotifications);
+        private final ChatIntroService introService = mock(ChatIntroService.class);
+        private final ChatApiController chat = new ChatApiController(chatService, moderationService, rateLimiter, reservationNotifications, introService);
         private final Member member = Member.builder().id(ACTOR_ID).name("계약 검사")
                 .email("chat-contract@example.test").build();
         private final SendMessageRequest sendRequest = new SendMessageRequest();

@@ -1,3 +1,4 @@
+import SupportReplyDraft from '../common/SupportReplyDraft';
 import React, { useId, useLayoutEffect, useState } from 'react';
 import { ArrowLeftOutlined, CloseOutlined, DownOutlined, MessageOutlined } from '../common/icons';
 import { Bone, Button, DataState, Tooltip } from '../common';
@@ -329,7 +330,7 @@ function OwnerReplies({ draft, sending, onInsert }) {
     );
 }
 
-function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, draftKey, sending, onDraftChange, composerProps }) {
+function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, replyDraftTarget, draftKey, sending, onDraftChange, composerProps }) {
     const draft = useMessengerStore(state => closed ? '' : state.drafts[draftKey] ?? '');
     if (closed) {
         return (
@@ -340,6 +341,10 @@ function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, draftKe
     }
     return (
         <div className="reserve-messenger-composer-wrap">
+            {replyDraftTarget && (
+                <SupportReplyDraft key={`${draftKey}:${replyDraftTarget.messageId}`} path={replyDraftTarget.path}
+                    messageId={replyDraftTarget.messageId} canInsert={!sending && !draft.trim()} onInsert={onDraftChange} />
+            )}
             {showOwnerReplies && (
                 <OwnerReplies draft={draft} sending={sending} onInsert={onDraftChange} />
             )}

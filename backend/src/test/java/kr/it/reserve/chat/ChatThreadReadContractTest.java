@@ -1,5 +1,11 @@
 package kr.it.reserve.chat;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import java.time.ZoneOffset;
+import org.springframework.http.HttpStatus;
+import kr.it.reserve.global.error.ChatException;
+import kr.it.reserve.chat.entity.SenderRole;
+import kr.it.reserve.chat.entity.ChatMessage;
 import kr.it.reserve.chat.entity.ChatRoom;
 import kr.it.reserve.chat.repository.ChatMessageRepository;
 import kr.it.reserve.chat.repository.ChatRoomRepository;
@@ -33,6 +39,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ChatThreadReadContractTest {
+    private enum DraftSource { CUSTOMER, OWNER, HIDDEN, RETRACTED, PURGED, ATTACHED }
     private enum UnavailableStore { MISSING, DELETED, SUSPENDED }
 
     @Mock ChatRoomRepository rooms;
@@ -65,6 +72,57 @@ class ChatThreadReadContractTest {
         assertThat(room.getAdminUnread()).isEqualTo(5);
         verify(rooms, never()).save(any());
         verify(messages, never()).save(any());
+    }
+
+    @Test
+    void participantReadClearsOnlyTheAuthenticatedMembersUnreadAxis() {
+        ChatRoom room = room();
+        when(rooms.findByIdForUpdate(21L)).thenReturn(Optional.of(room));
+
+        service.markReadAsParticipant(21L, room.getMember(), "MEMBER");
+
+        assertThat(room.getMemberUnread()).isZero();
+        assertThat(room.getOwnerUnread()).isEqualTo(3);
+        assertThat(room.getAdminUnread()).isEqualTo(5);
+        verifyNoInteractions(messages, members, stores);
+    }
+
+    @ParameterizedTest
+    @EnumSource(DraftSource.class)
+    void storeDraftReadsOnlyTheLatestEligibleMessageWithoutMarkingItRead(DraftSource source) {
+        Member owner = owner(8L);
+        ChatRoom room = room();
+        Store store = Store.builder().id(31L).owner(owner).build();
+        when(rooms.findById(21L)).thenReturn(Optional.of(room));
+        when(stores.findById(31L)).thenReturn(Optional.of(store));
+        var latest = ChatMessage.builder().id(5L).room(room)
+                .senderRole(source == DraftSource.OWNER ? SenderRole.OWNER : SenderRole.MEMBER).content("주차 되나요?")
+                .imageKey(source == DraftSource.ATTACHED ? "fixture-photo" : null).build();
+        if (source == DraftSource.RETRACTED) latest.retract(LocalDateTime.now(), 1L);
+        if (source == DraftSource.PURGED) latest.purge(LocalDateTime.now(), 1L);
+        if (source == DraftSource.HIDDEN) when(hiddenRepository.existsByMemberIdAndMessageId(8L, 5L)).thenReturn(true);
+        when(messages.findByRoomIdOrderByIdDesc(21L, PageRequest.of(0, 1))).thenReturn(new SliceImpl<>(List.of(latest)));
+
+        var result = service.getStoreReplyQuestion(owner, 21L);
+
+        assertThat(result).isEqualTo(new ChatService.StoreReplyQuestion(31L, 5L, source == DraftSource.CUSTOMER ? "주차 되나요?" : null));
+        assertThat(room.getOwnerUnread()).isEqualTo(3);
+        verify(messages, never()).save(any());
+    }
+
+    @Test
+    void storeDraftRejectsExpiredPlansAndOtherOwnersBeforeReadingMessages() {
+        Member expired = owner(8L);
+        expired.setBusinessProUntil(LocalDateTime.now(ZoneOffset.UTC).minusDays(1));
+        assertThatThrownBy(() -> service.getStoreReplyQuestion(expired, 21L))
+                .isInstanceOfSatisfying(ChatException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verifyNoInteractions(rooms, stores, messages);
+
+        when(rooms.findById(21L)).thenReturn(Optional.of(room()));
+        when(stores.findById(31L)).thenReturn(Optional.of(Store.builder().id(31L).owner(owner(8L)).build()));
+        assertThatThrownBy(() -> service.getStoreReplyQuestion(owner(9L), 21L))
+                .isInstanceOfSatisfying(ChatException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verifyNoInteractions(messages, hiddenRepository);
     }
 
     @Test
@@ -114,6 +172,12 @@ class ChatThreadReadContractTest {
     private void emptyMessageWindow() {
         when(messages.findByRoomIdOrderByIdDesc(21L, PageRequest.of(0, 50)))
                 .thenReturn(new SliceImpl<>(List.of()));
+    }
+
+    private static Member owner(Long id) {
+        Member owner = Member.builder().id(id).role(Role.BUSINESS).build();
+        owner.setBusinessProUntil(LocalDateTime.now(ZoneOffset.UTC).plusDays(1));
+        return owner;
     }
 
     private static ChatRoom room() {

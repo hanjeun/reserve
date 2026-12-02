@@ -93,6 +93,12 @@ class StoreNewsApprovalBoundaryTest {
     }
 
     @Test
+    void anUnscopedReplyCannotSearchOtherStoresForAnArticle() {
+        assertThat(service.replyArticles(null, "주차 안내")).isEmpty();
+        verifyNoInteractions(promotions);
+    }
+
+    @Test
     void applicationWithoutPhotoFailsWithoutChangingApprovalOrContent() {
         editing(); news.setBenefitState(Promotion.BenefitState.APPROVED);
         assertStatus(() -> service.edit(7L, 11L, request("수정", true, true, List.of())), HttpStatus.BAD_REQUEST);

@@ -96,6 +96,7 @@ const chatService = {
     getImage: (url, signal) => api.get(url, { responseType: 'blob', chatAttachmentCache: true, signal }),
     getSupportIntro: () => api.get(API_ENDPOINTS.CHAT.INTRO_SUPPORT),
     getStoreIntro: (storeId) => api.get(API_ENDPOINTS.CHAT.INTRO_STORE(storeId)),
+    previewStoreFaq: (storeId, question) => api.post(`${API_ENDPOINTS.CHAT.INTRO_STORE(storeId)}/ai-preview`, { question }),
     saveStoreIntro: (storeId, intro) => api.put(API_ENDPOINTS.CHAT.INTRO_STORE(storeId), intro),
     saveSupportIntro: (intro) => api.put(API_ENDPOINTS.CHAT.ADMIN_INTRO, intro),
     /** 고객지원 채팅 사진 올리기 → { url }. 저장은 saveSupportIntro 의 avatarUrl 로. */

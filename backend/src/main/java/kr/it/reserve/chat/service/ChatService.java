@@ -263,6 +263,26 @@ public class ChatService {
         return getRoomAsAdmin(roomId, null);
     }
 
+    public record StoreReplyQuestion(Long storeId, Long messageId, String question) {}
+
+    public StoreReplyQuestion getStoreReplyQuestion(Member owner, Long roomId) {
+        ChatIntroService.requireStoreFaqPro(owner);
+        ChatRoom room = findRoom(roomId);
+        assertStoreOwner(room, owner);
+        findMessageableStore(room.getStoreId());
+        assertNotBlocked(room);
+        var latest = messageRepository.findByRoomIdOrderByIdDesc(roomId, PageRequest.of(0, 1)).getContent();
+        if (latest.isEmpty()) return new StoreReplyQuestion(room.getStoreId(), null, null);
+        var message = latest.getFirst();
+        boolean canDraft = message.getSenderRole() == SenderRole.MEMBER && !message.isRetracted() && !message.isPurged()
+                && message.getImageKey() == null && !hiddenRepository.existsByMemberIdAndMessageId(owner.getId(), message.getId());
+        return new StoreReplyQuestion(room.getStoreId(), message.getId(), canDraft ? message.getContent() : null);
+    }
+
+    public List<ChatMessageResponse> getRoomAsAdmin(Long roomId) {
+        return getRoomAsAdmin(roomId, null);
+    }
+
     public List<ChatMessageResponse> getRoomAsAdmin(Long roomId, Long viewerId) {
         requireType(findRoom(roomId), ChatRoom.RoomType.SUPPORT);
         return recentWindow(roomId, viewerId).getMessages();

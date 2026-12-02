@@ -214,6 +214,16 @@
       "file": "upstream/validation-notice.txt",
       "source": "https://raw.githubusercontent.com/jakartaee/validation/3.1.1/NOTICE.md",
       "sha256": "ec537c7af98d652c6cd2da2d67b344f37c1bab1fb8ee98600b7d072856015d8d"
+    },
+    "zxing-3.5.4-license": {
+      "file": "upstream/zxing-3.5.4-license.txt",
+      "source": "https://raw.githubusercontent.com/zxing/zxing/zxing-3.5.4/LICENSE",
+      "sha256": "3f62881f0566227a24b12e5a754cc79f39aaa94883038e95c94812e1f50af42f"
+    },
+    "zxing-3.5.4-notice": {
+      "file": "upstream/zxing-3.5.4-notice.txt",
+      "source": "https://raw.githubusercontent.com/zxing/zxing/zxing-3.5.4/NOTICE",
+      "sha256": "4db4b60aace29ec6c5c4f13ca9cac1930d3c0c54bcc67dceead0c10771120e66"
     }
   },
   "packages": {
@@ -276,6 +286,13 @@
       "jarSha256": "84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b",
       "documents": [
         "j2objc-3.1"
+      ]
+    },
+    "com.google.zxing:core:3.5.4": {
+      "jarSha256": "71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13",
+      "documents": [
+        "zxing-3.5.4-license",
+        "zxing-3.5.4-notice"
       ]
     },
     "com.h2database:h2:2.5.252": {
@@ -361,6 +378,12 @@
       "jarSha256": "f1e612fa27345be3107a85431e8a8aeb205c15364ab2f2d411e40a9d7bb08095",
       "documents": [
         "hikari"
+      ]
+    },
+    "de.rototor.pdfbox:graphics2d:3.0.1": {
+      "jarSha256": "4849aaa6f536d75dea1b835a71086702216787036f42716adfad438c6e7928c0",
+      "documents": [
+        "apache-2.0"
       ]
     },
     "io.jsonwebtoken:jjwt-api:0.13.0": {

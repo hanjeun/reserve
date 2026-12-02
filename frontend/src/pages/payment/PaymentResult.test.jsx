@@ -9,9 +9,10 @@ import { clearPaymentReturns, rememberPaymentReturn } from '../../utils/paymentR
 import { createLoadingPresentation, LoadingPresentationContext } from '../../components/layout/loadingPresentation';
 
 const fixture = vi.hoisted(() => ({ user: { id: 1 }, getStatus: vi.fn(), getReservationStatus: vi.fn(), getReceipt: vi.fn(), checkReturn: vi.fn(),
-    invalidateReservations: vi.fn(), invalidateAds: vi.fn() }));
+    getReceiptPdf: vi.fn(), downloadBlob: vi.fn(), invalidateReservations: vi.fn(), invalidateAds: vi.fn() }));
+vi.mock('../../utils/downloadBlob', () => ({ default: fixture.downloadBlob }));
 vi.mock('../../services/paymentService', () => ({ default: {
-    getStatus: fixture.getStatus, getReservationStatus: fixture.getReservationStatus, getReceipt: fixture.getReceipt, checkReturn: fixture.checkReturn,
+    getStatus: fixture.getStatus, getReservationStatus: fixture.getReservationStatus, getReceipt: fixture.getReceipt, getReservationReceiptPdf: fixture.getReceiptPdf, checkReturn: fixture.checkReturn,
 } }));
 vi.mock('../../store/useAuthStore', () => ({ default: selector => selector({ user: fixture.user }) }));
 vi.mock('../../hooks/invalidateAfterWrite', () => ({ invalidateReservationData: fixture.invalidateReservations, invalidateAdData: fixture.invalidateAds }));
@@ -39,16 +40,42 @@ beforeEach(() => {
     rememberPaymentReturn('ORDER-fixture', 1, { pathname: '/store/00000000-0000-4000-8000-000000000012' });
 });
 describe('결제 결과와 예약 요약', () => {
-    it('지난 예약의 영수증을 확인된 주문의 결제 수단 아래에 표시해요', async () => {
+    it('확인된 예약 영수증은 버튼을 눌렀을 때 같은 주문의 PDF를 받아요', async () => {
         fixture.getReservationStatus.mockResolvedValue(paid({ status: 'REFUNDED', refundedAmount: 10000 }));
-        fixture.getReceipt.mockResolvedValue({ type: 'reservation', merchantUid: 'ORDER-fixture', receiptUrl: 'https://receipts.example.test/view' });
+        let respond;
+        fixture.getReceiptPdf.mockImplementation(() => new Promise(resolve => { respond = resolve; }));
         show('reservation_id=17');
-        const receipt = await screen.findByRole('link', { name: '영수증 보기' });
-        expect(receipt).toHaveAttribute('href', 'https://receipts.example.test/view');
-        expect(receipt).toHaveAttribute('rel', 'noopener noreferrer');
+        const receipt = await screen.findByRole('button', { name: '영수증 PDF 다운로드' });
         expect(receipt).toHaveClass('reserve-text-link');
-        expect(receipt.closest('section')).toHaveTextContent(/결제 수단.*카드결제.*영수증 보기/);
-        expect(fixture.getReceipt).toHaveBeenCalledExactlyOnceWith('reservation', 'ORDER-fixture', expect.anything());
+        expect(receipt.closest('section')).toHaveTextContent(/결제 수단.*카드결제.*영수증 PDF 다운로드/);
+        expect(fixture.getReceiptPdf).not.toHaveBeenCalled();
+        expect(fixture.getReceipt).not.toHaveBeenCalled();
+        fireEvent.click(receipt);
+        fireEvent.click(receipt);
+        expect(receipt).toHaveAttribute('aria-busy', 'true');
+        expect(fixture.getReceiptPdf).toHaveBeenCalledExactlyOnceWith('ORDER-fixture', expect.any(AbortSignal));
+        const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+        await act(async () => respond(pdf));
+        expect(fixture.downloadBlob).toHaveBeenCalledExactlyOnceWith('RESERVE-결제확인서-R-fixture.pdf', pdf);
+        expect(receipt).not.toHaveAttribute('aria-busy');
+    });
+
+    it('다운로드 실패 후 재시도할 수 있고 화면을 나가면 진행 중인 응답을 저장하지 않아요', async () => {
+        fixture.getStatus.mockResolvedValue(paid());
+        let respond;
+        fixture.getReceiptPdf.mockResolvedValueOnce(new Blob(['error'], { type: 'application/json' }))
+            .mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
+        show();
+        const receipt = await screen.findByRole('button', { name: '영수증 PDF 다운로드' });
+        fireEvent.click(receipt);
+        await screen.findByText('영수증을 받지 못했어요. 잠시 후 다시 시도해주세요.');
+        fireEvent.click(receipt);
+        const [, signal] = fixture.getReceiptPdf.mock.lastCall;
+        fireEvent.click(screen.getByRole('button', { name: '내 예약', exact: true }));
+        await screen.findByRole('heading', { name: '예약 목록' });
+        expect(signal.aborted).toBe(true);
+        await act(async () => respond(new Blob(['%PDF-1.7'], { type: 'application/pdf' })));
+        expect(fixture.downloadBlob).not.toHaveBeenCalled();
     });
 
     it('광고 영수증을 다른 주문의 주소나 안전하지 않은 링크로 표시하지 않아요', async () => {

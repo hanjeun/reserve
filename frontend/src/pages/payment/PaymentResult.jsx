@@ -18,6 +18,7 @@ import { SpinIndicator } from '../../components/common/Loading';
 import CopyableText from '../../components/common/CopyableText';
 import UnderlinedTextButton from '../../components/common/UnderlinedTextButton';
 import PaymentReceiptLink from '../../components/payment/PaymentReceiptLink';
+import ReservationReceiptDownload from '../../components/payment/ReservationReceiptDownload';
 import paymentService from '../../services/paymentService';
 import useAuthStore from '../../store/useAuthStore';
 import { useDocumentEntry } from '../../components/layout/loadingPresentation';
@@ -98,11 +99,15 @@ const PaymentResult = () => {
     const receipt = useQuery({
         queryKey: ['payment-receipt', sessionRevision, memberId, type, receiptUid],
         queryFn: ({ signal }) => paymentService.getReceipt(type, receiptUid, signal),
-        enabled: Boolean(receiptUid && memberId), gcTime: 0, staleTime: 60_000, retry: false, refetchOnWindowFocus: false,
+        enabled: isAd && Boolean(receiptUid && memberId), gcTime: 0, staleTime: 60_000, retry: false, refetchOnWindowFocus: false,
     });
-    const receiptMatches = receiptUid != null && !receipt.isError && receipt.data?.merchantUid === receiptUid && receipt.data?.type === type;
+    const receiptMatches = isAd && receiptUid != null && !receipt.isError && receipt.data?.merchantUid === receiptUid && receipt.data?.type === type;
     const receiptDetail = receiptMatches ? receipt.data : null;
-    const receiptError = receiptUid != null && (receipt.isError && httpStatusOf(receipt.error) !== 404 || receipt.isSuccess && !receiptMatches);
+    const receiptError = isAd && receiptUid != null && (receipt.isError && httpStatusOf(receipt.error) !== 404 || receipt.isSuccess && !receiptMatches);
+    const receiptAction = isAd ? receiptError && <UnderlinedTextButton loading={receipt.isFetching}
+        onClick={() => void receipt.refetch()}>영수증 다시 확인</UnderlinedTextButton>
+        : receiptUid && <ReservationReceiptDownload key={`${sessionRevision}:${memberId}:${receiptUid}`} merchantUid={receiptUid}
+            reservationCode={detail.reservation?.reservationCode} />;
     const queryClient = useQueryClient();
     const incompleteNotice = useRef(null);
     const goToRecords = () => navigate(recordsPath(isAd), { replace: true,
@@ -132,8 +137,7 @@ const PaymentResult = () => {
             <PaymentResultHeading icon={<HeadingIcon />} tone={headingTone}>{copy.title}</PaymentResultHeading>
             <PageDescription className="reserve-payment-result__description">{copy.description}</PageDescription>
             <PaymentSummary detail={detail} merchantUid={detail?.merchantUid ?? (validMerchantUid(merchantUid) ? merchantUid : null)} isAd={isAd}
-                receipt={receiptDetail} receiptRetry={receiptError && <UnderlinedTextButton loading={receipt.isFetching}
-                    onClick={() => void receipt.refetch()}>영수증 다시 확인</UnderlinedTextButton>} />
+                receipt={receiptDetail} receiptAction={receiptAction} />
             <div className="reserve-payment-result__actions">
                 <Button variant="primary" size="lg" block onClick={goToRecords}>{isAd ? '광고 관리' : '내 예약'}</Button>
                 {canRefresh ? <Button variant="secondary" size="lg" block loading={result.isFetching}
@@ -181,7 +185,7 @@ const PaymentRecoveryLink = ({ isAd }) => (
 );
 PaymentRecoveryLink.propTypes = { isAd: PropTypes.bool.isRequired };
 
-const PaymentSummary = ({ detail, merchantUid, isAd, receipt, receiptRetry }) => {
+const PaymentSummary = ({ detail, merchantUid, isAd, receipt, receiptAction }) => {
     const reservation = detail?.reservation;
     const method = detail?.payMethod ?? receipt?.payMethod;
     const href = paymentReceiptHref(receipt?.receiptUrl);
@@ -196,7 +200,7 @@ const PaymentSummary = ({ detail, merchantUid, isAd, receipt, receiptRetry }) =>
         detail?.amount != null && { Icon: DollarOutlined, label: '결제 금액', value: formatCurrency(detail.amount), highlight: true },
         detail?.refundedAmount > 0 && { Icon: UndoOutlined, label: '환불 금액', value: formatCurrency(detail.refundedAmount), highlight: true },
         method && { Icon: CreditCardOutlined, label: '결제 수단', value: formatPayMethod(method, detail?.payProvider ?? receipt?.payProvider) },
-        (href || receiptRetry) && { Icon: FileTextOutlined, label: '영수증', value: href ? <PaymentReceiptLink href={href} /> : receiptRetry },
+        (href || receiptAction) && { Icon: FileTextOutlined, label: '영수증', value: href ? <PaymentReceiptLink href={href} /> : receiptAction },
     ].filter(Boolean);
     if (!rows.length) return null;
     return <section className="reserve-payment-result__summary" aria-label={isAd ? '광고 결제 내역' : '예약 및 결제 내역'}>
@@ -204,7 +208,7 @@ const PaymentSummary = ({ detail, merchantUid, isAd, receipt, receiptRetry }) =>
     </section>;
 };
 PaymentSummary.propTypes = { detail: PropTypes.object, merchantUid: PropTypes.string, isAd: PropTypes.bool,
-    receipt: PropTypes.object, receiptRetry: PropTypes.node };
+    receipt: PropTypes.object, receiptAction: PropTypes.node };
 
 function formatPayMethod(method, provider) {
     const map = {

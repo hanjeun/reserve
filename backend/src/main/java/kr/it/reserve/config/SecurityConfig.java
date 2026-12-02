@@ -130,6 +130,8 @@ public class SecurityConfig {
                         .requestMatchers("/oauth2/**", "/login/oauth2/**", "/login/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 ApiPaths.withV1Aliases("/api/updates/public/events")).permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                ApiPaths.withV1Aliases(ApiPaths.RESERVATION_RECEIPT_VERIFICATION + PublicId.SEGMENT)).permitAll()
 
                         // 숫자·공개 UUID 상세만 허용해 수정·통계 경로가 매칭되지 않게 한다.
                         .requestMatchers(org.springframework.http.HttpMethod.GET,

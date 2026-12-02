@@ -47,6 +47,7 @@
 | [account-protection.sql](../../backend/src/main/resources/db/manual/account-protection.sql) | 계정 보호·검증된 연락처·대상별 관리자 MFA 요청 |
 | [mfa-completion-settlement.sql](../../backend/src/main/resources/db/manual/mfa-completion-settlement.sql) | MFA·예약 종료 기준·방문 보증금·TEST 가상 정산 |
 | [reservation-consent.sql](../../backend/src/main/resources/db/manual/reservation-consent.sql) | 예약 안내·동의의 버전과 거래 증거 |
+| [reservation-receipt-issue.sql](../../backend/src/main/resources/db/manual/reservation-receipt-issue.sql) | 서명된 예약 확인서의 인쇄본 QR 대조 기록 |
 | [reservation-retention.sql](../../backend/src/main/resources/db/manual/reservation-retention.sql) | 예약 증거의 사건별 파기 보류와 해제 이력 |
 | [waiting-customer-hidden.sql](../../backend/src/main/resources/db/manual/waiting-customer-hidden.sql) | 취소된 웨이팅을 고객의 조회에서만 숨기는 시각 |
 | [review-photos.sql](../../backend/src/main/resources/db/manual/review-photos.sql) | 리뷰 사진의 참조와 원본 비율 |

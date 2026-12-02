@@ -42,6 +42,7 @@ public class RateLimiter {
         RESERVATION_REMOVE(30, Duration.ofMinutes(1)),
         PAYMENT_VERIFY(30, Duration.ofMinutes(1)),
         PAYMENT_RECEIPT(12, Duration.ofMinutes(1)),
+        PAYMENT_RECEIPT_VERIFY(30, Duration.ofMinutes(1)),
         WAITING_JOIN(5, Duration.ofMinutes(1)),         // 회원·IP별 고객 웨이팅 접수 제한
         SIGNUP(5, Duration.ofMinutes(10)),              // 10분에 5회 회원가입
         /**

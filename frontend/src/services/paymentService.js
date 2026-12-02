@@ -7,6 +7,8 @@ const paymentService = {
     getStatus: (type, merchantUid) => api.get(API_ENDPOINTS.PAYMENT.STATUS, { params: { type, merchantUid } }),
     getReservationStatus: reservationId => api.get(API_ENDPOINTS.PAYMENT.RESERVATION_STATUS(reservationId)),
     getReceipt: (type, merchantUid, signal) => api.get(API_ENDPOINTS.PAYMENT.RECEIPT, { params: { type, merchantUid }, signal }),
+    getReservationReceiptPdf: (merchantUid, signal) => api.get(`${API_ENDPOINTS.PAYMENT.RECEIPT}/pdf`,
+        { params: { merchantUid }, responseType: 'blob', signal }),
     lookupReceipt: request => api.post(API_ENDPOINTS.PAYMENT_OPERATIONS.RECEIPT_LOOKUP, request),
     checkReturn: merchantUid => api.post(API_ENDPOINTS.PAYMENT.CHECKOUT_RETURN, { merchantUid }),
     /** 포트원 설정 정보 (V2 storeId). 결제 준비 응답에도 storeId 가 실려 오므로 현재 호출처는 없다. */

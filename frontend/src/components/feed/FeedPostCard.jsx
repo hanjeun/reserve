@@ -10,12 +10,14 @@ import PostInteractionBar from './PostInteractionBar';
 import { authorPath, feedDate, feedRelativeDate, feedMediaUrl, feedStateLabel, postPath } from '../../utils/feed';
 import { StoreNewsMetadata } from '../store-news/StoreNewsPresentation';
 
-export default function FeedPostCard({ post, detail = false, preview = false, showInteractions = true, listItemId, onEdit, onDelete, onReport, onShare }) {
+export default function FeedPostCard({ post, detail = false, preview = false, showInteractions = true, pageUpdatedAt, listItemId, onEdit, onDelete, onReport, onShare }) {
     const images = (post.images || []).map(image => ({ ...image, src: feedMediaUrl(image.url) })).filter(image => image.src);
     const author = post.author || {};
     const profilePath = !preview && authorPath(author.publicId);
     const state = feedStateLabel(post.state);
     const removed = post.state === 'DELETED';
+    const status = post.interactionStatus;
+    const canShowInteractions = pageUpdatedAt == null || (pageUpdatedAt > 0 && status?.type === 'POST' && status.targetId === post.id);
     const address = postPath(post.publicId);
     const storePath = storeDetailPath(post.store);
     const storeLink = (to, label, icon) => {
@@ -59,7 +61,8 @@ export default function FeedPostCard({ post, detail = false, preview = false, sh
                 {storeLink(`/messages?storeId=${post.store.id}`, '문의', <InterfaceIcon name="comment" />)}
             </div>}
         </>}
-        {showInteractions && !preview && post.state === 'PUBLISHED' && <PostInteractionBar type="POST" targetId={post.id}
+        {showInteractions && canShowInteractions && !preview && post.state === 'PUBLISHED' && <PostInteractionBar type="POST" targetId={post.id}
+            initialStatus={pageUpdatedAt == null ? undefined : status} pageUpdatedAt={pageUpdatedAt}
             postPublicId={post.publicId} onShare={address && onShare ? () => onShare(post) : undefined} />}
         {preview && <div className="reserve-feed-interactions reserve-feed-preview-actions" aria-hidden="true">
             <span><InterfaceIcon name="heart" /></span><span><InterfaceIcon name="comment" /></span><span><InterfaceIcon name="share" /></span>
@@ -68,4 +71,4 @@ export default function FeedPostCard({ post, detail = false, preview = false, sh
     </article>;
 }
 FeedPostCard.propTypes = { post: PropTypes.object.isRequired, detail: PropTypes.bool, preview: PropTypes.bool, listItemId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
-    showInteractions: PropTypes.bool, onEdit: PropTypes.func, onDelete: PropTypes.func, onReport: PropTypes.func, onShare: PropTypes.func };
+    showInteractions: PropTypes.bool, pageUpdatedAt: PropTypes.number, onEdit: PropTypes.func, onDelete: PropTypes.func, onReport: PropTypes.func, onShare: PropTypes.func };

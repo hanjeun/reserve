@@ -2,6 +2,28 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { performPasskey } from './passkey';
 describe('패스키 브라우저 요청', () => {
     afterEach(() => vi.unstubAllGlobals());
+    it.each(['cancel', 'timeout'])('늦은 기기 응답은 로그인 중단 뒤 사용하지 않아요 (%s)', async cause => {
+        vi.useFakeTimers();
+        try {
+            let finish;
+            const get = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+            vi.stubGlobal('isSecureContext', true);
+            vi.stubGlobal('PublicKeyCredential', function() {});
+            vi.stubGlobal('navigator', { credentials: { get } });
+            const prompts = vi.fn();
+            const options = JSON.stringify({ publicKey: { challenge: 'AQID', timeout: 100 } });
+            const result = performPasskey(options, false, new AbortController().signal, prompts);
+            const rejected = expect(result).rejects.toHaveProperty('name', cause === 'timeout' ? 'TimeoutError' : 'AbortError');
+            if (cause === 'cancel') prompts.mock.calls[0][0].abort();
+            else await vi.advanceTimersByTimeAsync(100);
+            await rejected;
+            expect(get.mock.calls[0][0].signal.aborted).toBe(true);
+            expect(prompts).toHaveBeenLastCalledWith(null);
+            finish(null);
+            await Promise.resolve();
+            expect(get).toHaveBeenCalledTimes(1);
+        } finally { vi.useRealTimers(); }
+    });
     it('일반 자격 증명 문자열을 저장하지 않고 WebAuthn 바이너리로 요청해요', async () => {
         const get = vi.fn().mockResolvedValue({ id: 'AQID', rawId: Uint8Array.from([1,2,3]).buffer, type: 'public-key',
             response: { clientDataJSON: new Uint8Array([1]).buffer, authenticatorData: new Uint8Array([2]).buffer,

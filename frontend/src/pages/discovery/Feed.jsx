@@ -104,7 +104,8 @@ function FeedDirectory() {
         if (!posts.length) return <DataState state="empty" kind="feed" title={!ownView && region ? '이 지역에 게시된 글이 없어요.' : '아직 게시물이 없어요.'}
             description={view === 'favorites' ? '찜한 가게가 연결된 게시물을 모아 보여줘요.' : undefined} />;
         return <div className="reserve-feed-list" aria-busy={list.isFetching}>
-            {posts.map(post => <FeedPostCard key={post.id} post={post} listItemId={`post:${post.id}`} onEdit={item => { mountModal('compose'); setComposer({ post: item }); }}
+            {posts.map(post => <FeedPostCard key={post.id} post={post} pageUpdatedAt={ownView ? list.dataUpdatedAt : undefined}
+                listItemId={`post:${post.id}`} onEdit={item => { mountModal('compose'); setComposer({ post: item }); }}
                 onDelete={onDelete} onShare={onShare} onReport={item => requestReport(item, id => { mountModal('report'); setReportId(id); })} />)}
         </div>;
     };

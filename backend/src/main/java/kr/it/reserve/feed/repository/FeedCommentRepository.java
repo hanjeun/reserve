@@ -31,9 +31,19 @@ public interface FeedCommentRepository extends JpaRepository<FeedComment, Long> 
         + "AND parent.state = kr.it.reserve.feed.entity.FeedComment.State.HIDDEN) AND " + PUBLIC_AUTHOR
         + " ORDER BY c.createdAt DESC, c.id DESC")
     Page<FeedComment> publishedByProfile(Long profile, LocalDateTime now, Pageable page);
-    @Query("SELECT COUNT(c) FROM FeedComment c LEFT JOIN c.profile author LEFT JOIN author.member member WHERE c.post.id = :post AND NOT EXISTS "
-        + "(SELECT parent.id FROM FeedComment parent WHERE parent.id = c.parent.id AND parent.state = kr.it.reserve.feed.entity.FeedComment.State.HIDDEN) AND " + PUBLIC_COMMENT)
+    String VISIBLE_COMMENT = "NOT EXISTS (SELECT parent.id FROM FeedComment parent WHERE parent.id = c.parent.id "
+            + "AND parent.state = kr.it.reserve.feed.entity.FeedComment.State.HIDDEN) AND " + PUBLIC_COMMENT;
+    @Query("SELECT COUNT(c) FROM FeedComment c LEFT JOIN c.profile author LEFT JOIN author.member member WHERE c.post.id = :post AND " + VISIBLE_COMMENT)
     long countVisible(@Param("post") Long post, @Param("now") LocalDateTime now);
+
+    interface PostCommentCount {
+        Long getPostId();
+        long getCommentCount();
+    }
+
+    @Query("SELECT c.post.id AS postId, COUNT(c) AS commentCount FROM FeedComment c "
+            + "LEFT JOIN c.profile author LEFT JOIN author.member member WHERE c.post.id IN :postIds AND " + VISIBLE_COMMENT + " GROUP BY c.post.id")
+    List<PostCommentCount> countVisibleByPostIds(@Param("postIds") List<Long> postIds, @Param("now") LocalDateTime now);
     @Query("SELECT COUNT(c) FROM FeedComment c LEFT JOIN c.profile author LEFT JOIN author.member member WHERE c.parent.id = :parent AND " + PUBLIC_COMMENT)
     long countReplies(@Param("parent") Long parent, @Param("now") LocalDateTime now);
     Optional<FeedComment> findByProfile_Member_IdAndClientRequestId(Long member, String requestId);

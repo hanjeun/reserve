@@ -10,6 +10,7 @@ import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import kr.it.reserve.feed.*;
 import kr.it.reserve.feed.dto.FeedDto;
+import kr.it.reserve.feed.dto.FeedInteractionDto;
 import kr.it.reserve.feed.entity.*;
 import kr.it.reserve.feed.entity.FeedProfile.Visibility;
 import kr.it.reserve.feed.repository.*;
@@ -61,6 +62,8 @@ public class FeedService implements ReviewAuthorReader {
     private final PromotionRepository promotions;
     private final FileStorageService storage;
     private final FileDeletionOutboxService fileDeletions;
+    private final FeedInteractionPolicy interactionPolicy;
+    private final ContentLikeRepository likes;
     @Autowired(required = false)
     private EntityUpdates updates;
     @PersistenceContext private EntityManager entityManager;
@@ -325,9 +328,27 @@ public class FeedService implements ReviewAuthorReader {
     public Page<FeedDto.Post> myPosts(Long memberId, boolean drafts, int page, int size) {
         policy.requireEnabled(); activeReader(memberId);
         var pageable = PageRequests.bounded(page, size);
-        return (drafts ? posts.findByProfile_Member_IdAndNewsPromotionIsNullAndStateOrderByCreatedAtDescIdDesc(memberId, FeedPost.State.DRAFT, pageable)
-                : posts.findByProfile_Member_IdAndNewsPromotionIsNullAndStateNotOrderByCreatedAtDescIdDesc(memberId, FeedPost.State.DRAFT, pageable))
-                .map(post -> postDto(post, memberId));
+        var result = drafts ? posts.findByProfile_Member_IdAndNewsPromotionIsNullAndStateOrderByCreatedAtDescIdDesc(memberId, FeedPost.State.DRAFT, pageable)
+                : posts.findByProfile_Member_IdAndNewsPromotionIsNullAndStateNotOrderByCreatedAtDescIdDesc(memberId, FeedPost.State.DRAFT, pageable);
+        var statuses = ownPostStatuses(result.getContent(), memberId);
+        return result.map(post -> postDto(post, memberId, statuses.get(post.getId())));
+    }
+
+    private Map<Long, FeedInteractionDto.Status> ownPostStatuses(List<FeedPost> page, Long viewerId) {
+        if (!interactionPolicy.isEnabled()) return Map.of();
+        List<Long> ids = page.stream().filter(this::isPublic).map(FeedPost::getId).toList();
+        if (ids.isEmpty()) return Map.of();
+        Map<Long, ContentLikeRepository.PostLikeSummary> likeCounts = new HashMap<>();
+        likes.summarizePostLikes(ids, viewerId).forEach(row -> likeCounts.put(row.getPostId(), row));
+        Map<Long, Long> commentCounts = new HashMap<>();
+        comments.countVisibleByPostIds(ids, LocalDateTime.now()).forEach(row -> commentCounts.put(row.getPostId(), row.getCommentCount()));
+        Map<Long, FeedInteractionDto.Status> statuses = new HashMap<>();
+        for (Long id : ids) {
+            var row = likeCounts.get(id);
+            statuses.put(id, new FeedInteractionDto.Status("POST", id, row != null && row.getViewerLikes() > 0,
+                    row == null ? 0 : row.getLikeCount(), commentCounts.getOrDefault(id, 0L)));
+        }
+        return statuses;
     }
 
     public FeedDto.Post readPost(Long id, Long viewer) {
@@ -440,6 +461,10 @@ public class FeedService implements ReviewAuthorReader {
     }
 
     public FeedDto.Post postDto(FeedPost post, Long viewer) {
+        return postDto(post, viewer, null);
+    }
+
+    private FeedDto.Post postDto(FeedPost post, Long viewer, FeedInteractionDto.Status interactionStatus) {
         Promotion news = post.getNewsPromotion();
         boolean deleted = post.getState() == FeedPost.State.DELETED || (news != null && news.getState() == Promotion.State.DELETED);
         Store store = deleted ? null : post.getStore();
@@ -449,7 +474,7 @@ public class FeedService implements ReviewAuthorReader {
         return new FeedDto.Post(post.getId(), deleted ? "" : news == null ? post.getContent() : news.getContent(), deleted ? null : post.getRegion(),
                 post.getCreatedAt().atOffset(ZoneOffset.UTC), post.getUpdatedAt().atOffset(ZoneOffset.UTC), post.getRevision(), post.getState().name(),
                 Objects.equals(viewer, post.getProfile().getMember().getId()), profileDto(post.getProfile(), viewer), images, storeLink, null,
-                deleted || news == null ? null : newsMetadata(news), deleted ? null : post.getPublicId());
+                deleted || news == null ? null : newsMetadata(news), deleted ? null : post.getPublicId(), interactionStatus);
     }
 
     public FeedDto.News newsMetadata(Promotion news) {

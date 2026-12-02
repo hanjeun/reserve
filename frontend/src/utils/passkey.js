@@ -4,7 +4,34 @@ const encode = value => btoa(String.fromCharCode(...new Uint8Array(value))).repl
 export const mfaCredentialName = credential => credential.name === '외부 패스키' ? '다른 기기 패스키'
     : credential.name || (credential.kind === 'PASSKEY' ? '패스키' : '인증 앱');
 
-export async function performPasskey(json, registration, signal) {
+async function requestCredential(publicKey, registration, signal, onPrompt) {
+    const request = activeSignal => registration
+        ? navigator.credentials.create({ publicKey, signal: activeSignal })
+        : navigator.credentials.get({ publicKey, signal: activeSignal });
+    if (!onPrompt) return request(signal);
+
+    const prompt = new AbortController();
+    const active = signal ? AbortSignal.any([signal, prompt.signal]) : prompt.signal;
+    active.throwIfAborted();
+    let rejectPending;
+    const cancelled = new Promise((_, reject) => { rejectPending = () => reject(active.reason); });
+    active.addEventListener('abort', rejectPending, { once: true });
+    // 브라우저가 시간 힌트나 중단을 늦게 처리해도 지난 인증을 제출하지 않아요.
+    const limit = publicKey.timeout > 0 ? Math.min(publicKey.timeout, 120_000) : 120_000;
+    const timer = setTimeout(() => prompt.abort(new DOMException('패스키 인증 시간이 지났어요. 다시 시도해주세요.', 'TimeoutError')), limit);
+    try {
+        onPrompt(prompt);
+        const credential = await Promise.race([request(active), cancelled]);
+        active.throwIfAborted();
+        return credential;
+    } finally {
+        clearTimeout(timer);
+        active.removeEventListener('abort', rejectPending);
+        onPrompt(null);
+    }
+}
+
+export async function performPasskey(json, registration, signal, onPrompt) {
     if (!window.isSecureContext || !window.PublicKeyCredential
         || typeof navigator.credentials?.[registration ? 'create' : 'get'] !== 'function') throw new Error('이 브라우저에서 패스키를 사용할 수 없어요.');
     const options = JSON.parse(json);
@@ -20,9 +47,7 @@ export async function performPasskey(json, registration, signal) {
     }
     let credential;
     try {
-        credential = registration
-            ? await navigator.credentials.create({ publicKey, signal })
-            : await navigator.credentials.get({ publicKey, signal });
+        credential = await requestCredential(publicKey, registration, signal, onPrompt);
     } catch (failure) {
         if (failure?.name === 'SecurityError') {
             throw new DOMException('현재 주소에서 패스키를 사용할 수 없어요. 앱 주소를 확인한 뒤 다시 시도해주세요.', 'SecurityError');

@@ -51,24 +51,28 @@ const LoginForm = () => {
     const fromState = location.state?.from
         ? safeRedirectPath(`${location.state.from.pathname || ''}${location.state.from.search || ''}${location.state.from.hash || ''}`)
         : null;
-    const fromRef = useRef(registrationRequested ? PASSKEY_SETTINGS : fromState);
+    const fromRef = useRef(fromState);
     // 안내 후에도 로그인 전환 방향을 유지한다.
     const preventedRef = useRef(Boolean(location.state?.prevented));
     const hasHandledRef = useRef(false);
     const oauthOutcomeRef = useRef(null);
     const enrollmentNoticeRef = useRef(null);
     const [pendingLogin, setPendingLogin] = useState(null);
+    const [passkeyPrompt, setPasskeyPrompt] = useState(null);
     const loading = pendingLogin !== null;
     const [rememberMe, setRememberMe] = useState(false);
     const loginAttempt = useRef(false);
     const socialNavigation = useRef(false);
-    const nativeController = useRef(null);
+    const requestController = useRef(null);
     const mounted = useRef(true);
     const [rememberNotice, setRememberNotice] = useState(false);
     const [loginPolicy, setLoginPolicy] = useState(null);
     const [policyError, setPolicyError] = useState(null);
     const [policyAttempt, setPolicyAttempt] = useState(0);
     const [policyRetrying, setPolicyRetrying] = useState(false);
+    const policyReady = loginPolicy !== null || policyError !== null;
+    const passkeyEntryAvailable = policyReady && loginPolicy?.passkeyLoginEnabled !== false;
+    const enrollmentPending = registrationRequested && !policyReady;
     useEffect(() => {
         mounted.current = true;
         const restore = event => {
@@ -78,33 +82,38 @@ const LoginForm = () => {
             setPendingLogin(null);
         };
         window.addEventListener('pageshow', restore);
-        return () => { mounted.current = false; nativeController.current?.abort(); window.removeEventListener('pageshow', restore); };
+        return () => { mounted.current = false; requestController.current?.abort(); window.removeEventListener('pageshow', restore); };
     }, []);
     useEffect(() => {
-        if (!rememberNotice) return;
         const controller = new AbortController();
-        api.get('/api/auth/login-policy', { skipAuthRefresh: true, signal: controller.signal })
-            .then(policy => {
-                if (!controller.signal.aborted) { setLoginPolicy(policy); setPolicyError(null); }
-            })
-            .catch(error => { if (!controller.signal.aborted) setPolicyError(error); })
-            .finally(() => { if (!controller.signal.aborted) setPolicyRetrying(false); });
+        // StrictMode에서 바로 정리되는 첫 효과는 조회를 시작하지 않아요.
+        queueMicrotask(async () => {
+            if (controller.signal.aborted) return;
+            try {
+                const policy = await api.get('/api/auth/login-policy', { skipAuthRefresh: true, timeout: 5000, signal: controller.signal });
+                if (!controller.signal.aborted) { setLoginPolicy(policy ?? {}); setPolicyError(null); }
+            } catch (error) {
+                if (!controller.signal.aborted) setPolicyError(error);
+            } finally { if (!controller.signal.aborted) setPolicyRetrying(false); }
+        });
         return () => controller.abort();
-    }, [rememberNotice, policyAttempt]);
+    }, [policyAttempt]);
     const [mfa, setMfa] = useState(() => new URLSearchParams(location.search).get('mfa') === '1' ? {} : null);
     const showingMfa = Boolean(mfa || browserRegistrationReference);
     useEffect(() => {
-        if (!registrationRequested || isLoggedIn || showingMfa || enrollmentNoticeRef.current === location.key) return;
+        if (!registrationRequested || !policyReady || isLoggedIn || showingMfa || enrollmentNoticeRef.current === location.key) return;
         enrollmentNoticeRef.current = location.key;
-        fromRef.current = PASSKEY_SETTINGS;
-        saveRedirect(PASSKEY_SETTINGS);
-        message.info('패스키를 등록하려면 먼저 로그인해주세요.');
+        if (passkeyEntryAvailable) {
+            fromRef.current = PASSKEY_SETTINGS;
+            saveRedirect(PASSKEY_SETTINGS);
+            message.info('패스키를 등록하려면 먼저 로그인해주세요.');
+        } else message.info('현재 패스키 등록을 사용할 수 없어요.');
         const params = new URLSearchParams(location.search);
         params.delete('enroll');
         const { prevented: _prevented, ...state } = location.state || {};
         navigate({ pathname: location.pathname, search: params.size ? `?${params}` : '', hash: location.hash },
-            { replace: true, state: { ...state, from: PASSKEY_RETURN } });
-    }, [registrationRequested, isLoggedIn, showingMfa, location.key, location.pathname, location.search, location.hash, location.state, navigate, message]);
+            { replace: true, state: passkeyEntryAvailable ? { ...state, from: PASSKEY_RETURN } : state });
+    }, [registrationRequested, policyReady, passkeyEntryAvailable, isLoggedIn, showingMfa, location.key, location.pathname, location.search, location.hash, location.state, navigate, message]);
     const [suspendInfo, setSuspendInfo] = useState(null);
 
     const showSuspendModal = (status, until, reason) => {
@@ -112,7 +121,7 @@ const LoginForm = () => {
     };
 
     useEffect(() => {
-        if (registrationRequested && !isLoggedIn && !showingMfa) return;
+        if (registrationRequested && !showingMfa && (!isLoggedIn || !policyReady)) return;
         if (hasHandledRef.current) return;
         const params = new URLSearchParams(location.search);
         if (params.get('error') === 'oauth2' || params.get('suspended') === 'true') {
@@ -148,7 +157,7 @@ const LoginForm = () => {
             return () => { active = false; };
         }
         // 계정 경계에서 재마운트돼도 원래 요청한 경로로 돌아간다.
-        if (isLoggedIn && !showingMfa) { navigate(consumeLoginRedirect(registrationRequested ? PASSKEY_SETTINGS : fromRef.current), { replace: true }); return; }
+        if (isLoggedIn && !showingMfa) { navigate(consumeLoginRedirect(registrationRequested && passkeyEntryAvailable ? PASSKEY_SETTINGS : fromRef.current), { replace: true }); return; }
 
         if (location.state?.emailLoginRemoved || location.state?.loginMethodUnconfirmed
             || (unconfirmedMethod && location.state?.prevented)) {
@@ -174,7 +183,7 @@ const LoginForm = () => {
             return;
         }
 
-    }, [isLoggedIn, user?.id, sessionRevision, showingMfa, registrationRequested, unconfirmedMethod, location.state, location.pathname, location.search, location.hash, navigate, message]);
+    }, [isLoggedIn, user?.id, sessionRevision, showingMfa, registrationRequested, policyReady, passkeyEntryAvailable, unconfirmedMethod, location.state, location.pathname, location.search, location.hash, navigate, message]);
 
     const notifyLoginSuccess = member => {
         if (member?.id == null) return;
@@ -201,14 +210,13 @@ const LoginForm = () => {
         params.set('mfa', '1');
         navigate({ pathname: location.pathname, search: `?${params}`, hash: location.hash }, { replace: true, state: location.state });
     };
-    const nativePasskeyLogin = async (view, offerRemember) => {
-        if (!mounted.current) return;
-        const controller = new AbortController();
-        nativeController.current = controller;
+    const nativePasskeyLogin = async (view, offerRemember, controller) => {
         const completionState = { reference: view?.completionId };
         let verified;
         try {
-            verified = await authenticateWithPasskey(false, controller.signal, completionState);
+            verified = await authenticateWithPasskey(false, controller.signal, completionState, prompt => {
+                if (mounted.current && !controller.signal.aborted) setPasskeyPrompt(prompt);
+            });
             if (!mounted.current || controller.signal.aborted) return;
             completionState.reference ??= verified?.completionId;
             if (verified?.purpose === 'RISK_LOGIN') {
@@ -219,7 +227,7 @@ const LoginForm = () => {
             if (mounted.current && !controller.signal.aborted) completeLogin(member, offerRemember);
         } catch (failure) {
             if (mounted.current && !controller.signal.aborted && !failure.isStaleSession && !failure.isSessionExpired
-                && !['NotAllowedError', 'AbortError'].includes(failure.name)) {
+                && (verified || completionState.verificationPending)) {
                 openMfa({ ...(verified || view), mfaRequired: true, completionState, offerRemember, initialError: failure.message });
                 return;
             }
@@ -227,19 +235,21 @@ const LoginForm = () => {
         }
     };
     const onLoginSubmit = async (values) => {
-        if (loginAttempt.current) return;
+        if (loginAttempt.current || enrollmentPending) return;
         loginAttempt.current = true;
         setPendingLogin('password');
+        const controller = new AbortController();
+        requestController.current = controller;
         try {
-            const res = await api.post(API_ENDPOINTS.AUTH.LOGIN, { ...values, rememberMe }, { withCredentials: true });
-            if (!mounted.current) return;
+            const res = await api.post(API_ENDPOINTS.AUTH.LOGIN, { ...values, rememberMe }, { withCredentials: true, signal: controller.signal });
+            if (!mounted.current || controller.signal.aborted) return;
             if (res?.mfaRequired) {
                 openMfa(res);
                 return;
             }
             if (res) completeLogin(res);
         } catch (err) {
-            if (!mounted.current || err?.isSessionExpired) return;
+            if (!mounted.current || controller.signal.aborted || err?.isSessionExpired || err?.isStaleSession) return;
             // 서버가 확인한 정지 상태와 사유만 표시한다.
             const suspendData = err?.data;
             if (suspendData?.status) {
@@ -253,30 +263,43 @@ const LoginForm = () => {
             const msg = typeof err === 'string' ? err : err?.message;
             message.error(msg || '이메일 또는 비밀번호를 확인해주세요.');
         } finally {
+            requestController.current = null;
             loginAttempt.current = false;
             if (mounted.current) setPendingLogin(null);
         }
     };
 
     const handlePasskeyLogin = async () => {
-        if (loginAttempt.current) return;
+        if (loginAttempt.current || !passkeyEntryAvailable) return;
         loginAttempt.current = true;
         setPendingLogin('passkey');
+        const controller = new AbortController();
+        requestController.current = controller;
+        let started = false;
         try {
-            const view = await api.post('/api/auth/mfa/passkey/login', { rememberMe }, { skipAuthRefresh: true });
-            if (!mounted.current) return;
-            await nativePasskeyLogin(view, !rememberMe);
+            const view = await api.post('/api/auth/mfa/passkey/login', { rememberMe }, { skipAuthRefresh: true, signal: controller.signal });
+            if (!mounted.current || controller.signal.aborted) return;
+            started = true;
+            await nativePasskeyLogin(view, !rememberMe, controller);
         } catch (failure) {
-            if (!mounted.current || failure.isSessionExpired || failure.isStaleSession || nativeController.current?.signal.aborted) return;
-            await api.post('/api/auth/mfa/cancel', undefined, { skipAuthRefresh: true }).catch(() => {});
+            if (!mounted.current || controller.signal.aborted || failure.isSessionExpired || failure.isStaleSession) return;
+            if (started) {
+                // 같은 쿠키를 쓰는 다음 로그인은 취소 응답이나 제한 시간이 지난 후에 시작해요.
+                await api.post('/api/auth/mfa/cancel', undefined, { skipAuthRefresh: true, timeout: 5000, signal: controller.signal }).catch(() => {});
+                if (!mounted.current || controller.signal.aborted) return;
+            }
             if (['NotAllowedError', 'AbortError'].includes(failure.name)) message.info('패스키 인증을 취소했어요.');
             else message.error(failure.message || '패스키 인증을 다시 시도해주세요.');
         }
-        finally { loginAttempt.current = false; if (mounted.current) setPendingLogin(null); }
+        finally {
+            requestController.current = null;
+            loginAttempt.current = false;
+            if (mounted.current) setPendingLogin(null);
+        }
     };
 
     const handleSocialLogin = (provider) => {
-        if (loginAttempt.current) return;
+        if (loginAttempt.current || enrollmentPending) return;
         loginAttempt.current = true;
         setPendingLogin('social');
         try {
@@ -338,21 +361,21 @@ const LoginForm = () => {
                             로그인 유지
                         </Checkbox>
                         <Flex align="center">
-                            <IconTool label="패스키 등록" icon={<SafetyCertificateOutlined />} disabled={loading}
+                            {passkeyEntryAvailable && <IconTool label="패스키 등록" icon={<SafetyCertificateOutlined />} disabled={loading}
                                 onClick={() => {
                                     fromRef.current = PASSKEY_SETTINGS;
                                     saveRedirect(PASSKEY_SETTINGS);
                                     message.info('패스키를 등록하려면 먼저 로그인해주세요.');
                                     navigate('/login', { replace: true, state: { from: PASSKEY_RETURN } });
-                                }} />
+                                }} />}
                             <IconTool label="비밀번호 찾기" icon={<MailOutlined />} disabled={loading}
                                 onClick={() => navigate('/forgot-password')} />
                         </Flex>
                     </Flex>
                     <div className="reserve-login-actions">
-                        <Button variant="primary" htmlType="submit" loading={pendingLogin === 'password'} disabled={loading && pendingLogin !== 'password'} block icon={<LockOutlined />}>로그인</Button>
-                        <Button variant="secondary" htmlType="button" loading={pendingLogin === 'passkey'} disabled={loading && pendingLogin !== 'passkey'} icon={<LockOutlined />}
-                            onClick={handlePasskeyLogin} block>패스키로 로그인</Button>
+                        <Button variant="primary" htmlType="submit" loading={pendingLogin === 'password'} disabled={enrollmentPending || (loading && pendingLogin !== 'password')} block icon={<LockOutlined />}>로그인</Button>
+                        {passkeyEntryAvailable && <Button variant="secondary" htmlType="button" loading={pendingLogin === 'passkey' && !passkeyPrompt} disabled={loading && pendingLogin !== 'passkey'} icon={<LockOutlined />}
+                            onClick={passkeyPrompt ? () => passkeyPrompt.abort() : handlePasskeyLogin} block>{passkeyPrompt ? '패스키 인증 취소' : '패스키로 로그인'}</Button>}
                     </div>
                 </Form>
 
@@ -361,9 +384,9 @@ const LoginForm = () => {
                 </Divider>
 
                 <Flex justify="center" gap={20}>
-                    <SocialLoginButton provider="kakao" label="카카오로 로그인" disabled={loading} onClick={() => handleSocialLogin('kakao')} />
-                    <SocialLoginButton provider="naver" label="네이버로 로그인" disabled={loading} onClick={() => handleSocialLogin('naver')} />
-                    <SocialLoginButton provider="google" label="Google로 로그인" disabled={loading} onClick={() => handleSocialLogin('google')} />
+                    <SocialLoginButton provider="kakao" label="카카오로 로그인" disabled={loading || enrollmentPending} onClick={() => handleSocialLogin('kakao')} />
+                    <SocialLoginButton provider="naver" label="네이버로 로그인" disabled={loading || enrollmentPending} onClick={() => handleSocialLogin('naver')} />
+                    <SocialLoginButton provider="google" label="Google로 로그인" disabled={loading || enrollmentPending} onClick={() => handleSocialLogin('google')} />
                 </Flex>
 
                 <Flex vertical gap={12} className="reserve-login-help" style={{ marginTop: 32 }} align="center">

@@ -7,6 +7,7 @@ let top;
 let contentHeight;
 const scrollDescriptor = Object.getOwnPropertyDescriptor(window, 'scrollY');
 const heightDescriptor = Object.getOwnPropertyDescriptor(document.documentElement, 'scrollHeight');
+const linkedReview = '/store/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee?reviewId=73';
 
 function Navigation() {
     const navigate = useNavigate();
@@ -21,6 +22,10 @@ function Navigation() {
         } })}>검색 열기</button>
         <button onClick={() => navigate('/search?keyword=cafe', { replace: true, state: location.state })}>검색어 확정</button>
         <button onClick={() => navigate(-1)}>이전</button>
+        <button onClick={() => navigate(1)}>다음</button>
+        <button onClick={() => navigate('/my-activity?tab=reviews&page=2')}>내 리뷰 목록</button>
+        <button onClick={() => navigate(linkedReview)}>가게 리뷰</button>
+        <button onClick={() => navigate(linkedReview.split('?')[0])}>일반 가게 상세</button>
         <button onClick={() => navigate('/store/42')}>같은 가게 새 방문</button>
         <button onClick={() => navigate('/my-page')}>다른 화면</button>
         <main className="ant-layout-content">본문</main>
@@ -66,6 +71,41 @@ describe('return scroll after messages or search', () => {
         fireEvent.click(screen.getByRole('button', { name: '이전', exact: true }));
         await settle();
         expect(top).toBe(640);
+    });
+
+    it('restores the activity and store entries on back and forward, and starts a new review visit at the top', async () => {
+        const go = name => fireEvent.click(screen.getByRole('button', { name, exact: true }));
+        go('내 리뷰 목록');
+        top = 470;
+        fireEvent.scroll(window);
+        go('가게 리뷰');
+        expect(top).toBe(0);
+        top = 820;
+        fireEvent.scroll(window);
+        go('이전');
+        await settle();
+        expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/my-activity?tab=reviews&page=2');
+        expect(top).toBe(470);
+        go('다음');
+        await settle();
+        expect(screen.getByLabelText('현재 경로')).toHaveTextContent(linkedReview);
+        expect(top).toBe(820);
+        go('이전');
+        await settle();
+        go('가게 리뷰');
+        expect(top).toBe(0);
+    });
+
+    it('opens a plain visit to the same store at the top and restores the review visit on back', async () => {
+        fireEvent.click(screen.getByRole('button', { name: '가게 리뷰' }));
+        top = 820;
+        fireEvent.scroll(window);
+        fireEvent.click(screen.getByRole('button', { name: '일반 가게 상세' }));
+        expect(top).toBe(0);
+        fireEvent.click(screen.getByRole('button', { name: '이전' }));
+        await settle();
+        expect(screen.getByLabelText('현재 경로')).toHaveTextContent(linkedReview);
+        expect(top).toBe(820);
     });
 
     it('keeps the return position when the messages query is replaced', async () => {

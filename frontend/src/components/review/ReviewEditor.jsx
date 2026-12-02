@@ -148,4 +148,4 @@ export default function ReviewEditor({ review, profile, reservationDate, submitt
 }
 
 ReviewEditor.propTypes = { review: PropTypes.object, profile: PropTypes.object, reservationDate: PropTypes.string, submitting: PropTypes.bool,
-    onSubmit: PropTypes.func.isRequired, onCancel: PropTypes.func.isRequired, editorRef: PropTypes.object };
+    onSubmit: PropTypes.func.isRequired, onCancel: PropTypes.func.isRequired, editorRef: PropTypes.oneOfType([PropTypes.object, PropTypes.func]) };

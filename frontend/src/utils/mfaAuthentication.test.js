@@ -15,7 +15,7 @@ describe('브라우저 패스키 인계', () => {
         await authenticateWithPasskey(registration, signal);
         const activeSignal = api.post.mock.calls[0][2].signal;
         expect(api.post).toHaveBeenNthCalledWith(1, '/api/auth/mfa/passkey/options', { registration }, { skipAuthRefresh: true, signal: activeSignal });
-        expect(performPasskey).toHaveBeenCalledExactlyOnceWith('options', registration, activeSignal);
+        expect(performPasskey).toHaveBeenCalledExactlyOnceWith('options', registration, activeSignal, undefined);
         expect(api.post).toHaveBeenNthCalledWith(2, registration ? '/api/auth/mfa/passkey/confirm' : '/api/auth/mfa/verify',
             registration ? { credential: 'signed-credential', name: '패스키' } : { kind: 'PASSKEY', proof: 'signed-credential' }, { skipAuthRefresh: true, signal: activeSignal });
     });

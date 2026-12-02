@@ -83,12 +83,12 @@ class FeedCurrentLockedStateMySqlTest {
     void setUp() {
         tx = new TransactionTemplate(transactions);
         tx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-        var feeds = new FeedService(new FeedPolicy(true), profiles, posts, comments, mock(ProfileReviewReader.class), media, members, stores,
-                promotions, mock(FileStorageService.class), mock(FileDeletionOutboxService.class));
-        ReflectionTestUtils.setField(feeds, "entityManager", entityManager);
         var availability = new StoreNewsAvailability(true);
         var policy = new FeedInteractionPolicy(new FeedPolicy(true), availability);
         ReflectionTestUtils.setField(policy, "enabled", true);
+        var feeds = new FeedService(new FeedPolicy(true), profiles, posts, comments, mock(ProfileReviewReader.class), media, members, stores,
+                promotions, mock(FileStorageService.class), mock(FileDeletionOutboxService.class), policy, likes);
+        ReflectionTestUtils.setField(feeds, "entityManager", entityManager);
         var notifications = mock(FeedNotificationService.class);
         commentService = new FeedCommentService(policy, feeds, posts, comments, reports, audits, new ObjectMapper(),
                 entityManager, media, likes, evidence, notifications);

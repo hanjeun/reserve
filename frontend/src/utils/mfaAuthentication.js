@@ -120,7 +120,7 @@ export async function confirmMfaEnrollment(kind, body, signal, state = {}) {
     }
 }
 
-export async function authenticateWithPasskey(registration, signal, state = {}) {
+export async function authenticateWithPasskey(registration, signal, state = {}, onPrompt) {
     const session = currentSession();
     const activeSignal = signal ? AbortSignal.any([signal, session.signal]) : session.signal;
     state.epoch ??= session.epoch;
@@ -137,7 +137,7 @@ export async function authenticateWithPasskey(registration, signal, state = {}) 
         const options = await api.post('/api/auth/mfa/passkey/options', { registration }, config(activeSignal));
         assertCurrentSession(session.epoch);
         activeSignal.throwIfAborted();
-        const credential = await performPasskey(options, registration, activeSignal);
+        const credential = await performPasskey(options, registration, activeSignal, onPrompt);
         assertCurrentSession(session.epoch);
         activeSignal.throwIfAborted();
         return registration

@@ -246,7 +246,7 @@ public class ReviewService {
         return reviews.stream().map(review -> {
             Long authorId = review.getMember().getId();
             boolean mine = viewer != null && authorId.equals(viewer.getId());
-            return ReviewResponse.fromEntity(review, authors.get(authorId), mine, summaries.getOrDefault(review.getId(), Summary.EMPTY));
+            return ReviewResponse.fromEntity(review, authors.get(authorId), mine, summaries.get(review.getId()));
         }).toList();
     }
 

@@ -6,7 +6,6 @@ import { Link } from 'react-router-dom';
 import { Avatar } from '../common';
 import CollapsibleContent from '../common/CollapsibleContent';
 import InterfaceIcon from '../common/InterfaceIcon';
-import TextLink from '../common/TextLink';
 import { StarFilled } from '../common/icons';
 import FeedItemMenu from '../feed/FeedItemMenu';
 import ReviewPhotos from './ReviewPhotos';
@@ -19,14 +18,19 @@ import { handleApiError } from '../../utils/errorHandler';
 import { useMessage } from '../../hooks';
 import { currentSession, isCurrentSession } from '../../api/sessionScope';
 
-export function ReviewCardView({ review, cardRef, showStore = false, actions, children, comments }) {
+function ReviewCardView({ review, cardRef, showStore = false, actions, children, comments }) {
     const { authorAlias, authorAvatarUrl, authorPublicId } = review;
     const path = authorAlias ? null : authorPath(authorPublicId);
     const name = authorAlias || review.memberName || '리저브 이용자';
     const avatar = <Avatar src={authorAlias ? undefined : authorAvatarUrl} size={36} referrerPolicy="no-referrer" />;
-    const storePath = showStore && !review.moderationHidden && storeDetailPath({ publicId: review.storePublicId });
-    const storeLabel = showStore && <><InterfaceIcon name="store" /><span>{review.storeName}</span></>;
-    return <article ref={cardRef} tabIndex={-1} className="reserve-feed-post reserve-review-scroll-target reserve-store-section-target">
+    const storePath = showStore && !review.moderationHidden && Number.isSafeInteger(review.id) && review.id > 0
+        && storeDetailPath({ publicId: review.storePublicId });
+    const text = <>
+        {review.title && <p className="reserve-feed-post-text reserve-review-title">{review.title}</p>}
+        <p className="reserve-feed-post-text">{review.content}</p>
+    </>;
+    return <article ref={cardRef} tabIndex={-1}
+        className={'reserve-feed-post reserve-review-scroll-target reserve-store-section-target' + (storePath ? ' is-list-item' : '')}>
         <div className="reserve-feed-post-avatar">{path ? <Link to={path} aria-label={name + '의 프로필'}>{avatar}</Link> : avatar}</div>
         <div className="reserve-feed-post-content">
             <header className="reserve-feed-post-header">
@@ -40,15 +44,12 @@ export function ReviewCardView({ review, cardRef, showStore = false, actions, ch
                     value={review.rating} className="reserve-review-stars" />
                 {actions && <FeedItemMenu label="리뷰 메뉴" actions={actions} />}
             </header>
-            {review.title && <p className="reserve-feed-post-text reserve-review-title">{review.title}</p>}
-            <p className="reserve-feed-post-text">{review.content}</p>
+            {storePath ? <Link className="reserve-feed-post-body-link" to={storePath + '?reviewId=' + review.id}
+                aria-label={'가게에서 이 리뷰 보기 · ' + (review.title?.trim() || review.content?.trim().slice(0, 60) || review.id + '번 리뷰')}>{text}</Link> : text}
             {review.photos?.length > 0 && <div className="reserve-feed-gallery"><ReviewPhotos photos={review.photos} /></div>}
             {review.ownerReply && <div className="reserve-review-reply">
                 <strong>사업자 답변</strong>
                 <p className="reserve-feed-post-text">{review.ownerReply}</p>
-            </div>}
-            {showStore && review.storeName && <div className="reserve-feed-store-links">
-                {storePath ? <TextLink to={storePath} state={{ openReviewId: review.id }}>{storeLabel}</TextLink> : <span>{storeLabel}</span>}
             </div>}
             {children}
         </div>
@@ -60,11 +61,12 @@ ReviewCardView.propTypes = {
     actions: PropTypes.array, children: PropTypes.node, comments: PropTypes.node,
 };
 
-export default function ReviewCard({ review, cardRef, mine, signedIn, onEdit, onDelete, onReport, onLogin, onInteractions, commentsKey }) {
+export default function ReviewCard({ review, cardRef, mine, signedIn, showStore, onEdit, onDelete, onReport, onLogin, onInteractions, commentsKey }) {
     const [commentsOpen, setCommentsOpen] = useState(false);
     const commentsId = useId();
     const { message } = useMessage();
-    const { id, interactions } = review;
+    const { id } = review;
+    const interactions = !review.moderationHidden && (!showStore || review.storePublicId) && review.interactions;
     const liked = Boolean(interactions?.liked);
     const like = useMutation({
         mutationFn: ({ next }) => reviewService.setLike(id, next),
@@ -76,12 +78,12 @@ export default function ReviewCard({ review, cardRef, mine, signedIn, onEdit, on
         onError: (error, { epoch }) => { if (isCurrentSession(epoch)) handleApiError(error, message); },
     });
     const actions = mine ? [
-        { key: 'edit', icon: 'edit', label: '리뷰 수정', onClick: () => onEdit(id) },
-        { key: 'delete', icon: 'delete', label: '리뷰 삭제', danger: true, onClick: () => onDelete(id) },
+        onEdit && { key: 'edit', icon: 'edit', label: '리뷰 수정', onClick: () => onEdit(id) },
+        onDelete && { key: 'delete', icon: 'delete', label: '리뷰 삭제', danger: true, onClick: () => onDelete(id) },
     ] : [
         { key: 'report', icon: 'report', label: '리뷰 신고', onClick: signedIn ? () => onReport(id) : onLogin },
     ];
-    return <ReviewCardView review={review} cardRef={cardRef} actions={actions}
+    return <ReviewCardView review={review} cardRef={cardRef} showStore={showStore} actions={actions}
         comments={interactions && <CollapsibleContent id={commentsId} open={commentsOpen}>
             <ReviewComments id={id} queryKey={commentsKey} open={commentsOpen} signedIn={signedIn} onLogin={onLogin} onInteractions={onInteractions} />
         </CollapsibleContent>}>
@@ -102,7 +104,7 @@ export default function ReviewCard({ review, cardRef, mine, signedIn, onEdit, on
     </ReviewCardView>;
 }
 ReviewCard.propTypes = {
-    review: PropTypes.object.isRequired, cardRef: PropTypes.func, mine: PropTypes.bool, signedIn: PropTypes.bool,
-    onEdit: PropTypes.func.isRequired, onDelete: PropTypes.func.isRequired, onReport: PropTypes.func.isRequired,
-    onLogin: PropTypes.func.isRequired, onInteractions: PropTypes.func.isRequired, commentsKey: PropTypes.array.isRequired,
+    review: PropTypes.object.isRequired, cardRef: PropTypes.func, mine: PropTypes.bool, signedIn: PropTypes.bool, showStore: PropTypes.bool,
+    onEdit: PropTypes.func, onDelete: PropTypes.func, onReport: PropTypes.func,
+    onLogin: PropTypes.func, onInteractions: PropTypes.func.isRequired, commentsKey: PropTypes.array.isRequired,
 };

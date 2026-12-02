@@ -54,7 +54,11 @@ export const adKeys = {
 export const reviewKeys = {
     all:      () => ['reviews'],
     byStore:  (storeId) => ['reviews', 'store', storeId],
-    mine:     (memberId, page) => memberId == null ? ['reviews', 'mine'] : ['reviews', 'mine', memberId, page],
+    mine(memberId, page) {
+        const key = ['reviews', 'mine'];
+        if (memberId == null) return key;
+        return page == null ? [...key, memberId] : [...key, memberId, page];
+    },
 };
 
 // 즐겨찾기 — 목록 + 개별 가게 찜 여부

@@ -2,8 +2,10 @@ import { Suspense, lazy } from 'react';
 import { readFileSync } from 'node:fs';
 import postcss from 'postcss';
 import { act, render as renderUi, screen, waitFor } from '@testing-library/react';
+import { ConfigProvider, theme } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { feedKeys } from '../../hooks/feedQueries';
+import { field, fieldPx } from '../../styles/tokens';
 import { ADMIN_WORKSPACE_GROUPS, BUSINESS_WORKSPACE_GROUPS } from '../../constants/workspaces';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -239,6 +241,24 @@ describe('route chunk loading patterns', () => {
             expect(heading.querySelector('svg')).toBeInTheDocument();
         }
         expect(Array.from(container.querySelectorAll('.reserve-skeleton-block')).filter(bone => bone.style.height === '54px')).toHaveLength(inputs);
+    });
+
+    it.each([
+        ['/login', ['로그인 유지']],
+        ['/signup', ['전체 동의하기', '서비스 이용약관', '개인정보 처리방침', '이메일 마케팅 수신']],
+        ['/signup/social', ['RESERVE 서비스 이용에 모두 동의해요', '서비스 이용약관', '개인정보 처리방침', '이메일 마케팅 수신 동의']],
+    ])('matches the checkboxes and labels on %s without creating actionable inputs', (path, labels) => {
+        const config = { token: { borderRadius: fieldPx(field.radius) } };
+        const token = theme.getDesignToken(config);
+        const { container } = render(<ConfigProvider theme={config}><RouteSkeletonPreview pathname={path} /></ConfigProvider>);
+        const boxes = [...container.querySelectorAll('.reserve-skeleton-block')].filter(node => node.style.borderStyle === token.lineType);
+        expect(boxes).toHaveLength(labels.length);
+        boxes.forEach((box, index) => {
+            expect(box).toHaveStyle({ width: token.controlInteractiveSize + 'px', height: token.controlInteractiveSize + 'px',
+                borderRadius: token.borderRadiusSM + 'px', borderWidth: token.lineWidth + 'px', boxSizing: 'border-box' });
+            expect(box.nextElementSibling).toHaveTextContent(labels[index]);
+        });
+        expect(container.querySelector('input[type="checkbox"], [role="checkbox"]')).toBeNull();
     });
 
     it('keeps the three social login circles on the login skeleton', () => {

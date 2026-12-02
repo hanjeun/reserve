@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Login from './Login';
 
-const api = vi.hoisted(() => ({ post: vi.fn() }));
+const api = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn().mockResolvedValue({}) }));
 const feedback = vi.hoisted(() => ({ message: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 vi.mock('../../api/axios', () => ({ default: api }));
 vi.mock('../../store/useAuthStore', () => ({ default: () => ({ isLoggedIn: false, login: vi.fn() }) }));
@@ -60,6 +60,12 @@ describe('social and email suspension notices', () => {
         expect(screen.queryByRole('dialog')).toBeNull();
     });
 
+    it('reads public login policy once when StrictMode replays the first effect', async () => {
+        show('/login');
+        await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
+        expect(api.get).toHaveBeenCalledWith('/api/auth/login-policy', expect.objectContaining({ skipAuthRefresh: true }));
+        expect(api.post).not.toHaveBeenCalled();
+    });
     it('ignores an address-supplied account suspension', async () => {
         show('/login?suspended=true&status=BANNED&until=2026-10-02');
         await waitFor(() => expect(screen.getByTestId('address')).toBeEmptyDOMElement());

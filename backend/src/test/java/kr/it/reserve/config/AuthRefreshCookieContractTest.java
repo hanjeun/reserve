@@ -11,10 +11,13 @@ import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.error.GlobalExceptionHandler;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.member.entity.Member;
+import kr.it.reserve.member.mfa.MfaProperties;
 import kr.it.reserve.member.service.MemberService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
@@ -47,6 +50,7 @@ class AuthRefreshCookieContractTest {
     @Mock private RateLimiter rateLimiter;
 
     private MockMvc mockMvc;
+    private final MfaProperties mfaProperties = new MfaProperties();
 
     @BeforeEach
     void setUp() {
@@ -58,6 +62,7 @@ class AuthRefreshCookieContractTest {
 
         AuthApiController controller = new AuthApiController(
                 memberService, tokenProvider, passwordEncoder, properties, tokenService, rateLimiter, new CookieUtil("prod"));
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "mfaProperties", mfaProperties);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setCustomArgumentResolvers(new org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver())
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -105,12 +110,15 @@ class AuthRefreshCookieContractTest {
         org.mockito.Mockito.verifyNoInteractions(tokenService);
     }
 
-    @Test
-    void publicLoginPolicyReturnsConfiguredDurationsWithoutIssuingCookies() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void publicLoginPolicyReturnsConfiguredDurationsAndPasskeyAvailabilityWithoutIssuingCookies(boolean enabled) throws Exception {
+        mfaProperties.setEnabled(enabled);
         var response = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/auth/login-policy"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.idleSeconds").value(2592000))
                 .andExpect(jsonPath("$.data.absoluteSeconds").value(7776000))
-                .andExpect(jsonPath("$.data.browserIdleSeconds").value(3600)).andReturn().getResponse();
+                .andExpect(jsonPath("$.data.browserIdleSeconds").value(3600))
+                .andExpect(jsonPath("$.data.passkeyLoginEnabled").value(enabled)).andReturn().getResponse();
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
         assertThat(response.getHeaders("Set-Cookie")).isEmpty();
         org.mockito.Mockito.verifyNoInteractions(memberService, tokenProvider, passwordEncoder, tokenService, rateLimiter);

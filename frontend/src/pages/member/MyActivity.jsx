@@ -4,11 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import DataState from '../../components/common/DataState';
 import Pagination from '../../components/common/Pagination';
-import TextLink from '../../components/common/TextLink';
-import { StarFilled } from '../../components/common/icons';
 import FeedPostCard from '../../components/feed/FeedPostCard';
 import FeedSkeleton from '../../components/feed/FeedSkeleton';
-import ReviewPhotos from '../../components/review/ReviewPhotos';
+import { ReviewCardView } from '../../components/review/ReviewCard';
 import { feedKeys, useFeedConfig } from '../../hooks/feedQueries';
 import { isBlockingListReadError, isReadAccessDenied } from '../../hooks/liveUpdateQueries';
 import { reviewKeys } from '../../hooks/queryKeys';
@@ -16,30 +14,10 @@ import useDocumentTitle from '../../hooks/useDocumentTitle';
 import feedService from '../../services/feedService';
 import reviewService from '../../services/reviewService';
 import useAuthStore from '../../store/useAuthStore';
-import { FEED_PAGE_SIZE, feedDate, feedPage, feedTotal } from '../../utils/feed';
-import { storeDetailPath } from '../../utils/storePublicAddress';
+import { FEED_PAGE_SIZE, feedPage, feedTotal } from '../../utils/feed';
 import { FavoriteListing } from '../favorite/MyFavorites';
 import { activityTab } from '../../constants/myActivity';
 import MyActivityLayout from './MyActivityLayout';
-
-function OwnReview({ review }) {
-    const path = !review.moderationHidden && storeDetailPath({ publicId: review.storePublicId });
-    return <article className="reserve-feed-post">
-        <div className="reserve-feed-post-content">
-            <header className="reserve-profile-activity-meta">
-                {path ? <TextLink to={path} state={{ openReviewId: review.id }}>{review.storeName}</TextLink> : <strong>{review.storeName}</strong>}
-                <span><StarFilled aria-hidden="true" /> {review.rating}점</span>
-                {review.authorAlias && <span>{review.authorAlias}</span>}
-                {review.moderationHidden && <span>관리자 숨김</span>}
-                <time dateTime={review.createdAt}>{feedDate(review.createdAt, { dateOnly: true })}</time>
-            </header>
-            {review.title && <p className="reserve-review-title">{review.title}</p>}
-            <p className="reserve-feed-post-text">{review.content}</p>
-            <ReviewPhotos photos={review.photos || []} />
-        </div>
-    </article>;
-}
-OwnReview.propTypes = { review: PropTypes.object.isRequired };
 
 function ActivityList({ query, posts = false, page }) {
     const [, setParams] = useSearchParams();
@@ -59,10 +37,10 @@ function ActivityList({ query, posts = false, page }) {
     if (!items.length) return <DataState state="empty" kind={posts ? 'feed' : 'review'} title={posts ? '아직 작성한 게시글이 없어요.' : '아직 작성한 리뷰가 없어요.'} />;
     return <>
         {notice}
-        <section className="reserve-feed-list" aria-label={label} aria-busy={query.isFetching}>
+        <section className={posts ? 'reserve-feed-list' : 'reserve-feed-list reserve-review-list'} aria-label={label} aria-busy={query.isFetching}>
             {items.map(item => posts
                 ? <FeedPostCard key={item.id} post={item} listItemId={`post:${item.id}`} showInteractions={false} />
-                : <OwnReview key={item.id} review={item} />)}
+                : <ReviewCardView key={item.id} review={item} showStore />)}
         </section>
         {lastPage > 1 && <nav className="reserve-feed-pagination" aria-label={label + ' 페이지'}>
             <Pagination current={page} total={total} pageSize={FEED_PAGE_SIZE} showSizeChanger={false}

@@ -5,6 +5,8 @@ import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.error.ReviewException;
+import kr.it.reserve.global.ratelimit.IpExtractor;
+import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.review.dto.ReviewCreateRequest;
 import kr.it.reserve.review.dto.ReviewResponse;

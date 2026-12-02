@@ -298,7 +298,7 @@ class FeedRegionQueryTest {
             assertThat(review.id()).isEqualTo(latest.getId());
             String url = "/api/reviews/" + latest.getId() + "/photos/" + photo.getId();
             assertThat(review.photos()).containsExactly(new FeedDto.ProfileReviewPhoto(photo.getId(), url, 180, 320,
-                    url + "?size=thumbnail"));
+                    url + "?size=thumbnail", url + "?size=display"));
         });
         var second = feeds.authorReviews(profile.getPublicId(), 1, 1, null);
         assertThat(second.getTotalElements()).isEqualTo(3);

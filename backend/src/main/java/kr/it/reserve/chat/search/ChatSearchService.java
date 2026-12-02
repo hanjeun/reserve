@@ -31,6 +31,8 @@ public class ChatSearchService {
             """ + MemberSearchAccess.VISIBLE + """
                 AND viewer.role = :role)
             AND ((room.member.id = :memberId AND room.memberHiddenAt IS NULL AND room.memberLeftAt IS NULL)
+              OR (room.type = kr.it.reserve.chat.entity.ChatRoom.RoomType.DIRECT AND room.directPeer.id = :memberId
+                AND room.ownerHiddenAt IS NULL AND room.ownerLeftByMemberId IS NULL)
               OR (:business = true AND room.type = kr.it.reserve.chat.entity.ChatRoom.RoomType.STORE
                 AND (room.ownerHiddenAt IS NULL OR room.ownerHiddenByMemberId <> :memberId)
                 AND (room.ownerLeftByMemberId IS NULL OR room.ownerLeftByMemberId <> :memberId)
@@ -59,7 +61,8 @@ public class ChatSearchService {
         List<Object[]> rooms = "messages".equals(scope) ? List.of() : query("SELECT " + ROOM_FIELDS + "room.lastMessageAt FROM ChatRoom room JOIN room.member counterpart WHERE " + ACCESS + """
                 AND room.lastMessageAt IS NOT NULL
                 AND (LOWER(room.storeNameSnapshot) LIKE :keyword ESCAPE '!'
-                  OR (room.member.id <> :memberId AND LOWER(counterpart.name) LIKE :keyword ESCAPE '!')
+                  OR (room.type <> kr.it.reserve.chat.entity.ChatRoom.RoomType.DIRECT AND room.member.id <> :memberId
+                    AND LOWER(counterpart.name) LIKE :keyword ESCAPE '!')
                   OR (room.member.id = :memberId AND room.type = kr.it.reserve.chat.entity.ChatRoom.RoomType.SUPPORT
                     AND LOWER(:supportName) LIKE :keyword ESCAPE '!'))
                 ORDER BY room.lastMessageAt DESC, room.id DESC
@@ -94,6 +97,13 @@ public class ChatSearchService {
     private static LocalDateTime cutoff() { return LocalDateTime.now(Clock.systemUTC()).minusDays(ChatRetentionPolicy.MESSAGE_RETENTION_DAYS); }
     private Hit hit(Object[] row, Member member, String term, boolean message) {
         boolean customer = member.getId().equals(row[4]);
+        if (row[1] == ChatRoom.RoomType.DIRECT) {
+            Long roomId = (Long) row[0];
+            Long messageId = message ? (Long) row[8] : null;
+            return new Hit(message ? "MESSAGE" : "CONVERSATION", message ? messageId : roomId, roomId, null,
+                    messageId, "direct", "개인 대화", message ? excerpt((String) row[9], null, term) : null,
+                    null, (LocalDateTime) row[7]);
+        }
         boolean support = row[1] == ChatRoom.RoomType.SUPPORT;
         String kind = customer ? support ? "support" : "store" : support ? "admin" : "owner";
         String title = customer ? support ? ConversationSummaryResponse.SUPPORT_NAME : (String) row[3] : (String) row[5];

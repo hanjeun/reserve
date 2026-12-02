@@ -1,8 +1,8 @@
 package kr.it.reserve.feed.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.ratelimit.UploadRateLimit;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.feed.FeedException;
@@ -47,34 +47,6 @@ public class FeedController {
     @GetMapping("/posts" + PublicId.SEGMENT)
     public ResponseEntity<ApiResponse<FeedDto.Post>> postByPublicId(@PathVariable java.util.UUID publicId) {
         return response(feeds.readPostByPublicId(publicId, viewer()), "게시물 조회 성공");
-    }
-
-    @GetMapping("/authors/{publicId}")
-    public ResponseEntity<ApiResponse<FeedDto.Profile>> author(@PathVariable String publicId, HttpServletRequest http) {
-        Long viewer = viewer();
-        limitProfileRead(viewer, http);
-        return response(viewer == null ? feeds.publicProfile(publicId) : feeds.publicProfile(publicId, viewer), "프로필 조회 성공");
-    }
-    @GetMapping("/authors/{publicId}/posts")
-    public ResponseEntity<ApiResponse<Page<FeedDto.Post>>> authorPosts(@PathVariable String publicId,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "12") int size, HttpServletRequest http) {
-        Long viewer = viewer();
-        limitProfileRead(viewer, http);
-        return response(feeds.authorPosts(publicId, page, size, viewer), "작성자 피드 조회 성공");
-    }
-    @GetMapping("/authors/{publicId}/comments")
-    public ResponseEntity<ApiResponse<Page<FeedDto.ProfileComment>>> authorComments(@PathVariable String publicId,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "12") int size, HttpServletRequest http) {
-        Long viewer = viewer();
-        limitProfileRead(viewer, http);
-        return response(feeds.authorComments(publicId, page, size, viewer), "작성한 댓글 조회 성공");
-    }
-    @GetMapping("/authors/{publicId}/reviews")
-    public ResponseEntity<ApiResponse<Page<FeedDto.ProfileReview>>> authorReviews(@PathVariable String publicId,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "12") int size, HttpServletRequest http) {
-        Long viewer = viewer();
-        limitProfileRead(viewer, http);
-        return response(feeds.authorReviews(publicId, page, size, viewer), "작성한 리뷰 조회 성공");
     }
 
     @GetMapping("/me/profile")
@@ -145,12 +117,6 @@ public class FeedController {
         moderation.report(member, id, request); return response(null, "신고를 접수했어요.");
     }
 
-    private void limitProfileRead(Long viewer, HttpServletRequest request) {
-        if (!limiter.tryConsume("feed-profile-read-ip:" + IpExtractor.extract(request), RateLimiter.Policy.PROFILE_READ)
-                || viewer != null && !limiter.tryConsume("feed-profile-read-member:" + viewer, RateLimiter.Policy.PROFILE_READ)) {
-            throw new FeedException("프로필을 너무 자주 조회했어요. 잠시 후 다시 시도해주세요.", HttpStatus.TOO_MANY_REQUESTS);
-        }
-    }
     private void limitWrite(Long member, HttpServletRequest request) {
         if (!limiter.tryConsume("feed-write-ip:" + IpExtractor.extract(request), RateLimiter.Policy.CHAT_SEND)
                 || !limiter.tryConsume("feed-write-member:" + member, RateLimiter.Policy.CHAT_SEND)) {

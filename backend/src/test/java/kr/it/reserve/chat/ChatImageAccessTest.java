@@ -34,7 +34,8 @@ class ChatImageAccessTest {
     private final ChatMessageRepository messages = mock(ChatMessageRepository.class);
     private final StoreRepository stores = mock(StoreRepository.class);
     private final ChatMessageHiddenRepository hidden = mock(ChatMessageHiddenRepository.class);
-    private final ChatService chats = new ChatService(rooms, messages, mock(MemberRepository.class), stores, hidden);
+    private final ChatService chats = new ChatService(rooms, messages, mock(MemberRepository.class), stores, hidden,
+            mock(kr.it.reserve.review.service.ReviewAuthorReader.class), mock(kr.it.reserve.feed.service.FeedService.class));
     private final FileStorageService storage = mock(FileStorageService.class);
     private final ChatModerationService moderation = mock(ChatModerationService.class);
     private final ChatImageCipher cipher = new ChatImageCipher(Base64.getEncoder().encodeToString(new byte[32]));

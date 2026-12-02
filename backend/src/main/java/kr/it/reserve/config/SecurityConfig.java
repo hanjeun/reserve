@@ -169,7 +169,10 @@ public class SecurityConfig {
                                         "/api/feed/authors/{publicId:[0-9a-fA-F\\-]{36}}/posts",
                                         "/api/feed/authors/{publicId:[0-9a-fA-F\\-]{36}}/comments",
                                         "/api/feed/authors/{publicId:[0-9a-fA-F\\-]{36}}/reviews",
-                                        "/api/feed/media/{id:\\d+}")).permitAll()
+                                        "/api/feed/media/{id:\\d+}",
+                                        "/api/profiles" + PublicId.SEGMENT, "/api/profiles" + PublicId.SEGMENT + "/stores",
+                                        "/api/profiles" + PublicId.SEGMENT + "/posts", "/api/profiles" + PublicId.SEGMENT + "/comments",
+                                        "/api/profiles" + PublicId.SEGMENT + "/reviews")).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 ApiPaths.withV1Aliases("/api/store-news/config", "/api/store-news/media/{id:\\d+}")).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,

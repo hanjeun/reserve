@@ -45,7 +45,8 @@ class FeedConflictHttpTest {
         when(likes.set(anyLong(), anyString(), anyLong(), anyBoolean())).thenThrow(conflict);
         when(news.edit(anyLong(), anyLong(), any())).thenThrow(conflict);
         var http = MockMvcBuilders.standaloneSetup(
-                new FeedInteractionController(mock(FeedInteractionPolicy.class), likes, comments, images, mock(FeedNotificationService.class), limiter),
+                new FeedInteractionController(mock(FeedInteractionPolicy.class), likes, comments, images, mock(FeedNotificationService.class),
+                        limiter, mock(kr.it.reserve.feed.service.ProfileFavorites.class)),
                 new AdminFeedCommentController(comments, images),
                 new StoreNewsController(news, images, limiter, mock(StoreNewsEvents.class)))
                 .setControllerAdvice(new FeedExceptionHandler()).build();

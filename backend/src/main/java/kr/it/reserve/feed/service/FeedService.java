@@ -15,6 +15,7 @@ import kr.it.reserve.feed.dto.FeedDto;
 import kr.it.reserve.feed.dto.FeedInteractionDto;
 import kr.it.reserve.feed.entity.*;
 import kr.it.reserve.feed.entity.FeedProfile.Visibility;
+import kr.it.reserve.feed.entity.FeedProfile.Activity;
 import kr.it.reserve.feed.repository.*;
 import kr.it.reserve.favorite.entity.Favorite;
 import kr.it.reserve.file.service.FileStorageService;
@@ -36,6 +37,7 @@ import kr.it.reserve.store.repository.StoreRepository;
 import kr.it.reserve.store.util.StoreRegionNames;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -53,6 +55,8 @@ import java.util.*;
 @Service @RequiredArgsConstructor @Transactional(readOnly = true)
 public class FeedService implements ReviewAuthorReader {
     static final String PROFILE_IMAGE_DELETION_SOURCE = "FEED_PROFILE_IMAGE";
+    @Value("${reserve.profile.activity-controls-enabled:false}")
+    private boolean profileControlsEnabled;
     private final FeedPolicy policy;
     private final FeedProfileRepository profiles;
     private final FeedPostRepository posts;
@@ -83,6 +87,7 @@ public class FeedService implements ReviewAuthorReader {
 
     @Transactional
     public FeedDto.Profile updateProfile(Long memberId, FeedDto.ProfileRequest request, MultipartFile image) {
+        if (request.activityVisibility() != null || request.acceptsDirectMessages() != null) requireProfileControls();
         if (request.visibility() == null) policy.requireEnabled();
         Member member = activeWriter(memberId);
         String nickname = clean(request.nickname(), 30, "닉네임");
@@ -91,6 +96,9 @@ public class FeedService implements ReviewAuthorReader {
         if (key.length() > 120) throw FeedException.invalid("다른 닉네임을 입력해주세요.");
         FeedProfile profile = profiles.findByMember_Id(memberId).orElseGet(() -> FeedProfile.create(member, now()));
         if (profile.isHidden()) throw new FeedException("프로필을 변경할 수 없어요.", HttpStatus.FORBIDDEN);
+        if (request.activityVisibility() != null && request.visibility() == null && profile.getVisibility() == null) {
+            throw FeedException.invalid("프로필 공개 범위를 먼저 선택해주세요.");
+        }
         if (!key.equals(profile.getNicknameKey()) && profiles.existsByNicknameKeyAndMember_IdNot(key, memberId)) {
             throw new FeedException("이미 사용 중인 닉네임이에요.", HttpStatus.CONFLICT);
         }
@@ -100,6 +108,7 @@ public class FeedService implements ReviewAuthorReader {
         if (request.visibility() != null || profile.getVisibility() != null) {
             updateUnifiedPhoto(profile, image, resetPhoto);
             if (request.visibility() != null) profile.setVisibility(request.visibility());
+            if (request.activityVisibility() != null) profile.setActivityVisibility(request.activityVisibility());
             profile.update(nickname, key, bio, true, now());
         } else {
             if (image != null || resetPhoto) throw FeedException.invalid("프로필 공개 범위를 선택해주세요.");
@@ -109,6 +118,7 @@ public class FeedService implements ReviewAuthorReader {
             profile.changeAvatar(source == FeedDto.AvatarSource.ACCOUNT, source == FeedDto.AvatarSource.CUSTOM ? previous : null, now());
             if (!Objects.equals(previous, profile.getCustomAvatarKey())) obsoleteCustom = previous;
         }
+        if (request.acceptsDirectMessages() != null) profile.setAcceptsDirectMessages(request.acceptsDirectMessages());
         profiles.saveAndFlush(profile);
         deleteCustomAvatar(obsoleteCustom, memberId);
         profileChanged();
@@ -202,7 +212,33 @@ public class FeedService implements ReviewAuthorReader {
         return profilePage(profileForViewer(publicId, viewer), viewer);
     }
 
-    private FeedProfile profileForViewer(String publicId, Long viewer) {
+    private void requireProfileControls() {
+        if (!profileControlsEnabled) throw new FeedException("프로필 활동 설정을 준비하고 있어요.", HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    public Long directRecipientId(String publicId) {
+        requireProfileControls();
+        return profiles.findMemberIdByPublicId(normalizedProfileId(publicId)).orElseThrow(FeedException::missing);
+    }
+
+    public void requireDirectMessagePermission(Long recipientId, Long viewerId) {
+        FeedProfile profile = profiles.findByMemberIdForUpdate(recipientId).orElseThrow(FeedException::missing);
+        if (!canStartDirectMessage(profile, viewerId)) {
+            throw new FeedException("현재 새 대화를 받을 수 없는 프로필이에요.", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    public boolean canStartDirectMessage(Long recipientId, Long viewerId) {
+        return profiles.findByMember_Id(recipientId).filter(profile -> canStartDirectMessage(profile, viewerId)).isPresent();
+    }
+
+    private boolean canStartDirectMessage(FeedProfile profile, Long viewerId) {
+        return profileControlsEnabled && viewerId != null && !viewerId.equals(profile.getMember().getId()) && profile.isConfigured()
+                && !profile.isHidden() && readableMember(profile.getMember()) && profile.isAcceptsDirectMessages()
+                && (profile.getVisibility() == Visibility.PUBLIC || profile.getVisibility() == Visibility.MEMBERS);
+    }
+
+    FeedProfile profileForViewer(String publicId, Long viewer) {
         FeedProfile profile = publicAuthor(publicId);
         if (Objects.equals(viewer, profile.getMember().getId())) return profile;
         if (profile.getVisibility() == Visibility.PRIVATE) throw FeedException.missing();
@@ -213,10 +249,17 @@ public class FeedService implements ReviewAuthorReader {
         return profile;
     }
 
-    private FeedProfile profileForActivity(String publicId, Long viewer) {
+    private FeedProfile profileForActivity(String publicId, Long viewer, Activity activity) {
         FeedProfile profile = profileForViewer(publicId, viewer);
-        if (profile.getVisibility() == null && !Objects.equals(viewer, profile.getMember().getId())) throw FeedException.missing();
+        if (Objects.equals(viewer, profile.getMember().getId())) return profile;
+        Visibility audience = profile.activityAudience(activity);
+        if (!permitsActivity(audience, viewer)) throw FeedException.missing();
+        if (audience == Visibility.MEMBERS && profile.getVisibility() != Visibility.MEMBERS) activeReader(viewer);
         return profile;
+    }
+
+    private static boolean permitsActivity(Visibility audience, Long viewer) {
+        return audience == Visibility.PUBLIC || audience == Visibility.MEMBERS && viewer != null;
     }
 
     public Page<FeedDto.Post> publicPosts(int page, int size, String region, boolean favoriteOnly, Long viewer) {
@@ -292,7 +335,7 @@ public class FeedService implements ReviewAuthorReader {
     }
 
     public Page<FeedDto.Post> authorPosts(String publicId, int page, int size, Long viewer) {
-        policy.requireEnabled(); FeedProfile profile = profileForViewer(publicId, viewer);
+        policy.requireEnabled(); FeedProfile profile = profileForActivity(publicId, viewer, Activity.POSTS);
         return posts.findAll(publicSpecification(null, profile.getId(), null),
                 PageRequests.bounded(page, size).withSort(Sort.by(Sort.Direction.DESC, "createdAt", "id")))
                 .map(post -> postDto(post, viewer));
@@ -300,16 +343,24 @@ public class FeedService implements ReviewAuthorReader {
 
     public Page<FeedDto.ProfileComment> authorComments(String publicId, int page, int size, Long viewer) {
         policy.requireEnabled();
-        FeedProfile profile = profileForActivity(publicId, viewer);
+        FeedProfile profile = profileForActivity(publicId, viewer, Activity.COMMENTS);
         return comments.publishedByProfile(profile.getId(), now(), PageRequests.bounded(page, size))
                 .map(comment -> new FeedDto.ProfileComment(comment.getPost().getPublicId(), comment.getPublicId(),
                         comment.getContent(), comment.getCreatedAt().atOffset(ZoneOffset.UTC)));
     }
 
     public Page<FeedDto.ProfileReview> authorReviews(String publicId, int page, int size, Long viewer) {
-        FeedProfile profile = profileForActivity(publicId, viewer);
+        FeedProfile profile = profileForActivity(publicId, viewer, Activity.REVIEWS);
         Long memberId = profile.getMember().getId();
         return profileReviews.findPublished(memberId, Objects.equals(viewer, memberId), now(), PageRequests.bounded(page, size));
+    }
+
+    public Page<FeedDto.ProfileStore> authorStores(String publicId, int page, int size, Long viewer) {
+        Member owner = profileForActivity(publicId, viewer, Activity.STORES).getMember();
+        return stores.findByOwnerIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(owner.getId(), StoreStatus.ACTIVE,
+                PageRequests.bounded(page, size)).map(store -> new FeedDto.ProfileStore(store.getPublicId(), store.getName(),
+                        store.getCategory(), store.getMainImageUrl(), MemberBadges.hasVisibleBusinessVerification(owner),
+                        store.isSquareListImage()));
     }
 
     @Override
@@ -471,7 +522,8 @@ public class FeedService implements ReviewAuthorReader {
         boolean deleted = post.getState() == FeedPost.State.DELETED || (news != null && news.getState() == Promotion.State.DELETED);
         Store store = deleted ? null : post.getStore();
         FeedDto.StoreLink storeLink = usableStore(store) ? new FeedDto.StoreLink(store.getId(), store.getName(),
-                store.isReservationEnabled(), store.resolveWaitingIntakeMode() != WaitingIntakeMode.OFF, store.getPublicId()) : null;
+                store.isReservationEnabled(), store.resolveWaitingIntakeMode() != WaitingIntakeMode.OFF, store.getPublicId(),
+                MemberBadges.hasVisibleBusinessVerification(store.getOwner())) : null;
         List<FeedDto.Image> images = deleted ? List.of() : media.findByPost_IdOrderByPositionAscIdAsc(post.getId()).stream().map(this::imageDto).toList();
         return new FeedDto.Post(post.getId(), deleted ? "" : news == null ? post.getContent() : news.getContent(), deleted ? null : post.getRegion(),
                 post.getCreatedAt().atOffset(ZoneOffset.UTC), post.getUpdatedAt().atOffset(ZoneOffset.UTC), post.getRevision(), post.getState().name(),
@@ -490,15 +542,21 @@ public class FeedService implements ReviewAuthorReader {
         return new FeedDto.Post(carrier == null ? null : carrier.getId(), news.getContent(), null, StoreNewsPolicy.offset(news.getCreatedAt()), StoreNewsPolicy.offset(news.getUpdatedAt()),
                 news.getRevision(), news.getState().name(), false, new FeedDto.Profile(null, store.getName(), "", null, false), List.of(),
                 new FeedDto.StoreLink(store.getId(), store.getName(), store.isReservationEnabled(),
-                        store.resolveWaitingIntakeMode() != WaitingIntakeMode.OFF, store.getPublicId()), null, newsMetadata(news));
+                        store.resolveWaitingIntakeMode() != WaitingIntakeMode.OFF, store.getPublicId(),
+                        MemberBadges.hasVisibleBusinessVerification(store.getOwner())), null, newsMetadata(news));
     }
 
     public FeedDto.Image imageDto(FeedMedia image) { return new FeedDto.Image(image.getId(), "/api/feed/media/" + image.getId(), image.getWidth(), image.getHeight()); }
 
-    private FeedProfile publicAuthor(String publicId) {
+    private static String normalizedProfileId(String publicId) {
+        if (publicId == null) throw FeedException.missing();
         try { if (!UUID.fromString(publicId).toString().equalsIgnoreCase(publicId)) throw FeedException.missing(); }
         catch (IllegalArgumentException exception) { throw FeedException.missing(); }
-        FeedProfile profile = profiles.findByPublicId(publicId.toLowerCase(Locale.ROOT)).orElseThrow(FeedException::missing);
+        return publicId.toLowerCase(Locale.ROOT);
+    }
+
+    private FeedProfile publicAuthor(String publicId) {
+        FeedProfile profile = profiles.findByPublicId(normalizedProfileId(publicId)).orElseThrow(FeedException::missing);
         if (!profile.isConfigured() || profile.isHidden() || !readableMember(profile.getMember())) throw FeedException.missing(); return profile;
     }
 
@@ -571,15 +629,23 @@ public class FeedService implements ReviewAuthorReader {
         boolean showPhoto = profile.getVisibility() == null || profile.getVisibility() == Visibility.PUBLIC;
         boolean linkable = showPhoto || mine || profile.getVisibility() == Visibility.MEMBERS && viewer != null;
         return new FeedDto.Profile(linkable ? profile.getPublicId() : null, profile.getNickname(), null, showPhoto ? avatar(profile) : null,
-                profile.isUseAccountAvatar(), showPhoto ? avatarSource(profile) : FeedDto.AvatarSource.NONE)
-                .withBadges(linkable ? MemberBadges.visibleFor(profile.getMember()) : null);
+                profile.isUseAccountAvatar(), showPhoto ? avatarSource(profile) : FeedDto.AvatarSource.NONE,
+                null, null, null, linkable ? MemberBadges.visibleFor(profile.getMember()) : null, null, null, null,
+                linkable && canStartDirectMessage(profile, viewer) ? Boolean.TRUE : null);
     }
 
     private FeedDto.Profile profilePage(FeedProfile profile, Long viewer) {
         boolean mine = Objects.equals(viewer, profile.getMember().getId());
+        var access = new FeedDto.ActivityAccess(mine || permitsActivity(profile.activityAudience(Activity.POSTS), viewer),
+                mine || permitsActivity(profile.activityAudience(Activity.COMMENTS), viewer),
+                mine || permitsActivity(profile.activityAudience(Activity.STORES), viewer),
+                mine || permitsActivity(profile.activityAudience(Activity.REVIEWS), viewer));
         return new FeedDto.Profile(profile.getPublicId(), profile.getNickname(), profile.getBio(), avatar(profile),
                 profile.isUseAccountAvatar(), avatarSource(profile), mine ? profile.getVisibility() : null,
-                mine || profile.getVisibility() != null, mine, MemberBadges.visibleFor(profile.getMember()));
+                mine || profile.getVisibility() != null, mine, MemberBadges.visibleFor(profile.getMember()),
+                mine && profileControlsEnabled ? profile.getActivityVisibility() : null, access,
+                mine && profileControlsEnabled ? profile.isAcceptsDirectMessages() : null,
+                canStartDirectMessage(profile, viewer) ? Boolean.TRUE : null);
     }
 
     private FeedDto.AvatarSource avatarSource(FeedProfile profile) {

@@ -81,3 +81,9 @@ v11 DDL을 준비한 뒤 `RESERVE_VERIFY_V11_SCHEMA=1`로 읽기 전용 점검 �
 스키마 확인 결과와 실제 운영 적용은 구분해요.
 
 공개 주소를 사용하는 앱을 기동하기 전에 가게·피드 게시물·댓글·가게 소식의 공개 UUID 컬럼과 고유 인덱스를 준비해요. 숫자 기본키와 외래 키는 내부 참조에 사용해요. 공개 ID 컬럼은 구버전의 쓰기 호환성을 위해 NULL을 허용해요. 구버전 쓰기가 끝나면 두 SQL을 다시 실행해 빠진 값만 채우고 각 누락 건수가 0인지 확인해요. 공개 상세 주소와 댓글 바로가기는 UUID를 사용해요. 기존 숫자 상세 주소는 404로 처리하므로 숫자 주소가 들어간 공유 링크와 현장 웨이팅 QR은 다시 발급해요.
+
+활동별 공개 범위를 지원하는 JAR을 기동하기 전에 [profile-activity-visibility.sql](../../backend/src/main/resources/db/manual/profile-activity-visibility.sql)의 nullable 컬럼 5개를 적용하고 제한 계정으로 스키마를 확인해요. 기존 행은 저장한 전체 범위와 기존 게시물 공개 계약으로 읽어요. 항목별 범위를 저장한 뒤 복구할 때는 같은 공개 범위 정책을 이해하는 JAR을 사용해요.
+
+개인 대화에는 [profile-direct-chat.sql](../../backend/src/main/resources/db/manual/profile-direct-chat.sql)이 필요해요. 사람 좋아요는 [profile-favorite.sql](../../backend/src/main/resources/db/manual/profile-favorite.sql)의 `profile_favorite`에 저장해요. 회원과 상대 프로필 조합은 유일하며, 계정이나 프로필이 삭제되면 연결된 좋아요도 삭제돼요.
+
+운영에서 새 활동 범위 저장과 개인 대화 시작은 `RESERVE_PROFILE_ACTIVITY_CONTROLS_ENABLED`로 켜요. 먼저 대상과 복구 이미지가 기존 공개 범위와 `DIRECT` 참가자 권한을 읽는지 확인해요. 쓰기를 끈 뒤에도 저장된 비공개 설정과 기존 대화의 읽기 권한은 계속 적용해요.

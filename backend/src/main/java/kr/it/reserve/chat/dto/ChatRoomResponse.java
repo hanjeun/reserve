@@ -1,6 +1,7 @@
 package kr.it.reserve.chat.dto;
 
 import kr.it.reserve.chat.entity.ChatRoom;
+import kr.it.reserve.member.dto.MemberBadges;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -14,6 +15,7 @@ public class ChatRoomResponse {
     private Long id;
     private Long memberId;
     private String memberName;
+    private MemberBadges memberBadges;
     private String memberEmail;
     private String memberProfileImage;
     private int adminUnread;
@@ -31,6 +33,7 @@ public class ChatRoomResponse {
                 .id(r.getId())
                 .memberId(r.getMember().getId())
                 .memberName(r.getMember().getName())
+                .memberBadges(MemberBadges.visibleFor(r.getMember()))
                 .memberEmail(r.getMember().getEmail())
                 .memberProfileImage(r.getMember().getProfileImage())
                 .adminUnread(r.getAdminUnread())

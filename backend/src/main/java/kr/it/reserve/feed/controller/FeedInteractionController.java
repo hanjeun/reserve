@@ -22,6 +22,25 @@ public class FeedInteractionController {
     private final FeedMediaService images;
     private final FeedNotificationService notifications;
     private final RateLimiter limiter;
+    private final ProfileFavorites profileFavorites;
+
+    @GetMapping("/me/profile-favorites")
+    public ResponseEntity<ApiResponse<Page<FeedDto.Profile>>> favoriteProfiles(@RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "12") int size) {
+        return FeedController.response(profileFavorites.list(member(), page, size), "좋아요한 사람 조회 성공");
+    }
+
+    @GetMapping("/me/profile-favorites/{publicId}")
+    public ResponseEntity<ApiResponse<Boolean>> favoriteProfile(@PathVariable java.util.UUID publicId) {
+        return FeedController.response(profileFavorites.saved(member(), publicId.toString()), "프로필 좋아요 조회 성공");
+    }
+
+    @PutMapping("/me/profile-favorites/{publicId}")
+    public ResponseEntity<ApiResponse<Boolean>> setFavoriteProfile(@PathVariable java.util.UUID publicId,
+            @Valid @RequestBody FeedInteractionDto.LikeRequest request, HttpServletRequest http) {
+        return FeedController.response(profileFavorites.set(writer(http, RateLimiter.Policy.CHAT_SEND), publicId.toString(), request.liked()),
+                "프로필 좋아요를 반영했어요.");
+    }
     @GetMapping("/interactions/config")
     public ResponseEntity<ApiResponse<FeedInteractionDto.Configuration>> config() {
         var media = images.config();

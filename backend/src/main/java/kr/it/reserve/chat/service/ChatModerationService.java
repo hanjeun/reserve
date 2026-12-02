@@ -74,9 +74,10 @@ public class ChatModerationService {
             Member actor, Long roomId, String viewerRole, boolean blocked) {
         ChatRoom room = findRoomForUpdate(roomId);
         SenderRole role = participantRole(viewerRole);
-        assertStoreParticipant(room, actor, role);
+        if (room.getType() == ChatRoom.RoomType.DIRECT) assertConversationParticipant(room, actor, role);
+        else assertStoreParticipant(room, actor, role);
         room.setBlocked(role, blocked, LocalDateTime.now(Clock.systemDefaultZone()));
-        log.info("Store conversation block changed: roomId={}, role={}, blocked={}", roomId, role, blocked);
+        log.info("Conversation block changed: roomId={}, role={}, blocked={}", roomId, role, blocked);
         return ConversationModerationStateResponse.from(room, role);
     }
 
@@ -195,6 +196,10 @@ public class ChatModerationService {
     }
 
     private void assertConversationParticipant(ChatRoom room, Member actor, SenderRole role) {
+        if (room.getType() == ChatRoom.RoomType.DIRECT) {
+            if (room.directRole(actor.getId()) == role) return;
+            throw new ChatException("접근 권한이 없어요.", HttpStatus.FORBIDDEN);
+        }
         if (role == SenderRole.MEMBER && room.getMember().getId().equals(actor.getId())) return;
         assertStoreParticipant(room, actor, role);
     }

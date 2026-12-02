@@ -126,7 +126,7 @@ test('favorites switch layouts without refetching and retain cached rows and vie
     await expect(page.locator('.reserve-store-list-rows .reserve-store-list-row')).toHaveCount(1);
     await expect(page.getByRole('link', { name: '관심 가게 상세 보기', exact: true })).toHaveAttribute('href', '/store/00000000-0000-4000-8000-000000000081');
     await expect.poll(() => Object.fromEntries(new URL(page.url()).searchParams))
-        .toEqual({ view: 'list', utm_source: 'yes', kind: 'all' });
+        .toEqual({ view: 'list', utm_source: 'yes', tab: 'favorites', kind: 'all' });
     expect(mock.requests.favorites).toBe(1);
     await expect(page.getByRole('button', { name: '사진형 보기로 전환' })).toBeFocused();
     await page.keyboard.press('Space');
@@ -136,7 +136,7 @@ test('favorites switch layouts without refetching and retain cached rows and vie
     expect(mock.requests.favorites).toBe(1);
     const row = page.locator('.reserve-store-list-rows .reserve-store-list-row');
     const retainedRow = await row.elementHandle();
-    const container = page.locator('.ant-layout-content > .reserve-page-container');
+    const container = page.getByRole('region', { name: '찜', exact: true });
     const refresh = page.getByRole('button', { name: '새로고침', exact: true });
     await refresh.click();
     await expect.poll(() => mock.requests.favorites).toBe(2);
@@ -149,7 +149,7 @@ test('favorites switch layouts without refetching and retain cached rows and vie
     await expect(page.getByRole('link', { name: '관심 가게 상세 보기', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '사진형 보기로 전환' })).toBeEnabled();
     await expect.poll(() => Object.fromEntries(new URL(page.url()).searchParams))
-        .toEqual({ view: 'list', utm_source: 'yes', kind: 'all' });
+        .toEqual({ view: 'list', utm_source: 'yes', tab: 'favorites', kind: 'all' });
     mock.finishRefresh();
     await expect(container).toHaveAttribute('aria-busy', 'false');
     await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
@@ -175,7 +175,7 @@ test('an empty favorites cache shows only the refresh error and can recover with
     await page.goto('/my-favorites?view=list&utm_source=error-check');
     const empty = page.getByText('아직 즐겨찾기한 가게가 없어요.', { exact: true });
     await expect(empty).toBeVisible();
-    const container = page.locator('.ant-layout-content > .reserve-page-container');
+    const container = page.getByRole('region', { name: '찜', exact: true });
     await page.getByRole('button', { name: '새로고침', exact: true }).click();
     try {
         await expect(container).toHaveAttribute('aria-busy', 'true');
@@ -194,7 +194,7 @@ test('an empty favorites cache shows only the refresh error and can recover with
     await expect(page.getByRole('button', { name: '사진형 보기로 전환' })).toBeEnabled();
     await expect(container).toHaveAttribute('aria-busy', 'false');
     await expect.poll(() => Object.fromEntries(new URL(page.url()).searchParams))
-        .toEqual({ view: 'list', utm_source: 'error-check', kind: 'all' });
+        .toEqual({ view: 'list', utm_source: 'error-check', tab: 'favorites', kind: 'all' });
     await page.screenshot({ path: testInfo.outputPath('favorites-empty-refresh-error.png') });
     recovering = true;
     await error.getByRole('button', { name: '다시 불러오기', exact: true }).click();
@@ -202,12 +202,12 @@ test('an empty favorites cache shows only the refresh error and can recover with
     await expect(error).toHaveCount(0);
     await expect(container).toHaveAttribute('aria-busy', 'false');
     await expect.poll(() => Object.fromEntries(new URL(page.url()).searchParams))
-        .toEqual({ view: 'list', utm_source: 'error-check', kind: 'all' });
+        .toEqual({ view: 'list', utm_source: 'error-check', tab: 'favorites', kind: 'all' });
     expect(requests.writes).toBe(0);
 });
 
 for (const [label, path, menu, destination] of [
-    ['favorites', '/api/favorites/my', '즐겨찾기', '/my-favorites'],
+    ['favorites', '/api/favorites/my', '내 활동', '/my-activity'],
     ['owned stores', '/api/stores/my', '내 가게 관리', '/my-stores'],
     ['reservations', '/api/reservations/my/page', '내 예약 확인', '/my-reservations'],
 ]) {
@@ -245,6 +245,7 @@ for (const [label, path, menu, destination] of [
         }, destination);
         try {
             await page.getByRole('menuitem', { name: new RegExp(menu) }).click();
+            if (label === 'favorites') await page.getByRole('radio', { name: '찜', exact: true }).click();
             const root = page.locator('.ant-layout-content > .reserve-page-container:not(.reserve-route-skeleton)');
             await expect(root.locator('.reserve-skeleton-block').first()).toBeVisible();
             // API 응답을 보류해 골격 화면을 3초 동안 관찰한다.

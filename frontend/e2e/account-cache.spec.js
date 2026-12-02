@@ -38,7 +38,8 @@ test('switching A to B in the same SPA cannot reuse A favorites', async ({ page 
     await page.getByPlaceholder('비밀번호').fill('local-test-password');
     await page.getByRole('main').getByRole('button', { name: '로그인', exact: true }).click();
     await page.getByRole('button', { name: '내 계정 메뉴 열기' }).click();
-    await menuItem(page, '즐겨찾기').click();
+    await menuItem(page, '내 활동').click();
+    await page.getByRole('radio', { name: '찜', exact: true }).click();
     await expect.poll(() => bRequested).toBe(true);
     // B의 느린 응답을 기다리는 동안에도 A 캐시가 placeholder로 비치면 안 된다.
     await expect(page.getByText('A만의 즐겨찾기', { exact: true })).not.toBeVisible();

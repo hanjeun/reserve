@@ -61,6 +61,8 @@ feed:
     local-directory: ${user.home}/.codex/local-data/RESERVE/feed-images
 
 reserve:
+  resource-limits:
+    enabled: ${RESERVE_RESOURCE_LIMITS_ENABLED:true}
   redis:
     host: 127.0.0.1
 

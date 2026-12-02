@@ -1,5 +1,7 @@
 package kr.it.reserve.review.controller;
 
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.error.ReviewException;
@@ -52,6 +54,7 @@ public class ReviewApiController {
                 .body(ApiResponse.success(review, "리뷰가 성공적으로 작성됐어요."));
     }
 
+    @UploadRateLimit(value = Upload.REVIEW, parts = "photos")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<ReviewResponse>> createWithPhotos(@Valid @RequestPart("review") ReviewCreateRequest request,
             @RequestPart(value = "photos", required = false) List<MultipartFile> photos, HttpServletRequest http) {
@@ -117,6 +120,7 @@ public class ReviewApiController {
         return ApiResponse.success(review, "리뷰가 수정됐어요.");
     }
 
+    @UploadRateLimit(value = Upload.REVIEW, parts = "photos")
     @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<ReviewResponse> updateWithPhotos(@PathVariable Long id, @Valid @RequestPart("review") ReviewUpdateRequest request,
             @RequestPart(value = "photos", required = false) List<MultipartFile> photos,

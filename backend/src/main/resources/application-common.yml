@@ -141,6 +141,8 @@ waiting:
     customer-notice-published-at: ${WAITING_CUSTOMER_RETENTION_NOTICE_PUBLISHED_AT:}
 
 reserve:
+  resource-limits:
+    enabled: ${RESERVE_RESOURCE_LIMITS_ENABLED:false}
   security:
     auth-limits:
       enabled: ${RESERVE_SECURITY_AUTH_LIMITS_ENABLED:false}

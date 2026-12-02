@@ -1,5 +1,6 @@
 package kr.it.reserve.mailbox.controller;
 
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.mailbox.dto.AdminSentMailResponse;
@@ -78,6 +79,7 @@ public class AdminMailController {
     }
 
     @PreAuthorize("hasRole('ADMIN')")
+    @UploadRateLimit(parts = "photos")
     @PostMapping(value = "/compose", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<Void>> composeWithPhotos(@AuthenticationPrincipal Member admin,
             @Valid @RequestPart("request") ComposeMailRequest request,

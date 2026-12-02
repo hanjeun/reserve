@@ -1,5 +1,7 @@
 package kr.it.reserve.feed.controller;
 
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import kr.it.reserve.config.util.SecurityUtil;
@@ -83,6 +85,7 @@ public class FeedController {
         MemberUpdateLimit.require(limiter, member, IpExtractor.extract(http));
         return response(feeds.updateProfile(member, request), "프로필을 저장했어요.");
     }
+    @UploadRateLimit(value = Upload.PROFILE, parts = "image")
     @PutMapping(value = "/me/profile", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<FeedDto.Profile>> profileWithImage(@Valid @RequestPart("profile") FeedDto.ProfileRequest request,
             @RequestPart("image") MultipartFile image, HttpServletRequest http) {
@@ -90,6 +93,7 @@ public class FeedController {
         MemberUpdateLimit.require(limiter, member, IpExtractor.extract(http));
         return response(feeds.updateProfile(member, request, image), "프로필을 저장했어요.");
     }
+    @UploadRateLimit(value = Upload.PROFILE, parts = "image")
     @PutMapping(value = "/me/profile/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<FeedDto.Profile>> profileAvatar(@RequestPart("image") MultipartFile image, HttpServletRequest http) {
         Long member = member();
@@ -120,6 +124,7 @@ public class FeedController {
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id, @RequestParam(required = false) Long draftRevision, HttpServletRequest http) {
         Long member = member(); limitWrite(member, http); feeds.delete(member, id, draftRevision); return response(null, "게시물을 삭제했어요.");
     }
+    @UploadRateLimit(value = Upload.FEED, parts = "file")
     @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<FeedDto.Image>> upload(@RequestPart("file") MultipartFile file, HttpServletRequest http) {
         Long member = member(); limitWrite(member, http); return response(images.upload(member, file), "사진을 첨부했어요.");

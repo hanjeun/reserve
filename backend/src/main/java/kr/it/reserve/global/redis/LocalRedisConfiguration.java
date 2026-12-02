@@ -5,6 +5,7 @@ import io.lettuce.core.SocketOptions;
 import io.lettuce.core.resource.ClientResources;
 import io.lettuce.core.resource.DefaultClientResources;
 import kr.it.reserve.global.ratelimit.RedisRequestLimiter;
+import kr.it.reserve.global.ratelimit.RedisResourceRateLimiter;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -43,6 +44,11 @@ public class LocalRedisConfiguration {
     @Bean
     RedisRequestLimiter redisRequestLimiter(StringRedisTemplate redis, RedisFailureBackoff fallback, RedisNamespace namespace) {
         return new RedisRequestLimiter(redis, fallback, namespace);
+    }
+
+    @Bean
+    RedisResourceRateLimiter redisResourceRateLimiter(StringRedisTemplate redis, RedisNamespace namespace) {
+        return new RedisResourceRateLimiter(redis, new RedisFailureBackoff(), namespace);
     }
 
     @Bean(destroyMethod = "shutdown")

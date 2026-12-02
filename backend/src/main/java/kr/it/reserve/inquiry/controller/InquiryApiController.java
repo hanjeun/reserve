@@ -1,5 +1,6 @@
 package kr.it.reserve.inquiry.controller;
 
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import kr.it.reserve.config.util.SecurityUtil;
@@ -107,6 +108,7 @@ public class InquiryApiController {
         return createInquiry(request, List.of(), httpRequest);
     }
 
+    @UploadRateLimit(parts = "photos", allowGuests = true)
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<InquiryDto.InquiryResponse>> createInquiryWithPhotos(
             @Valid @RequestPart("request") InquiryDto.InquiryRequest request,
@@ -151,6 +153,7 @@ public class InquiryApiController {
         return replyToInquiry(inquiryId, request, List.of());
     }
 
+    @UploadRateLimit(parts = "photos")
     @PostMapping(value = "/admin/{inquiryId}/reply", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<InquiryDto.InquiryResponse> replyToInquiryWithPhotos(
             @PathVariable Long inquiryId, @Valid @RequestPart("request") InquiryDto.AnswerRequest request,

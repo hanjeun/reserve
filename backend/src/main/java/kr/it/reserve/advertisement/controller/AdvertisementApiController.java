@@ -1,5 +1,6 @@
 package kr.it.reserve.advertisement.controller;
 
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.advertisement.dto.AdCreateRequest;
 import kr.it.reserve.advertisement.dto.AdConversionRequest;
 import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse;
@@ -111,6 +112,7 @@ public class AdvertisementApiController {
     }
 
     // 광고 신청 + 결제 준비 (사업자용)
+    @UploadRateLimit(parts = "images")
     @PostMapping
     public ApiResponse<AdPaymentPrepareResponse> createAd(@ModelAttribute AdCreateRequest request) {
         Member member = SecurityUtil.getCurrentMember(LOGIN_REQUIRED);
@@ -229,6 +231,7 @@ public class AdvertisementApiController {
     }
 
     // 배너 광고 콘텐츠(제목/설명/이미지) 수정 (사업자용, 본인 가게만)
+    @UploadRateLimit(parts = "images")
     @PatchMapping("/{id}")
     public ApiResponse<AdvertisementResponse> updateAd(@PathVariable Long id, @ModelAttribute AdUpdateRequest request) {
         Member member = SecurityUtil.getCurrentMember(LOGIN_REQUIRED);

@@ -1,5 +1,7 @@
 package kr.it.reserve.feed.news.controller;
 
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import kr.it.reserve.config.util.SecurityUtil;
@@ -66,6 +68,7 @@ public class StoreNewsController {
         Long member = member(); limit(member, http); news.delete(member, id, draftRevision); return response(null, "가게 소식을 삭제했어요.");
     }
     private Long member() { return SecurityUtil.getCurrentMember("로그인이 필요해요.").getId(); }
+    @UploadRateLimit(value = Upload.FEED, parts = "file")
     @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<FeedDto.Image>> upload(@RequestPart("file") MultipartFile file, HttpServletRequest http) {
         Long member = member(); limit(member, http); return response(media.uploadNews(member, file), "혜택 사진을 첨부했어요.");

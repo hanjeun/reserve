@@ -2,6 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { FileTextOutlined, ClockCircleOutlined } from '../common/icons';
 import { Card } from '../common';
+import IdentityBadges from '../common/IdentityBadges';
 import ReservationStatusBadge from './ReservationStatusBadge';
 import PaymentCountdown from './PaymentCountdown';
 import useReservationPaymentState from '../../hooks/useReservationPaymentState';
@@ -9,7 +10,7 @@ import { filterReservationActions, reservationActionNotice } from './reservation
 import { formatCurrency, formatTime, getThumbnailUrl } from '../../utils';
 
 export function ReservationSummaryCardLayout({
-    itemKey, storeName, imageUrl, onOpenDetail, detailLabel, titleAccessory,
+    itemKey, storeName, imageUrl, onOpenDetail, detailLabel, titleAccessory, verifiedBusiness,
     statusLabel, reference, actions, actionNotice, extraNote, children,
 }) {
     const cardActions = React.Children.toArray(actions).map(action => {
@@ -27,7 +28,7 @@ export function ReservationSummaryCardLayout({
                 <div className="reserve-reservation-summary-card-heading">
                     <button type="button" className="reserve-tap-card__trigger reserve-reservation-summary-card-trigger"
                         onClick={onOpenDetail} aria-label={detailLabel}>
-                        <strong>{storeName}</strong>{titleAccessory}
+                        <strong>{storeName}<IdentityBadges verifiedStore={verifiedBusiness} /></strong>{titleAccessory}
                     </button>
                     {statusLabel}
                 </div>
@@ -57,14 +58,14 @@ export default function ReservationSummaryCard({ reservation, onOpenDetail, acti
         </span>
     );
 
-    return <ReservationSummaryCardLayout itemKey={'reservation:' + reservation.id} storeName={storeName} imageUrl={storeMainImageUrl}
+    return <ReservationSummaryCardLayout itemKey={'reservation:' + reservation.id} storeName={storeName} imageUrl={storeMainImageUrl} verifiedBusiness={reservation.verifiedBusiness}
         onOpenDetail={onOpenDetail} detailLabel={storeName + ' 예약 상세 보기'}
         titleAccessory={specialRequest && <FileTextOutlined className="reserve-reservation-summary-card-request" title="요청사항 있음" />}
         statusLabel={<ReservationStatusBadge status={status} unpaid={unpaid} />} reference={reservationCode || '예약번호 없음'}
         actions={availableActions} extraNote={extraNote} actionNotice={paymentState.expired ? null : actionNotice}>
         <div className="reserve-reservation-summary-card-meta reserve-reservation-summary-card-party">
             {showMemberInfo && (memberName || reservation.personalInfoHidden) && <>
-                <span>{reservation.personalInfoHidden ? '조회 기간 만료' : memberName}</span><span aria-hidden="true">·</span>
+                <span>{reservation.personalInfoHidden ? '조회 기간 만료' : memberName}</span>{!reservation.personalInfoHidden && <IdentityBadges badges={reservation.memberBadges} />}<span aria-hidden="true">·</span>
             </>}
             <span>{guestCount}명</span>
         </div>

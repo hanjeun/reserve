@@ -1,3 +1,6 @@
+import PlanManagement from '../../components/member/PlanManagement';
+import IdentityBadges from '../../components/common/IdentityBadges';
+import useMemberPlan from '../../hooks/useMemberPlan';
 import useMemberWithdrawal from '../../hooks/useMemberWithdrawal';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Typography, Divider, Tabs } from 'antd';
@@ -28,7 +31,9 @@ const PublicProfileTab = lazy(() => import('../../components/member/PublicProfil
 const MyPage = () => {
     const user = useAuthStore(state => state.user);
     const checkAuth = useAuthStore(state => state.checkAuth);
+    const planSession = useAuthStore(state => state.sessionRevision);
     useDocumentTitle('마이페이지');
+    const plan = useMemberPlan();
     const { handleDeleteAccount, withdrawChecking } = useMemberWithdrawal();
     const [params, setParams] = useSearchParams();
 
@@ -100,7 +105,7 @@ const MyPage = () => {
             <div style={styles.profileHeader}>
                 <Avatar src={user?.profileImageUrl || user?.profileImage} size={56} />
                 <div>
-                    <Text strong style={styles.userName}>{user?.name}</Text>
+                    <Text strong style={styles.userName}>{user?.name}<IdentityBadges badges={plan.data?.badges} /></Text>
                     <Text style={styles.userEmail}>{user?.email}</Text>
                     {user?.role !== 'USER' && (
                         <Text style={styles.userRole}>
@@ -115,6 +120,7 @@ const MyPage = () => {
                 <Text strong style={styles.sectionTitle}>내 정보 수정</Text>
                 <Tabs activeKey={activeTab} onChange={selectTab} items={animatedTabs} className="reserve-pill-tabs" tabBarGutter={8} animated={{ inkBar: true, tabPane: false }} />
             </div>
+            <PlanManagement key={`${user?.id}:${planSession}`} query={plan} />
             {isPC && securitySection}
         </>
     );

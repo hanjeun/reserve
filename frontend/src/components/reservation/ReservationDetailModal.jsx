@@ -8,6 +8,7 @@ import ReservationStatusBadge from './ReservationStatusBadge';
 import CopyableText from '../common/CopyableText';
 import ResponsiveModal from '../common/ResponsiveModal';
 import TextLink from '../common/TextLink';
+import IdentityBadges from '../common/IdentityBadges';
 import { formatTime, formatCurrency } from '../../utils';
 import { colors, fontSize } from '../../styles/tokens';
 
@@ -42,7 +43,9 @@ const ReservationDetailModal = ({ reservation, open, onClose, renderHeaderAction
     return (
         <ResponsiveModal title="예약 상세" open={open} onCancel={onClose} footer={null} centered mobileSize="content">
             <div style={styles.header}>
-                <Text strong style={{ fontSize: fontSize.lg }}>{storeName}</Text>
+                <Text strong style={{ fontSize: fontSize.lg }}><span className="reserve-identity-name">
+                    {storeName}<IdentityBadges verifiedStore={displayed.verifiedBusiness} />
+                </span></Text>
                 <span style={styles.headerStatus}><ReservationStatusBadge status={status} /></span>
                 {reservationCode && (
                     <CopyableText
@@ -58,7 +61,8 @@ const ReservationDetailModal = ({ reservation, open, onClose, renderHeaderAction
             <div style={styles.detailRow}>
                 <UserOutlined style={styles.detailIcon} />
                 <Text style={styles.detailLabel}>예약자</Text>
-                <Text style={styles.detailValue}>{personalInfoHidden ? '개인정보 조회 기간이 지났어요' : memberName}</Text>
+                <Text className="reserve-identity-name" style={styles.detailValue}>{personalInfoHidden ? '개인정보 조회 기간이 지났어요'
+                    : <>{memberName}{memberName && <IdentityBadges badges={displayed.memberBadges} />}</>}</Text>
             </div>
             {memberEmail && (
                 <div style={styles.detailRow}>

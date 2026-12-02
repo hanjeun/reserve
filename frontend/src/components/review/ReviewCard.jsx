@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { Avatar } from '../common';
 import CollapsibleContent from '../common/CollapsibleContent';
 import InterfaceIcon from '../common/InterfaceIcon';
+import IdentityBadges from '../common/IdentityBadges';
 import { StarFilled } from '../common/icons';
 import FeedItemMenu from '../feed/FeedItemMenu';
 import ReviewPhotos from './ReviewPhotos';
@@ -35,8 +36,11 @@ function ReviewCardView({ review, cardRef, showStore = false, actions, children,
         <div className="reserve-feed-post-content">
             <header className="reserve-feed-post-header">
                 <div className="reserve-feed-post-byline">
-                    {path ? <Link to={path} className="reserve-feed-post-name"><strong>{name}</strong></Link>
-                        : <span className="reserve-feed-post-name"><strong>{name}</strong></span>}
+                    <span className="reserve-feed-post-identity">
+                        {path ? <Link to={path} className="reserve-feed-post-name reserve-identity-link"><strong>{name}</strong></Link>
+                            : <span className="reserve-feed-post-name"><strong>{name}</strong></span>}
+                        {!authorAlias && <IdentityBadges badges={review.authorBadges} />}
+                    </span>
                     <time dateTime={review.createdAt}>{formatRelativeTime(review.createdAt)}</time>
                     {showStore && review.moderationHidden && <span className="reserve-feed-post-meta">관리자 숨김</span>}
                 </div>

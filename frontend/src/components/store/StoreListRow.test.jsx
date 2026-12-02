@@ -79,7 +79,7 @@ describe('StoreListRow', () => {
         expect(body.querySelector('.reserve-store-list-row-title-line .reserve-store-list-row-name')).toHaveTextContent(store.name);
         expect(screen.getByText('4.9')).toBeInTheDocument();
         expect(screen.getByText('(2,576)')).toBeInTheDocument();
-        expect(screen.getByText('한식').parentElement).toHaveClass('reserve-store-identity-text');
+        expect(screen.getByText('한식').parentElement).toHaveClass('reserve-store-identity-category');
         expect(screen.getByText('한식').closest('.reserve-store-list-row-meta')).not.toBeNull();
         expect(container.querySelector('.reserve-store-list-row-rating svg').closest('[aria-hidden="true"]')).toBeTruthy();
     });

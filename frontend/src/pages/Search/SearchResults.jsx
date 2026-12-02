@@ -1,3 +1,4 @@
+import IdentityBadges from '../../components/common/IdentityBadges';
 import PropTypes from 'prop-types';
 import { useState } from 'react';
 import Bone from '../../components/common/Bone';
@@ -57,7 +58,7 @@ function ResultGroup({ group, items, hasMore = false, onChoose }) {
                         aria-describedby={item.aliasMatched && item.description ? 'search-description-' + item.id : undefined} onClick={event => onChoose(event, item.path)}>
                         {group.key === 'stores' ? <StoreThumbnail src={item.thumbnailUrl} squareImage={item.squareListImage === true} /> : <Icon aria-hidden="true" />}
                         <span className="reserve-messenger-row-copy" style={styles.copy}>
-                            <span className="reserve-messenger-row-line"><strong>{item.title}</strong></span>
+                            <span className="reserve-messenger-row-line"><strong>{item.title}</strong><IdentityBadges verifiedStore={group.key === 'stores' && item.verifiedBusiness === true} /></span>
                             {item.description && <span id={item.aliasMatched ? 'search-description-' + item.id : undefined} className="reserve-messenger-row-preview">{item.description}</span>}
                         </span>
                     </TextLink>
@@ -71,7 +72,7 @@ ResultGroup.propTypes = {
     group: PropTypes.shape({ key: PropTypes.string.isRequired, title: PropTypes.string.isRequired, icon: PropTypes.elementType }).isRequired,
     items: PropTypes.arrayOf(PropTypes.shape({ id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
         title: PropTypes.string.isRequired, description: PropTypes.string, path: PropTypes.string.isRequired, icon: PropTypes.elementType,
-        thumbnailUrl: PropTypes.string, squareListImage: PropTypes.bool, aliasMatched: PropTypes.bool })).isRequired,
+        thumbnailUrl: PropTypes.string, squareListImage: PropTypes.bool, verifiedBusiness: PropTypes.bool, aliasMatched: PropTypes.bool })).isRequired,
     hasMore: PropTypes.bool, onChoose: PropTypes.func.isRequired,
 };
 

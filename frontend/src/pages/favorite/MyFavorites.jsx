@@ -68,6 +68,7 @@ export const FavoriteListing = ({ embedded = false }) => {
         category:    fav.storeCategory,
         mainImageUrl: fav.storeMainImageUrl,
         squareListImage: fav.squareListImage,
+        verifiedBusiness: fav.verifiedBusiness,
         rating:      fav.storeRating   ?? 0,
         reviewCount: fav.storeReviewCount ?? 0,
     });

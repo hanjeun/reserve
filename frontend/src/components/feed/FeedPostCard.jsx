@@ -1,4 +1,5 @@
 import PropTypes from 'prop-types';
+import IdentityBadges from '../common/IdentityBadges';
 import { Link } from 'react-router-dom';
 import { Avatar } from '../common';
 import TextLink from '../common/TextLink';
@@ -30,7 +31,7 @@ export default function FeedPostCard({ post, detail = false, preview = false, sh
         {post.content && <p className={`reserve-feed-post-text${detail || preview ? '' : ' is-summary'}`}>{post.content}</p>}
     </>;
     const avatar = <Avatar src={author.avatarUrl} size={36} referrerPolicy="no-referrer" />;
-    const name = <strong>{author.nickname || '프로필'}</strong>;
+    const name = <strong>{author.nickname || '프로필'}{!removed && <IdentityBadges badges={author.badges} />}</strong>;
     const actions = [
         post.mine && ['DRAFT', 'PUBLISHED'].includes(post.state) && onEdit && { key: 'edit', icon: 'edit', label: post.state === 'DRAFT' ? '임시저장 계속 작성' : '게시물 수정', onClick: () => onEdit(post) },
         post.mine && onDelete && { key: 'delete', icon: 'delete', label: '게시물 삭제', danger: true, onClick: () => onDelete(post) },

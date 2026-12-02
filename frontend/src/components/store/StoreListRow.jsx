@@ -88,7 +88,7 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
                 <b>{rating.toFixed(1)}</b>
                 <span>({reviewCount.toLocaleString('ko-KR')})</span>
             </span>
-            <StoreIdentityText category={store.category} isAdvertised={isAdvertised} nearby={nearby} />
+            <StoreIdentityText category={store.category} isAdvertised={isAdvertised} nearby={nearby} verifiedBusiness={store.verifiedBusiness} />
         </span>
         {metadata}
     </StoreListRowLayout>;
@@ -100,6 +100,7 @@ StoreListRow.propTypes = {
         name: PropTypes.string,
         category: PropTypes.string,
         description: PropTypes.string,
+        verifiedBusiness: PropTypes.bool,
         mainImageUrl: PropTypes.string,
         squareListImage: PropTypes.bool,
         rating: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),

@@ -151,7 +151,7 @@ public class AdvertisementService {
         ad.setImageUrlList(imageUrls);
 
         advertisementRepository.save(ad);
-        adPaymentLedgerService.registerNew(ad);
+        var checkoutTerms = adPaymentLedgerService.registerNew(ad);
         log.info("Advertisement created (pending payment): adId={}, storeId={}, type={}, amount={}",
                 ad.getId(), store.getId(), adType, amount);
 
@@ -164,6 +164,7 @@ public class AdvertisementService {
                 .buyerEmail(owner.getEmail())
                 .buyerTel("")
                 .storeId(portoneService.getStoreId())
+                .checkoutTerms(checkoutTerms)
                 .build();
     }
 
@@ -283,6 +284,10 @@ public class AdvertisementService {
     /** PG 상태를 재확인한 뒤 동일 READY를 재사용하거나 확정 실패 시도만 교체한다. */
     public AdPaymentPrepareResponse preparePayment(Long adId, Member owner) {
         return adPaymentService.prepare(adId, owner.getId());
+    }
+
+    public void acceptCheckoutTerms(Long adId, Member owner, AdPaymentPrepareResponse.CheckoutAcceptance acceptance) {
+        adPaymentLedgerService.acceptCheckoutTerms(adId, owner.getId(), acceptance);
     }
 
     public AdvertisementResponse verifyPayment(String merchantUid, Member owner) {

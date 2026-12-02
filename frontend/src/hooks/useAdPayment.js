@@ -27,7 +27,11 @@ const useAdPayment = () => {
         const current = () => revision === useAuthStore.getState().sessionRevision;
         const method = await choosePayment(prepared, { ...summary, kind: 'ADVERTISEMENT' });
         if (!method || !current()) return { success: false, cancelled: true };
-        const { merchantUid, storeId, amount, productName, buyerName, buyerEmail, buyerTel } = prepared;
+        const { adId, merchantUid, storeId, amount, productName, buyerName, buyerEmail, buyerTel, checkoutTerms } = prepared;
+        if (checkoutTerms) {
+            await adService.acceptPaymentTerms(adId, merchantUid, checkoutTerms);
+            if (!current()) return { success: false, stale: true };
+        }
         const payment = await beginHandoff({ merchantUid }, () => PortOne.requestPayment({
             storeId, paymentId: merchantUid, orderName: productName, totalAmount: amount, currency: 'KRW',
             ...paymentMethodRequest(method, prepared),

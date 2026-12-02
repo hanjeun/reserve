@@ -84,7 +84,9 @@ export default function PaymentMethodDialog({ open, prepared, summary = {}, meth
     const advertisement = summary.kind === 'ADVERTISEMENT';
     const refundOnAttendance = reservation && summary.attendanceRefundEnabled;
     const rows = advertisement ? advertisementPaymentRows({
-        ...summary, productName: prepared.productName, merchantUid: prepared.merchantUid, buyerName: prepared.buyerName,
+        ...summary,
+        ...(prepared.checkoutTerms && { startDate: prepared.checkoutTerms.startDate, endDate: prepared.checkoutTerms.endDate }),
+        productName: prepared.productName, merchantUid: prepared.merchantUid, buyerName: prepared.buyerName,
     }) : reservationRows(prepared, summary);
     const selectedLabel = card && cardCompanyLabel(cardCompany) ? '카드 · ' + cardCompanyLabel(cardCompany) : selected?.label || '선택해주세요.';
     const confirm = () => { if (ready) onConfirm(card ? { ...selected, cardCompany } : selected); };

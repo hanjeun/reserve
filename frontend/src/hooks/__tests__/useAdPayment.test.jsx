@@ -5,8 +5,9 @@ import useAdPayment from '../useAdPayment';
 import useAuthStore from '../../store/useAuthStore';
 import { configuredPaymentMethods } from '../../utils/paymentMethods';
 vi.mock('react-router-dom', () => ({ useNavigate: () => fixture.navigate }));
-const fixture = vi.hoisted(() => ({ navigate: vi.fn(), create: vi.fn(), prepare: vi.fn(), verify: vi.fn(), sdk: vi.fn(), choose: vi.fn(), error: vi.fn(), success: vi.fn(), invalidate: vi.fn(), notice: vi.fn() }));
-vi.mock('../../services/adService', () => ({ default: { createAd: fixture.create, preparePayment: fixture.prepare, verifyPayment: fixture.verify } }));
+const fixture = vi.hoisted(() => ({ navigate: vi.fn(), create: vi.fn(), prepare: vi.fn(), acceptTerms: vi.fn(), verify: vi.fn(), sdk: vi.fn(), choose: vi.fn(), error: vi.fn(), success: vi.fn(), invalidate: vi.fn(), notice: vi.fn() }));
+vi.mock('../../services/adService', () => ({ default: { createAd: fixture.create, preparePayment: fixture.prepare,
+    acceptPaymentTerms: fixture.acceptTerms, verifyPayment: fixture.verify } }));
 vi.mock('@portone/browser-sdk/v2', () => ({ default: { requestPayment: fixture.sdk } }));
 vi.mock('../usePaymentMethodDialog', () => ({ default: () => ({ choosePayment: fixture.choose, paymentDialog: null }) }));
 vi.mock('../useMessage', () => ({ default: () => ({ message: { error: fixture.error, success: fixture.success }, modal: { info: fixture.notice } }) }));
@@ -83,6 +84,22 @@ describe('광고 결제 수단 인계', () => {
         expect(fixture.sdk).toHaveBeenCalledWith(expect.objectContaining({ payMethod: 'CARD', card: { cardCompany: 'SHINHAN_CARD' }, totalAmount: 20000,
             redirectUrl: window.location.origin + '/api/advertisements/mobile-redirect' }));
         expect(fixture.verify).toHaveBeenCalledWith(prepared.merchantUid);
+    });
+    it.each([true, false])('약관 기록 성공 때만 결제사로 이동해요 (%s)', async recorded => {
+        const terms = { policyVersion: 'ad-checkout-v1', amount: prepared.amount, startDate: '2026-11-30', endDate: '2026-12-02' };
+        fixture.prepare.mockResolvedValueOnce({ ...prepared, checkoutTerms: terms, adId: 8 });
+        if (recorded) fixture.acceptTerms.mockResolvedValueOnce(null);
+        else fixture.acceptTerms.mockRejectedValueOnce(new Error('결제 조건이 바뀌었어요.'));
+        const { result } = show();
+        await act(async () => { await result.current.payExisting(8); });
+        expect(fixture.acceptTerms).toHaveBeenCalledExactlyOnceWith(8, prepared.merchantUid, terms);
+        if (recorded) {
+            expect(fixture.acceptTerms).toHaveBeenCalledBefore(fixture.sdk);
+            expect(fixture.sdk).toHaveBeenCalledOnce();
+        } else {
+            expect(fixture.sdk).not.toHaveBeenCalled();
+            expect(fixture.verify).not.toHaveBeenCalled();
+        }
     });
     it('결제 선택을 취소하면 광고를 결제 성공으로 안내하지 않아요', async () => {
         fixture.choose.mockResolvedValue(null);

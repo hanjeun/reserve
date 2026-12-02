@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
 import kr.it.reserve.config.SiteUrls;
 import org.springframework.data.domain.Page;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -128,6 +129,15 @@ public class AdvertisementApiController {
         validateBusinessAuth(member);
         AdPaymentPrepareResponse response = advertisementService.preparePayment(id, member);
         return ApiResponse.success(response, "광고 결제 준비 완료");
+    }
+
+    @PostMapping("/{id}/payment-terms")
+    public ResponseEntity<Void> acceptCheckoutTerms(@PathVariable Long id,
+            @RequestBody AdPaymentPrepareResponse.CheckoutAcceptance acceptance) {
+        Member member = SecurityUtil.getCurrentMember(LOGIN_REQUIRED);
+        validateBusinessAuth(member);
+        advertisementService.acceptCheckoutTerms(id, member, acceptance);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     // 결제 검증 + 활성화 (사업자용)

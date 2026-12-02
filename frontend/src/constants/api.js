@@ -75,6 +75,7 @@ export const API_ENDPOINTS = {
     ADVERTISEMENT: {
         CREATE:          '/api/advertisements',
         PREPARE_PAYMENT: (id) => `/api/advertisements/${id}/prepare-payment`,
+        PAYMENT_TERMS: (id) => `/api/advertisements/${id}/payment-terms`,
         VERIFY_PAYMENT: '/api/advertisements/verify-payment',
         ACTIVE:         '/api/advertisements/active',
         MY_ADS:         '/api/advertisements/my',

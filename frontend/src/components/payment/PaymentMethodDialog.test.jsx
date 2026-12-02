@@ -60,14 +60,17 @@ it('예약 정보와 서버 금액을 유지하며 선택한 간편결제로 넘
     expect(confirm).toHaveBeenCalledExactlyOnceWith(methods[1]);
     expect(screen.queryByRole('textbox', { name: /카드/ })).toBeNull();
 });
-it('광고도 같은 결제 요약에 광고 정보와 서버의 결제 금액을 보여줘요', () => {
+it.each([
+    [undefined, /11월 17일.*11월 19일/],
+    [{ startDate: '2026-12-01', endDate: '2026-12-03' }, /12월 1일.*12월 3일/],
+])('광고 요약은 서버 금액과 확인할 노출 기간을 보여줘요 (%j)', (checkoutTerms, period) => {
     const confirm = vi.fn();
-    render(<PaymentMethodDialog prepared={{ ...prepared, merchantUid: 'AD-SYNTHETIC' }} methods={methods}
+    render(<PaymentMethodDialog prepared={{ ...prepared, merchantUid: 'AD-SYNTHETIC', checkoutTerms }} methods={methods}
         selectedId="CARD" onChange={vi.fn()} onConfirm={confirm} onClose={vi.fn()} open
         summary={{ kind: 'ADVERTISEMENT', storeName: '합성 가게', adType: 'BANNER', startDate: '2026-11-17', endDate: '2026-11-19' }} />);
     const overview = screen.getByRole('region', { name: '광고 정보' });
     expect(overview).toHaveTextContent('합성 가게');
-    expect(overview).toHaveTextContent(/11월 17일.*11월 19일/);
+    expect(overview).toHaveTextContent(period);
     expect(screen.getByRole('button', { name: '주문번호 복사' })).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: '결제 금액 확인' })).toHaveTextContent('10,000원');
     expect(screen.getByRole('checkbox', { name: /광고 신청 내용/ })).not.toBeChecked();

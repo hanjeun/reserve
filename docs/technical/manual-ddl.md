@@ -11,6 +11,8 @@
 
 이 저장소는 Flyway나 Liquibase를 사용하지 않아요. 운영 구조 변경은 앱 실행과 분리해 관리해요.
 
+관리자 발송 원장은 기본 비활성이에요. 표를 준비한 뒤 `RESERVE_MAIL_DELIVERY_LEDGER_ENABLED=true`로 켜요. 관리자 새 메일은 같은 요청 키로, 문의 답변은 같은 문의 번호로 재시도해요. 헤더 없이 보내는 구버전의 새 메일은 매번 별도 요청으로 처리해요. `SENT`는 추가 발송 없이 성공을 반환해요. `SENDING`과 `UNCERTAIN`은 중복 발송을 막아요. 보낸 메일함과 공급자의 수락·전달 기록을 대조하고, 기존 요청의 미발송을 확인한 뒤에만 재발송을 승인해요. 원장 사용 중에 이전 앱으로 복구할 때도 미확정 내역을 먼저 확인해요.
+
 ## 변경 기준
 
 - 변경할 구조와 기존 데이터에 미치는 영향을 먼저 확인해요.
@@ -29,6 +31,7 @@
 | [feed-public-ids.sql](../../scripts/sql/feed-public-ids.sql) | 피드 게시물·댓글과 가게 소식의 고유 공개 UUID |
 | [VerifyDatabaseSchema.java](../../scripts/java/kr/it/reserve/tools/VerifyDatabaseSchema.java) | 스키마 확인 도구 |
 | [login-methods.sql](../../backend/src/main/resources/db/manual/login-methods.sql) | 기존 회원을 보존하는 로그인 수단 관리와 검증 요청 |
+| [admin-mail-delivery.sql](../../backend/src/main/resources/db/manual/admin-mail-delivery.sql) | 관리자 메일 발송 요청과 결과를 기록해요. 표와 기본키를 확인한 뒤 별도 설정으로 활성화해요. |
 | [jwt-session.sql](../../backend/src/main/resources/db/manual/jwt-session.sql) | 원문 토큰을 저장하지 않는 기기별 로그인 세션 |
 | [reservation-admission.sql](../../backend/src/main/resources/db/manual/reservation-admission.sql) | 같은 요청의 예약 결과를 복구하는 멱등성 기록 |
 | [reservation-no-show-record.sql](../../backend/src/main/resources/db/manual/reservation-no-show-record.sql) | 같은 가게의 반복 노쇼 제한과 관리자 정정 기록 |

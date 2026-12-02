@@ -31,7 +31,13 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.UnsupportedEncodingException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 관리자 메일 발송 — 발송 전용 서비스.
@@ -52,6 +58,7 @@ public class AdminMailService {
     private final AuditLogService auditLogService;
     private final RateLimiter rateLimiter;
     private final SupportMailPhotos mailPhotos;
+    private final AdminMailDeliveryLedger deliveries;
 
     @Value("${mail.from:${mail.username}}")
     private String fromEmail;
@@ -63,20 +70,19 @@ public class AdminMailService {
     private String inboundAddress;
 
     @Transactional
-    public void compose(long adminId, ComposeMailRequest request, List<MultipartFile> uploads) {
+    public void compose(long adminId, UUID requestId, ComposeMailRequest request, List<MultipartFile> uploads) {
         if (request.isMarketing()) {
             requireMarketingConsent(request.getToEmail());
         }
-        requireSendAllowance(adminId);
-        sendAndSave(request.getToEmail(), request.getSubject(), request.getBody(), null, null,
+        String key = "compose:" + adminId + ":" + (requestId == null ? UUID.randomUUID() : requestId);
+        sendAndSave(adminId, key, request.isMarketing(), request.getToEmail(), request.getSubject(), request.getBody(), null, null,
                 SupportMailPhotos.validateUploads(uploads));
     }
 
     @Transactional
-    public void sendInquiryReply(long adminId, String email, String subject, String answer, boolean inbound, String messageId,
+    public void sendInquiryReply(long adminId, long inquiryId, String email, String subject, String answer, boolean inbound, String messageId,
             List<ValidatedImage> photos) {
-        requireSendAllowance(adminId);
-        sendAndSave(email, subject, answer, inbound ? inboundAddress : null, messageId, photos);
+        sendAndSave(adminId, "inquiry:" + inquiryId, false, email, subject, answer, inbound ? inboundAddress : null, messageId, photos);
     }
 
     private void requireSendAllowance(long adminId) {
@@ -85,7 +91,11 @@ public class AdminMailService {
         }
     }
 
-    private void sendAndSave(String email, String subject, String body, String replyTo, String messageId, List<ValidatedImage> photos) {
+    private void sendAndSave(long adminId, String key, boolean marketing, String email, String subject, String body,
+                             String replyTo, String messageId, List<ValidatedImage> photos) {
+        var attempt = deliveries.begin(key, () -> fingerprint(photos, Boolean.toString(marketing), email, subject, body, replyTo, messageId));
+        if (attempt.isEmpty()) return;
+        requireSendAllowance(adminId);
         AdminSentMail sent = AdminSentMail.builder()
                 .toEmail(email)
                 .subject(subject)
@@ -93,9 +103,30 @@ public class AdminMailService {
                 .build();
         sentMailRepository.save(sent);
         mailPhotos.saveSent(sent.getId(), photos);
-        sendReplyEmail(email, subject, body, replyTo, messageId, photos);
+        sendReplyEmail(email, subject, body, replyTo, messageId, photos, attempt.get());
 
         log.info("Mail composed and saved: mailId={}", sent.getId());
+    }
+
+    private static String fingerprint(List<ValidatedImage> photos, String... fields) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String value : fields) {
+                fingerprintPart(digest, value == null ? new byte[0] : value.getBytes(StandardCharsets.UTF_8));
+            }
+            for (ValidatedImage photo : photos) {
+                fingerprintPart(digest, photo.contentType().getBytes(StandardCharsets.UTF_8));
+                fingerprintPart(digest, photo.bytes());
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is required", impossible);
+        }
+    }
+
+    private static void fingerprintPart(MessageDigest digest, byte[] bytes) {
+        digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+        digest.update(bytes);
     }
 
     /**
@@ -160,7 +191,7 @@ public class AdminMailService {
     }
 
     private void sendReplyEmail(String toEmail, String subject, String body, String replyTo, String messageId,
-            List<ValidatedImage> photos) {
+            List<ValidatedImage> photos, AdminMailDeliveryLedger.Attempt attempt) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -177,6 +208,7 @@ public class AdminMailService {
                 ValidatedImage photo = photos.get(i);
                 helper.addAttachment(SupportMailPhotos.filename(photo, i + 1), new ByteArrayResource(photo.bytes()), photo.contentType());
             }
+            attempt.enterTransport();
             mailSender.send(message);
         } catch (MessagingException | UnsupportedEncodingException | MailException e) {
             log.error("Mail send failed: errorType={}", e.getClass().getSimpleName());

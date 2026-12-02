@@ -4,7 +4,7 @@ import { currentSession, isCurrentSession } from '../../api/sessionScope';
 import { API_ENDPOINTS } from '../../constants';
 import useFormErrors from '../../hooks/useFormErrors';
 import { adminKeys } from '../../hooks/queryKeys';
-import { sendMailDraft } from '../../services/mailService';
+import { sendAdminMailDraft } from '../../services/mailService';
 import { deleteMailDraft, readMailDraft, saveMailDraft } from '../../utils/mailDraftStorage';
 import { EMAIL_REGEX } from '../../utils/validation';
 
@@ -57,7 +57,7 @@ export default function useComposeMail({ message, ownerId, draftKey, onSendError
     };
 
     const sendMutation = useMutation({
-        mutationFn: ({ form, photos }) => sendMailDraft(API_ENDPOINTS.MAIL.COMPOSE, form, photos),
+        mutationFn: ({ form, photos, epoch }) => sendAdminMailDraft(API_ENDPOINTS.MAIL.COMPOSE, form, photos, ownerId, epoch),
         onSuccess: async (_, { draftId, draftSavedAt, epoch }) => {
             if (!isCurrentSession(epoch)) return;
             let removed = true;

@@ -1644,9 +1644,64 @@ button[data-reserve-tooltip-trigger], [data-reserve-tooltip-trigger] button {
     --reserve-store-list-column-gap: 12px;
     --reserve-store-list-row-spacing: 16px;
 }
-.reserve-reservation-row, .reserve-reservation-row-skeleton { padding-block: 18px; }
+.reserve-reservation-row, .reserve-reservation-row-skeleton {
+    --reserve-reservation-row-padding: 18px;
+    --reserve-reservation-side-line-height: 28px;
+}
+.reserve-reservation-row--priced {
+    --reserve-reservation-title-line-height: 20px;
+    --reserve-reservation-side-line-height: 24px;
+}
+.reserve-reservation-row:has(> .reserve-reservation-row-note) { --reserve-reservation-row-padding-end: 0px; }
+.reserve-reservation-row-main {
+    display: flex;
+    align-items: stretch;
+}
+.reserve-reservation-row-detail, .reserve-reservation-row-skeleton-content {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: var(--reserve-store-list-column-gap);
+    min-width: 0;
+    padding-block: var(--reserve-reservation-row-padding) var(--reserve-reservation-row-padding-end, var(--reserve-reservation-row-padding));
+    padding-inline: 0 var(--reserve-store-list-column-gap);
+}
+.reserve-reservation-row-detail {
+    border: 0;
+    border-radius: var(--reserve-store-list-image-radius);
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+.reserve-reservation-row-copy { display: flex; min-width: 0; flex-direction: column; gap: 5px; }
+.reserve-reservation-row-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(var(--reserve-reservation-side-line-height), max-content);
+    align-content: center;
+    align-items: center;
+    justify-items: end;
+    min-width: min(56%, clamp(160px, 26%, 300px));
+    max-width: 56%;
+    padding-block: var(--reserve-reservation-row-padding) var(--reserve-reservation-row-padding-end, var(--reserve-reservation-row-padding));
+    padding-inline-start: 6px;
+    text-align: end;
+}
+.reserve-reservation-row--priced :is(.reserve-reservation-row-copy, .reserve-reservation-row-side) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(var(--reserve-reservation-title-line-height), max-content) minmax(18px, max-content) minmax(var(--reserve-reservation-side-line-height), max-content);
+    align-items: center;
+    row-gap: 4px;
+}
+.reserve-reservation-row-side > .reserve-reservation-actions { max-width: 100%; flex-wrap: wrap; row-gap: 4px; }
+.reserve-reservation-row-side > .reserve-reservation-actions > :is(button, a) { min-height: var(--reserve-reservation-side-line-height); }
 @media (max-width: 575px) {
     .reserve-reservation-row, .reserve-reservation-row-skeleton { --reserve-store-list-image-size: 56px; }
+    .reserve-reservation-row--priced { --reserve-reservation-title-line-height: 18px; }
+    .reserve-reservation-row-side { min-width: min(56%, max(120px, 30%)); }
 }
 .reserve-store-list-rows {
     display: grid;
@@ -1676,9 +1731,33 @@ button.reserve-store-list-row-link:disabled { cursor: default; }
 
 .reserve-store-list-row-link:active { color: var(--c-text-primary); }
 /* 상세를 여는 사진·본문에만 눌림을 적용한다. 하트와 관리 버튼은 별도로 작동한다. */
-a.reserve-store-list-row-link[href], button.reserve-store-list-row-link:enabled, .reserve-reservation-row { transition: transform 0.12s ease, opacity 0.12s ease; transform-origin: left center; -webkit-tap-highlight-color: transparent; }
-a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:enabled:active, .reserve-reservation-row:has(.reserve-tap-card__trigger:active) { transform: scale(0.98); opacity: 0.88; }
-.reserve-store-list-row-link:hover .reserve-store-list-row-image img, .reserve-reservation-row:has(.reserve-tap-card__trigger:hover) .reserve-reservation-row-image img { opacity: 0.88; }
+a.reserve-store-list-row-link[href], button.reserve-store-list-row-link:enabled { transition: transform 0.12s ease, opacity 0.12s ease; -webkit-tap-highlight-color: transparent; transform-origin: left center; }
+a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:enabled:active { transform: scale(0.98); opacity: 0.88; }
+.reserve-reservation-row-detail { -webkit-tap-highlight-color: transparent; }
+.reserve-reservation-row-detail-content { display: contents; }
+.reserve-reservation-row--priced .reserve-reservation-row-detail-content {
+    display: grid;
+    grid-template-columns: var(--reserve-store-list-image-size) minmax(0, 1fr);
+    flex: 1 1 0;
+    min-width: 0;
+    align-items: center;
+    gap: inherit;
+}
+.reserve-reservation-row-detail-content > span { transition: transform 0.12s ease, opacity 0.12s ease; }
+.reserve-reservation-row-detail:active > .reserve-reservation-row-detail-content > span { transform: translateY(1px); opacity: 0.92; }
+@media (prefers-reduced-motion: no-preference) {
+    .reserve-myreservation-row > .reserve-reservation-row:not(.reserve-reservation-row--priced) .reserve-reservation-row-detail-content > span { transform-origin: left center; }
+    .reserve-myreservation-row > .reserve-reservation-row:not(.reserve-reservation-row--priced) .reserve-reservation-row-detail:active > .reserve-reservation-row-detail-content > span { transform: scale(0.98); opacity: 0.88; }
+    .reserve-reservation-row--priced .reserve-reservation-row-detail-content {
+        /* 버튼의 클릭 영역을 유지하면서 사진과 정보를 함께 줄인다. */
+        transform-origin: left center;
+        transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    .reserve-reservation-row--priced .reserve-reservation-row-detail:active > .reserve-reservation-row-detail-content { transform: scale(0.98); opacity: 0.88; }
+    .reserve-reservation-row--priced .reserve-reservation-row-detail:active > .reserve-reservation-row-detail-content > span { transform: none; opacity: 1; }
+}
+.reserve-reservation-row-detail:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 3px; }
+.reserve-store-list-row-link:hover .reserve-store-list-row-image img, .reserve-reservation-row-detail:hover .reserve-reservation-row-image img { opacity: 0.88; }
 .reserve-store-list-row-image {
     display: block;
     flex: 0 0 var(--reserve-store-list-image-size);
@@ -1742,8 +1821,8 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 [data-theme='dark'] .reserve-info-hint-popup { --reserve-info-hint-background: #ffffff; --reserve-info-hint-foreground: #1a1f27; }
 .reserve-info-hint-content { display: flex; flex-direction: column; gap: 2px; max-width: min(240px, calc(100vw - 48px)); color: inherit; font-size: 12px; font-weight: 400; line-height: 20px; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
-    a.reserve-store-list-row-link[href], button.reserve-store-list-row-link:enabled, .reserve-reservation-row { transition: none; }
-    a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:enabled:active, .reserve-reservation-row:has(.reserve-tap-card__trigger:active) { transform: none; }
+    a.reserve-store-list-row-link[href], button.reserve-store-list-row-link:enabled, .reserve-reservation-row-detail-content > span { transition: none; }
+    a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:enabled:active, .reserve-reservation-row-detail:active > .reserve-reservation-row-detail-content > span { transform: none; }
 }
 @media (min-width: 768px) {
     .reserve-store-list-rows, .reserve-reservation-row, .reserve-reservation-row-skeleton {
@@ -1751,7 +1830,7 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
         --reserve-store-list-row-spacing: 20px;
     }
     .reserve-reservation-row, .reserve-reservation-row-skeleton {
-        padding-block: calc(var(--reserve-store-list-row-spacing) / 2);
+        --reserve-reservation-row-padding: calc(var(--reserve-store-list-row-spacing) / 2);
     }
 }
 @media (max-width: 767px) {

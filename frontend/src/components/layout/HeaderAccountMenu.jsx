@@ -4,7 +4,7 @@ import {
     CalendarOutlined,
     ExclamationCircleOutlined,
     FolderOutlined,
-    HeartOutlined,
+    FileTextOutlined,
     LogoutOutlined,
     PlusOutlined,
     ScheduleOutlined,
@@ -91,7 +91,7 @@ const HeaderAccountMenu = () => {
             },
             { type: 'divider' },
             { key: 'my-reservations', icon: <CalendarOutlined />, label: '내 예약 확인', onClick: () => navigate('/my-reservations') },
-            { key: 'my-favorites', icon: <HeartOutlined />, label: '즐겨찾기', onClick: () => navigate('/my-favorites') },
+            { key: 'my-activity', icon: <FileTextOutlined />, label: '내 활동', onClick: () => navigate('/my-activity') },
             { key: 'drafts', icon: <FolderOutlined />, label: '임시보관함', onClick: () => navigate('/drafts') },
         ];
 
@@ -106,7 +106,7 @@ const HeaderAccountMenu = () => {
             items.push(
                 { key: 'business', icon: <ScheduleOutlined />, label: '사업자 패널', onClick: () => navigate('/business') },
                 { type: 'divider' },
-                { key: 'my-stores', icon: <ShopOutlined />, label: '내 가게 관리', onClick: () => navigate('/my-stores') },
+                { key: 'my-stores', icon: <ShopOutlined />, label: '내 가게', onClick: () => navigate('/my-stores') },
                 { key: 'store-register', icon: <PlusOutlined />, label: '새 가게 등록', onClick: () => navigate('/store/register') },
             );
         }

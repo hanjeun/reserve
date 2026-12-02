@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types';
 import { PageTitle, PageDescription } from '../../components/common/PageTypography';
 import { useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,8 +23,7 @@ import favoriteService from '../../services/favoriteService';
 
 // 고정 그리드의 열 수는 공통 목록 규칙을 따른다.
 
-const MyFavorites = () => {
-    useDocumentTitle('좋아요');
+export const FavoriteListing = ({ embedded = false }) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const [view, setView] = useViewModeParam(searchParams, 'cards');
     const interactions = useFeedInteractions();
@@ -112,15 +112,15 @@ const MyFavorites = () => {
         );
     };
 
+    const Container = embedded ? 'section' : PageContainer;
     return (
-        <PageContainer size="xl" paddingTop="40px" aria-busy={isFetching}>
-            {/* 헤더 */}
-            <div className="reserve-listing-heading">
+        <Container {...(embedded ? { 'aria-label': '찜' } : { size: 'xl', paddingTop: '40px' })} aria-busy={isFetching}>
+            {!embedded && <div className="reserve-listing-heading">
                 <PageTitle loading={loading} style={styles.title}>좋아요</PageTitle>
                 <PageDescription loading={loading}>
                     {hasContentLikes ? '좋아요한 가게·게시물·소식·댓글을 한곳에서 볼 수 있어요.' : headerMessage()}
                 </PageDescription>
-            </div>
+            </div>}
 
             <FilterToolbar onReload={() => Promise.all([refetch(), client.invalidateQueries({ queryKey: ['feed', 'interactions', 'mine'] })])}
                 autoRefreshDomain={autoRefreshDomain}
@@ -141,7 +141,7 @@ const MyFavorites = () => {
                 {kind === 'all' && <h2>게시물 · 가게 소식 · 댓글</h2>}
                 <AnimatedContent motionKey={view}><LikedContentList view={view} type={kind === 'posts' ? 'POST' : kind === 'news' ? 'NEWS' : kind === 'comments' ? 'COMMENT' : 'ALL'} /></AnimatedContent>
             </section>}
-        </PageContainer>
+        </Container>
     );
 };
 
@@ -149,4 +149,8 @@ const styles = {
     title:  { margin: '0 0 8px', },
 };
 
-export default MyFavorites;
+FavoriteListing.propTypes = { embedded: PropTypes.bool };
+export default function MyFavorites() {
+    useDocumentTitle('좋아요');
+    return <FavoriteListing />;
+}

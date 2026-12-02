@@ -17,7 +17,7 @@ class FileDeletionTaskTest {
         FileDeletionTask task = FileDeletionTask.pending(
                 "users/1/profile.png", "hash", "MEMBER_PROFILE_IMAGE", 1L, now);
 
-        task.markFailed(now, "S3Exception");
+        assertThat(task.markFailed(now, "S3Exception", false)).isFalse();
         assertThat(task.getStatus()).isEqualTo(FileDeletionTask.Status.FAILED);
         assertThat(task.getAttemptCount()).isEqualTo(1);
         assertThat(task.getNextAttemptAt()).isAfter(now);

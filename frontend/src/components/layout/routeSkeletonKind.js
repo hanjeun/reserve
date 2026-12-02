@@ -14,7 +14,7 @@ const EXACT_SKELETON_KINDS = new Map([
     ['/', 'discovery'], ['/search', 'search'], ['/my-page', 'my-page'],
     ['/store/register', 'store-form'], ['/stores', 'store-list'], ['/benefits', 'benefits'],
     ['/waiting', 'waiting'], ['/feed', 'feed'], ['/feed/notifications', 'feed-notifications'],
-    ['/my-stores', 'cards'], ['/my-favorites', 'cards'], ['/my-reservations', 'reservations'], ['/drafts', 'drafts'],
+    ['/my-stores', 'cards'], ['/my-favorites', 'activity'], ['/my-activity', 'activity'], ['/my-reservations', 'reservations'], ['/drafts', 'drafts'],
     ['/login', 'auth'], ['/signup', 'auth'], ['/forgot-password', 'auth'], ['/signup/social', 'auth'],
     ['/terms', 'legal'], ['/privacy', 'legal'], ['/content-sources', 'legal'],
     ['/operation-guide', 'guide'], ['/guide/user', 'guide'], ['/guide/business', 'guide'], ['/guide/common', 'guide'],

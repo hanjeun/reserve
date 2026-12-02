@@ -8,6 +8,19 @@ let signal;
 const now = () => globalThis.performance?.now?.() ?? Date.now();
 const clear = () => entries.clear();
 
+export function retryAfterSeconds(response) {
+    const raw = response?.headers?.get?.('Retry-After') ?? response?.headers?.['retry-after'] ?? response?.headers?.['Retry-After'];
+    if (raw == null) return undefined;
+    const value = String(raw).trim();
+    if (/^\d+$/.test(value)) {
+        const seconds = Number(value);
+        return Number.isSafeInteger(seconds) ? seconds : undefined;
+    }
+    if (!/GMT$/.test(value)) return undefined;
+    const date = Date.parse(value);
+    return Number.isFinite(date) ? Math.max(0, Math.ceil((date - Date.now()) / 1000)) : undefined;
+}
+
 export class OverloadRateLimitedError extends Error {
     constructor(seconds, message) {
         super(message || `접속자가 많아 요청이 잠시 제한됐어요. ${seconds}초 후 다시 시도해주세요.`);

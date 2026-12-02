@@ -70,6 +70,9 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     @Query("SELECT r FROM Review r JOIN FETCH r.store WHERE r.member = :member AND r.deletedAt IS NULL ORDER BY r.createdAt DESC")
     List<Review> findByMemberOrderByCreatedAtDesc(@Param("member") Member member);
 
+    @EntityGraph(attributePaths = "store")
+    Page<Review> findByMember_IdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(Long memberId, Pageable page);
+
     // 예약에 대한 리뷰 조회
     Optional<Review> findByReservation(Reservation reservation);
 
@@ -89,7 +92,8 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 
     @Query("""
             SELECT r FROM Review r WHERE r.store.id = :storeId AND r.member.id = :memberId
-                AND r.deletedAt IS NULL AND r.moderationHidden = false ORDER BY r.createdAt DESC, r.id DESC
+                AND r.deletedAt IS NULL AND r.moderationHidden = false AND r.authorAlias IS NULL
+             ORDER BY r.createdAt DESC, r.id DESC
             """)
     Page<Review> findPublishedCustomerReviews(Long storeId, Long memberId, Pageable page);
 

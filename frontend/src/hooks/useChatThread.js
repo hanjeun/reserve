@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { chatAttachmentKind } from '../utils/chatAttachments';
+import useAuthStore from '../store/useAuthStore';
+import { httpStatusOf } from '../utils/listErrorMessage';
 
 // ChatService의 증분 조회 한도와 맞춘다. 가득 찬 배치는 이어받기를 마칠 때까지 읽음을 보류한다.
 const POLL_BATCH_SIZE = 50;
+const QUIET_POLL_MS = 16_000;
+const UNFOCUSED_POLL_MS = 30_000;
+const MAX_FAILURE_DELAY_MS = 60_000;
 
 /*
  * 대화 조회·폴링·전송을 공유한다. 조회 성공만 커서를 전진시키며 전송 응답은 미조회 메시지를 건너뛰지 않는다. 실패한 입력의 복원은 호출부가 맡는다.
@@ -116,6 +121,7 @@ export default function useChatThread({
     onLoaded, onSent, onPolled, onChanged, onError,
     pollMs = 4000,
 }) {
+    const sessionRevision = useAuthStore(state => state.sessionRevision);
     const [messages, setMessages] = useState([]);
     const [roomId, setRoomId] = useState(null);
     const [sending, setSending] = useState(false);
@@ -127,9 +133,9 @@ export default function useChatThread({
     /*
      * 대화가 바뀐 렌더에서 이전 내용을 즉시 비워 다른 방에 노출하지 않는다.
      */
-    const [scope, setScope] = useState(() => ({ key: threadKey }));
-    if (threadKey !== scope.key) {
-        setScope({ key: threadKey });
+    const [scope, setScope] = useState(() => ({ key: threadKey, sessionRevision }));
+    if (threadKey !== scope.key || sessionRevision !== scope.sessionRevision) {
+        setScope({ key: threadKey, sessionRevision });
         setMessages([]);
         setRoomId(null);
         setSending(false);
@@ -139,7 +145,7 @@ export default function useChatThread({
     }
 
     // A → B → A와 같은 방 재조회에서도 이전 응답을 재사용하지 않는다.
-    const activeRef = useRef(/** @type {{ scope: typeof scope, sending: boolean, ready: boolean, invalidated: boolean, pollAfterId: number, changeRevision: number, catchingUp: boolean, pendingPolled: boolean, requestController?: AbortController | null, pollingChanges?: boolean } | null} */ (null));
+    const activeRef = useRef(/** @type {{ scope: typeof scope, sending: boolean, ready: boolean, invalidated: boolean, pollAfterId: number, changeRevision: number, catchingUp: boolean, pendingPolled: boolean, hiddenCursor: number, requestController?: AbortController | null, pollInFlight?: boolean, accessDenied?: boolean, retryAt?: number, failures?: number, resumePoll?: (() => void) | null } | null} */ (null));
     // 응답을 받지 못한 전송은 서버에 저장됐을 수도 있다. 같은 본문을 다시 누르면
     // 같은 식별자를 보내 서버가 기존 한 줄을 돌려주게 한다.
     const retryRef = useRef(null);
@@ -163,9 +169,10 @@ export default function useChatThread({
         if (threadKey == null) return undefined;
         let cancelled = false;
         const active = activeRef.current;
+        if (active?.accessDenied) return undefined;
         load()
             .then((res) => {
-                if (cancelled || activeRef.current !== active || active?.invalidated) return;
+                if (cancelled || activeRef.current !== active || active?.invalidated || active?.accessDenied) return;
                 active.pollAfterId = newestServerId(res?.messages);
                 active.ready = true;
                 setRoomId(res?.roomId ?? null);
@@ -176,7 +183,7 @@ export default function useChatThread({
                 onLoaded?.(res);
             })
             .catch(() => {
-                if (cancelled || activeRef.current !== active || active?.invalidated) return;
+                if (cancelled || activeRef.current !== active || active?.invalidated || active?.accessDenied) return;
                 active.ready = false;
                 setLoading(false);
                 setLoadError(true);
@@ -189,61 +196,104 @@ export default function useChatThread({
     useEffect(() => {
         const active = activeRef.current;
         if (threadKey == null || roomId == null || loading || loadError || !active?.ready) return undefined;
-        let alive = true;
-        let inFlight = false;
+        let alive = true, timer;
+        let idleDelay = pollMs;
+        const sameScope = () => activeRef.current === active && !active.invalidated && active.ready
+            && useAuthStore.getState().sessionRevision === scope.sessionRevision;
+        const current = () => alive && sameScope();
+        const available = () => document.visibilityState !== 'hidden' && navigator.onLine !== false;
 
-        const tick = () => {
-            if (document.visibilityState === 'hidden' || inFlight || !alive || activeRef.current !== active || active.invalidated || !active.ready) return;
-            inFlight = true;
-            // 전송 응답의 높은 ID 대신, 실제로 이어받은 배치의 마지막 ID를 사용한다.
-            poll(roomId, active.pollAfterId)
-                .then(async (fresh) => {
-                    if (!alive || activeRef.current !== active || active.invalidated) return;
-                    active.pollAfterId = newestServerId(fresh, active.pollAfterId);
-                    setMessages((prev) => mergeById(prev, fresh));
-                    const wasCatchingUp = active.catchingUp;
-                    const caughtUp = (fresh?.length ?? 0) < POLL_BATCH_SIZE;
-                    active.catchingUp = !caughtUp;
-                    // 정확히 50건으로 끝난 경우 다음 빈 응답에서도 읽음 완료를 알린다.
-                    if (fresh?.length || wasCatchingUp || active.pendingPolled) {
-                        active.pendingPolled = true;
-                        const handled = await onPolled?.(roomId, fresh ?? [], {
-                            caughtUp, readThroughId: active.pollAfterId,
-                        });
-                        if (!alive || activeRef.current !== active || active.invalidated) return;
-                        active.pendingPolled = handled === false;
-                    }
-                })
-                .catch(() => { /* 폴링 오류는 다음 주기에 재시도한다. */ })
-                .then(() => {
-                    // 메시지 응답을 먼저 합쳐야 같은 ID의 취소를 미표시 이력으로 버리지 않는다.
-                    if (!pollChanges || active.pollingChanges || document.visibilityState === 'hidden'
-                        || !alive || activeRef.current !== active || active.invalidated || !active.ready) return;
-                    active.pollingChanges = true;
-                    return pollChanges(roomId, active.changeRevision, active.hiddenCursor).then(changes => {
-                        if (!alive || activeRef.current !== active || active.invalidated) return;
-                        setMessages(previous => applyHidden(applyChanges(previous, changes?.messages), changes?.hiddenMessageIds));
-                        active.changeRevision = changes?.nextRevision ?? active.changeRevision;
-                        active.hiddenCursor = changes?.nextHiddenId ?? active.hiddenCursor;
-                        if (changes?.messages?.length || changes?.hiddenMessageIds?.length) onChanged?.();
-                    }).catch(() => { /* 커서는 성공했을 때만 진행한다. 다음 폴링에서 재조회한다. */ })
-                        .finally(() => { active.pollingChanges = false; });
-                })
-                .finally(() => { inFlight = false; });
+        const schedule = delay => {
+            clearTimeout(timer);
+            if (!current() || !available()) return;
+            const wait = Math.max(delay, (active.retryAt ?? 0) - Date.now());
+            timer = setTimeout(tick, Math.min(wait, 2_147_483_647));
+        };
+        const fail = error => {
+            const status = httpStatusOf(error);
+            if ([401, 403, 404, 410].includes(status)) {
+                // 권한이 사라진 대화의 본문·첨부·늦은 전송 응답은 재로그인이나 명시적 재조회 전까지 폐기한다.
+                active.accessDenied = true;
+                active.ready = false;
+                retryRef.current = null;
+                active.requestController?.abort();
+                setThread(null);
+                setMessages([]);
+                setRoomId(null);
+                setSending(false);
+                setLoadError(true);
+                return;
+            }
+            active.failures = Math.min((active.failures ?? 0) + 1, 8);
+            const fallback = Math.min(Math.max(MAX_FAILURE_DELAY_MS, pollMs), pollMs * 2 ** active.failures);
+            const serverDelay = Number(error?.retryAfterSeconds) * 1000;
+            active.retryAt = Date.now() + Math.max(fallback, Number.isFinite(serverDelay) ? serverDelay : 0);
         };
 
-        tick();                                   // 즉시 한 번. 없으면 첫 응답이 pollMs 뒤에나 온다
-        const timer = setInterval(tick, pollMs);
+        const tick = async () => {
+            if (!current() || !available() || active.pollInFlight) return;
+            if (Date.now() < (active.retryAt ?? 0)) { schedule(0); return; }
+            clearTimeout(timer);
+            active.pollInFlight = true;
+            try {
+                // 전송 응답의 높은 ID 대신, 실제로 이어받은 배치의 마지막 ID를 사용한다.
+                const fresh = await poll(roomId, active.pollAfterId);
+                if (!current()) return;
+                let changed = Boolean(fresh?.length);
+                active.pollAfterId = newestServerId(fresh, active.pollAfterId);
+                setMessages(previous => mergeById(previous, fresh));
+                const wasCatchingUp = active.catchingUp;
+                const caughtUp = (fresh?.length ?? 0) < POLL_BATCH_SIZE;
+                active.catchingUp = !caughtUp;
+                // 정확히 50건으로 끝난 경우 다음 빈 응답에서도 읽음 완료를 알린다.
+                if (changed || wasCatchingUp || active.pendingPolled) {
+                    active.pendingPolled = true;
+                    let handled;
+                    try { handled = await onPolled?.(roomId, fresh ?? [], { caughtUp, readThroughId: active.pollAfterId }); }
+                    catch { handled = false; }
+                    if (!current()) return;
+                    active.pendingPolled = handled === false;
+                }
+                // 메시지를 먼저 병합한 뒤 같은 ID의 숨김·취소 커서를 진행한다.
+                if (pollChanges && available()) {
+                    const changes = await pollChanges(roomId, active.changeRevision, active.hiddenCursor);
+                    if (!current()) return;
+                    setMessages(previous => applyHidden(applyChanges(previous, changes?.messages), changes?.hiddenMessageIds));
+                    active.changeRevision = changes?.nextRevision ?? active.changeRevision;
+                    active.hiddenCursor = changes?.nextHiddenId ?? active.hiddenCursor;
+                    if (changes?.messages?.length || changes?.hiddenMessageIds?.length) { changed = true; onChanged?.(); }
+                    changed ||= Boolean(changes?.hasMore);
+                }
+                active.failures = 0;
+                active.retryAt = 0;
+                idleDelay = changed ? pollMs : Math.min(Math.max(QUIET_POLL_MS, pollMs), idleDelay * 2);
+            } catch (error) {
+                if (sameScope()) fail(error);
+            } finally {
+                active.pollInFlight = false;
+                if (current()) schedule(document.hasFocus() ? idleDelay : Math.max(idleDelay, UNFOCUSED_POLL_MS));
+                else active.resumePoll?.();
+            }
+        };
 
-        // 숨긴 탭에서는 새 폴링을 멈추고, 돌아오는 순간 최신을 받는다.
-        const onWake = () => { if (document.visibilityState === 'visible') tick(); };
+        const onWake = () => { idleDelay = pollMs; if (available()) tick(); else clearTimeout(timer); };
+        const onBlur = () => schedule(Math.max(idleDelay, UNFOCUSED_POLL_MS));
+        active.resumePoll = onWake;
+        tick();
         window.addEventListener('focus', onWake);
+        window.addEventListener('blur', onBlur);
+        window.addEventListener('online', onWake);
+        window.addEventListener('offline', onWake);
         document.addEventListener('visibilitychange', onWake);
 
         return () => {
             alive = false;
-            clearInterval(timer);
+            if (active.resumePoll === onWake) active.resumePoll = null;
+            clearTimeout(timer);
             window.removeEventListener('focus', onWake);
+            window.removeEventListener('blur', onBlur);
+            window.removeEventListener('online', onWake);
+            window.removeEventListener('offline', onWake);
             document.removeEventListener('visibilitychange', onWake);
         };
     }, [threadKey, scope, roomId, loading, loadError, poll, pollChanges, pollMs, onPolled, onChanged]);
@@ -280,7 +330,7 @@ export default function useChatThread({
 
         try {
             const sent = await callSend(send, controller, roomId, text, clientMessageId, attachment);
-            if (activeRef.current !== active || active.invalidated) return null;
+            if (activeRef.current !== active || active.invalidated || !active.ready) return null;
             // 전송 응답으로 교체해도 처음 그린 말풍선의 화면 키를 유지한다.
             setMessages((prev) => mergeById(
                 prev.filter((m) => m.id !== tempId),
@@ -290,12 +340,12 @@ export default function useChatThread({
             onSent?.(sent);
             return true;
         } catch (e) {
-            if (activeRef.current !== active || active.invalidated) return null;
+            if (activeRef.current !== active || active.invalidated || !active.ready) return null;
             setMessages((prev) => prev.filter((m) => m.id !== tempId));
             onError?.(sendFailureText(e, controller));
             return false;
         } finally {
-            if (activeRef.current === active && !active.invalidated) {
+            if (activeRef.current === active && !active.invalidated && active.ready) {
                 active.sending = false;
                 active.requestController = null;
                 setSending(false);

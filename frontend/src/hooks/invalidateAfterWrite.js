@@ -17,6 +17,7 @@ export const invalidateFavoriteData = (queryClient) =>
  */
 export const invalidateReviewData = (queryClient) =>
     invalidateAll(queryClient, [
+        reviewKeys.mine(),
         storeKeys.all(),        // 가게 상세 헤더·목록 카드·사업자 통계의 별점·리뷰 수
         favoriteKeys.my(),      // 즐겨찾기 카드의 별점·리뷰 수
         reservationKeys.my(),

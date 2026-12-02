@@ -356,11 +356,26 @@ public class TokenProvider {
     public boolean isDeviceSessionCurrent(String sessionId, Long memberId) {
         if (sessionId == null || memberId == null) return false;
         return refreshTokenRepository.findAuthenticationBySessionIdAndMemberId(sessionId, memberId)
-                .filter(value -> !value.member().isDeleted() && !value.member().isSuspended()
-                        && isSessionLive(value.member(), value.session(), utcNow())
-                        && value.session().getAuthVersion() == value.member().getAuthVersion()
-                        && isLoginSessionCurrent(value.member(), value.session().getOauthAuthenticatedAt(), value.session().getLoginMethod(), value.mfaEnabled()))
-                .isPresent();
+                .filter(this::isCurrentDeviceSession).isPresent();
+    }
+
+    public List<LoginSessionAuthentication> currentDeviceSessions(List<String> sessionIds) {
+        var result = new ArrayList<LoginSessionAuthentication>();
+        final int batchSize = 128;
+        for (int start = 0; start < sessionIds.size(); start += batchSize) {
+            var batch = sessionIds.subList(start, Math.min(start + batchSize, sessionIds.size()));
+            refreshTokenRepository.findAuthenticationBySessionIds(batch).stream()
+                    .filter(this::isCurrentDeviceSession).forEach(result::add);
+        }
+        return result;
+    }
+
+    private boolean isCurrentDeviceSession(LoginSessionAuthentication value) {
+        return !value.member().isDeleted() && !value.member().isSuspended()
+                && isSessionLive(value.member(), value.session(), utcNow())
+                && value.session().getAuthVersion() == value.member().getAuthVersion()
+                && isLoginSessionCurrent(value.member(), value.session().getOauthAuthenticatedAt(),
+                    value.session().getLoginMethod(), value.mfaEnabled());
     }
 
     public boolean isSessionLive(Member member, RefreshToken session, LocalDateTime now) {
@@ -387,7 +402,7 @@ public class TokenProvider {
     public boolean isLoginSessionCurrent(Member member, LocalDateTime at, String method) {
         return isLoginSessionCurrent(member, at, method, null);
     }
-    private boolean isLoginSessionCurrent(Member member, LocalDateTime at, String method, Boolean enrolled) {
+    public boolean isLoginSessionCurrent(Member member, LocalDateTime at, String method, Boolean enrolled) {
         if (member.isAccountProtected()) return false;
         if (mfaPolicy != null && !kr.it.reserve.member.mfa.MfaPolicy.strong(method)
                 && (enrolled == null ? mfaPolicy.mandatory(member) : mfaPolicy.mandatory(member, enrolled))) return false;

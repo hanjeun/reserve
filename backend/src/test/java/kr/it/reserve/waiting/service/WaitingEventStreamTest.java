@@ -3,6 +3,7 @@ package kr.it.reserve.waiting.service;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import kr.it.reserve.config.jwt.TokenProvider;
+import kr.it.reserve.config.JwtSessionFixture;
 import kr.it.reserve.config.updates.EntityUpdates;
 import kr.it.reserve.config.updates.RedisEntityUpdateRelay;
 import kr.it.reserve.config.updates.UpdateStreamAccess;
@@ -58,6 +59,7 @@ class WaitingEventStreamTest {
         stream.subscribe(member(1), null);
         stream.subscribe(member(2), null);
         clearInvocations(disconnected, healthy);
+        when(access.currentForHeartbeat(any())).thenAnswer(call -> Set.copyOf(call.<java.util.Collection<UpdateStreamAccess.Identity>>getArgument(0)));
         doThrow(new IOException("closed connection")).when(disconnected).send(any(SseEmitter.SseEventBuilder.class));
 
         stream.heartbeat();
@@ -72,8 +74,8 @@ class WaitingEventStreamTest {
     @Test
     void delayedCutoffEndsTheOldConnectionBeforeDeliveryWhilePreservingTheNewConnection() throws Exception {
         MemberRepository members = mock(MemberRepository.class);
-        UpdateStreamAccess access = new UpdateStreamAccess(members, activeDeviceTokens());
         Member member = member(1);
+        UpdateStreamAccess access = new UpdateStreamAccess(members, JwtSessionFixture.activeStreamDevices(member));
         member.setProvider(AuthProvider.NAVER);
         member.setTermsAgreed(false); // 이 스트림은 기존부터 약관 동의를 가입 조건으로 추가하지 않았다.
         LocalDateTime oldAuthentication = LocalDateTime.of(2026, 10, 16, 8, 0);
@@ -108,8 +110,8 @@ class WaitingEventStreamTest {
     @Test
     void aPasswordConnectionSurvivesTheOAuthCutoffButEndsWhenItsCredentialIsRemoved() throws Exception {
         MemberRepository members = mock(MemberRepository.class);
-        UpdateStreamAccess access = new UpdateStreamAccess(members, activeDeviceTokens());
         Member member = member(1);
+        UpdateStreamAccess access = new UpdateStreamAccess(members, JwtSessionFixture.activeStreamDevices(member));
         member.setProvider(AuthProvider.NAVER);
         member.setPassword("enabled-password-hash");
         member.setTermsAgreed(false);
@@ -137,7 +139,7 @@ class WaitingEventStreamTest {
     @Test
     void sidlessLegacyContextCannotSubscribeEvenBeforeAProviderCutoff() {
         MemberRepository members = mock(MemberRepository.class);
-        UpdateStreamAccess access = new UpdateStreamAccess(members, activeDeviceTokens());
+        UpdateStreamAccess access = new UpdateStreamAccess(members, mock(TokenProvider.class));
         SseEmitter emitter = mock(SseEmitter.class);
         WaitingEventStream stream = new WaitingEventStream(access, () -> emitter);
         assertThatThrownBy(() -> stream.subscribe(member(1), null)).isInstanceOf(WaitingException.class);
@@ -152,7 +154,7 @@ class WaitingEventStreamTest {
         WaitingEventStream stream = new WaitingEventStream(access, () -> emitter);
         stream.subscribe(member(1), null);
         clearInvocations(emitter);
-        when(access.current(any())).thenThrow(new IllegalStateException("database unavailable"));
+        when(access.currentForHeartbeat(any())).thenThrow(new IllegalStateException("database unavailable"));
 
         stream.heartbeat();
 
@@ -170,10 +172,14 @@ class WaitingEventStreamTest {
         WaitingEventStream stream = new WaitingEventStream(access, emitters::next);
         stream.subscribe(member(1), null);
         stream.subscribe(member(2), null);
-        clearInvocations(recipient, outsider);
+        clearInvocations(access, recipient, outsider);
 
+        stream.remoteChanged(new RedisWaitingRelay.RemoteChanged(11L, Set.of()));
+        verifyNoInteractions(access, recipient, outsider);
         stream.remoteChanged(new RedisWaitingRelay.RemoteChanged(11L, Set.of(1L)));
 
+        verify(access).current(argThat(identity -> identity.memberId().equals(1L)));
+        verifyNoMoreInteractions(access);
         verify(recipient).send(any(SseEmitter.SseEventBuilder.class));
         verifyNoInteractions(outsider);
     }
@@ -208,9 +214,4 @@ class WaitingEventStreamTest {
         verify(two, never()).complete();
     }
 
-    private static TokenProvider activeDeviceTokens() {
-        TokenProvider tokens = mock(TokenProvider.class, CALLS_REAL_METHODS);
-        doReturn(true).when(tokens).isDeviceSessionCurrent(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong());
-        return tokens;
-    }
 }

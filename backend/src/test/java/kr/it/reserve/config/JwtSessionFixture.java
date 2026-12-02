@@ -56,6 +56,9 @@ public final class JwtSessionFixture {
         when(sessions.findBySessionIdAndMemberId(anyString(), anyLong())).thenAnswer(i -> lookup(i.getArgument(0), i.getArgument(1)));
         when(sessions.findAuthenticationBySessionIdAndMemberId(anyString(), anyLong()))
                 .thenAnswer(i -> authenticationLookup(i.getArgument(0), i.getArgument(1)));
+        when(sessions.findAuthenticationBySessionIds(anyList())).thenAnswer(call ->
+                call.<List<String>>getArgument(0).stream().map(id -> authenticationLookup(id, member.getId()))
+                        .flatMap(Optional::stream).toList());
         when(sessions.findBySessionIdForUpdate(anyString(), anyLong())).thenAnswer(i -> lookup(i.getArgument(0), i.getArgument(1)));
         doAnswer(i -> { devices.remove(((RefreshToken) i.getArgument(0)).getSessionId()); return null; })
                 .when(sessions).delete(any(RefreshToken.class));
@@ -69,6 +72,17 @@ public final class JwtSessionFixture {
         value.getAccessToken().setExpirationMinutes(30);
         value.getRefreshToken().setExpirationDays(14);
         return value;
+    }
+
+    public static TokenProvider activeStreamDevices(Member member) {
+        TokenProvider tokens = mock(TokenProvider.class, CALLS_REAL_METHODS);
+        doReturn(true).when(tokens).isDeviceSessionCurrent(anyString(), anyLong());
+        doAnswer(call -> call.<List<String>>getArgument(0).stream().map(id -> {
+            var row = mock(RefreshToken.class);
+            when(row.getSessionId()).thenReturn(id);
+            return new LoginSessionAuthentication(member, row);
+        }).toList()).when(tokens).currentDeviceSessions(anyList());
+        return tokens;
     }
     public void setNow(Instant instant) {
         Clock clock = Clock.fixed(instant, ZoneOffset.UTC);

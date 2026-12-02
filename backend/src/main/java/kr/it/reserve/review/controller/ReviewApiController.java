@@ -15,6 +15,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -92,9 +93,16 @@ public class ReviewApiController {
     /**
      * 내 리뷰 목록 조회
      */
-    @GetMapping("/my")
+    @GetMapping(value = "/my", params = {"!page", "!size"})
     public ApiResponse<List<ReviewResponse>> getMyReviews() {
         return ApiResponse.success(reviewService.getMyReviews(SecurityUtil.getCurrentMember()), "내 리뷰 목록 조회 성공");
+    }
+
+    @GetMapping("/my")
+    public ResponseEntity<ApiResponse<Page<ReviewResponse>>> getMyReviewPage(@RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        var result = reviewService.getMyReviews(SecurityUtil.getCurrentMember(), page, size);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(result, "내 리뷰를 불러왔어요."));
     }
 
     @DeleteMapping("/{id}")

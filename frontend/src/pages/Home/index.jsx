@@ -56,7 +56,7 @@ const SHORTCUTS = [
         ...SERVICE_DOMAIN_IMAGES[domain.value],
     })),
     { key: 'rating', label: '평점순', to: '/stores?sort=rating', asset: 'quick-top-rated' },
-    { key: 'favorites', label: '관심 가게', to: '/my-favorites', asset: 'quick-favorite' },
+    { key: 'favorites', label: '관심 가게', to: '/my-activity?tab=favorites&kind=stores', asset: 'quick-favorite' },
     { key: 'reservations', label: '내 예약', to: '/my-reservations', asset: 'quick-my-reservations' },
     { key: 'messages', label: '메시지', to: '/messages', asset: 'quick-messages' },
 ];

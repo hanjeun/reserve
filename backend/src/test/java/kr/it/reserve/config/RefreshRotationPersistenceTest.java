@@ -6,6 +6,7 @@ import kr.it.reserve.config.jwt.entity.RefreshToken;
 import kr.it.reserve.config.jwt.repository.RefreshTokenRepository;
 import kr.it.reserve.config.service.RefreshRejectedException;
 import kr.it.reserve.config.service.TokenService;
+import kr.it.reserve.config.updates.UpdateStreamAccess;
 import kr.it.reserve.global.error.AuthException;
 import kr.it.reserve.member.entity.AuthProvider;
 import kr.it.reserve.member.entity.Member;
@@ -19,6 +20,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.Timestamp;
 import java.time.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.*;
 
@@ -27,6 +30,7 @@ import static org.assertj.core.api.Assertions.*;
 class RefreshRotationPersistenceTest {
     @Autowired private TokenService tokenService;
     @Autowired private TokenProvider tokenProvider;
+    @Autowired private UpdateStreamAccess streamAccess;
     @Autowired private RefreshTokenRepository refreshTokenRepository;
     @Autowired private MemberRepository memberRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
@@ -42,6 +46,38 @@ class RefreshRotationPersistenceTest {
         refreshTokenRepository.deleteAll(refreshTokenRepository.findByMemberId(member.getId()));
         memberRepository.deleteById(member.getId());
     }
+    @Test void streamHeartbeatBatchesDistinctDevicesAndRechecksMembershipBeforeEverySignal() {
+        member.setTermsAgreed(true);
+        member = memberRepository.saveAndFlush(member);
+        var first = tokenProvider.issueSession(member, null);
+        var second = tokenProvider.issueSession(member, null);
+        String firstId = tokenProvider.getSessionId(first.accessToken()), secondId = tokenProvider.getSessionId(second.accessToken());
+        var firstEntity = UpdateStreamAccess.identity(member, null, "PASSWORD", firstId);
+        var secondEntity = UpdateStreamAccess.identity(member, null, "PASSWORD", secondId);
+        var secondWaiting = UpdateStreamAccess.waitingIdentity(member, null, "PASSWORD", secondId);
+        var wrongMember = new UpdateStreamAccess.Identity(member.getId() + 1, member.getAuthVersion(), member.getRole(),
+                null, "PASSWORD", secondId, false);
+        var identities = new ArrayList<>(List.of(firstEntity, secondEntity, secondWaiting, secondEntity, wrongMember));
+        for (int index = 0; index < 255; index++) identities.add(UpdateStreamAccess.identity(member, null, "PASSWORD", "absent-" + index));
+        var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long before = statistics.getPrepareStatementCount();
+            assertThat(streamAccess.currentForHeartbeat(List.of(UpdateStreamAccess.identity(member)))).isEmpty();
+            assertThat(statistics.getPrepareStatementCount()).isEqualTo(before);
+            assertThat(streamAccess.currentForHeartbeat(identities)).containsExactlyInAnyOrder(firstEntity, secondEntity, secondWaiting);
+            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(3);
+            tokenService.revoke(first.refreshToken());
+            member.setTermsAgreed(false);
+            memberRepository.saveAndFlush(member);
+            assertThat(streamAccess.currentForHeartbeat(List.of(firstEntity, secondEntity, secondWaiting))).containsExactly(secondWaiting);
+            member.rotateAuthVersion();
+            memberRepository.saveAndFlush(member);
+            assertThat(streamAccess.currentForHeartbeat(List.of(secondWaiting))).isEmpty();
+        } finally { statistics.setStatisticsEnabled(enabled); }
+    }
+
     @Test void authenticationUsesOneStatementAndImmediatelyObservesDeviceRevocation() {
         var issued = tokenProvider.issueSession(member, null);
         jdbcTemplate.update("UPDATE member SET role = 'ADMIN' WHERE member_id = ?", member.getId());

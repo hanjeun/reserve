@@ -192,7 +192,7 @@ describe('MessengerContent', () => {
         expect(chatService.sendImage).toHaveBeenCalledTimes(1);
         expect(group).not.toHaveAttribute('data-expanded');
         expect(attachmentService.getFile).not.toHaveBeenCalled();
-        attachmentService.getFile.mockResolvedValueOnce(new Blob(['%PDF-1.7'], { type: 'application/octet-stream' }));
+        attachmentService.getFile.mockResolvedValueOnce({ blob: new Blob(['%PDF-1.7'], { type: 'application/octet-stream' }) });
         const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
         fireEvent.click(screen.getByRole('button', { name: '파일 내려받기: guide.pdf' }));
         await waitFor(() => expect(download).toHaveBeenCalledOnce());

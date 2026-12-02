@@ -1,8 +1,9 @@
 import { currentSession } from '../api/sessionScope';
+import { removeChatAttachmentsOnDisk } from './chatAttachmentDiskCache';
 
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_ENTRIES = 24;
-const TTL_MS = 120_000;
+const TTL_MS = 10 * 60 * 1000;
 const MAX_TRACKED_IMAGES = 128;
 const entries = new Map();
 const versions = new Map();
@@ -14,6 +15,11 @@ let timer;
 
 export const chatParticipantImageId = url => typeof url === 'string'
     ? /^\/api\/(?:v1\/)?chat\/images\/([1-9]\d*)(?:\/thumbnail)?$/.exec(url)?.[1] : undefined;
+export const chatParticipantDocumentId = url => typeof url === 'string'
+    ? /^\/api\/(?:v1\/)?chat\/files\/([1-9]\d*)$/.exec(url)?.[1] : undefined;
+
+export const chatAttachmentCacheKey = (url, roomScope, scope) =>
+    JSON.stringify([scope.epoch, scope.generation, scope.version, roomScope, url.replace('/api/v1/', '/api/')]);
 
 export function clearChatImageCache() {
     clearTimeout(timer);
@@ -39,7 +45,7 @@ export function chatImageCacheScope(url) {
         epoch = session.epoch;
         session.signal.addEventListener('abort', clearChatImageCache, { once: true });
     }
-    const messageId = chatParticipantImageId(url);
+    const messageId = chatParticipantImageId(url) ?? chatParticipantDocumentId(url);
     let version = 0;
     if (messageId) {
         version = versions.get(messageId) ?? ++nextVersion;
@@ -60,6 +66,7 @@ export function invalidateChatImages(messageIds) {
     for (const [key, entry] of entries) {
         if (ids.has(entry.messageId)) { bytes -= entry.blob.size; entries.delete(key); }
     }
+    void removeChatAttachmentsOnDisk([...ids]);
     expire();
 }
 

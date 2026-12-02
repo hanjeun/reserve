@@ -1,7 +1,7 @@
 /*
  * 발신자·시간 간격별 묶음에서 마지막 시각만 표시하며 전송 대기는 시각과 구분한다.
  */
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { colors, fontSize, radius } from '../../styles/tokens';
 import { SupportAvatar, SupportName } from './SupportIdentity';
 import ChatImage from './ChatImage';
@@ -50,16 +50,16 @@ function packAttachments(messages) {
     return rows;
 }
 
-function AttachmentSurface({ message, roomId }) {
-    if (message.fileUrl) return <ChatFileDownload key={message.fileUrl} url={message.fileUrl} filename={message.fileName} bytes={message.fileBytes} />;
+function AttachmentSurface({ message, roomId, thumbnailReadStartedAt }) {
+    if (message.fileUrl) return <ChatFileDownload key={message.fileUrl} roomId={roomId} url={message.fileUrl} filename={message.fileName} bytes={message.fileBytes} />;
     return <div className="reserve-chat-image-message" style={message.pending ? styles.bubblePending : undefined}>
         <ChatImage url={message.imageUrl} thumbnailUrl={message.imageThumbnailUrl} roomId={roomId}
-            width={message.imageWidth} height={message.imageHeight} compact />
+            width={message.imageWidth} height={message.imageHeight} thumbnailReadStartedAt={thumbnailReadStartedAt} compact />
     </div>;
 }
 
 const MessageRow = memo(function MessageRow({
-    message, attachments, isMine, first, last, atStart, searchMessageId, palette, roomId, reportRole, onRetracted, onHidden,
+    message, attachments, isMine, first, last, atStart, searchMessageId, palette, roomId, reportRole, onRetracted, onHidden, confirmedMessages, thumbnailReadStartedAt,
 }) {
     const { id, senderRole, content, createdAt, localSendId, pending, imageUrl, fileUrl, retracted, expired } = message;
     const hasAttachment = !retracted && !expired && Boolean(imageUrl || fileUrl);
@@ -88,11 +88,11 @@ const MessageRow = memo(function MessageRow({
                     ...(id === searchMessageId ? styles.bubbleHighlighted : null),
                 }}><span>{content}</span></div>}
                 {hasAttachment && <div className="reserve-chat-photo-group" style={id === searchMessageId && !content ? styles.bubbleHighlighted : undefined}>
-                    <AttachmentSurface message={message} roomId={roomId} />
+                    <AttachmentSurface message={message} roomId={roomId} thumbnailReadStartedAt={confirmedMessages.has(message) ? thumbnailReadStartedAt : undefined} />
                     {attachments.map(photo => <div key={photo.id} data-message-id={photo.id}
                         className="reserve-chat-message-row reserve-chat-secondary-photo"
                         style={photo.id === searchMessageId ? styles.bubbleHighlighted : undefined}>
-                        <AttachmentSurface message={photo} roomId={roomId} />
+                        <AttachmentSurface message={photo} roomId={roomId} thumbnailReadStartedAt={confirmedMessages.has(photo) ? thumbnailReadStartedAt : undefined} />
                         <ChatMessageActions message={photo} roomId={roomId} onRetracted={isMine ? onRetracted : undefined}
                             onHidden={onHidden} reportRole={isMine ? undefined : reportRole} />
                     </div>)}
@@ -108,7 +108,8 @@ const MessageRow = memo(function MessageRow({
  * @param {Array}  messages 시간순 메시지
  * @param {string} mine     내 메시지로 볼 senderRole ('MEMBER' | 'ADMIN')
  */
-const ChatBubbleList = ({ messages, mine, roomId, onRetracted, onHidden = onRetracted, reportRole, searchMessageId, emptyText }) => {
+const ChatBubbleList = ({ messages, mine, roomId, onRetracted, onHidden = onRetracted, reportRole, searchMessageId, emptyText, initialMessages, thumbnailReadStartedAt }) => {
+    const confirmedMessages = useMemo(() => new Set(initialMessages), [initialMessages]);
     const { palette } = useChatPreferences();
     const holdHandlers = useChatMessageHold(roomId);
     const reducedMotion = useReducedMotion();
@@ -172,6 +173,7 @@ const ChatBubbleList = ({ messages, mine, roomId, onRetracted, onHidden = onRetr
             return <MessageRow key={key} message={m} attachments={attachments} isMine={isMine} atStart={index === 0}
                 first={!inSameGroup(visibleMessages[index - 1], m)} last={!inSameGroup(visibleMessages[next - 1], visibleMessages[next])}
                 searchMessageId={searchMessageId} palette={palette} roomId={roomId} reportRole={reportRole}
+                confirmedMessages={confirmedMessages} thumbnailReadStartedAt={thumbnailReadStartedAt}
                 onRetracted={onRetracted} onHidden={onHidden && hideMessage} />;
         })}
     </div>

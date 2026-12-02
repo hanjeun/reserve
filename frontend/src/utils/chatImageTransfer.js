@@ -1,8 +1,12 @@
 import chatService from '../services/chatService';
-import { chatParticipantImageId } from './chatImageCache';
+import { chatParticipantDocumentId, chatParticipantImageId } from './chatImageCache';
+import { CHAT_DOCUMENT_MAX_BYTES } from './chatAttachments';
 
 const IMAGE_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 const REPORT_IMAGE_PATH = /^\/api\/(?:v1\/)?admin\/chat\/reports\/[1-9]\d*\/images\/[1-9]\d*$/;
+const REPORT_DOCUMENT_PATH = /^\/api\/(?:v1\/)?admin\/chat\/reports\/[1-9]\d*\/files\/[1-9]\d*$/;
+export const isChatDocumentPath = url => typeof url === 'string'
+    && Boolean(chatParticipantDocumentId(url) || REPORT_DOCUMENT_PATH.test(url));
 
 function downloadFilename(originalFilename, contentType, messageId) {
     const extension = IMAGE_EXTENSIONS[contentType];
@@ -34,26 +38,39 @@ function downloadFilename(originalFilename, contentType, messageId) {
 }
 
 /* 미리보기·다운로드 모두 참가자·증거 권한을 확인하는 사진 경로를 사용한다. */
-export async function assertChatImageAccess(url, signal) {
-    if (!chatParticipantImageId(url)) throw new Error('사진 주소를 확인할 수 없어요.');
-    await chatService.checkImageAccess(url, signal);
+export async function assertChatAttachmentAccess(url, signal) {
+    if (!chatParticipantImageId(url) && !chatParticipantDocumentId(url)) throw new Error('첨부 파일 주소를 확인할 수 없어요.');
+    return chatService.checkAttachmentAccess(url, signal);
 }
 
-export async function getChatImageBlob(url, signal) {
+export async function getChatImageAttachment(url, signal) {
     if (typeof url !== 'string' || !chatParticipantImageId(url) && !REPORT_IMAGE_PATH.test(url)) {
         const error = new Error('사진 주소를 확인할 수 없어요.');
         error.code = 'CHAT_IMAGE_INVALID';
         throw error;
     }
-    const blob = await chatService.getImage(url, signal);
+    const attachment = await chatService.getImage(url, signal);
+    const blob = attachment?.blob;
     const limit = url.endsWith('/thumbnail') ? 512 * 1024 : 8 * 1024 * 1024;
     if (!(blob instanceof Blob) || !IMAGE_EXTENSIONS[blob.type] || blob.size === 0 || blob.size > limit) {
         const error = new Error('사진 응답 형식이 올바르지 않아요.');
         error.code = 'CHAT_IMAGE_INVALID';
         throw error;
     }
-    return blob;
+    return attachment;
 }
+
+export async function getChatDocumentAttachment(url, signal) {
+    if (!isChatDocumentPath(url)) throw new Error('첨부 파일 주소를 확인할 수 없어요.');
+    const attachment = await chatService.getFile(url, signal);
+    const blob = attachment?.blob;
+    if (!(blob instanceof Blob) || blob.type !== 'application/octet-stream' || !blob.size || blob.size > CHAT_DOCUMENT_MAX_BYTES) {
+        throw new Error('첨부 파일 응답을 확인할 수 없어요.');
+    }
+    return attachment;
+}
+
+export const getChatImageBlob = async (url, signal) => (await getChatImageAttachment(url, signal)).blob;
 
 export async function downloadChatImage(url, signal, isCurrent, originalFilename, read = getChatImageBlob) {
     if (signal.aborted || !isCurrent()) return;

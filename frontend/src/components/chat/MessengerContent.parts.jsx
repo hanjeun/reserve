@@ -266,7 +266,8 @@ function ThreadMessages({ messages, thread, selection, history, onLoadOlder, onR
                     </Button>
                 </div>
             )}
-            <ChatBubbleList messages={messages} mine={thread?.viewerRole || viewerRoleOf(selection)}
+            <ChatBubbleList messages={messages} initialMessages={thread?.messages} thumbnailReadStartedAt={thread?.thumbnailReadStartedAt}
+                mine={thread?.viewerRole || viewerRoleOf(selection)}
                 searchMessageId={searchMessageId}
                 roomId={thread?.roomId} onRetracted={onRetracted} emptyText={emptyText}
                 reportRole={thread?.type === 'STORE' ? thread.viewerRole : undefined} />

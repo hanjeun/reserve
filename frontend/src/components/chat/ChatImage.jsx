@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { requestChatImageBlob } from '../../utils/chatImageRequests';
+import { readFreshThreadThumbnail, requestChatImageBlob } from '../../utils/chatImageRequests';
+import { chatParticipantImageId } from '../../utils/chatImageCache';
 import useChatImageVisibility from '../../hooks/useChatImageVisibility';
 import useImagePreview from '../../hooks/useImagePreview';
+import useMessage from '../../hooks/useMessage';
+import useTouchTapGuard from '../../hooks/useTouchTapGuard';
 import useAuthStore from '../../store/useAuthStore';
 import Bone from '../common/Bone';
 import { SpinIndicator } from '../common/Loading';
@@ -16,9 +19,11 @@ const canRetry = error => {
     return status == null || status === 429 || status >= 500 && status < 600;
 };
 
-function ChatPhoto({ src, original, roomScope, revision, loaded, onLoad, onError }) {
+function ChatPhoto({ src, original, thumbnail, roomScope, revision, loaded, fromCache, onLoad, onError }) {
     const { previewOpen, handlePreview, handleCancel, previewNode } = useImagePreview();
+    const { message } = useMessage();
     const active = useRef(null);
+    const tap = useTouchTapGuard();
     const [status, setStatus] = useState('idle');
     useLayoutEffect(() => () => { active.current?.abort(); active.current = null; }, []);
     const open = async () => {
@@ -33,16 +38,27 @@ function ChatPhoto({ src, original, roomScope, revision, loaded, onLoad, onError
             const blob = await requestChatImageBlob(original, controller.signal, isCurrent, roomScope);
             if (isCurrent()) {
                 handlePreview({ originFileObj: blob });
-                setStatus('idle');
             }
-        } catch {
-            if (isCurrent()) setStatus('error');
+        } catch (error) {
+            const status = error?.status ?? error?.response?.status;
+            if (thumbnail && isCurrent() && (status === 404 || canRetry(error))) {
+                const smaller = await requestChatImageBlob(thumbnail, controller.signal, isCurrent, roomScope).catch(() => null);
+                if (smaller && isCurrent()) {
+                    handlePreview({ originFileObj: smaller });
+                    message.info?.('원본을 불러오지 못해 작은 사진을 표시해요.');
+                    return;
+                }
+            }
+            if (isCurrent()) {
+                message.error?.('원본 사진을 불러오지 못했어요.');
+            }
         } finally {
+            if (isCurrent()) setStatus('idle');
             if (active.current === controller) active.current = null;
         }
     };
     return <>
-        <button type="button" className="reserve-chat-photo reserve-photo-preview-trigger" disabled={!loaded}
+        <button {...tap} type="button" className="reserve-chat-photo reserve-photo-preview-trigger" disabled={!loaded}
             aria-hidden={!loaded} aria-label="사진 크게 보기" aria-haspopup="dialog" aria-expanded={previewOpen}
             aria-busy={status === 'loading'} aria-disabled={status === 'loading' || undefined} onClick={open}
             onKeyDown={event => {
@@ -51,28 +67,41 @@ function ChatPhoto({ src, original, roomScope, revision, loaded, onLoad, onError
                 if (previewOpen) handleCancel();
                 else { active.current.abort(); active.current = null; setStatus('idle'); }
             }}>
-            {src ? <img src={src} alt="대화에 첨부한 사진" className="reserve-chat-photo-image" draggable={false}
+            {src ? <img src={src} alt="대화에 첨부한 사진" className="reserve-chat-photo-image" draggable={false} loading={fromCache ? 'lazy' : undefined}
                 onLoad={onLoad} onError={onError} /> : <PictureOutlined aria-hidden="true" />}
         </button>
         {status === 'loading' && <output className="reserve-chat-photo-progress" aria-label="원본 사진을 불러오는 중">
             <SpinIndicator />
         </output>}
-        {status === 'error' && <output className="reserve-chat-photo-error">다시 눌러 사진 보기</output>}
         {previewNode}
     </>;
 }
 
-ChatPhoto.propTypes = { src: PropTypes.string, original: PropTypes.string, roomScope: PropTypes.string.isRequired,
-    revision: PropTypes.number, loaded: PropTypes.bool.isRequired,
+ChatPhoto.propTypes = { src: PropTypes.string, original: PropTypes.string, thumbnail: PropTypes.string, roomScope: PropTypes.string.isRequired,
+    revision: PropTypes.number, loaded: PropTypes.bool.isRequired, fromCache: PropTypes.bool,
     onLoad: PropTypes.func.isRequired, onError: PropTypes.func.isRequired };
 
 /** 비공개 사진은 권한 확인 후 표시하고 개별 Object URL은 화면 종료 때 해제한다. */
-export default function ChatImage({ url, thumbnailUrl, roomId, width, height, compact = false }) {
+export default function ChatImage({ url, thumbnailUrl, roomId, width, height, compact = false, localFile, thumbnailReadStartedAt }) {
     const revision = useAuthStore(state => state.sessionRevision);
     const roomScope = `${revision}:${roomId ?? ''}`;
     const source = thumbnailUrl || url;
     const scope = `${roomScope}:${url}:${source}`;
     const [result, setResult] = useState(null);
+    const [local, setLocal] = useState(() => ({ roomScope, file: localFile }));
+    if (local.roomScope !== roomScope || (localFile && local.file !== localFile)) setLocal({ roomScope, file: localFile });
+    const localPreview = local.roomScope === roomScope ? local : null;
+    const previewFile = localPreview?.file;
+    useEffect(() => {
+        if (!previewFile) return undefined;
+        const src = URL.createObjectURL(previewFile);
+        let mounted = true;
+        queueMicrotask(() => {
+            if (mounted) setLocal(previous => previous.roomScope === roomScope && previous.file === previewFile
+                ? { ...previous, src } : previous);
+        });
+        return () => { mounted = false; URL.revokeObjectURL(src); };
+    }, [previewFile, roomScope]);
     const activeRef = useRef(null);
     const { frameRef, near, canLoad } = useChatImageVisibility(scope);
     useLayoutEffect(() => {
@@ -84,9 +113,18 @@ export default function ChatImage({ url, thumbnailUrl, roomId, width, height, co
             if (active.objectUrl) URL.revokeObjectURL(active.objectUrl);
         };
     }, [scope]);
+    useLayoutEffect(() => {
+        const active = activeRef.current;
+        if (!active || active.finished || active.controller) return;
+        const cached = readFreshThreadThumbnail(thumbnailUrl, roomScope, thumbnailReadStartedAt);
+        if (!cached) return;
+        active.objectUrl = URL.createObjectURL(cached);
+        active.finished = true;
+        setResult({ scope, src: activeRef.current.objectUrl, fromCache: true });
+    }, [scope, thumbnailUrl, roomScope, thumbnailReadStartedAt]);
     useEffect(() => {
         const active = activeRef.current;
-        if (!near || !active || active.finished) return undefined;
+        if (!source || !near || !active || active.finished) return undefined;
         let cancelled = false;
         let timer;
         const isCurrent = () => !cancelled && activeRef.current === active
@@ -119,28 +157,39 @@ export default function ChatImage({ url, thumbnailUrl, roomId, width, height, co
         };
     }, [near, scope, source, revision, roomScope, canLoad]);
     const current = result?.scope === scope ? result : null;
-    const pictureWidth = current?.width || width;
-    const pictureHeight = current?.height || height;
+    const pictureWidth = current?.width || localPreview?.width || width;
+    const pictureHeight = current?.height || localPreview?.height || height;
     const ratio = pictureWidth > 0 && pictureHeight > 0 ? pictureWidth / pictureHeight : 1;
     const aspectRatio = pictureWidth > 0 && pictureHeight > 0 ? `${pictureWidth} / ${pictureHeight}` : '1';
     const frame = compact
-        ? { width: 76 * Math.min(1, ratio), height: 76 * Math.min(1, 1 / ratio) }
+        ? { width: 112 * Math.min(1, ratio), height: 112 * Math.min(1, 1 / ratio) }
         : { width: 240, aspectRatio };
     const loaded = current?.loaded === true;
     const fallback = Boolean(current?.error && thumbnailUrl);
-    const settle = (failed, node) => setResult(previous => previous?.scope === scope
-        && previous.src === current?.src ? { ...previous, loaded: !failed, error: failed,
-            width: compact ? node?.naturalWidth : undefined, height: compact ? node?.naturalHeight : undefined } : previous);
+    const settle = (failed, node) => {
+        setResult(previous => previous?.scope === scope && previous.src === current?.src
+            ? { ...previous, loaded: !failed, error: failed, width: compact ? node?.naturalWidth : undefined,
+                height: compact ? node?.naturalHeight : undefined } : previous);
+        // 서버 사진이 그려질 때까지 같은 위치에서 로컬 미리보기를 유지한다.
+        if (!failed && previewFile) setLocal({ roomScope });
+    };
     // <output> 은 암묵 role=status 이고 span 과 같은 인라인 요소다.
     return <div ref={frameRef} className={compact ? 'reserve-chat-photo-frame is-thumbnail' : 'reserve-chat-photo-frame'}
         style={{ ...frame, maxWidth: '100%' }}>
-        {current?.error && !fallback ? <output>사진을 불러오지 못했어요.</output> : !loaded && !fallback && <output className="reserve-chat-photo-loading" aria-label="사진을 불러오는 중" aria-busy="true">
+        {!localPreview?.src && (current?.error && !fallback ? <output>사진을 불러오지 못했어요.</output> : !loaded && !fallback && !current?.fromCache && <output className="reserve-chat-photo-loading" aria-label="사진을 불러오는 중" aria-busy="true">
             <Bone width="100%" height="100%" borderRadius={10} />
-        </output>}
+        </output>)}
+        {!loaded && localPreview?.src && <img src={localPreview.src} alt="전송한 사진 미리보기" draggable={false}
+            className="reserve-chat-photo-image reserve-chat-photo-local" onLoad={event => {
+                const { naturalWidth, naturalHeight } = event.currentTarget;
+                setLocal(previous => previous.src === localPreview.src
+                    ? { ...previous, width: naturalWidth, height: naturalHeight } : previous);
+            }} />}
         {(fallback || !current?.error && current?.src) && <ChatPhoto key={scope} src={fallback ? undefined : current.src}
-            original={thumbnailUrl ? url : undefined} roomScope={roomScope} revision={revision} loaded={loaded || fallback}
+            original={chatParticipantImageId(url) ? url : undefined} thumbnail={thumbnailUrl} roomScope={roomScope} revision={revision} loaded={loaded || fallback}
+            fromCache={current?.fromCache}
             onLoad={event => settle(false, event.currentTarget)} onError={() => settle(true)} />}
     </div>;
 }
-ChatImage.propTypes = { url: PropTypes.string.isRequired, thumbnailUrl: PropTypes.string, roomId: PropTypes.number,
-    width: PropTypes.number, height: PropTypes.number, compact: PropTypes.bool };
+ChatImage.propTypes = { url: PropTypes.string, thumbnailUrl: PropTypes.string, roomId: PropTypes.number,
+    width: PropTypes.number, height: PropTypes.number, compact: PropTypes.bool, localFile: PropTypes.object, thumbnailReadStartedAt: PropTypes.number };

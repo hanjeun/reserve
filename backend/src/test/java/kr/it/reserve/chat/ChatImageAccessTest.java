@@ -68,6 +68,7 @@ class ChatImageAccessTest {
 
         assertThat(result.contentType()).isEqualTo("image/png");
         assertThat(result.bytes()).isEqualTo(preview);
+        assertThat(result.browserCacheKey()).isNotBlank().isEqualTo(images.assertReadable(customer, 33L));
         assertThat(ChatMessageResponse.from(photo).getImageThumbnailUrl()).isEqualTo("/api/chat/images/33/thumbnail");
         verify(storage, never()).readEncryptedChatImage(anyString(), anyString());
     }
@@ -163,16 +164,27 @@ class ChatImageAccessTest {
         assertThatThrownBy(() -> images.thumbnail(customer, 35L)).isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
         when(hidden.existsByMemberIdAndMessageId(customer.getId(), 35L)).thenReturn(true);
         assertThatThrownBy(() -> images.readDocument(customer, 35L)).isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
-        verifyNoInteractions(storage);
+        assertThatThrownBy(() -> images.assertDocumentReadable(customer, 35L)).isInstanceOf(ChatException.class)
+                .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
 
         when(hidden.existsByMemberIdAndMessageId(customer.getId(), 35L)).thenReturn(false);
+        String cacheKey = images.assertDocumentReadable(customer, 35L);
+        var owner = Member.builder().id(2L).role(Role.BUSINESS).build();
+        when(stores.findById(5L)).thenReturn(Optional.of(Store.builder().id(5L).owner(owner).build()));
+        String ownerCacheKey = images.assertDocumentReadable(owner, 35L);
+        assertThat(cacheKey).isNotBlank().isNotEqualTo(ownerCacheKey);
+        verifyNoInteractions(storage);
         String prefix = "users/1/chat/10/documents";
         byte[] bytes = "%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII);
         when(storage.readEncryptedChatDocument(document.getImageKey(), prefix)).thenReturn(cipher.encrypt(bytes, prefix));
-        assertThat(images.readDocument(customer, 35L).bytes()).isEqualTo(bytes);
+        var attachment = images.readDocument(customer, 35L);
+        assertThat(attachment.bytes()).isEqualTo(bytes);
+        assertThat(attachment.browserCacheKey()).isEqualTo(cacheKey);
+        assertThat(attachment.toString()).doesNotContain(cacheKey);
 
         document.retract(LocalDateTime.now(), 1);
         assertThat(ChatMessageResponse.from(document).getFileUrl()).isNull();
+        assertThatThrownBy(() -> images.assertDocumentReadable(customer, 35L)).isInstanceOf(ChatException.class);
         assertThatThrownBy(() -> images.readDocument(customer, 35L)).isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
         verify(storage, times(1)).readEncryptedChatDocument(document.getImageKey(), prefix);
     }
@@ -194,7 +206,9 @@ class ChatImageAccessTest {
         String prefix = "users/1/chat/10/documents";
         byte[] bytes = "%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII);
         when(storage.readEncryptedChatDocument(snapshot.getImageKey(), prefix)).thenReturn(cipher.encrypt(bytes, prefix));
-        assertThat(images.readDocumentForReport(admin, 20L, 35L).bytes()).isEqualTo(bytes);
+        var attachment = images.readDocumentForReport(admin, 20L, 35L);
+        assertThat(attachment.bytes()).isEqualTo(bytes);
+        assertThat(attachment.browserCacheKey()).isNull();
         verify(audit).recordAccess(admin, 20L, 35L, ChatReportAccessAudit.Action.IMAGE);
         verifyNoInteractions(messages);
     }

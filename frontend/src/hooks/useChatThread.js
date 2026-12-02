@@ -170,6 +170,7 @@ export default function useChatThread({
         let cancelled = false;
         const active = activeRef.current;
         if (active?.accessDenied) return undefined;
+        const thumbnailReadStartedAt = Date.now();
         load()
             .then((res) => {
                 if (cancelled || activeRef.current !== active || active?.invalidated || active?.accessDenied) return;
@@ -177,7 +178,7 @@ export default function useChatThread({
                 active.ready = true;
                 setRoomId(res?.roomId ?? null);
                 setMessages(res?.messages ?? []);
-                setThread(res ?? null);
+                setThread(res ? { ...res, thumbnailReadStartedAt } : null);
                 setLoading(false);
                 setLoadError(false);
                 onLoaded?.(res);

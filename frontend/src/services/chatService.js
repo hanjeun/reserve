@@ -91,9 +91,9 @@ const chatService = {
         form.append('clientMessageId', clientMessageId);
         return api.post(`/api/chat/rooms/${roomId}/files`, form, config);
     },
-    getFile: (url, signal) => api.get(url, { responseType: 'blob', signal }),
-    checkImageAccess: (url, signal) => api.head(url, { signal }),
-    getImage: (url, signal) => api.get(url, { responseType: 'blob', signal }),
+    getFile: (url, signal) => api.get(url, { responseType: 'blob', chatAttachmentCache: true, signal }),
+    checkAttachmentAccess: (url, signal) => api.head(url, { chatAttachmentCache: true, signal }),
+    getImage: (url, signal) => api.get(url, { responseType: 'blob', chatAttachmentCache: true, signal }),
     getSupportIntro: () => api.get(API_ENDPOINTS.CHAT.INTRO_SUPPORT),
     getStoreIntro: (storeId) => api.get(API_ENDPOINTS.CHAT.INTRO_STORE(storeId)),
     saveStoreIntro: (storeId, intro) => api.put(API_ENDPOINTS.CHAT.INTRO_STORE(storeId), intro),

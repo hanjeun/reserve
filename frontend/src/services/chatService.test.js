@@ -39,15 +39,15 @@ describe('chat transport contracts', () => {
         expect(form.get('clientMessageId')).toBe('attempt');
         expect(options).toBeUndefined();
         chatService.getImage('/api/chat/images/33');
-        expect(api.get).toHaveBeenCalledWith('/api/chat/images/33', { responseType: 'blob', signal: undefined });
+        expect(api.get).toHaveBeenCalledWith('/api/chat/images/33', { responseType: 'blob', chatAttachmentCache: true, signal: undefined });
     });
 });
 
-it('revalidates a cached participant image with a body-free authenticated HEAD', async () => {
+it.each(['/api/chat/images/33', '/api/chat/files/35'])('revalidates %s with a body-free authenticated HEAD', async path => {
     const signal = new AbortController().signal;
     api.head.mockResolvedValueOnce(null);
-    expect(await chatService.checkImageAccess('/api/chat/images/33', signal)).toBeNull();
-    expect(api.head).toHaveBeenCalledWith('/api/chat/images/33', { signal });
+    expect(await chatService.checkAttachmentAccess(path, signal)).toBeNull();
+    expect(api.head).toHaveBeenCalledWith(path, { chatAttachmentCache: true, signal });
 });
 
 it('keeps unrelated cached photos when a retraction poll returns historical deletions', async () => {

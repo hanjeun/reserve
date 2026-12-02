@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.ByteBuffer;
@@ -31,6 +32,19 @@ public class ChatImageCipher {
     }
 
     public boolean isEnabled() { return key != null; }
+
+    /** 저장소 키를 보내지 않고 열람자와 저장 객체에 한정된 브라우저 키를 파생한다. */
+    String browserCacheKey(Long readerId, String objectKey) {
+        requireKey();
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key.getEncoded(), "HmacSHA256"));
+            String context = "reserve/chat/browser-cache/v1/" + readerId + "/" + objectKey;
+            return Base64.getEncoder().encodeToString(mac.doFinal(context.getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException exception) {
+            throw new IllegalStateException("Chat browser cache key derivation failed", exception);
+        }
+    }
 
     public byte[] encrypt(byte[] plaintext, String context) {
         requireKey();

@@ -71,7 +71,8 @@ public class SearchQueries {
             if (!candidate.isEmpty()) {
                 try {
                     return storeFulltextSearch.preview(literal, candidate, input.limit() + 1).stream()
-                            .map(row -> storeItem(row.id(), row.publicId(), row.name(), row.category(), row.address(), row.mainImageUrl(), row.squareListImage())).toList();
+                            .map(row -> storeItem(row.id(), row.publicId(), row.name(), row.category(), row.address(), row.mainImageUrl(),
+                                    row.verifiedBusiness(), row.squareListImage())).toList();
                 } catch (DataAccessException failure) {
                     // 실패한 MATCH 트랜잭션이 끝난 뒤 원문 조회로 복귀한다.
                     storeFulltextSearch.disable();
@@ -83,18 +84,21 @@ public class SearchQueries {
         var root = query.from(Store.class);
         query.multiselect(root.get("id").alias("id"), root.get("publicId").alias("publicId"), root.get("name").alias("title"),
                 root.get("category").alias("category"), root.get("address").alias("address"), root.get("mainImageUrl").alias("thumbnail"),
-                root.get("squareListImage").alias("squareListImage"));
+                StoreSearchSpecification.publicBusinessBadge(root, cb).alias("verified"), root.get("squareListImage").alias("squareListImage"));
         query.where(literal.toPredicate(root, query, cb));
         return entityManager.createQuery(query).setMaxResults(input.limit() + 1).getResultList().stream()
                 .map(row -> storeItem(row.get("id", Long.class), row.get("publicId", String.class),
                         row.get("title", String.class), row.get("category", String.class), row.get("address", String.class),
-                        row.get("thumbnail", String.class), row.get("squareListImage", Boolean.class))).toList();
+                        row.get("thumbnail", String.class), row.get("verified", Boolean.class),
+                        Boolean.TRUE.equals(row.get("squareListImage", Boolean.class)))).toList();
     }
 
-    private SearchResponse.Item storeItem(Long id, String publicId, String name, String category, String address, String mainImageUrl, Boolean squareListImage) {
+    private SearchResponse.Item storeItem(Long id, String publicId, String name, String category, String address, String mainImageUrl,
+                                          Boolean verifiedBusiness, boolean squareListImage) {
         return new SearchResponse.Item(id, "STORE", SearchQuery.text(name, 100),
                 SearchQuery.text(category, 50) + " · " + SearchQuery.text(address, 100),
-                StorePublicAddress.path(publicId), publicId, StorePublicImage.thumbnail(mainImageUrl, id, imageEnvironment), squareListImage);
+                StorePublicAddress.path(publicId), publicId, StorePublicImage.thumbnail(mainImageUrl, id, imageEnvironment),
+                Boolean.TRUE.equals(verifiedBusiness) ? true : null, squareListImage);
     }
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW, timeout = 3)

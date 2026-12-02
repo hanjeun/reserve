@@ -16,6 +16,7 @@ import kr.it.reserve.store.dto.StoreCreateRequest;
 import kr.it.reserve.store.dto.StoreResponse;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.entity.ServiceDomain;
+import kr.it.reserve.member.service.MemberPlanService;
 import kr.it.reserve.store.repository.StoreRepository;
 import kr.it.reserve.store.service.StoreService;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,6 +62,7 @@ class StoreDetailImageOrderTest {
     private static final String NEW_URL = "https://cdn.example.test/users/1/stores/7/images/new.png";
 
     @Mock private StoreRepository storeRepository;
+    @Mock private MemberPlanService memberPlans;
     @Mock private FileStorageService fileStorageService;
     @Mock private FileDeletionOutboxService fileDeletionOutboxService;
     @Mock private DataLifecycleGuard dataLifecycleGuard;

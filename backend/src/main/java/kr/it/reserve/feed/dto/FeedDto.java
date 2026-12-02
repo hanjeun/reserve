@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.constraints.*;
 import kr.it.reserve.feed.entity.FeedProfile.Visibility;
 import kr.it.reserve.review.dto.PublicReviewAuthor;
+import kr.it.reserve.member.dto.MemberBadges;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -12,7 +13,15 @@ public final class FeedDto {
     public record Configuration(boolean enabled, boolean imageEnabled, int maxImages, long maxImageBytes, int deleteGraceDays) {}
     public enum AvatarSource { ACCOUNT, CUSTOM, NONE }
     public record Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar, AvatarSource avatarSource,
-                          Visibility visibility, Boolean activityAvailable, Boolean mine) implements PublicReviewAuthor {
+                          Visibility visibility, Boolean activityAvailable, Boolean mine,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) MemberBadges badges) implements PublicReviewAuthor {
+        public Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar, AvatarSource source,
+                       Visibility visibility, Boolean activityAvailable, Boolean mine) {
+            this(publicId, nickname, bio, avatarUrl, useAccountAvatar, source, visibility, activityAvailable, mine, null);
+        }
+        public Profile withBadges(MemberBadges visible) {
+            return new Profile(publicId, nickname, bio, avatarUrl, useAccountAvatar, avatarSource, visibility, activityAvailable, mine, visible);
+        }
         public Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar, AvatarSource source) {
             this(publicId, nickname, bio, avatarUrl, useAccountAvatar, source, null, null, null);
         }

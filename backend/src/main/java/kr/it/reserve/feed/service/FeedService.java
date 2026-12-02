@@ -1,5 +1,7 @@
 package kr.it.reserve.feed.service;
 
+import kr.it.reserve.member.dto.MemberBadges;
+
 import kr.it.reserve.config.updates.EntityUpdates;
 
 import jakarta.persistence.EntityManager;
@@ -319,7 +321,7 @@ public class FeedService implements ReviewAuthorReader {
             if (profile.isHidden() || !profile.isConfigured() || !readableMember(member)) continue;
             if (profile.getVisibility() == Visibility.PUBLIC || profile.getVisibility() == Visibility.MEMBERS && readableMember(viewer)) {
                 authors.put(member.getId(), new FeedDto.Profile(profile.getPublicId(), profile.getNickname(), null, avatar(profile),
-                        profile.isUseAccountAvatar(), avatarSource(profile)));
+                        profile.isUseAccountAvatar(), avatarSource(profile)).withBadges(MemberBadges.visibleFor(member)));
             }
         }
         return authors;
@@ -569,14 +571,15 @@ public class FeedService implements ReviewAuthorReader {
         boolean showPhoto = profile.getVisibility() == null || profile.getVisibility() == Visibility.PUBLIC;
         boolean linkable = showPhoto || mine || profile.getVisibility() == Visibility.MEMBERS && viewer != null;
         return new FeedDto.Profile(linkable ? profile.getPublicId() : null, profile.getNickname(), null, showPhoto ? avatar(profile) : null,
-                profile.isUseAccountAvatar(), showPhoto ? avatarSource(profile) : FeedDto.AvatarSource.NONE);
+                profile.isUseAccountAvatar(), showPhoto ? avatarSource(profile) : FeedDto.AvatarSource.NONE)
+                .withBadges(linkable ? MemberBadges.visibleFor(profile.getMember()) : null);
     }
 
     private FeedDto.Profile profilePage(FeedProfile profile, Long viewer) {
         boolean mine = Objects.equals(viewer, profile.getMember().getId());
         return new FeedDto.Profile(profile.getPublicId(), profile.getNickname(), profile.getBio(), avatar(profile),
                 profile.isUseAccountAvatar(), avatarSource(profile), mine ? profile.getVisibility() : null,
-                mine || profile.getVisibility() != null, mine);
+                mine || profile.getVisibility() != null, mine, MemberBadges.visibleFor(profile.getMember()));
     }
 
     private FeedDto.AvatarSource avatarSource(FeedProfile profile) {

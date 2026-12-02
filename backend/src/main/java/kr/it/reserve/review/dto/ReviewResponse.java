@@ -1,5 +1,7 @@
 package kr.it.reserve.review.dto;
 
+import kr.it.reserve.member.dto.MemberBadges;
+
 import kr.it.reserve.review.entity.Review;
 import lombok.Builder;
 import lombok.Getter;
@@ -23,6 +25,7 @@ public class ReviewResponse {
     private String authorPublicId;
     private String authorAvatarUrl;
     private String authorAlias;
+    private MemberBadges authorBadges;
     private Long reservationId;
     private boolean mine;
     private Integer rating;
@@ -57,6 +60,7 @@ public class ReviewResponse {
                 .authorPublicId(visibleProfile == null ? null : visibleProfile.publicId())
                 .authorAvatarUrl(visibleProfile == null ? null : visibleProfile.avatarUrl())
                 .authorAlias(alias)
+                .authorBadges(visibleProfile == null ? null : visibleProfile.badges())
                 .reservationId(mine && review.getReservation() != null ? review.getReservation().getId() : null)
                 .mine(mine)
                 .rating(review.getRating())

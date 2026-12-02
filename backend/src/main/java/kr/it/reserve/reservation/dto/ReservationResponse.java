@@ -1,6 +1,7 @@
 package kr.it.reserve.reservation.dto;
 
 import kr.it.reserve.global.common.ServiceTime;
+import kr.it.reserve.member.dto.MemberBadges;
 import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.service.ReservationNoShowPolicy;
 import lombok.AllArgsConstructor;
@@ -25,9 +26,11 @@ public class ReservationResponse {
     private Long storeId;
     private String storePublicId;
     private String storeName;
+    private boolean verifiedBusiness;
     private String storeMainImageUrl;
     private Long memberId;
     private String memberName;
+    private MemberBadges memberBadges;
     private String memberEmail;
     private LocalDate reservationDate;
     private LocalTime reservationTime;
@@ -78,6 +81,7 @@ public class ReservationResponse {
         response.personalInfoHidden = kr.it.reserve.reservation.retention.ReservationPrivacyPolicy.hidden(reservation, ServiceTime.now());
         if (response.personalInfoHidden) {
             response.memberId = null; response.memberName = null; response.memberEmail = null;
+            response.memberBadges = null;
             response.specialRequest = null; response.rejectionReason = null; response.cancelReason = null;
         }
         return response;
@@ -105,9 +109,11 @@ public class ReservationResponse {
                 .storeId(reservation.getStore().getId())
                 .storePublicId(reservation.getStore().getPublicId())
                 .storeName(reservation.getStore().getName())
+                .verifiedBusiness(MemberBadges.hasVisibleBusinessVerification(reservation.getStore().getOwner()))
                 .storeMainImageUrl(reservation.getStore().getMainImageUrl())
                 .memberId(reservation.getMember().getId())
                 .memberName(reservation.getMember().getName())
+                .memberBadges(MemberBadges.visibleFor(reservation.getMember()))
                 .memberEmail(reservation.getMember().getEmail())
                 .reservationDate(reservation.getReservationDate())
                 .reservationTime(reservation.getReservationTime())

@@ -49,6 +49,10 @@ public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecific
     List<Store> findByOwnerId(Long ownerId);
     long countByOwnerIdAndDeletedAtIsNull(Long ownerId);
 
+    @Override
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "owner")
+    Page<Store> findAll(org.springframework.data.jpa.domain.Specification<Store> spec, Pageable pageable);
+
     // 관리자용 — 삭제되지 않은 전체 가게 목록
     Page<Store> findByDeletedAtIsNullOrderByCreatedAtDesc(Pageable pageable);
 

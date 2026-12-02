@@ -20,7 +20,7 @@ public interface FavoriteRepository extends JpaRepository<Favorite, Long> {
     Optional<Favorite> findByMemberAndStore(Member member, Store store);
 
     // 회원의 모든 찜 목록 조회 - store fetch join으로 N+1 방지
-    @Query("SELECT f FROM Favorite f JOIN FETCH f.store WHERE f.member = :member ORDER BY f.createdAt DESC")
+    @Query("SELECT f FROM Favorite f JOIN FETCH f.store s LEFT JOIN FETCH s.owner WHERE f.member = :member ORDER BY f.createdAt DESC")
     List<Favorite> findByMemberOrderByCreatedAtDesc(@Param("member") Member member);
 
     // 가게의 찜 개수 조회

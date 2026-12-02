@@ -14,6 +14,7 @@ import kr.it.reserve.global.error.StoreException;
 import kr.it.reserve.lifecycle.dto.StoreClosureReadiness;
 import kr.it.reserve.lifecycle.service.DataLifecycleGuard;
 import kr.it.reserve.member.entity.Member;
+import kr.it.reserve.member.service.MemberPlanService;
 import kr.it.reserve.promotion.repository.PromotionRepository;
 import kr.it.reserve.payment.repository.PaymentRepository;
 import kr.it.reserve.reservation.entity.Reservation;
@@ -39,6 +40,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -65,6 +67,7 @@ public class StoreService {
     private static final String EDIT_FORBIDDEN_MESSAGE = "가게를 수정할 권한이 없어요.";
 
     private final StoreRepository storeRepository;
+    private final MemberPlanService memberPlans;
     private final StoreFulltextSearch storeFulltextSearch;
     private final StoreWaitingCounts waitingCounts;
     private final StoreRegionCache regionCache;
@@ -97,16 +100,18 @@ public class StoreService {
      * 가게 등록
      * 순서: Store 먼저 저장(ID 획득) → 이미지 업로드(storeId 경로 사용) → 이미지 URL 업데이트
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public StoreResponse createStore(StoreCreateRequest request, Member owner) {
 
         if (request.getName() == null || request.getName().trim().isEmpty()) {
             throw new StoreException("가게 이름은 필수예요.", HttpStatus.BAD_REQUEST);
         }
 
+        Member registeredOwner = memberPlans.enabled() ? memberPlans.ownerForRegistration(owner.getId()) : owner;
+
         // 1단계: 이미지 없이 Store 먼저 저장 → storeId 확보
         Store store = Store.builder()
-                .owner(owner)
+                .owner(registeredOwner)
                 .name(request.getName().trim())
                 .reservationEnabled(!Boolean.FALSE.equals(request.getReservationEnabled()))
                 .description(request.getDescription())

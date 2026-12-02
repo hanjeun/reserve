@@ -9,12 +9,13 @@ public record SearchResponse(String keyword, List<Group> groups) {
     public record Item(Long id, String type, String title, String description, String path,
                        @JsonInclude(JsonInclude.Include.NON_NULL) String publicId,
                        @JsonInclude(JsonInclude.Include.NON_NULL) String thumbnailUrl,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) Boolean verifiedBusiness,
                        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean squareListImage) {
         public Item(Long id, String type, String title, String description, String path) {
-            this(id, type, title, description, path, null, null, null);
+            this(id, type, title, description, path, null, null, null, null);
         }
         public Item(Long id, String type, String title, String description, String path, String publicId) {
-            this(id, type, title, description, path, publicId, null, null);
+            this(id, type, title, description, path, publicId, null, null, null);
         }
     }
     public record GroupError(int status, String message) { }

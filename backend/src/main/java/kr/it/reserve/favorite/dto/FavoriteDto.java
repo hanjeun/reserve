@@ -1,6 +1,7 @@
 package kr.it.reserve.favorite.dto;
 
 import kr.it.reserve.favorite.entity.Favorite;
+import kr.it.reserve.member.dto.MemberBadges;
 import lombok.*;
 
 import java.time.LocalDateTime;
@@ -19,6 +20,7 @@ public class FavoriteDto {
         private Long storeId;
         private String storePublicId;
         private String storeName;
+        private boolean verifiedBusiness;
         private String storeDescription;
         private String storeMainImageUrl;
         private boolean squareListImage;
@@ -32,6 +34,7 @@ public class FavoriteDto {
                     .storeId(favorite.getStore().getId())
                     .storePublicId(favorite.getStore().getPublicId())
                     .storeName(favorite.getStore().getName())
+                    .verifiedBusiness(MemberBadges.hasVisibleBusinessVerification(favorite.getStore().getOwner()))
                     .storeDescription(favorite.getStore().getDescription())
                     .storeMainImageUrl(favorite.getStore().getMainImageUrl())
                     .squareListImage(favorite.getStore().isSquareListImage())

@@ -11,12 +11,16 @@ import kr.it.reserve.advertisement.entity.AdStatus;
 import kr.it.reserve.advertisement.entity.AdType;
 import kr.it.reserve.advertisement.entity.Advertisement;
 import kr.it.reserve.store.entity.ServiceDomain;
+import kr.it.reserve.member.entity.Role;
+import kr.it.reserve.member.entity.MemberStatus;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.entity.StoreStatus;
 import kr.it.reserve.store.util.StoreRegionNames;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -33,6 +37,16 @@ public final class StoreSearchSpecification {
     public record DistanceCandidates(Double latitude, Double longitude, double radiusKm) {}
 
     private StoreSearchSpecification() {
+    }
+
+    /** 공개 검색은 계정의 인증과 공개 설정을 함께 확인한다. */
+    public static Expression<Boolean> publicBusinessBadge(Root<Store> store, CriteriaBuilder builder) {
+        var owner = store.get("owner");
+        var active = builder.or(builder.equal(owner.get("status"), MemberStatus.ACTIVE),
+                builder.and(builder.equal(owner.get("status"), MemberStatus.SUSPENDED),
+                        builder.lessThan(owner.get("suspendedUntil"), LocalDateTime.now(Clock.systemDefaultZone()))));
+        return builder.and(builder.isNull(owner.get("deletedAt")), active, builder.equal(owner.get("role"), Role.BUSINESS),
+                builder.isTrue(owner.get("publicBadgesVisible")));
     }
 
     /** FULLTEXT는 후보만 좁힌다. 원문 LIKE와 공개 필터·정렬은 반드시 함께 적용한다. */

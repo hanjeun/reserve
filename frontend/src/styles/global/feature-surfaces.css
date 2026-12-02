@@ -2163,6 +2163,7 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-route-skeleton.reserve-route-skeleton--reservations,
 .reserve-route-skeleton.reserve-route-skeleton--store-list,
 .reserve-route-skeleton.reserve-route-skeleton--cards,
+.reserve-route-skeleton.reserve-route-skeleton--activity,
 .reserve-route-skeleton.reserve-route-skeleton--benefits,
 .reserve-route-skeleton.reserve-route-skeleton--benefit-detail,
 .reserve-route-skeleton.reserve-route-skeleton--feed-notifications,

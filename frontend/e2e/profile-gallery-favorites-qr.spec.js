@@ -208,7 +208,7 @@ test('an empty favorites cache shows only the refresh error and can recover with
 
 for (const [label, path, menu, destination] of [
     ['favorites', '/api/favorites/my', '내 활동', '/my-activity'],
-    ['owned stores', '/api/stores/my', '내 가게 관리', '/my-stores'],
+    ['owned stores', '/api/stores/my', '내 가게', '/my-stores'],
     ['reservations', '/api/reservations/my/page', '내 예약 확인', '/my-reservations'],
 ]) {
     test(`three-second ${label} loading keeps its geometry through one parent entry during SPA navigation`, async ({ page }) => {
@@ -221,7 +221,8 @@ for (const [label, path, menu, destination] of [
         await page.goto('/store/00000000-0000-4000-8000-000000000081');
         await expect(page.locator('.reserve-store-gallery img').first()).toHaveJSProperty('naturalWidth', 800);
         await page.getByRole('button', { name: '내 계정 메뉴 열기', exact: true }).click();
-        await page.evaluate(targetPath => {
+        const loadingSelector = label === 'favorites' ? 'section[aria-label="찜"] .reserve-skeleton-block' : '.reserve-skeleton-block';
+        await page.evaluate(({ targetPath, loadingSelector }) => {
             window.__loadingFrames = [];
             window.__loadingPageEntries = [];
             document.addEventListener('animationstart', event => {
@@ -233,7 +234,7 @@ for (const [label, path, menu, destination] of [
                     ? Array.from(document.querySelectorAll('.ant-layout-content > .reserve-page-container:not(.reserve-route-skeleton)'))
                         .find(element => element.getBoundingClientRect().width > 0)
                     : null;
-                if (root?.querySelector('.reserve-skeleton-block')) {
+                if (root?.querySelector(loadingSelector)) {
                     const box = root.getBoundingClientRect();
                     const parentBox = root.closest('.ant-layout-content').getBoundingClientRect();
                     const styles = getComputedStyle(root);
@@ -242,12 +243,12 @@ for (const [label, path, menu, destination] of [
                 window.__loadingRaf = requestAnimationFrame(sample);
             };
             window.__loadingRaf = requestAnimationFrame(sample);
-        }, destination);
+        }, { targetPath: destination, loadingSelector });
         try {
             await page.getByRole('menuitem', { name: new RegExp(menu) }).click();
             if (label === 'favorites') await page.getByRole('radio', { name: '찜', exact: true }).click();
             const root = page.locator('.ant-layout-content > .reserve-page-container:not(.reserve-route-skeleton)');
-            await expect(root.locator('.reserve-skeleton-block').first()).toBeVisible();
+            await expect(root.locator(loadingSelector).first()).toBeVisible();
             // API 응답을 보류해 골격 화면을 3초 동안 관찰한다.
             await page.waitForTimeout(3_000);
             const frames = await page.evaluate(() => {

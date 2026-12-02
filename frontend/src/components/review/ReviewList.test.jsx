@@ -320,7 +320,7 @@ describe('review read states', () => {
         await waitFor(() => expect(reviewService.updateReview).toHaveBeenCalledExactlyOnceWith(12,
             { rating: 5, title: entry.title, content: entry.content, authorAlias: useAccount ? '' : '익명' }, [], []));
         const saved = await screen.findByRole('article');
-        if (useAccount) expect(within(saved).getByRole('link', { name: profile.nickname })).toHaveAttribute('href', '/profile/' + publicId);
+        if (useAccount) expect(within(saved).getByRole('link', { name: profile.nickname })).toHaveAttribute('href', '/feed/u/' + publicId);
         else {
             expect(within(saved).getByText('익명')).toBeInTheDocument();
             expect(within(saved).queryByRole('link')).toBeNull();

@@ -38,14 +38,15 @@ for (const count of [101, 201]) {
     test(`business reservations: all ${count} rows are counted and an older row is searchable`, async ({ page, isMobile }) => {
         const requests = await mockReservations(page, count);
         await page.goto('/business');
+        const reservationRows = page.locator('.reserve-reservation-row[data-list-item-id^="reservation:"]');
         const totalCount = page.getByText(`${count}건`, { exact: true });
         await expect(totalCount).toHaveText(`${count}건`);
         if (isMobile) await expect(totalCount).toBeHidden();
         else await expect(totalCount).toBeVisible();
-        await expect(page.locator('.reserve-tap-card')).toHaveCount(15);
+        await expect(reservationRows).toHaveCount(15);
         await page.getByRole('navigation', { name: '예약 목록 페이지' }).getByText('2', { exact: true }).click();
         await expect.poll(() => requests.at(-1)?.page).toBe('1');
-        await expect(page.locator('.reserve-tap-card')).toHaveCount(15);
+        await expect(reservationRows).toHaveCount(15);
         const search = page.getByPlaceholder('가게명, 예약자로 검색');
         await search.fill('백번째밖예약자');
         await search.press('Enter');
@@ -54,7 +55,7 @@ for (const count of [101, 201]) {
         if (isMobile) await expect(filteredCount).toBeHidden();
         else await expect(filteredCount).toBeVisible();
         // 모바일에서도 보이는 식별자로 같은 행을 찾는다.
-        await expect(page.getByText('REVIEW-1', { exact: true })).toBeVisible();
+        await expect(reservationRows.getByText('REVIEW-1', { exact: true })).toBeVisible();
         expect(requests.at(-1)).toMatchObject({ page: '0', size: '15', search: '백번째밖예약자' });
     });
 }

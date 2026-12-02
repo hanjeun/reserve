@@ -24,7 +24,7 @@ const pageData = (content) => ({
 });
 
 async function setup(page, role) {
-    const state = { profile: null, news: [], posts: [], uploads: 0, saved: null };
+    const state = { profile: null, news: [], posts: [], reviews: [], uploads: 0, saved: null };
     await page.route('**/api/**', async (route) => {
         const request = route.request();
         const path = new URL(request.url()).pathname;
@@ -77,12 +77,51 @@ async function setup(page, role) {
             };
             state.posts = [data];
         } else if (path === '/api/promotions/public') data = pageData(state.news.filter(item => item.benefitState === 'APPROVED'));
+        else if (path === '/api/reviews/my') data = pageData(state.reviews);
         else if (path === '/api/feed/posts' || path === '/api/feed/me/posts') data = pageData(state.posts);
         else if (path.endsWith('/unread')) data = 0;
         return route.fulfill({ json: { success: true, data } });
     });
     return state;
 }
+
+test('personal activity gives review and feed text and photos the full content column', async ({ page }) => {
+    const state = await setup(page, 'MEMBER');
+    const photo = { id: 1, url: '/api/feed/media/1', width: 640, height: 480 };
+    const storeId = '00000000-0000-4000-8000-000000000012';
+    const postId = '00000000-0000-4000-8000-000000000008';
+    const content = '사진과 함께 남긴 긴 본문이에요. '.repeat(8).trim();
+    state.reviews = [{ id: 7, mine: true, authorAlias: '익명 손님', storePublicId: storeId, storeName: '테스트 가게',
+        rating: 5, title: '방문 후기', content, photos: [photo], createdAt: '2026-11-01T10:30:00' }];
+    state.posts = [{ id: 8, publicId: postId, mine: true, state: 'PUBLISHED', author: profile,
+        content, images: [photo], createdAt: '2026-11-01T10:30:00' }];
+
+    await page.goto('/my-activity?tab=reviews');
+    for (const tab of ['내 리뷰', '내 게시글']) {
+        if (tab === '내 게시글') await page.getByRole('radio', { name: tab }).click();
+        const card = page.getByRole('region', { name: tab }).getByRole('article');
+        const body = card.getByText(content, { exact: true });
+        await expect(body).toBeVisible();
+        await expect(card.locator('.reserve-feed-media-item')).toBeVisible();
+        const bounds = await body.evaluate(node => {
+            const article = node.closest('article');
+            const row = article.getBoundingClientRect();
+            const style = getComputedStyle(article);
+            const text = node.getBoundingClientRect();
+            const avatar = article.querySelector('.reserve-feed-post-avatar')?.getBoundingClientRect();
+            const photo = article.querySelector('.reserve-feed-media-item').getBoundingClientRect();
+            return { textLeft: text.left, textRight: text.right, avatarRight: avatar?.right ?? row.right,
+                rightEdge: row.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth),
+                rowWidth: row.width, photoWidth: photo.width, textWidth: text.width };
+        });
+        expect(bounds.textLeft).toBeGreaterThan(bounds.avatarRight);
+        expect(Math.abs(bounds.rightEdge - bounds.textRight)).toBeLessThanOrEqual(1);
+        expect(bounds.textWidth).toBeGreaterThan(bounds.rowWidth / 2);
+        expect(bounds.photoWidth).toBeGreaterThan(bounds.textWidth / 2);
+        const link = tab === '내 리뷰' ? card.getByRole('link', { name: '테스트 가게' }) : card.getByRole('link', { name: '게시물 상세 보기' });
+        await expect(link).toHaveAttribute('href', tab === '내 리뷰' ? '/store/' + storeId : '/feed/posts/' + postId);
+    }
+});
 
 test('benefits write icon opens the approval writer directly and keeps a photo application private until approved', async ({
     page,

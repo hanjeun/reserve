@@ -40,6 +40,7 @@ class StoreCreateOptionContractTest {
         request.setAllowLatePayment(requested);
         request.setAllowDuplicateReservation(requested);
         request.setEmailNotificationEnabled(requested);
+        request.setSquareListImage(requested);
 
         var response = service.createStore(request, owner);
         entityManager.flush();
@@ -57,6 +58,8 @@ class StoreCreateOptionContractTest {
         assertThat(response.getAllowLatePayment()).isEqualTo(saved.getAllowLatePayment());
         assertThat(response.getAllowDuplicateReservation()).isEqualTo(saved.getAllowDuplicateReservation());
         assertThat(response.getEmailNotificationEnabled()).isEqualTo(saved.getEmailNotificationEnabled());
+        assertThat(saved.isSquareListImage()).isEqualTo(Boolean.TRUE.equals(requested));
+        assertThat(response.isSquareListImage()).isEqualTo(saved.isSquareListImage());
     }
 
     private static Stream<Arguments> optionRequests() {

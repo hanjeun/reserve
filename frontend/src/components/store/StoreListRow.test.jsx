@@ -65,8 +65,9 @@ describe('StoreListRow', () => {
         const image = screen.getByRole('img', { name: '예약 식당 대표 이미지' });
         expect(image.parentElement).toHaveClass('reserve-store-list-row-image');
         expect(image).toHaveAttribute('src', getThumbnailUrl(store.mainImageUrl));
-        expect(image).toHaveAttribute('width', '160');
-        expect(image).toHaveAttribute('height', '160');
+        expect(image).toHaveClass('reserve-store-list-row-photo');
+        expect(image).not.toHaveAttribute('width');
+        expect(image).not.toHaveAttribute('height');
         expect(image).toHaveAttribute('loading', 'lazy');
         expect(image).toHaveAttribute('decoding', 'async');
         const body = container.querySelector('.reserve-store-list-row-body');

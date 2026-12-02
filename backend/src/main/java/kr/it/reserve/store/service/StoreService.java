@@ -138,6 +138,7 @@ public class StoreService {
                 .allowDuplicateReservation(Boolean.TRUE.equals(request.getAllowDuplicateReservation()))
                 .emailNotificationEnabled(!Boolean.FALSE.equals(request.getEmailNotificationEnabled()))
                 .imageAutoplayEnabled(!Boolean.FALSE.equals(request.getImageAutoplayEnabled()))
+                .squareListImage(Boolean.TRUE.equals(request.getSquareListImage()))
                 .waitingIntakeMode(WaitingIntakeMode.parse(request.getWaitingIntakeMode()))
                 .maxAdvanceBookingDays(clampMaxAdvanceBookingDays(request.getMaxAdvanceBookingDays()))
                 .bookingOpening(bookingOpening(request.getBookingOpeningScheduled(), request.getBookingOpensAt(),
@@ -242,6 +243,7 @@ public class StoreService {
             // emailNotificationEnabled: null이면 변경 안 함
             if (request.getEmailNotificationEnabled() != null) store.setEmailNotificationEnabled(request.getEmailNotificationEnabled());
             if (request.getImageAutoplayEnabled() != null) store.setImageAutoplayEnabled(request.getImageAutoplayEnabled());
+            if (request.getSquareListImage() != null) store.setSquareListImage(request.getSquareListImage());
             if (request.getReservationEnabled() != null) store.setReservationEnabled(request.getReservationEnabled());
             if (request.getWaitingIntakeMode() != null) {
                 store.setWaitingIntakeMode(WaitingIntakeMode.parse(request.getWaitingIntakeMode()));

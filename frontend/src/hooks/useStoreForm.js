@@ -53,6 +53,7 @@ const initialValuesFromStore = initialData => {
         allowDuplicateReservation: initialData.allowDuplicateReservation ?? false,
         emailNotificationEnabled: initialData.emailNotificationEnabled ?? true,
         imageAutoplayEnabled: initialData.imageAutoplayEnabled ?? true,
+        squareListImage: initialData.squareListImage,
         waitingIntakeMode: initialData.waitingIntakeMode ?? 'OFF',
         fullRefundDays: initialData.fullRefundDays ?? 3,
         partialRefundDays: initialData.partialRefundDays ?? 1,

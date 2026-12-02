@@ -43,6 +43,7 @@ public class StoreUpdateRequest {
     
     // 새 이미지 업로드 (선택적)
     private MultipartFile mainImage;
+    private Boolean squareListImage;
     private List<MultipartFile> detailImages;
 
     // 기존 이미지 URL 유지

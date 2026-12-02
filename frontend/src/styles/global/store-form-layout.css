@@ -272,3 +272,12 @@
         font-size: 14px !important;
     }
 }
+.reserve-store-list-image-choice {
+    --reserve-store-list-image-size: 96px;
+    --reserve-store-list-image-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+}
+.reserve-store-list-image-choice > .reserve-store-list-row-image { flex: none; }

@@ -85,6 +85,9 @@ export const buildStoreFormData = (values) => {
     if (values.imageAutoplayEnabled != null) {
         fd.append('imageAutoplayEnabled', boolString(values.imageAutoplayEnabled));
     }
+    if (values.squareListImage != null) {
+        fd.append('squareListImage', boolString(values.squareListImage));
+    }
 
     // 누락 = 유지, 명시적인 0/빈 값 = 제한 없음.
     if (Object.hasOwn(values, 'bookingDeadlineHours')) fd.append('bookingDeadlineHours', optionalString(values.bookingDeadlineHours));

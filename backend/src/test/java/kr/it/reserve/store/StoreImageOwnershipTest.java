@@ -80,6 +80,23 @@ class StoreImageOwnershipTest {
     }
 
     @Test
+    void changesOnlyListPresentationAndPreservesItWhenAnOlderRequestOmitsIt() {
+        when(storeRepository.save(store)).thenReturn(store);
+        var request = new StoreUpdateRequest();
+        request.setExistingMainImageUrl(MAIN);
+        request.setExistingDetailImageUrls(List.of(DETAIL_A, DETAIL_B));
+        request.setSquareListImage(true);
+        assertThat(storeService.updateStore(STORE_ID, request, owner).isSquareListImage()).isTrue();
+        request.setSquareListImage(null);
+        assertThat(storeService.updateStore(STORE_ID, request, owner).isSquareListImage()).isTrue();
+        request.setSquareListImage(false);
+        assertThat(storeService.updateStore(STORE_ID, request, owner).isSquareListImage()).isFalse();
+        assertThat(store.getMainImageUrl()).isEqualTo(MAIN);
+        assertThat(store.getDetailImageList()).containsExactly(DETAIL_A, DETAIL_B);
+        verifyNoMoreInteractions(fileStorageService, fileDeletionOutboxService);
+    }
+
+    @Test
     @DisplayName("다른 가게 대표 이미지 URL을 기존 이미지로 저장하지 않는다")
     void rejectsForeignMainImageReference() {
         StoreUpdateRequest request = new StoreUpdateRequest();

@@ -40,8 +40,9 @@ export function normalizeSearchResponse(response, keyword, keys, role) {
         return { key, title: titles[key], hasMore: group.hasMore, error: group.error ? { status: 503 } : null,
             items: group.items.map(item => {
                 const thumbnailUrl = key === 'stores' ? publicStoreImageUrl(item.thumbnailUrl, item.id, { thumbnailOnly: true }) : null;
+                const squareListImage = key === 'stores' && item.squareListImage === true;
                 return { id: item.id, type: item.type, title: item.title,
-                    description: item.description?.slice(0, 200) ?? '', path: item.path, ...(thumbnailUrl && { thumbnailUrl }) };
+                    description: item.description?.slice(0, 200) ?? '', path: item.path, ...(thumbnailUrl && { thumbnailUrl }), ...(squareListImage && { squareListImage }) };
             }) };
     }) };
 }

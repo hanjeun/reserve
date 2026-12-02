@@ -43,7 +43,7 @@ public class StoreFulltextSearch {
     @PersistenceContext private EntityManager entityManager;
     private volatile Boolean available;
 
-    public record Preview(Long id, String publicId, String name, String category, String address, String mainImageUrl) {}
+    public record Preview(Long id, String publicId, String name, String category, String address, String mainImageUrl, boolean squareListImage) {}
 
     /** 짧은 문자·기호는 LIKE로, 색인 가능한 두 글자는 연산자 없는 후보로만 사용한다. */
     public String candidateQuery(String keyword) {
@@ -82,7 +82,7 @@ public class StoreFulltextSearch {
         var query = builder.createQuery(Preview.class);
         var root = query.from(Store.class);
         query.select(builder.construct(Preview.class, root.get("id"), root.get("publicId"), root.get("name"),
-                root.get("category"), root.get("address"), root.get("mainImageUrl")));
+                root.get("category"), root.get("address"), root.get("mainImageUrl"), root.get("squareListImage")));
         query.where(selected.toPredicate(root, query, builder));
         return entityManager.createQuery(query).setMaxResults(resultLimit).getResultList();
     }

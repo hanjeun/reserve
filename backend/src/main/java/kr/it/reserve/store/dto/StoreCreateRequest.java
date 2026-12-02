@@ -48,6 +48,7 @@ public class StoreCreateRequest {
 
     // 메인 이미지 파일
     private MultipartFile mainImage;
+    private Boolean squareListImage;
     
     // 상세 이미지 파일들
     private List<MultipartFile> detailImages = new ArrayList<>();

@@ -38,6 +38,7 @@ public class StoreResponse {
     private String category;
     private String serviceDomain;
     private String mainImageUrl;
+    private boolean squareListImage;
     private Integer mainImageWidth;
     private Integer mainImageHeight;
     private List<String> detailImageUrls;
@@ -189,6 +190,7 @@ public class StoreResponse {
                 .category(store.getCategory())
                 .serviceDomain(store.resolveServiceDomain().name())
                 .mainImageUrl(store.getMainImageUrl())
+                .squareListImage(store.isSquareListImage())
                 .mainImageWidth(store.getMainImageWidth())
                 .mainImageHeight(store.getMainImageHeight())
                 .detailImageUrls(detailUrls)

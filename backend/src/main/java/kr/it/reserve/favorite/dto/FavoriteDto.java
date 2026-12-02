@@ -21,6 +21,7 @@ public class FavoriteDto {
         private String storeName;
         private String storeDescription;
         private String storeMainImageUrl;
+        private boolean squareListImage;
         private String storeCategory;
         private Double storeRating;
         private LocalDateTime createdAt;
@@ -33,6 +34,7 @@ public class FavoriteDto {
                     .storeName(favorite.getStore().getName())
                     .storeDescription(favorite.getStore().getDescription())
                     .storeMainImageUrl(favorite.getStore().getMainImageUrl())
+                    .squareListImage(favorite.getStore().isSquareListImage())
                     .storeCategory(favorite.getStore().getCategory())
                     .storeRating(favorite.getStore().getRating())
                     .createdAt(favorite.getCreatedAt())

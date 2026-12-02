@@ -79,7 +79,8 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
         detailPath={preview ? undefined : detailPath} detailLabel={`${name} 상세 보기`}
         actions={actions && <>{actions}{extraTools}</>} trailing={favorite}
         cover={<LoadingImage src={getThumbnailUrl(store.mainImageUrl)} alt={`${name} 대표 이미지`}
-            width={160} height={160} loading="lazy" decoding="async" onError={handleImageError} />}>
+            className="reserve-store-list-row-photo" data-square={store.squareListImage === true || undefined}
+            loading="lazy" decoding="async" onError={handleImageError} />}>
         {store.description && <span className="reserve-store-list-row-description">{store.description}</span>}
         <span className="reserve-store-list-row-meta">
             <span className="reserve-store-list-row-rating">
@@ -100,6 +101,7 @@ StoreListRow.propTypes = {
         category: PropTypes.string,
         description: PropTypes.string,
         mainImageUrl: PropTypes.string,
+        squareListImage: PropTypes.bool,
         rating: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
         reviewCount: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
         latitude: PropTypes.number,

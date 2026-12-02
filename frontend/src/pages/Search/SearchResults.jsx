@@ -35,15 +35,15 @@ function ResultSkeleton() {
     </LoadingStatus>;
 }
 
-function StoreThumbnail({ src }) {
+function StoreThumbnail({ src, squareImage = false }) {
     const [failed, setFailed] = useState(null);
-    return <span className="reserve-search-store-thumbnail" aria-hidden="true">
-        {src && failed !== src ? <LoadingImage key={src} src={src} alt="" width={36} height={36}
+    return <span className="reserve-search-store-thumbnail reserve-store-list-row-image" aria-hidden="true">
+        {src && failed !== src ? <LoadingImage key={src} src={src} alt="" className="reserve-store-list-row-photo" data-square={squareImage || undefined}
             loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(src)} />
             : <ShopOutlined />}
     </span>;
 }
-StoreThumbnail.propTypes = { src: PropTypes.string };
+StoreThumbnail.propTypes = { src: PropTypes.string, squareImage: PropTypes.bool };
 
 function ResultGroup({ group, items, hasMore = false, onChoose }) {
     if (!items.length) return null;
@@ -55,7 +55,7 @@ function ResultGroup({ group, items, hasMore = false, onChoose }) {
                 return <li key={item.id} className="reserve-search-recent-item">
                     <TextLink to={item.path} className="reserve-search-recent-term" aria-label={item.aliasMatched ? item.title : undefined}
                         aria-describedby={item.aliasMatched && item.description ? 'search-description-' + item.id : undefined} onClick={event => onChoose(event, item.path)}>
-                        {group.key === 'stores' ? <StoreThumbnail src={item.thumbnailUrl} /> : <Icon aria-hidden="true" />}
+                        {group.key === 'stores' ? <StoreThumbnail src={item.thumbnailUrl} squareImage={item.squareListImage === true} /> : <Icon aria-hidden="true" />}
                         <span className="reserve-messenger-row-copy" style={styles.copy}>
                             <span className="reserve-messenger-row-line"><strong>{item.title}</strong></span>
                             {item.description && <span id={item.aliasMatched ? 'search-description-' + item.id : undefined} className="reserve-messenger-row-preview">{item.description}</span>}
@@ -71,7 +71,7 @@ ResultGroup.propTypes = {
     group: PropTypes.shape({ key: PropTypes.string.isRequired, title: PropTypes.string.isRequired, icon: PropTypes.elementType }).isRequired,
     items: PropTypes.arrayOf(PropTypes.shape({ id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
         title: PropTypes.string.isRequired, description: PropTypes.string, path: PropTypes.string.isRequired, icon: PropTypes.elementType,
-        thumbnailUrl: PropTypes.string, aliasMatched: PropTypes.bool })).isRequired,
+        thumbnailUrl: PropTypes.string, squareListImage: PropTypes.bool, aliasMatched: PropTypes.bool })).isRequired,
     hasMore: PropTypes.bool, onChoose: PropTypes.func.isRequired,
 };
 

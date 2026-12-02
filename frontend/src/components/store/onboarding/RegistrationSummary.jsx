@@ -35,6 +35,7 @@ export function RegistrationSummary({ values, goTo, imageCounts = { main: 0, det
             detail('주소', EnvironmentOutlined, '작성 안 됨'),
             { Icon: FileTextOutlined, label: '가게 소개', value: enteredText(values.description)},
             { Icon: PictureOutlined, label: '대표 이미지', value: imageCounts.main ? `${imageCounts.main}장` : '작성 안 됨'},
+            { Icon: PictureOutlined, label: '목록 사진 모양', value: values.squareListImage ? '1:1 둥근 네모' : '원본 비율'},
             { Icon: PictureOutlined, label: '상세 이미지', value: imageCounts.detail ? `${imageCounts.detail}장` : '없음'},
             { Icon: PictureOutlined, label: '사진 자동 넘김', value: values.imageAutoplayEnabled !== false ? '켜짐' : '꺼짐'},
             detail('영업 시간', ClockCircleOutlined, '작성 안 됨'),

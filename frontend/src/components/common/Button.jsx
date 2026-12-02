@@ -126,17 +126,6 @@ function resolvePadding(variant, size) {
     return undefined;
 }
 
-function renderLeadingIcon({ loading, loadingIcon, icon, children, iconOnly }) {
-    if (loading) {
-        return loadingIcon
-            ? <span className="reserve-btn-loading-icon" aria-hidden="true">{loadingIcon}</span>
-            : <span className="reserve-btn-spin" aria-hidden="true"><SpinIndicator /></span>;
-    }
-    return icon && (
-        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: iconOnly ? 'var(--reserve-icon-glyph-size, 20px)' : '0.9em' }} aria-hidden={children ? 'true' : undefined}>{icon}</span>
-    );
-}
-
 const Button = ({
     variant = 'primary',
     size = 'lg',
@@ -157,9 +146,9 @@ const Button = ({
     const reasonId = useId();
     const isGhostSm = variant.startsWith('ghost-sm');
     const iconOnly = icon != null && React.Children.count(children) === 0;
-    const textOnly = icon == null && React.Children.toArray(children)
+    const hasTextLabel = React.Children.toArray(children)
         .every(child => typeof child === 'string' || typeof child === 'number');
-    const neutralText = textOnly && ['ghost', 'ghost-sm'].includes(variant)
+    const neutralText = icon == null && hasTextLabel && ['ghost', 'ghost-sm'].includes(variant)
         && (style?.color == null || [colors.text.secondary, colors.text.tertiary].includes(style.color));
     const smallButtonRadius = iconOnly ? radius.md : radius.pill;
 
@@ -201,7 +190,7 @@ const Button = ({
         onClick?.(e);
     };
 
-    const leadingIcon = renderLeadingIcon({ loading, loadingIcon, icon, children, iconOnly });
+    const leadingIcon = icon && <span className="reserve-btn__leading" aria-hidden={children ? true : undefined}>{icon}</span>;
 
     const button = (
         <button
@@ -209,16 +198,19 @@ const Button = ({
             disabled={disabled || loading}
             aria-busy={loading || undefined}
             onClick={handleClick}
-            className={['reserve-btn', `reserve-btn--${variant}`, iconOnly && 'reserve-btn--icon-only', neutralText && 'reserve-text-link', className].filter(Boolean).join(' ')}
+            className={['reserve-btn', `reserve-btn--${variant}`, iconOnly && 'reserve-btn--icon-only',
+                icon && !iconOnly && hasTextLabel && 'reserve-btn--icon-label', neutralText && 'reserve-text-link',
+                loading && 'reserve-btn--center-loading', className].filter(Boolean).join(' ')}
             style={baseStyle}
             {...rest}
             aria-disabled={unavailableReason ? true : rest['aria-disabled']}
             aria-describedby={[rest['aria-describedby'], unavailableReason && reasonId].filter(Boolean).join(' ') || undefined}
             title={iconOnly ? undefined : rest.title}
         >
-            {/* 로딩 중에도 실행 내용을 표시한다. */}
-            {leadingIcon}
-            {children}
+            {loading ? <>
+                <span className="reserve-btn__loading-label">{leadingIcon}{children}</span>
+                <span className="reserve-btn__center-spinner" aria-hidden="true">{loadingIcon ?? <SpinIndicator />}</span>
+            </> : <>{leadingIcon}{children}</>}
         </button>
     );
     const content = iconOnly && rest['aria-label'] ? <Tooltip title={rest['aria-label']}>{button}</Tooltip> : button;

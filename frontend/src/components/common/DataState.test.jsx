@@ -81,7 +81,7 @@ describe('DataState', () => {
             error={new Error('서버에 연결할 수 없어요.')} onRetry={vi.fn()} retrying />);
 
         expect(container.querySelector('.anticon-sync.anticon-spin')).toBeTruthy();
-        expect(container.querySelector('.reserve-btn-spin')).toBeNull();
+        expect(container.querySelector('.reserve-btn__center-spinner .reserve-arc-spinner')).toBeNull();
     });
 
     it('follows a returned request even when the caller has no separate retrying flag', async () => {

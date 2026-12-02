@@ -1772,6 +1772,18 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
 .reserve-store-list-row-body { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
 .reserve-store-list-row-title-line { display: flex; align-items: center; min-width: 0; min-height: 24px; gap: 6px; }
 .reserve-store-list-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 24px; font-weight: 600; }
+.reserve-fitted-title {
+    display: -webkit-box;
+    line-height: 1.35;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.reserve-fitted-title[data-title-measuring] { -webkit-line-clamp: none; }
+.reserve-fitted-title[data-title-compact] { font-size: clamp(.875em, .875rem, 1em); }
 .reserve-store-list-row-description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-secondary); font-size: 13px; line-height: 20px; }
 .reserve-store-list-row-meta { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 4px 6px; font-size: 13px; line-height: 20px; }
 .reserve-store-list-row-rating { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; color: var(--c-text-primary); }
@@ -1781,6 +1793,7 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
 /* 분류 사이의 가운뎃점은 장식 요소로 표시한다. */
 .reserve-store-identity-text > * + *::before { content: '·'; margin-right: 4px; color: var(--c-text-tertiary, #8b95a1); }
 .reserve-store-identity-text > span { white-space: nowrap; }
+.reserve-store-nearby-icon { display: inline-flex; align-items: center; font-size: 14px; }
 .reserve-ad-mark { color: inherit; font-weight: inherit; }
 .reserve-store-list-row-meta .reserve-store-identity-text { flex: 0 1 auto; }
 @media (max-width: 575px) {

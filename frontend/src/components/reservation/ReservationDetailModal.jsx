@@ -1,5 +1,5 @@
 import React from 'react';
-import { Typography, Flex, Divider } from 'antd';
+import { Typography, Divider } from 'antd';
 import {
     UserOutlined, CalendarOutlined, ClockCircleOutlined, TeamOutlined, MailOutlined, DollarOutlined,
     CheckCircleOutlined, FileTextOutlined,
@@ -16,7 +16,7 @@ const { Text } = Typography;
 /*
  * 손님·사업자가 같은 읽기 전용 예약 상세를 사용하며 실행 도구는 각 화면이 담당한다.
  */
-const ReservationDetailModal = ({ reservation, open, onClose, tools, placeholder, showPaymentHistory = false }) => {
+const ReservationDetailModal = ({ reservation, open, onClose, renderHeaderAction, tools, placeholder, showPaymentHistory = false }) => {
     // 닫힘 중에도 마지막 예약 내용을 유지해 모달이 일찍 사라지지 않게 한다.
 
     const [cached, setCached] = React.useState(reservation);
@@ -38,19 +38,22 @@ const ReservationDetailModal = ({ reservation, open, onClose, tools, placeholder
     if (status === 'REJECTED' && rejectionReason) reasonBlock = { label: '거절 사유', value: rejectionReason };
     else if (status === 'CANCELLED' && cancelReason) reasonBlock = { label: '취소 사유', value: cancelReason };
 
+    const headerAction = renderHeaderAction?.(displayed, open);
     return (
         <ResponsiveModal title="예약 상세" open={open} onCancel={onClose} footer={null} centered mobileSize="content">
-            <Flex align="center" justify="space-between" style={{ marginBottom: 4 }}>
+            <div style={styles.header}>
                 <Text strong style={{ fontSize: fontSize.lg }}>{storeName}</Text>
-                <ReservationStatusBadge status={status} />
-            </Flex>
-            {reservationCode && (
-                <CopyableText
-                    value={reservationCode}
-                    label="예약번호"
-                    style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}
-                />
-            )}
+                <span style={styles.headerStatus}><ReservationStatusBadge status={status} /></span>
+                {reservationCode && (
+                    <CopyableText
+                        value={reservationCode}
+                        label="예약번호"
+                        style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}
+                        wrap
+                    />
+                )}
+                {headerAction && <div style={styles.headerAction}>{headerAction}</div>}
+            </div>
             <Divider style={{ margin: '12px 0' }} />
             <div style={styles.detailRow}>
                 <UserOutlined style={styles.detailIcon} />
@@ -123,6 +126,9 @@ const ReservationDetailModal = ({ reservation, open, onClose, tools, placeholder
 };
 
 const styles = {
+    header: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', gap: '4px 8px' },
+    headerStatus: { gridArea: '1 / 2', justifySelf: 'end', lineHeight: 1 },
+    headerAction: { gridArea: '2 / 2', justifySelf: 'end' },
     detailRow:   { display: 'flex', alignItems: 'center', gap: 8, padding: '7px 0' },
     detailIcon:  { fontSize: 13, color: colors.text.tertiary, width: 16, flexShrink: 0 },
     detailLabel: { fontSize: fontSize.sm, color: colors.text.tertiary, width: '5em', flexShrink: 0, whiteSpace: 'nowrap' },

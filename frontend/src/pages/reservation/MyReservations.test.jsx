@@ -6,12 +6,13 @@ import api from '../../api/axios';
 
 const mocks = vi.hoisted(() => ({
     read: vi.fn(),
+    payment: vi.fn(),
     auth: { sessionRevision: 1, isLoggedIn: true, user: { id: 7 } },
     message: { message: { warning: vi.fn(), success: vi.fn(), error: vi.fn() }, confirm: vi.fn(), modal: { info: vi.fn() } },
 }));
 vi.mock('../../hooks/useReservations', () => ({ default: mocks.read }));
 vi.mock('../../hooks/useMessage', () => ({ default: () => mocks.message }));
-vi.mock('../../hooks/usePayment', () => ({ default: () => ({ pay: vi.fn(), paying: false }) }));
+vi.mock('../../hooks/usePayment', () => ({ default: mocks.payment }));
 vi.mock('../../store/useAuthStore', () => {
     const hook = selector => selector ? selector(mocks.auth) : mocks.auth;
     hook.getState = () => mocks.auth;
@@ -36,6 +37,7 @@ const show = path => render(<MemoryRouter initialEntries={[path]}><MyReservation
 beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
+    mocks.payment.mockReturnValue({ pay: vi.fn(), paying: false, payingReservationId: null });
     mocks.read.mockReturnValue(reply());
 });
 
@@ -194,6 +196,20 @@ it.each(['list', 'cards'])('일곱 예약 상태의 삭제 버튼과 아이콘�
     } finally {
         remove.mockRestore();
     }
+});
+
+it.each(['list', 'cards'])('결제 중인 예약에만 로딩을 표시하고 다른 결제를 잠가요 (%s)', view => {
+    const reservations = [row(7, '첫 가게'), row(8, '둘째 가게')].map(item => ({
+        ...item, status: 'PENDING', depositAmount: 10000, allowLatePayment: true,
+    }));
+    mocks.read.mockReturnValue(reply({ reservations, total: 2, totalPages: 1 }));
+    mocks.payment.mockReturnValue({ pay: vi.fn(), paying: true, payingReservationId: 7 });
+    const { container } = show(`/my-reservations?view=${view}`);
+    const payButton = id => within(container.querySelector(`[data-list-item-id="reservation:${id}"]`)).getByRole('button', { name: '결제하기' });
+    expect(payButton(7)).toHaveAttribute('aria-busy', 'true');
+    expect(payButton(7)).toBeDisabled();
+    expect(payButton(8)).not.toHaveAttribute('aria-busy', 'true');
+    expect(payButton(8)).toBeDisabled();
 });
 
 it.each(['list', 'cards'])('화면 만료만으로 삭제하지 않고 서버 취소 확정 뒤 삭제를 다시 표시해요 (%s)', view => {

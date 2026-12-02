@@ -120,8 +120,10 @@ describe('StoreForm responsive layout contract', () => {
     it('retains the existing pending submit and draft disable states', () => {
         render(<Harness mode="edit" loading />);
         expect(screen.getByRole('button', { name: '임시저장' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: '수정 중...' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: '수정 중...' })).toHaveAttribute('aria-busy', 'true');
+        const submit = screen.getByRole('button', { name: '수정 완료' });
+        expect(submit).toBeDisabled();
+        expect(submit).toHaveAttribute('aria-busy', 'true');
+        expect(submit.querySelector('.reserve-btn__center-spinner')).toBeInTheDocument();
     });
 
     it('keeps exact mobile Select height in scoped AntD 6 variables', () => {

@@ -8,6 +8,7 @@ import { isNearby } from '../../utils/distance';
 import { normalizeStoreRating } from '../../utils/storeRating';
 import { storeDetailPath } from '../../utils/storePublicAddress';
 import adService from '../../services/adService';
+import FittedTitle from '../common/FittedTitle';
 import StoreIdentityText from './StoreIdentityText';
 import LoadingImage from '../common/LoadingImage';
 
@@ -40,7 +41,7 @@ StoreListRowLayout.propTypes = {
     detailLabel: PropTypes.string,
     onOpenDetail: PropTypes.func,
     detailDisabled: PropTypes.bool,
-    title: PropTypes.string,
+    title: PropTypes.node,
     cover: PropTypes.node,
     children: PropTypes.node,
     actions: PropTypes.node,
@@ -74,7 +75,7 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
         </div>
     );
 
-    return <StoreListRowLayout itemKey={`store:${store.id}`} className={className} title={name}
+    return <StoreListRowLayout itemKey={`store:${store.id}`} className={className} title={<FittedTitle>{name}</FittedTitle>}
         detailPath={preview ? undefined : detailPath} detailLabel={`${name} 상세 보기`}
         actions={actions && <>{actions}{extraTools}</>} trailing={favorite}
         cover={<LoadingImage src={getThumbnailUrl(store.mainImageUrl)} alt={`${name} 대표 이미지`}

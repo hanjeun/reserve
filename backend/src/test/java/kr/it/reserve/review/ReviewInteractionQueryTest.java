@@ -1,5 +1,7 @@
 package kr.it.reserve.review;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import kr.it.reserve.config.updates.EntityUpdates;
 import kr.it.reserve.feed.dto.FeedDto;
 import kr.it.reserve.feed.service.FeedService;
 import kr.it.reserve.global.error.ReviewException;
@@ -8,6 +10,8 @@ import kr.it.reserve.member.repository.MemberRepository;
 import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.repository.ReservationRepository;
 import kr.it.reserve.review.dto.ReviewCreateRequest;
+import kr.it.reserve.review.dto.ReviewResponse;
+import kr.it.reserve.review.dto.ReviewUpdateRequest;
 import kr.it.reserve.review.dto.ReviewInteractionResponse.Like;
 import kr.it.reserve.review.dto.ReviewInteractionResponse.Summary;
 import kr.it.reserve.review.entity.Review;
@@ -16,25 +20,32 @@ import kr.it.reserve.review.service.ReviewInteractions;
 import kr.it.reserve.review.service.ReviewPhotos;
 import kr.it.reserve.review.service.ReviewService;
 import kr.it.reserve.review.service.ReviewMutationGuard;
+import kr.it.reserve.review.service.ReviewUpdates;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.repository.StoreRepository;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 @DataJpaTest(showSql = false, properties = "spring.datasource.driver-class-name=org.h2.Driver")
 @Import({ReviewInteractions.class, ReviewService.class, ReviewMutationGuard.class})
@@ -43,10 +54,12 @@ class ReviewInteractionQueryTest {
     @Autowired MemberRepository members;
     @Autowired StoreRepository stores;
     @Autowired ReviewInteractions interactions;
+    @Autowired JdbcTemplate jdbc;
     @Autowired ReviewService reviewService;
     @Autowired ReservationRepository reservations;
     @MockitoBean FeedService feeds;
     @MockitoBean ReviewPhotos photos;
+    @MockitoBean ReviewUpdates updates;
 
     @Test
     void likeAndCommentRetriesDoNotDuplicateAndAliasesStayPrivateInTheThread() {
@@ -56,8 +69,6 @@ class ReviewInteractionQueryTest {
         Review review = reviews.save(Review.builder().member(author).store(store).rating(5)
                 .title("방문 후기").content("예약을 이용했어요.").authorAlias("땅을 파는 두더지").build());
         Long id = review.getId();
-        when(feeds.reviewAuthors(List.of(author.getId()), reader)).thenReturn(Map.of(author.getId(),
-                new FeedDto.Profile("public-profile", "공개 닉네임", null, "https://example.invalid/avatar.png", true, FeedDto.AvatarSource.ACCOUNT)));
 
         assertThat(interactions.setLike(id, reader, true)).isEqualTo(new Like(true, 1));
         assertThat(interactions.setLike(id, reader, true)).isEqualTo(new Like(true, 1));
@@ -86,8 +97,102 @@ class ReviewInteractionQueryTest {
         assertThatThrownBy(() -> interactions.setLike(id, reader, true)).isInstanceOf(ReviewException.class);
     }
 
+    @Test
+    void unrelatedCommentersKeepOnlyTheirPermittedPublicProfileOnAnAnonymousReview() {
+        Member writer = member("review-writer");
+        Member commenter = member("comment-writer");
+        Store store = stores.save(Store.builder().owner(member("store-owner")).name("리뷰 가게").build());
+        Review review = reviews.save(Review.builder().member(writer).store(store).rating(4)
+                .title("방문 후기").content("이용한 후기예요.").authorAlias("익명").build());
+        var profile = new FeedDto.Profile(UUID.randomUUID().toString(), "공개 닉네임", null,
+                "https://example.invalid/commenter.png", true, FeedDto.AvatarSource.ACCOUNT);
+        when(feeds.reviewAuthors(List.of(commenter.getId()), null)).thenReturn(Map.of(commenter.getId(), profile));
+        var own = interactions.addComment(review.getId(), writer, UUID.randomUUID(), "작성자 댓글");
+        var other = interactions.addComment(review.getId(), commenter, UUID.randomUUID(), "회원 댓글");
+
+        var thread = interactions.list(review.getId(), null, 0).getContent();
+        assertThat(thread).filteredOn(row -> row.id().equals(own.commentId())).singleElement().satisfies(row -> {
+            assertThat(row.authorName()).isEqualTo("익명");
+            assertThat(row.authorPublicId()).isNull();
+            assertThat(row.authorAvatarUrl()).isNull();
+        });
+        assertThat(thread).filteredOn(row -> row.id().equals(other.commentId())).singleElement().satisfies(row -> {
+            assertThat(row.authorName()).isEqualTo(profile.nickname());
+            assertThat(row.authorPublicId()).isEqualTo(profile.publicId());
+            assertThat(row.authorAvatarUrl()).isEqualTo(profile.avatarUrl());
+            assertThat(row.mine()).isFalse();
+        });
+    }
+
     private Member member(String id) {
         return members.save(Member.builder().name(id).email(id + "@review.example.invalid").termsAgreed(true).build());
+    }
+
+    @Test
+    void onlyTheWriterCanChangeAttributionAndUnspecifiedUpdatesPreserveTheExistingAlias() throws Exception {
+        Member writer = member("attribution-writer");
+        Member other = member("attribution-viewer");
+        Store store = stores.save(Store.builder().owner(other).name("리뷰 가게").build());
+        var review = reviews.saveAndFlush(Review.builder().member(writer).store(store).rating(5)
+                .title("방문 후기").content("합성 후기").authorAlias("기존 별칭").build());
+        var profile = new FeedDto.Profile(UUID.randomUUID().toString(), "공개 프로필", null,
+                "https://example.invalid/test.png", true, FeedDto.AvatarSource.ACCOUNT);
+        when(feeds.reviewAuthors(List.of(writer.getId()), null)).thenReturn(Map.of(writer.getId(), profile));
+
+        String fields = "{\"rating\":4,\"title\":\"수정 후기\",\"content\":\"내용을 수정했어요.\"";
+        var mapper = new ObjectMapper();
+        for (String optional : List.of("", ",\"authorAlias\":null")) {
+            var request = mapper.readValue(fields + optional + "}", ReviewUpdateRequest.class);
+            assertThat(reviewService.updateReview(review.getId(), request, writer).getAuthorAlias()).isEqualTo("기존 별칭");
+        }
+        var account = mapper.readValue(fields + ",\"authorAlias\":\"\"}", ReviewUpdateRequest.class);
+        reviewService.updateReview(review.getId(), account, writer);
+        var named = reviewService.getReview(review.getId(), null);
+        assertThat(named.getMemberName()).isEqualTo(profile.nickname());
+        assertThat(named.getAuthorPublicId()).isEqualTo(profile.publicId());
+        assertThat(named.getAuthorAvatarUrl()).isEqualTo(profile.avatarUrl());
+        assertThat(named.getMemberId()).isNull();
+        assertThat(reviews.findPublishedProfileReviews(writer.getId(), false, LocalDateTime.now(), PageRequest.of(0, 10))).hasSize(1);
+
+        var anonymous = mapper.readValue(fields + ",\"authorAlias\":\"익명\"}", ReviewUpdateRequest.class);
+        reviewService.updateReview(review.getId(), anonymous, writer, List.of(), List.of());
+        var hidden = reviewService.getReview(review.getId(), null);
+        assertThat(hidden.getMemberName()).isEqualTo("익명");
+        assertThat(hidden.getAuthorPublicId()).isNull();
+        assertThat(hidden.getAuthorAvatarUrl()).isNull();
+        assertThat(hidden.getMemberId()).isNull();
+        assertThat(reviews.findPublishedProfileReviews(writer.getId(), false, LocalDateTime.now(), PageRequest.of(0, 10))).isEmpty();
+        var operations = ArgumentCaptor.forClass(EntityUpdates.Operation.class);
+        verify(updates, times(4)).changed(argThat(row -> review.getId().equals(row.getId())), operations.capture());
+        assertThat(operations.getAllValues()).containsExactly(EntityUpdates.Operation.UPDATED, EntityUpdates.Operation.UPDATED,
+                EntityUpdates.Operation.INVALIDATED, EntityUpdates.Operation.INVALIDATED);
+        assertThatThrownBy(() -> reviewService.updateReview(review.getId(), account, other))
+                .isInstanceOfSatisfying(ReviewException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThat(reviews.findById(review.getId()).orElseThrow().getAuthorAlias()).isEqualTo("익명");
+    }
+
+    @Test
+    void myReviewPagesKeepPrivateAuthorshipAndHaveAStableBoundedOrder() {
+        Member writer = member("page-writer");
+        Member other = member("page-other");
+        Store store = stores.saveAndFlush(Store.builder().owner(other).name("후기 가게").build());
+        var first = reviews.save(Review.builder().member(writer).store(store).rating(4).title("첫 후기").content("후기").build());
+        var second = reviews.save(Review.builder().member(writer).store(store).rating(5).title("둘째 후기").content("후기").authorAlias("익명").build());
+        reviews.save(Review.builder().member(other).store(store).rating(3).title("타인 후기").content("후기").build());
+        reviews.save(Review.builder().member(writer).store(store).rating(3).title("삭제 후기").content("후기").deletedAt(LocalDateTime.now()).build());
+        LocalDateTime sameTime = LocalDateTime.of(2026, 1, 1, 12, 0);
+        reviews.flush();
+        jdbc.update("UPDATE review SET created_at = ? WHERE review_id IN (?, ?)", sameTime, first.getId(), second.getId());
+        var page = reviewService.getMyReviews(writer, 0, 1);
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        assertThat(page.getContent()).singleElement().satisfies(row -> {
+            assertThat(row.getId()).isEqualTo(second.getId());
+            assertThat(row.getStorePublicId()).isEqualTo(store.getPublicId());
+            assertThat(row.isMine()).isTrue();
+            assertThat(row.getAuthorPublicId()).isNull();
+        });
+        assertThat(reviewService.getMyReviews(writer, 1, 1).getContent()).extracting(ReviewResponse::getId).containsExactly(first.getId());
+        assertThat(reviewService.getMyReviews(writer, -1, 1000).getSize()).isEqualTo(100);
     }
 
     @Test

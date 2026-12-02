@@ -92,13 +92,22 @@ test('chat uses compact thumbnails and opens the original after loading', async 
     expect(uploads[1].clientMessageId).toBe(uploads[0].clientMessageId.slice(0, -1) + '1');
     expect(thumbnails).toHaveLength(2);
     expect(originals).toEqual([]);
-    const [wide, tall] = await Promise.all([tiles.nth(0).boundingBox(), tiles.nth(1).boundingBox()]);
+    const caption = messenger.locator('.reserve-chat-message-bubble').getByText(captionText, { exact: true });
+    await expect(caption).toBeVisible();
+    const { wide, tall, captionY } = await caption.evaluate(async text => {
+        const album = text.closest('.reserve-chat-bubble-group');
+        const photos = Array.from(album.querySelectorAll('.reserve-chat-photo'));
+        await Promise.all(photos.map(photo => photo.querySelector('img').decode()));
+        await Promise.all(album.getAnimations().map(animation => animation.finished));
+        // 대화가 아래로 스크롤되는 중에도 두 바닥선과 캡션은 같은 프레임에서 비교한다.
+        const [wide, tall] = photos.map(photo => photo.getBoundingClientRect().toJSON());
+        return { wide, tall, captionY: text.getBoundingClientRect().y };
+    });
     expect(wide.width / wide.height).toBeCloseTo(1.5, 1);
     expect(tall.width / tall.height).toBeCloseTo(2 / 3, 1);
     expect(Math.max(wide.width, tall.height)).toBeLessThanOrEqual(77);
     expect(Math.abs(wide.y + wide.height - tall.y - tall.height)).toBeLessThan(2);
-    const caption = messenger.locator('.reserve-chat-message-bubble').getByText(captionText, { exact: true });
-    expect((await caption.boundingBox()).y).toBeLessThan(Math.min(wide.y, tall.y));
+    expect(captionY).toBeLessThan(Math.min(wide.y, tall.y));
     if (!mobile) {
         await tiles.first().hover();
         await expect(tiles.first().locator('img')).toHaveCSS('filter', 'brightness(0.9)');

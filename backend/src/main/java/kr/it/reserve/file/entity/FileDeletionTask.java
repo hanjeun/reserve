@@ -41,6 +41,10 @@ import java.time.LocalDateTime;
 @EntityListeners(AuditingEntityListener.class)
 public class FileDeletionTask {
 
+    private static final int MAX_ATTEMPTS = 8;
+    // 기존 앱의 상태 조회와 재시도 인덱스에서도 보류된 행을 제외한다.
+    private static final LocalDateTime MANUAL_REVIEW_AT = LocalDateTime.of(9999, 12, 31, 0, 0);
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "file_deletion_task_id")
@@ -102,7 +106,7 @@ public class FileDeletionTask {
     }
 
     public boolean canAttempt(LocalDateTime now) {
-        return status != Status.COMPLETED && !nextAttemptAt.isAfter(now);
+        return status != Status.COMPLETED && !MANUAL_REVIEW_AT.equals(nextAttemptAt) && !nextAttemptAt.isAfter(now);
     }
 
     public void markCompleted(LocalDateTime now) {
@@ -113,12 +117,13 @@ public class FileDeletionTask {
         target = null;
     }
 
-    public void markFailed(LocalDateTime now, String errorType) {
+    public boolean markFailed(LocalDateTime now, String errorType, boolean permanent) {
         status = Status.FAILED;
-        attemptCount++;
-        long delayMinutes = Math.min(360L, 1L << Math.min(attemptCount, 8));
-        nextAttemptAt = now.plusMinutes(delayMinutes);
+        if (attemptCount < Integer.MAX_VALUE) attemptCount++;
         lastErrorType = truncate(errorType);
+        boolean needsReview = permanent || attemptCount >= MAX_ATTEMPTS;
+        nextAttemptAt = needsReview ? MANUAL_REVIEW_AT : now.plusMinutes(1L << attemptCount);
+        return needsReview;
     }
 
     private String truncate(String value) {

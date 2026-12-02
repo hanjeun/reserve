@@ -26,6 +26,15 @@ afterEach(() => {
 });
 
 describe('emergency retry cooldown', () => {
+    it.each([[429, '90', 90], [503, 'Thu, 01 Jan 2026 00:02:00 GMT', 120], [503, 'invalid', undefined]])(
+        'retains the retry delay on ordinary HTTP %i errors (%s)', async (status, header, expected) => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 0, 1));
+            api.defaults.adapter = value => Promise.reject({ config: value, response: {
+                status, data: { success: false }, headers: { 'retry-after': header },
+            } });
+            await expect(api.get('/api/chat/rooms/1/messages')).rejects.toMatchObject({ status, retryAfterSeconds: expected });
+        });
+
     it.each(['', 'v1'])('blocks a repeated write locally and never replays it (%s)', async version => {
         vi.stubEnv('VITE_API_VERSION', version);
         const listener = vi.fn();

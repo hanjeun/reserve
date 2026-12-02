@@ -23,6 +23,45 @@ const deferred = () => {
 afterEach(() => { clients.forEach(value => value.clear()); clients.length = 0; });
 
 describe('metadata update routing', () => {
+    it('refreshes only customer review histories and rating lists for the changed store', () => {
+        const changed = signal({ domain: 'REVIEW', entityId: 31, storeId: 7 });
+        const base = reservationKeys.customers(4, 0);
+        expect(liveUpdateMatches(query(...base, 'detail', 7, 12, 'reviews', 0), changed)).toBe(true);
+        expect(liveUpdateMatches(query(...base, 'detail', 8, 12, 'reviews', 0), changed)).toBe(false);
+        expect(liveUpdateMatches(query(...base, 'detail', 7, 12, 'reservations', 0), changed)).toBe(false);
+        expect(liveUpdateMatches(query(...base, 'list', 7, '', 1), changed)).toBe(true);
+        const all = query(...base, 'list', undefined, '', 1);
+        expect(liveUpdateMatches({ ...all, state: { data: { content: [{ storeId: 8 }] } } }, changed)).toBe(false);
+        expect(liveUpdateMatches({ ...query('reviews', 'mine', 4, 0), state: { data: { content: [{ id: 31 }] } } }, changed)).toBe(true);
+        expect(liveUpdateMatches({ ...query('reviews', 'mine', 7, 0), state: { data: { content: [{ id: 32 }] } } }, changed)).toBe(false);
+    });
+
+    it('discards the named association and a late response before retrying a changed review identity', async () => {
+        const value = client();
+        const history = [...reservationKeys.customers(4, 0), 'detail', 7, 12, 'reviews', 0];
+        const profile = ['feed', 'author', 'profile', 'reviews', 0];
+        const comments = ['reviews', 'store', 7, 'comments', 31, null, 0];
+        const store = ['reviews', 'store', 7];
+        const oldData = { content: [{ id: 31, memberName: '이전 계정' }] };
+        for (const key of [history, profile, comments]) value.setQueryData(key, oldData);
+        value.setQueryData(store, { pages: [oldData], pageParams: [null] });
+        const late = deferred();
+        const fresh = deferred();
+        const read = vi.fn().mockImplementationOnce(() => late.promise).mockImplementationOnce(() => fresh.promise);
+        const observer = new QueryObserver(value, { queryKey: history, queryFn: read, staleTime: Infinity, retry: false });
+        const stop = observer.subscribe(() => {});
+        void observer.refetch();
+        createLiveQueryRefresh(value, () => true)([signal({ domain: 'REVIEW', entityId: 31, storeId: 7, operation: 'INVALIDATED' })]);
+        expect(read).toHaveBeenCalledTimes(2);
+        for (const key of [history, profile, comments, store]) expect(value.getQueryData(key)).toBeUndefined();
+        late.resolve(oldData);
+        await late.promise;
+        expect(value.getQueryData(history)).toBeUndefined();
+        fresh.resolve({ content: [] });
+        await vi.waitFor(() => expect(value.getQueryData(history)).toEqual({ content: [] }));
+        stop();
+    });
+
     it('refreshes reservation notifications and the combined badge without touching human chat or feed', () => {
         const event = signal({ domain: 'SYSTEM_NOTIFICATION', entityId: 0, operation: 'INVALIDATED' });
         expect(parseLiveUpdate(event)).toEqual(event);

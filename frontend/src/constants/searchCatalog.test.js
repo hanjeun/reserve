@@ -7,6 +7,11 @@ const guest = { user: null, isLoggedIn: false, authRestoring: false };
 const member = role => ({ ...guest, isLoggedIn: true, user: { id: 7, role, termsAgreed: true } });
 
 describe('unified search catalog', () => {
+    it.each([['내 활동', '/my-activity'], ['작성한 리뷰', '/my-activity?tab=reviews'], ['즐겨찾기', '/my-activity?tab=favorites'], ['/my-favorites', '/my-activity?tab=favorites']])(
+        'resolves the private %s menu only for an authenticated account', (keyword, path) => {
+            expect(searchCatalog(keyword, member('USER')).map(item => item.path)).toContain(path);
+            expect(searchCatalog(keyword, guest).map(item => item.path)).not.toContain(path);
+        });
     it.each(['광고관리', '광고 관리', '홍보', '/business?tab=ads'])('maps %s to the existing business advertisement tab', keyword => {
         expect(searchCatalog(keyword, member('BUSINESS'))).toEqual(expect.arrayContaining([
             expect.objectContaining({ path: '/business?tab=ads' }),

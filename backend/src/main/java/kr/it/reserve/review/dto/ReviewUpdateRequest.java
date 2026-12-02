@@ -28,6 +28,7 @@ public class ReviewUpdateRequest {
     @Size(max = 1000, message = "내용은 1000자 이하이어야 해요.")
     private String content;
 
+    // 생략·null은 현재 작성 방식을 유지하고, 빈 문자열은 계정, 별칭은 익명으로 저장한다.
     @Size(max = 30, message = "리뷰 닉네임은 30자 이내여야 해요.")
     @Pattern(regexp = "[\\p{L}\\p{N} ]*", message = "리뷰 닉네임을 다시 선택해주세요.")
     private String authorAlias;

@@ -5,7 +5,7 @@ import { skeletonDelayInterceptor } from '../utils/skeletonDelay';
 import { canonicalApiPath, versionedApiUrl } from './apiVersion';
 import { ServiceAdmissionRequiredError, observeServiceAdmission, isServiceAdmissionBlocked,
     notifyServiceAdmission, waitForServiceAdmission } from './serviceAdmissionGate';
-import { assertOverloadCooldown, observeOverloadCooldown } from './overloadCooldown';
+import { assertOverloadCooldown, observeOverloadCooldown, retryAfterSeconds } from './overloadCooldown';
 
 const instance = axios.create({
     baseURL: import.meta.env.VITE_API_BASE_URL,
@@ -164,6 +164,7 @@ instance.interceptors.response.use(
             // 호출측에서 err.data로 접근 가능 (e.g. err.data?.reason)
             err.data = error.response.data?.data;
             err.status = error.response.status;
+            if (err.status === 429 || err.status === 503) err.retryAfterSeconds = retryAfterSeconds(error.response);
             throw err;
         }
 

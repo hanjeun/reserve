@@ -22,6 +22,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
@@ -467,8 +468,14 @@ public class FileStorageService {
 
     private void deleteObject(String key) {
         chatImageCache.invalidate(key);
-        try { s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build()); }
-        finally {
+        try {
+            s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
+        } catch (S3Exception failure) {
+            // 사라진 파생본은 건너뛰되, 버킷 자체의 404로 원본 삭제를 완료 처리하지 않는다.
+            boolean missingKey = failure instanceof NoSuchKeyException
+                    || failure.awsErrorDetails() != null && "NoSuchKey".equals(failure.awsErrorDetails().errorCode());
+            if (failure.statusCode() != 404 || !missingKey) throw failure;
+        } finally {
             chatImageCache.invalidate(key);
             reviewThumbnailCache.invalidate(key);
         }

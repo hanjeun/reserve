@@ -37,7 +37,7 @@ export default function UserGuide() {
             <GuideParagraph>임시저장한 글은 계정 메뉴의 임시보관함이나 피드의 폴더 아이콘에서 열어요. 초안을 이어서 수정·저장하거나 게시할 수 있고, 내 글의 더 보기에서 수정·삭제할 수 있어요.</GuideParagraph>
             <GuideParagraph>글을 열면 댓글과 한 단계 답글을 남길 수 있어요. 댓글에는 글 또는 사진을 넣고 사진은 최대 6장까지 첨부해 순서를 바꿀 수 있어요. 내 댓글·답글은 수정·삭제하고 문제가 있는 내용은 신고할 수 있어요.</GuideParagraph>
             <GuideParagraph>가게·피드 글·혜택·댓글의 좋아요는 좋아요 화면에서 함께 확인해요. 댓글·답글·댓글 좋아요의 새 반응은 피드의 알림 아이콘에서 확인하고 해당 댓글로 이동해요. 읽음 상태를 관리할 수 있으며 알림은 90일 보관해요. 삭제되거나 숨겨진 내용은 알림에서 제외돼요.</GuideParagraph>
-            <GuideLinks links={[{ to: '/feed', label: '피드 열기' }, { to: '/drafts?tab=posts', label: '피드 임시저장 보기' }, { to: '/feed/notifications', label: '피드 알림 보기' }, { to: '/my-favorites', label: '좋아요 모아보기' }]} />
+            <GuideLinks links={[{ to: '/feed', label: '피드 열기' }, { to: '/drafts?tab=posts', label: '피드 임시저장 보기' }, { to: '/feed/notifications', label: '피드 알림 보기' }, { to: '/my-activity?tab=favorites', label: '찜 모아보기' }]} />
         </>,
     }} />;
 }

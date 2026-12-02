@@ -53,7 +53,7 @@ public interface BusinessCustomerRepository extends Repository<Reservation, Long
                 MAX(v.rating) AS highestRating, MIN(v.rating) AS lowestRating, restriction.ends_at AS restrictedUntil
             FROM customer_counts c
             LEFT JOIN review v ON v.store_id = c.store_id AND v.member_id = c.member_id
-                AND v.deleted_at IS NULL AND v.moderation_hidden = FALSE
+                AND v.deleted_at IS NULL AND v.moderation_hidden = FALSE AND v.author_alias IS NULL
             LEFT JOIN store_booking_restriction restriction
                 ON restriction.store_id = c.store_id AND restriction.member_id = c.member_id AND restriction.ends_at > :now
             GROUP BY c.store_id, c.member_id, c.store_name, c.member_name, c.reservations, c.completed,
@@ -77,7 +77,7 @@ public interface BusinessCustomerRepository extends Repository<Reservation, Long
 
     String CUSTOMER_REVIEWS = """
             FROM review v WHERE v.store_id = :storeId AND v.member_id = :memberId
-                AND v.deleted_at IS NULL AND v.moderation_hidden = FALSE
+                AND v.deleted_at IS NULL AND v.moderation_hidden = FALSE AND v.author_alias IS NULL
             """;
 
     @Query(value = """

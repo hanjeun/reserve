@@ -17,6 +17,8 @@ import kr.it.reserve.store.entity.Store;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -27,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -116,12 +119,14 @@ public class ReviewService {
 
         photos.update(review, removedIds, files);
         review.update(request.getRating(), request.getTitle(), request.getContent());
+        String previousAlias = review.getAuthorAlias();
         if (request.getAuthorAlias() != null) review.setAuthorAlias(normalizeAlias(request.getAuthorAlias()));
         reviewRepository.flush();
         log.info("Review updated: reviewId={}", reviewId);
 
         mutations.updateRating(review.getStore());
-        if (updates != null) updates.changed(review, EntityUpdates.Operation.UPDATED);
+        if (updates != null) updates.changed(review, Objects.equals(previousAlias, review.getAuthorAlias())
+                ? EntityUpdates.Operation.UPDATED : EntityUpdates.Operation.INVALIDATED);
 
         return responses(List.of(review), member).getFirst();
     }
@@ -205,6 +210,13 @@ public class ReviewService {
     @Transactional(readOnly = true)
     public List<ReviewResponse> getMyReviews(Member member) {
         return responses(reviewRepository.findByMemberOrderByCreatedAtDesc(member), member);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ReviewResponse> getMyReviews(Member member, int page, int size) {
+        var request = PageRequests.bounded(page, size);
+        var result = reviewRepository.findByMember_IdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(member.getId(), request);
+        return new PageImpl<>(responses(result.getContent(), member), request, result.getTotalElements());
     }
 
     @Transactional(readOnly = true)

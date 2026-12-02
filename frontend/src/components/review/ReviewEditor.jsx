@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { Rate, Upload } from 'antd';
+import { Checkbox, Rate, Upload } from 'antd';
 import { Avatar, Card, FormField, FormInput, FormTextArea } from '../common';
 import ImageUploadButton from '../common/ImageUploadButton';
 import LoadingUpload from '../common/LoadingUpload';
@@ -13,11 +13,15 @@ import { radius } from '../../styles/tokens';
 const MAX_PHOTOS = 5;
 const MAX_BYTES = 7 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png'];
+const ANONYMOUS_ALIAS = '익명';
 const RATING_LABELS = { 1: '별로였어요', 2: '아쉬웠어요', 3: '괜찮았어요', 4: '좋았어요', 5: '최고였어요!' };
 
 export default function ReviewEditor({ review, profile, reservationDate, submitting, onSubmit, onCancel, editorRef }) {
     const [fields, setFields] = useState(() => ({ rating: review?.rating ?? 0, title: review?.title ?? '', content: review?.content ?? '' }));
-    const alias = review?.authorAlias;
+    const savedAlias = review?.authorAlias ?? null;
+    const [accountChoice, setAccountChoice] = useState(null);
+    const useAccount = accountChoice ?? (Boolean(review) && savedAlias === null);
+    const alias = useAccount ? null : savedAlias ?? ANONYMOUS_ALIAS;
     const visibleProfile = !alias && profile?.nickname ? profile : null;
     const [photos, setPhotos] = useState(() => (review?.photos ?? []).map((photo, index) => ({
         uid: `saved-${photo.id}`, photoId: photo.id, name: `사진 ${index + 1}`, status: 'done', url: photo.url,
@@ -76,7 +80,9 @@ export default function ReviewEditor({ review, profile, reservationDate, submitt
         })) return;
         const savedIds = new Set(photos.map(photo => photo.photoId));
         const removedPhotoIds = (review?.photos ?? []).filter(photo => !savedIds.has(photo.id)).map(photo => photo.id);
-        onSubmit({ rating: fields.rating, title, content }, photos.map(photo => photo.originFileObj).filter(Boolean), removedPhotoIds);
+        const payload = { rating: fields.rating, title, content };
+        if (alias !== savedAlias) payload.authorAlias = alias ?? '';
+        onSubmit(payload, photos.map(photo => photo.originFileObj).filter(Boolean), removedPhotoIds);
     };
 
     return <form className="reserve-review-editor reserve-review-scroll-target reserve-store-section-target" ref={editorRef}
@@ -130,6 +136,10 @@ export default function ReviewEditor({ review, profile, reservationDate, submitt
                             </LoadingUpload>
                         </div>
                     </FormField>
+                    <Checkbox checked={useAccount} disabled={submitting} onChange={event => setAccountChoice(event.target.checked)}>
+                        내 계정으로 작성
+                    </Checkbox>
+                    {useAccount && !visibleProfile && <span className="reserve-review-muted">프로필을 공개 또는 회원 공개로 설정하면 이 리뷰에 연결돼요.</span>}
                 </div>
             </Card.Body>
         </Card>

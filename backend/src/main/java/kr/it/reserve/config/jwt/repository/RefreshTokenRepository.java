@@ -31,6 +31,12 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     Optional<LoginSessionAuthentication> findAuthenticationBySessionIdAndMemberId(
             @Param("sid") String sessionId, @Param("memberId") Long memberId);
 
+    @Query("SELECT new kr.it.reserve.config.jwt.repository.LoginSessionAuthentication(m, r, COALESCE(a.enabled, false)) "
+            + "FROM RefreshToken r JOIN Member m ON m.id = r.memberId "
+            + "LEFT JOIN MfaAccount a ON a.memberId = m.id "
+            + "WHERE r.sessionId IN :sids AND m.deletedAt IS NULL")
+    List<LoginSessionAuthentication> findAuthenticationBySessionIds(@Param("sids") List<String> sessionIds);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM RefreshToken r WHERE r.sessionId = :sid AND r.memberId = :memberId")
     Optional<RefreshToken> findBySessionIdForUpdate(@Param("sid") String sessionId, @Param("memberId") Long memberId);

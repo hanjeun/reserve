@@ -6,7 +6,7 @@ import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.entity.AuthProvider;
 import kr.it.reserve.member.repository.MemberRepository;
-import kr.it.reserve.config.jwt.TokenProvider;
+import kr.it.reserve.config.JwtSessionFixture;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -137,17 +137,22 @@ class EntityUpdateStreamTest {
         stream.subscribe(member(1, Role.USER));
         SseEmitter emitter = emitted.getFirst();
         clearInvocations(emitter);
-        when(access.current(any())).thenThrow(new IllegalStateException("temporary database failure"));
+        stream.subscribePublic("public");
+        var publicConnection = emitted.get(1);
+        clearInvocations(publicConnection);
+        when(access.currentForHeartbeat(any())).thenThrow(new IllegalStateException("temporary database failure"));
         stream.heartbeat();
         verify(emitter, never()).send(any(SseEmitter.SseEventBuilder.class));
         verify(emitter).complete();
+        verify(publicConnection).send(any(SseEmitter.SseEventBuilder.class));
+        verify(publicConnection, never()).complete();
     }
 
     @Test
     void delayedOAuthRevocationDisconnectsOnlyTheOriginalFamilyBeforePrivateDelivery() throws Exception {
         MemberRepository members = mock(MemberRepository.class);
-        UpdateStreamAccess liveAccess = new UpdateStreamAccess(members, activeDeviceTokens());
         Member member = member(1, Role.USER);
+        UpdateStreamAccess liveAccess = new UpdateStreamAccess(members, JwtSessionFixture.activeStreamDevices(member));
         member.setProvider(AuthProvider.GOOGLE);
         LocalDateTime oldAuthentication = LocalDateTime.of(2026, 10, 16, 8, 0);
         LocalDateTime cutoff = oldAuthentication.plusMinutes(1);
@@ -185,8 +190,8 @@ class EntityUpdateStreamTest {
     @Test
     void aPasswordConnectionAfterAnOAuthCutoffReceivesPrivateUpdatesUntilItsVersionIsRevoked() throws Exception {
         MemberRepository members = mock(MemberRepository.class);
-        UpdateStreamAccess liveAccess = new UpdateStreamAccess(members, activeDeviceTokens());
         Member member = member(1, Role.USER);
+        UpdateStreamAccess liveAccess = new UpdateStreamAccess(members, JwtSessionFixture.activeStreamDevices(member));
         member.setProvider(AuthProvider.GOOGLE);
         member.setPassword("enabled-password-hash");
         member.recordOAuthSecurityRevocation(LocalDateTime.of(2026, 10, 16, 8, 0));
@@ -310,9 +315,4 @@ class EntityUpdateStreamTest {
         verifyNoInteractions(two, publicStream);
     }
 
-    private static TokenProvider activeDeviceTokens() {
-        TokenProvider tokens = mock(TokenProvider.class, CALLS_REAL_METHODS);
-        doReturn(true).when(tokens).isDeviceSessionCurrent(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong());
-        return tokens;
-    }
 }

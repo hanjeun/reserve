@@ -90,6 +90,15 @@ describe('favorites reuse the store card/list view contract', () => {
         expect(sessionStorage.getItem('reserve:view-mode:/stores')).toBe('cards');
     });
 
+    it('restores the previous favorites view and keeps the saved kind at its new account URL', async () => {
+        sessionStorage.setItem('reserve:view-mode:/my-favorites', 'list');
+        show('/my-activity?tab=favorites&kind=stores&utm_source=guide');
+        expect(await screen.findByTestId('list-row')).toHaveTextContent(favorite.storeName);
+        const params = new URLSearchParams(screen.getByTestId('route').textContent);
+        expect(Object.fromEntries(params)).toEqual({ tab: 'favorites', kind: 'stores', view: 'list', utm_source: 'guide' });
+        expect(favoriteService.getMyFavorites).toHaveBeenCalledTimes(1);
+    });
+
     it('uses list-shaped initial placeholders and preserves rows and the view toggle during refresh', async () => {
         let finishInitial;
         let finishRefresh;

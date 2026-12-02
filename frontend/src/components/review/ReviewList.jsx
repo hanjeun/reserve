@@ -142,8 +142,10 @@ const ReviewList = ({
     const createMutation = useMutation({
         mutationFn: ({ payload, files }) => files.length ? reviewService.createReview(payload, files) : reviewService.createReview(payload),
         onSuccess: async (created, { epoch, key, targetStore }) => {
-            if (!await updateReviews(targetStore, epoch, (old, index) => index === 0
-                ? [created, ...old.filter(row => row.id !== created.id)] : old)) return;
+            if (!await updateReviews(targetStore, epoch, (old, index) => {
+                const otherReviews = old.filter(row => row.id !== created.id);
+                return index === 0 ? [created, ...otherReviews] : otherReviews;
+            })) return;
             setCreatedId(created.id);
             setWrittenReservation(key);
             void invalidateReviewData(queryClient);
@@ -269,7 +271,7 @@ const ReviewList = ({
                                 onEdit={id => { restoreEditFocus.current = id; setEditingId(id); }}
                                 onDelete={confirmDeletion} onLogin={requireLogin}
                                 onReport={id => setReport({ id, open: true, epoch: currentSession().epoch })}
-                                onInteractions={updateInteractions} commentsKey={[...reviewKeys.byStore(storeId), 'comments', id]} />}
+                                onInteractions={updateInteractions} commentsKey={[...storeQueryKey, 'comments', id, review.authorAlias ?? null]} />}
                         </AnimatedContent>;
                     })}
                 </div>}

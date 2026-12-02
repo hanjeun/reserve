@@ -10,6 +10,11 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** 커밋 후 리스너가 이전 회원 객체를 읽지 않도록 새 영속성 문맥을 사용한다. */
 @Service
@@ -58,11 +63,30 @@ public class UpdateStreamAccess {
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public boolean current(Identity identity) {
         return identity != null && identity.sessionId() != null && members.findByIdAndDeletedAtIsNull(identity.memberId())
-                .filter(member -> !member.isDeleted() && !member.isSuspended()
-                        && (!identity.termsRequired() || member.isTermsAgreed())
-                        && member.getAuthVersion() == identity.authVersion() && member.getRole() == identity.role()
+                .filter(member -> matchesMember(identity, member)
                         && tokens.isDeviceSessionCurrent(identity.sessionId(), identity.memberId())
                         && tokens.isLoginSessionCurrent(member, identity.oauthAuthenticatedAt(), identity.loginMethod()))
                 .isPresent();
+    }
+
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    public Set<Identity> currentForHeartbeat(Collection<Identity> subscribers) {
+        var bySession = subscribers.stream().filter(identity -> identity != null && identity.sessionId() != null)
+                .collect(Collectors.groupingBy(Identity::sessionId));
+        if (bySession.isEmpty()) return Set.of();
+        var current = new HashSet<Identity>();
+        for (var row : tokens.currentDeviceSessions(List.copyOf(bySession.keySet()))) {
+            for (var identity : bySession.get(row.session().getSessionId())) {
+                if (matchesMember(identity, row.member()) && tokens.isLoginSessionCurrent(row.member(),
+                        identity.oauthAuthenticatedAt(), identity.loginMethod(), row.mfaEnabled())) current.add(identity);
+            }
+        }
+        return current;
+    }
+
+    private static boolean matchesMember(Identity identity, Member member) {
+        return identity.memberId().equals(member.getId()) && !member.isDeleted() && !member.isSuspended()
+                && (!identity.termsRequired() || member.isTermsAgreed())
+                && member.getAuthVersion() == identity.authVersion() && member.getRole() == identity.role();
     }
 }

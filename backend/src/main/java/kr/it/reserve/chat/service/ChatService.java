@@ -259,10 +259,6 @@ public class ChatService {
         return threadForResponder(room, owner, OWNER_VIEWER_ROLE, isStoreMessageable(room.getStoreId()), window);
     }
 
-    public List<ChatMessageResponse> getRoomAsAdmin(Long roomId) {
-        return getRoomAsAdmin(roomId, null);
-    }
-
     public record StoreReplyQuestion(Long storeId, Long messageId, String question) {}
 
     public StoreReplyQuestion getStoreReplyQuestion(Member owner, Long roomId) {

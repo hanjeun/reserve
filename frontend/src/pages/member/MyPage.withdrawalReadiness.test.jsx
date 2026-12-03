@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import MyPage from './MyPage';
 import useAuthStore from '../../store/useAuthStore';
 import { memberService } from '../../services';
+vi.mock('../../hooks/useMemberPlan', () => ({ default: () => ({}) }));
 vi.mock('../../components/member/LoginSecuritySection', () => ({ default: ({ children }) => <section aria-label="로그인 및 보안">{children}</section> }));
 
 const feedback = vi.hoisted(() => ({

@@ -2,6 +2,7 @@ package kr.it.reserve.store.repository;
 
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.store.entity.StoreStatus;
+import kr.it.reserve.member.service.MemberPlanService.StoreCounts;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.dto.StoreSitemapEntry;
 import jakarta.persistence.LockModeType;
@@ -17,7 +18,7 @@ import org.springframework.data.repository.query.Param;
 import java.util.List;
 import java.util.Optional;
 
-public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecificationExecutor<Store> {
+public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecificationExecutor<Store>, StoreCounts {
 
     Optional<Store> findByPublicId(String publicId);
 
@@ -48,6 +49,7 @@ public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecific
     List<Store> findByOwnerAndDeletedAtIsNullOrderByCreatedAtDesc(Member owner);
     List<Store> findByOwnerOrderByCreatedAtDesc(Member owner); // 내부 로직용
     List<Store> findByOwnerId(Long ownerId);
+    @Override
     long countByOwnerIdAndDeletedAtIsNull(Long ownerId);
     Page<Store> findByOwnerIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(Long ownerId, StoreStatus status, Pageable pageable);
 

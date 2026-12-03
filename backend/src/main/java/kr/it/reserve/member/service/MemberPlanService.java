@@ -7,7 +7,6 @@ import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.PublicBadgePreference;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.repository.MemberRepository;
-import kr.it.reserve.store.repository.StoreRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -23,7 +22,11 @@ public class MemberPlanService {
     private static final int FREE_STORE_LIMIT = 5;
     private static final int PRO_STORE_LIMIT = 20;
     private final MemberRepository members;
-    private final StoreRepository stores;
+    private final StoreCounts stores;
+
+    public interface StoreCounts {
+        long countByOwnerIdAndDeletedAtIsNull(Long ownerId);
+    }
 
     @org.springframework.beans.factory.annotation.Value("${reserve.business-plan.enabled:false}")
     private boolean enabled;

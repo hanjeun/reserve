@@ -268,7 +268,7 @@ public final class VerifyReleaseCompatibility {
         var retained = new AtomicLong(4);
         var locked = new AtomicBoolean();
         Class<?> members = type("member.repository.MemberRepository");
-        Class<?> stores = type("store.repository.StoreRepository");
+        Class<?> stores = type("member.service.MemberPlanService$StoreCounts");
         Method lock = members.getMethod("findActiveByIdForUpdate", Long.class);
         check("PESSIMISTIC_WRITE".equals(String.valueOf(call(annotation(lock, "org.springframework.data.jpa.repository.Lock"), "value"))));
         Object plans = construct(type("member.service.MemberPlanService"), Map.of(

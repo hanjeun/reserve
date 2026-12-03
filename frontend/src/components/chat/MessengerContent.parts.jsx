@@ -1,6 +1,9 @@
+import SupportReplyDraft from '../common/SupportReplyDraft';
 import React, { useId, useLayoutEffect, useState } from 'react';
 import { ArrowLeftOutlined, CloseOutlined, DownOutlined, MessageOutlined } from '../common/icons';
 import { Bone, Button, DataState, Tooltip } from '../common';
+import { Link } from 'react-router-dom';
+import IdentityBadges from '../common/IdentityBadges';
 import ConversationListSkeleton from './ConversationListSkeleton';
 import SegmentedControl from '../common/SegmentedControl';
 import MessengerThreadSkeleton from './MessengerThreadSkeleton';
@@ -10,7 +13,7 @@ import MessengerSettings from './MessengerSettings';
 import ChatIntro from './ChatIntro';
 import ConversationRow from './MessengerConversationRow';
 import MessengerAvatar from './MessengerAvatar';
-import { SupportAvatar } from './SupportIdentity';
+import { SupportAvatar, SupportBadge } from './SupportIdentity';
 import ChatBubbleList from './ChatBubbleList';
 import ChatComposer from './ChatComposer';
 import useMessengerStore from '../../store/useMessengerStore';
@@ -115,16 +118,17 @@ function AdminInboxSection({ query, rows, more, showThread, selection, onChoose 
 }
 
 function CustomerSection({ query, rows, customerRows, more, showHidden, hasHiddenNotification, showThread, selection, onChoose, onVisibilityChange, onLeave }) {
+    const title = customerRows.some(row => row.type === 'DIRECT') ? '내 대화' : '내 문의';
     return (
         <section aria-labelledby="reserve-my-conversations">
-            <h2 id="reserve-my-conversations" className={`reserve-messenger-section-label${customerRows.length === 0 ? ' reserve-messenger-sr-only' : ''}`}>내 문의</h2>
+            <h2 id="reserve-my-conversations" className={`reserve-messenger-section-label${customerRows.length === 0 ? ' reserve-messenger-sr-only' : ''}`}>{title}</h2>
             <StaleListError query={query} rows={rows}
                 title="목록을 새로 불러오지 못했어요. 이전 내용을 보여드려요." />
             <ListRows query={query} coldError={query.isError && rows.length === 0} rows={customerRows} subject="대화 목록"
                 emptyText={showHidden ? hasHiddenNotification ? null : '숨긴 대화가 없어요.' : '아직 문의한 내역이 없어요.'}>
                 {customerRows.map((row) => (
                     <ConversationRow
-                        key={row.type === 'SUPPORT' ? 'support' : `store-${row.storeId}`}
+                        key={row.type === 'SUPPORT' ? 'support' : row.roomId}
                         row={row}
                         owner={false}
                         hidden={showHidden}
@@ -133,7 +137,7 @@ function CustomerSection({ query, rows, customerRows, more, showHidden, hasHidde
                         selected={showThread && matchesSelection(row, selection)}
                         onSelect={() => onChoose(row.type === 'SUPPORT'
                             ? { kind: 'support' }
-                            : { kind: 'store', storeId: row.storeId })}
+                            : row.type === 'DIRECT' ? { kind: 'direct', roomId: row.roomId } : { kind: 'store', storeId: row.storeId })}
                     />
                 ))}
             </ListRows>
@@ -242,7 +246,7 @@ export function ConversationListPanel({
 // 대화창 헤더 아바타: 고객지원 → 상대 사람(관리자·사업자 시점) → 가게 사진 → 기본 아이콘.
 function ThreadAvatar({ selection, thread, selectedRow }) {
     if (selection.kind === 'support') return <SupportAvatar className="reserve-messenger-thread-avatar" />;
-    if (selection.kind === 'admin' || selection.kind === 'owner') {
+    if (selection.kind === 'admin' || selection.kind === 'owner' || selection.kind === 'direct') {
         return (
             <MessengerAvatar imageSrc={thread?.counterpartProfileImage ?? selectedRow?.counterpartProfileImage}
                 variant="person" className="reserve-messenger-thread-avatar" />
@@ -266,7 +270,8 @@ function ThreadMessages({ messages, thread, selection, history, onLoadOlder, onR
                     </Button>
                 </div>
             )}
-            <ChatBubbleList messages={messages} mine={thread?.viewerRole || viewerRoleOf(selection)}
+            <ChatBubbleList messages={messages} initialMessages={thread?.messages} thumbnailReadStartedAt={thread?.thumbnailReadStartedAt}
+                mine={thread?.viewerRole || viewerRoleOf(selection)}
                 searchMessageId={searchMessageId}
                 roomId={thread?.roomId} onRetracted={onRetracted} emptyText={emptyText}
                 reportRole={thread?.type === 'STORE' ? thread.viewerRole : undefined} />
@@ -328,7 +333,7 @@ function OwnerReplies({ draft, sending, onInsert }) {
     );
 }
 
-function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, draftKey, sending, onDraftChange, composerProps }) {
+function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, replyDraftTarget, draftKey, sending, onDraftChange, composerProps }) {
     const draft = useMessengerStore(state => closed ? '' : state.drafts[draftKey] ?? '');
     if (closed) {
         return (
@@ -339,6 +344,10 @@ function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, draftKe
     }
     return (
         <div className="reserve-messenger-composer-wrap">
+            {replyDraftTarget && (
+                <SupportReplyDraft key={`${draftKey}:${replyDraftTarget.messageId}`} path={replyDraftTarget.path}
+                    messageId={replyDraftTarget.messageId} canInsert={!sending && !draft.trim()} onInsert={onDraftChange} />
+            )}
             {showOwnerReplies && (
                 <OwnerReplies draft={draft} sending={sending} onInsert={onDraftChange} />
             )}
@@ -348,7 +357,7 @@ function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, draftKe
 }
 
 export function ThreadPanel({
-    onAnimationEnd, onBack, returningToList, avatarProps, title, threadKind, moderationProps,
+    onAnimationEnd, onBack, returningToList, avatarProps, title, titlePath, onFollowTitle, threadKind, moderationProps,
     threadBodyRef, isSupport, bodyProps, composerAreaProps, retentionNoticeVisible = true, backLabel = '대화 목록으로 돌아가기', searchContext,
 }) {
     const [fileOver, setFileOver] = useState(false);
@@ -402,7 +411,17 @@ export function ThreadPanel({
                 </button>
                 <ThreadAvatar {...avatarProps} />
                 <span className="reserve-messenger-thread-copy">
-                    <strong id="reserve-messenger-thread-title">{title}</strong>
+                    <strong className="reserve-messenger-badged-title">
+                        {titlePath ? <Link id="reserve-messenger-thread-title" to={titlePath} className="reserve-messenger-title-text reserve-identity-link"
+                            draggable={false} aria-description={avatarProps.thread?.type === 'STORE' && avatarProps.thread.viewerRole === 'MEMBER' ? '가게 상세로 이동'
+                                : titlePath.startsWith('/profile/chat/') ? '대화 상대 프로필로 이동' : '공개 프로필로 이동'}
+                            onClick={event => {
+                                if (!event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) onFollowTitle?.();
+                            }}>{title}</Link> : <span id="reserve-messenger-thread-title" className="reserve-messenger-title-text">{title}</span>}
+                        {isSupport ? <SupportBadge /> : <IdentityBadges
+                            badges={(avatarProps.thread || avatarProps.selectedRow)?.counterpartBadges}
+                            verifiedStore={(avatarProps.thread || avatarProps.selectedRow)?.verifiedBusiness} />}
+                    </strong>
                     {!isSupport && <span>{threadKind}</span>}
                 </span>
                 <span className="reserve-messenger-thread-actions">

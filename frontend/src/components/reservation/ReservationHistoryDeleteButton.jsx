@@ -4,9 +4,9 @@ import { DeleteOutlined } from '../common/icons';
 import { colors } from '../../styles/tokens';
 
 export default function ReservationHistoryDeleteButton({ onClick, disabled, loading, className }) {
-    return <Button variant="ghost-sm" size="sm" disabled={disabled} loading={loading} className={className}
+    return <Button variant="ghost-sm" size="sm" disabled={disabled} icon={<DeleteOutlined aria-hidden="true" />} loading={loading} className={className}
         onClick={event => { event.stopPropagation(); onClick(); }} style={{ color: colors.text.tertiary }}>
-        <DeleteOutlined aria-hidden="true" /> 삭제
+        삭제
     </Button>;
 }
 

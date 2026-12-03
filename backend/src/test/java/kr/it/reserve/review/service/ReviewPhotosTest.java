@@ -58,17 +58,51 @@ class ReviewPhotosTest {
         var thumbnail = ArgumentCaptor.forClass(byte[].class);
         verify(storage).storeEncryptedReviewImage(written.capture(), thumbnail.capture(), eq(prefix));
         when(storage.readEncryptedReviewThumbnail(eq(key), eq(prefix), any())).thenReturn(thumbnail.getValue());
-        byte[] small = photos.read(review.getPhotos().getFirst(), true).bytes();
+        byte[] small = photos.read(review.getPhotos().getFirst(), ReviewPhotos.Size.THUMBNAIL).bytes();
         verify(storage, never()).readEncryptedReviewImage(any(), any());
         var smallImage = ImageIO.read(new java.io.ByteArrayInputStream(small));
         assertThat(smallImage.getHeight()).isEqualTo(320);
         assertThat(smallImage.getWidth()).isEqualTo(192);
         assertThat(thumbnail.getValue()).isNotEqualTo(small);
         when(storage.readEncryptedReviewImage(key, prefix)).thenReturn(written.getValue());
-        byte[] decoded = photos.read(review.getPhotos().getFirst(), false).bytes();
+        byte[] decoded = photos.read(review.getPhotos().getFirst(), ReviewPhotos.Size.ORIGINAL).bytes();
         assertThat(written.getValue()).isNotEqualTo(decoded);
         var image = ImageIO.read(new java.io.ByteArrayInputStream(decoded));
         assertThat(image.getHeight()).isEqualTo(600);
+    }
+
+    @Test
+    void displayPhotoKeepsDetailFromTheExistingOriginalWithoutUsingItsSmallThumbnail() throws IOException {
+        var png = new ByteArrayOutputStream();
+        var source = new BufferedImage(1600, 840, BufferedImage.TYPE_INT_ARGB);
+        var graphics = source.createGraphics();
+        try {
+            graphics.setColor(java.awt.Color.WHITE);
+            graphics.fillRect(0, 0, source.getWidth(), source.getHeight());
+            graphics.setColor(java.awt.Color.BLUE);
+            for (int x = 0; x < source.getWidth(); x += 13) graphics.fillRect(x, 150, 3, 300);
+        } finally {
+            graphics.dispose();
+        }
+        ImageIO.write(source, "png", png);
+        String prefix = "users/5/reviews/images";
+        String key = prefix + "/existing.bin";
+        var photo = new ReviewPhoto(review, key, "image/png", 1600, 840);
+        when(storage.readEncryptedReviewImage(key, prefix)).thenReturn(cipher.encrypt(png.toByteArray(), prefix));
+        when(storage.readEncryptedReviewDisplay(eq(key), eq(prefix), any())).thenAnswer(call -> {
+            java.util.function.Supplier<byte[]> create = call.getArgument(2);
+            return create.get();
+        });
+
+        var display = photos.read(photo, ReviewPhotos.Size.DISPLAY);
+
+        var decoded = ImageIO.read(new java.io.ByteArrayInputStream(display.bytes()));
+        assertThat(display.contentType()).isEqualTo("image/png");
+        assertThat(display.bytes().length).isLessThanOrEqualTo(512 * 1024);
+        assertThat(decoded.getWidth()).isEqualTo(960);
+        assertThat(decoded.getHeight()).isEqualTo(504);
+        verify(storage, never()).readEncryptedReviewThumbnail(any(), any(), any());
+        verifyNoInteractions(deletions);
     }
 
     @Test
@@ -79,10 +113,10 @@ class ReviewPhotosTest {
         Review published = Review.builder().store(Store.builder().build()).member(review.getMember()).build();
         var photo = new ReviewPhoto(published, "users/5/reviews/images/synthetic.bin", "image/png", 180, 300);
         when(rows.findPublishedPhoto(12L, 5L)).thenReturn(Optional.of(photo), Optional.empty());
-        Predicate<String> conditional = etag -> etag.endsWith("-thumbnail-v1\"");
+        Predicate<String> conditional = etag -> etag.endsWith("-display-v1\"");
 
-        assertThat(service.getPhoto(12L, 5L, true, conditional).image()).isNull();
-        assertThatThrownBy(() -> service.getPhoto(12L, 5L, true, conditional))
+        assertThat(service.getPhoto(12L, 5L, ReviewPhotos.Size.DISPLAY, conditional).image()).isNull();
+        assertThatThrownBy(() -> service.getPhoto(12L, 5L, ReviewPhotos.Size.DISPLAY, conditional))
                 .isInstanceOfSatisfying(ReviewException.class,
                         failure -> assertThat(failure.getStatus()).isEqualTo(org.springframework.http.HttpStatus.NOT_FOUND));
         verifyNoInteractions(storage);
@@ -109,6 +143,37 @@ class ReviewPhotosTest {
         assertThat(review.getPhotos()).containsExactly(kept);
         verify(deletions).enqueue(removed.getObjectKey(), "REVIEW_PHOTO", 12L);
         verifyNoMoreInteractions(deletions);
+    }
+
+    @Test
+    void existingAndNewPhotosCanInterleaveWithoutReplacingExistingObjects() throws IOException {
+        ReviewPhoto first = storedPhoto(6L, "first.bin");
+        ReviewPhoto second = storedPhoto(7L, "second.bin");
+        var png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(24, 18, BufferedImage.TYPE_INT_RGB), "png", png);
+        var file = new MockMultipartFile("photos", "new.png", "image/png", png.toByteArray());
+        when(storage.storeEncryptedReviewImage(any(), any(), eq("users/5/reviews/images"))).thenReturn("new.bin");
+
+        photos.update(review, List.of(), List.of(file), List.of("e7", "n0", "e6"));
+
+        assertThat(review.getPhotos()).extracting(ReviewPhoto::getObjectKey)
+                .containsExactly(second.getObjectKey(), "new.bin", first.getObjectKey());
+        assertThat(review.getPhotos()).extracting(ReviewPhoto::getDisplayOrder).containsExactly(0, 1, 2);
+        verifyNoInteractions(deletions);
+    }
+
+    @Test
+    void aStaleOrRepeatedPhotoOrderDoesNotDeleteOrMovePhotos() {
+        ReviewPhoto first = storedPhoto(6L, "first.bin");
+        ReviewPhoto second = storedPhoto(7L, "second.bin");
+        for (List<String> order : List.of(List.of("e6", "e6"), List.of("e7", "e8"))) {
+            assertThatThrownBy(() -> photos.update(review, List.of(), List.of(), order))
+                    .isInstanceOf(ReviewException.class).hasMessageContaining("사진 목록이 변경됐어요");
+        }
+        assertThatThrownBy(() -> photos.update(review, List.of(6L), List.of(), List.of("e6")))
+                .isInstanceOf(ReviewException.class).hasMessageContaining("사진 목록이 변경됐어요");
+        assertThat(review.getPhotos()).containsExactly(first, second);
+        verifyNoInteractions(storage, deletions);
     }
 
     @Test

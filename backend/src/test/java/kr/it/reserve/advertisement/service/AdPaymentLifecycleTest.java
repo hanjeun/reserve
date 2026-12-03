@@ -2,6 +2,8 @@ package kr.it.reserve.advertisement.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
+import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse.CheckoutAcceptance;
+import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse.CheckoutTerms;
 import kr.it.reserve.advertisement.entity.*;
 import kr.it.reserve.advertisement.repository.*;
 import kr.it.reserve.global.common.ServiceTime;
@@ -22,6 +24,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -35,13 +39,14 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /** 실제 커밋 경계를 쓰는 H2 통합 검사. 외부 PG는 전부 mock이며 실결제/운영 데이터는 사용하지 않는다. */
-@SpringBootTest
+@SpringBootTest(properties = "reserve.ad-payment.checkout-terms-enabled=true")
 class AdPaymentLifecycleTest {
     @Autowired EntityManager em;
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired AdPaymentService payments;
     @Autowired AdvertisementService advertisementService;
     @Autowired AdPaymentLedgerService ledger;
+    @Autowired JdbcTemplate jdbc;
     @Autowired AdPaymentAttemptRepository attempts;
     @Autowired AdvertisementRepository ads;
     @Autowired DataLifecycleGuard lifecycle;
@@ -55,6 +60,7 @@ class AdPaymentLifecycleTest {
     private Long ownerId;
     private Long storeId;
     private String uid;
+    private CheckoutTerms checkoutTerms;
 
     @BeforeEach
     void fixture() {
@@ -69,7 +75,7 @@ class AdPaymentLifecycleTest {
                     .endDate(ServiceTime.today().plusDays(2)).build();
             em.persist(ad);
             adId = ad.getId(); ownerId = owner.getId(); storeId = store.getId(); uid = ad.getMerchantUid();
-            ledger.registerNew(ad);
+            checkoutTerms = ledger.registerNew(ad);
         });
         when(pg.getStoreId()).thenReturn("test-store");
     }
@@ -111,6 +117,32 @@ class AdPaymentLifecycleTest {
     }
     private AdPaymentAttempt attempt() { return attempts.findByMerchantUid(uid).orElseThrow(); }
     private AdStatus adStatus() { return ads.findById(adId).orElseThrow().getStatus(); }
+
+    @Test
+    @Sql("/db/manual/ad-payment-order-terms.sql")
+    void recordsOnlyTheOwnersConfirmedOrderTermsWithoutContactingTheGateway() {
+        var accepted = new CheckoutAcceptance(uid, checkoutTerms, true);
+        var wrongAmount = new CheckoutTerms(checkoutTerms.policyVersion(), 1, checkoutTerms.startDate(), checkoutTerms.endDate());
+        assertThatThrownBy(() -> ledger.acceptCheckoutTerms(adId, ownerId, new CheckoutAcceptance(uid, checkoutTerms, false)))
+                .isInstanceOfSatisfying(AdvertisementException.class, failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        assertThatThrownBy(() -> ledger.acceptCheckoutTerms(adId, ownerId + 1, accepted))
+                .isInstanceOfSatisfying(AdvertisementException.class, failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThatThrownBy(() -> ledger.acceptCheckoutTerms(adId, ownerId, new CheckoutAcceptance(uid, wrongAmount, true)))
+                .isInstanceOfSatisfying(AdvertisementException.class, failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        String sql = "SELECT * FROM advertisement_payment_order_terms WHERE merchant_uid = ?";
+        assertThat(jdbc.queryForList(sql, uid)).isEmpty();
+
+        ledger.acceptCheckoutTerms(adId, ownerId, accepted);
+        var stored = jdbc.queryForMap(sql, uid);
+        assertThat(stored).containsEntry("POLICY_VERSION", "ad-checkout-v1").containsEntry("AMOUNT", 1000)
+                .containsEntry("START_DATE", java.sql.Date.valueOf(checkoutTerms.startDate()))
+                .containsEntry("END_DATE", java.sql.Date.valueOf(checkoutTerms.endDate()));
+        ledger.acceptCheckoutTerms(adId, ownerId, accepted);
+        assertThat(jdbc.queryForMap(sql, uid)).isEqualTo(stored);
+        assertThat(adStatus()).isEqualTo(AdStatus.PENDING_PAYMENT);
+        assertThat(attempt().isEverPaid()).isFalse();
+        verifyNoInteractions(pg);
+    }
 
     @ParameterizedTest @ValueSource(strings = {"FAILED", "CANCELLED"})
     void lookupFailurePreservesConfirmedTerminalPaymentEvidence(String pgStatus) throws Exception {

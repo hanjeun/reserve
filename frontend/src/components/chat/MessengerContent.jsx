@@ -12,6 +12,8 @@ import ReservationNotificationShortcut from './ReservationNotificationShortcut';
 import CollapsibleContent from '../common/CollapsibleContent';
 import ConversationRowActions from './ConversationRowActions';
 import { afterMessageRead, chatUnreadCounts } from './chatUnread';
+import useMemberPlan from '../../hooks/useMemberPlan';
+import { API_ENDPOINTS } from '../../constants';
 import useChatImageDraft from '../../hooks/useChatImageDraft';
 import { chatAttachmentKind } from '../../utils/chatAttachments';
 import useChatThread, { newClientMessageId } from '../../hooks/useChatThread';
@@ -23,9 +25,11 @@ import { chatKeys } from '../../hooks/queryKeys';
 import { chatService } from '../../services';
 import useAuthStore from '../../store/useAuthStore';
 import useMessengerStore, { messengerIdentityOf } from '../../store/useMessengerStore';
-import { hasAdminAccess, hasOwnerAccess } from '../../constants/roles';
+import { hasAdminAccess, hasOwnerAccess, USER_ROLES } from '../../constants/roles';
 import { breakpoints } from '../../styles/tokens';
 import { httpStatusOf } from '../../utils/listErrorMessage';
+import { authorPath } from '../../utils/feed';
+import { storeDetailPath } from '../../utils/storePublicAddress';
 import {
     clearUnreadInInfiniteData,
     disabledMessageOf,
@@ -110,6 +114,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const selectedStoreId = initialSelection?.storeId;
     const routeSelection = useMemo(() => {
         if (routeKind === 'support') return { kind: 'support' };
+        if (routeKind === 'direct' && Number.isSafeInteger(routeRoomId) && routeRoomId > 0) return { kind: 'direct', roomId: routeRoomId };
         if (routeKind === 'owner' && canOwnStores && Number.isSafeInteger(routeRoomId) && routeRoomId > 0) return { kind: 'owner', roomId: routeRoomId };
         if (routeKind === 'store' && Number.isSafeInteger(selectedStoreId) && selectedStoreId > 0) return { kind: 'store', storeId: selectedStoreId };
         return Number.isSafeInteger(routeStoreId) && routeStoreId > 0 ? { kind: 'store', storeId: routeStoreId } : null;
@@ -142,13 +147,13 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const showThread = !showingNotifications && isConversations && ((isWide && activeThread) || mobileThreadVisible);
     const focusedMessageId = Number.isSafeInteger(selection.messageId) && selection.messageId > 0 ? selection.messageId : null;
     const threadKey = showThread ? selectionKey + (focusedMessageId ? ':message:' + focusedMessageId : '') : null;
-    const imageDraft = useChatImageDraft(threadKey);
+    const imageDraft = useChatImageDraft(selection.kind === 'direct' ? null : threadKey);
     const batchRef = useRef(null);
     const [batchScope, setBatchScope] = useState(null);
     const sendScope = `${sessionIdentity}:${threadKey}`;
     useLayoutEffect(() => () => { storeLoadRef.current = null; }, [sessionIdentity, threadKey]);
     useEffect(() => () => { batchRef.current = null; }, []);
-    const readScopeRef = useRef(/** @type {{threadKey: string | null, identity: string, loading: boolean, roomId: number | null} | null} */ (null));
+    const readScopeRef = useRef(/** @type {{threadKey: string | null, identity: string, loading: boolean, roomId: number | null, viewerRole: string} | null} */ (null));
     const notificationTargetRef = useRef(null);
     const openNotifiedConversation = useCallback(roomId => {
         const target = notificationTargetRef.current;
@@ -172,6 +177,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                 type: 'SUPPORT',
                 title: selectedRow?.counterpartName || '회원 문의',
                 counterpartName: selectedRow?.counterpartName || '회원',
+                counterpartBadges: selectedRow?.counterpartBadges,
                 counterpartProfileImage: selectedRow?.counterpartProfileImage ?? null,
                 viewerRole: 'ADMIN',
                 canSend: true,
@@ -192,8 +198,9 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
             });
         }
         if (selection.kind === 'owner') return chatService.getStoreInboxRoom(selection.roomId);
+        if (selection.kind === 'direct') return chatService.openDirectRoom(selection.roomId);
         return chatService.getSupport();
-    }, [selectedRow?.counterpartName, selectedRow?.counterpartProfileImage, selection.kind, selection.roomId, selection.storeId, sessionIdentity, focusedMessageId]);
+    }, [selectedRow?.counterpartName, selectedRow?.counterpartProfileImage, selectedRow?.counterpartBadges, selection.kind, selection.roomId, selection.storeId, sessionIdentity, focusedMessageId]);
     const poll = useCallback(
         (roomId, afterId) => focusedMessageId ? Promise.resolve([]) : selection.kind === 'admin'
             ? chatService.pollAdminSupportRoom(roomId, afterId)
@@ -201,6 +208,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         [selection.kind, focusedMessageId],
     );
     const sendFn = useCallback((_roomId, content, clientMessageId, file, config) => {
+        if (selection.kind === 'direct') return chatService.sendDirect(selection.roomId, content, clientMessageId, config);
         if (file) {
             const sendAttachment = chatAttachmentKind(file) === 'document' ? chatService.sendFile : chatService.sendImage;
             return sendAttachment(_roomId, file, content, clientMessageId, config);
@@ -266,7 +274,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         const readScope = readScopeRef.current;
         if (!readScope || readScope.threadKey !== threadKey || readScope.loading || readScope.roomId !== roomId
             || readScope.identity !== messengerIdentityOf(useAuthStore.getState())) return;
-        const viewerRole = viewerRoleOf(selection);
+        const { viewerRole } = readScope;
         if (isWide && notify({ roomId, messages: fresh, viewerRole })) {
             // OS에는 고정 익명 문구만 보내고, 클릭 대상은 현재 로그인 세션의 메모리에만 둔다.
             notificationTargetRef.current = {
@@ -306,10 +314,11 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     });
     const sending = messageSending || batchScope === sendScope;
     useLayoutEffect(() => {
-        const readScope = { threadKey, identity: sessionIdentity, loading, roomId: thread?.roomId ?? null };
+        const readScope = { threadKey, identity: sessionIdentity, loading, roomId: thread?.roomId ?? null,
+            viewerRole: thread?.viewerRole ?? viewerRoleOf(selection) };
         readScopeRef.current = readScope;
         return () => { if (readScopeRef.current === readScope) readScopeRef.current = null; };
-    }, [threadKey, sessionIdentity, loading, thread?.roomId]);
+    }, [threadKey, sessionIdentity, loading, thread?.roomId, thread?.viewerRole, selection]);
     const handleModerationChanged = useCallback(() => {
         reload();
         void queryClient.invalidateQueries({ queryKey: chatKeys.conversations() });
@@ -450,7 +459,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         if (identity !== sessionIdentity || !['MEMBER', 'OWNER'].includes(row.viewerRole)) return;
         await chatService.leave(row.roomId, row.viewerRole);
         if (identity !== messengerIdentityOf(useAuthStore.getState())) return;
-        const queryKey = row.viewerRole === 'OWNER' ? chatKeys.inbox() : chatKeys.conversations();
+        const queryKey = row.type === 'STORE' && row.viewerRole === 'OWNER' ? chatKeys.inbox() : chatKeys.conversations();
         queryClient.setQueriesData({ queryKey }, data => data?.pages ? {
             ...data, pages: data.pages.map(page => ({ ...page, content: page.content.filter(item => item.roomId !== row.roomId) })),
         } : data);
@@ -519,10 +528,22 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         cancelSend();
     };
 
+    const hideDirectIdentity = selection.kind === 'direct' && (!thread || loadError);
+    const headingThread = hideDirectIdentity ? null : thread;
+    const headingRow = hideDirectIdentity ? null : selectedRow;
     const { title, threadKind, emptyText } = threadCopyOf({
-        selection, thread, selectedRow, supportName: supportIdentity.name,
+        selection, thread: headingThread, selectedRow: headingRow, supportName: supportIdentity.name,
     });
     // 고객지원·가게 문의의 첫 안내는 해당 관리 설정을 사용한다.
+    const lastMessage = messages.at(-1);
+    const pendingReply = !loading && !loadError && !focusedMessageId && Number.isSafeInteger(lastMessage?.id)
+        && lastMessage?.senderRole === 'MEMBER' && !lastMessage.hidden && !lastMessage.retracted && !lastMessage.expired
+        && Boolean(lastMessage.content?.trim());
+    const storeDraftCandidate = showThread && pendingReply && selection.kind === 'owner' && thread?.viewerRole === 'OWNER'
+        && thread.canSend === true && user?.role === USER_ROLES.BUSINESS && !lastMessage.imageUrl && !lastMessage.fileUrl;
+    const { data: plan } = useMemberPlan(storeDraftCandidate);
+    const replyDraftTarget = storeDraftCandidate && plan?.business && plan.pro
+        ? { path: API_ENDPOINTS.CHAT.STORE_REPLY_DRAFT(selection.roomId), messageId: lastMessage.id } : null;
     const introScope = chatIntroScope(selection);
     const { intro } = useChatIntro(introScope, { enabled: Boolean(introScope) });
     const { showIntro, showStoreIntro } = introVisibilityOf({
@@ -651,8 +672,13 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                     backLabel={searchBackAvailable ? '검색 결과로 돌아가기' : undefined}
                     searchContext={focusedMessageId ? { onLatest: leaveMessageContext } : null}
                     returningToList={returningToList}
-                    avatarProps={{ selection, thread, selectedRow }}
+                    avatarProps={{ selection, thread: headingThread, selectedRow: headingRow }}
                     title={title}
+                    titlePath={selection.kind === 'direct' ? authorPath(headingThread?.counterpartPublicProfileId)
+                        : thread?.viewerRole === 'MEMBER' ? storeDetailPath({ publicId: thread.storePublicId })
+                        : authorPath(thread?.counterpartPublicProfileId) || (thread?.viewerRole === 'OWNER'
+                            && Number.isSafeInteger(thread.roomId) && thread.roomId > 0 ? `/profile/chat/${thread.roomId}` : null)}
+                    onFollowTitle={surface === 'panel' ? useMessengerStore.getState().closePanel : undefined}
                     threadKind={threadKind}
                     moderationProps={{
                         thread,
@@ -696,6 +722,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                         closed: Boolean(focusedMessageId) || !loading && !loadError && thread?.canSend === false,
                         disabledMessage: focusedMessageId ? '최신 대화로 이동하면 답장할 수 있어요.' : disabledMessageOf(thread?.sendDisabledReason),
                         showOwnerReplies: selection.kind === 'owner' && thread?.viewerRole === 'OWNER',
+                        replyDraftTarget,
                         draftKey: selectionKey,
                         sending,
                         onDraftChange: changeDraft,
@@ -708,9 +735,9 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                             allowDocuments: imageDraft.documentsEnabled,
                             attachmentError: imageDraft.selectionError,
                             draftScope: imageDraft.scopeKey,
-                            imageEnabled: imageDraft.enabled,
+                            imageEnabled: selection.kind !== 'direct' && imageDraft.enabled,
                             imageLoading: imageDraft.loading,
-                            imageError: !loadError && !loading ? imageDraft.error : null,
+                            imageError: selection.kind !== 'direct' && !loadError && !loading ? imageDraft.error : null,
                             imageRetrying: imageDraft.refetching,
                             onImageRetry: imageDraft.refetch,
                             disabled: loading || loadError,
@@ -728,7 +755,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
 MessengerContentBody.propTypes = {
     surface: PropTypes.oneOf(['page', 'panel']),
     initialStoreId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
-    initialSelection: PropTypes.shape({ kind: PropTypes.oneOf(['store', 'owner', 'support']).isRequired, storeId: PropTypes.number, roomId: PropTypes.number }),
+    initialSelection: PropTypes.shape({ kind: PropTypes.oneOf(['store', 'owner', 'support', 'direct']).isRequired, storeId: PropTypes.number, roomId: PropTypes.number }),
     coverImageSrc: PropTypes.string,
     onClose: PropTypes.func,
 };

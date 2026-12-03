@@ -36,16 +36,19 @@ class ChatImageResponseTest {
         var images = mock(ChatImageService.class);
         var member = Member.builder().id(1L).build();
         var bytes = new byte[]{1, 2};
-        when(images.thumbnail(member, 33L)).thenReturn(new ChatImageService.ImageContent(bytes, "image/jpeg"));
+        when(images.assertReadable(member, 33L)).thenReturn("fixture-photo-cache-key");
+        when(images.thumbnail(member, 33L)).thenReturn(new ChatImageService.ImageContent(bytes, "image/jpeg", null, "fixture-photo-cache-key"));
         try (var security = mockStatic(SecurityUtil.class)) {
             security.when(() -> SecurityUtil.getCurrentMember("로그인이 필요해요.")).thenReturn(member);
             var mvc = MockMvcBuilders.standaloneSetup(new ChatImageController(images, mock(RateLimiter.class)))
                     .setCustomHandlerMapping(new ApiVersionConfiguration()::getRequestMappingHandlerMapping).build();
             mvc.perform(head("/api/v1/chat/images/33/thumbnail")).andExpect(status().isNoContent())
+                    .andExpect(header().string(ChatImageController.BROWSER_CACHE_KEY_HEADER, "fixture-photo-cache-key"))
                     .andExpect(header().string("Cache-Control", "no-store")).andExpect(content().bytes(new byte[0]));
             verify(images).assertReadable(member, 33L);
             verify(images, never()).thumbnail(any(), any());
             mvc.perform(get("/api/chat/images/33/thumbnail")).andExpect(status().isOk())
+                    .andExpect(header().string(ChatImageController.BROWSER_CACHE_KEY_HEADER, "fixture-photo-cache-key"))
                     .andExpect(header().string("Cache-Control", "no-store"))
                     .andExpect(content().contentType("image/jpeg")).andExpect(content().bytes(bytes));
             verify(images, never()).read(any(), any());
@@ -55,6 +58,7 @@ class ChatImageResponseTest {
     @Test void authenticatedPhotoNeverUsesPublicCachingAndHasSafeMimeHeaders() {
         var response = ChatImageController.imageResponse(new ChatImageService.ImageContent(new byte[]{1}, "image/png"));
         assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+        assertThat(response.getHeaders().getFirst(ChatImageController.BROWSER_CACHE_KEY_HEADER)).isNull();
         assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(response.getHeaders().getContentType()).hasToString("image/png");
         assertThat(ContentDisposition.parse(response.getHeaders().getFirst("Content-Disposition")).getFilename()).isEqualTo("chat-image.png");
@@ -86,7 +90,9 @@ class ChatImageResponseTest {
         var limiter = mock(RateLimiter.class);
         when(limiter.tryConsume(anyString(), any(RateLimiter.Policy.class))).thenReturn(true);
         byte[] bytes = "문의 자료".getBytes(StandardCharsets.UTF_8);
-        when(images.readDocument(member, 35L)).thenReturn(new ChatImageService.ImageContent(bytes, "text/plain", "자료.TXT"));
+        when(images.assertDocumentReadable(member, 35L)).thenReturn("fixture-document-cache-key");
+        when(images.readDocument(member, 35L))
+                .thenReturn(new ChatImageService.ImageContent(bytes, "text/plain", "자료.TXT", "fixture-document-cache-key"));
         try (var security = mockStatic(SecurityUtil.class)) {
             security.when(() -> SecurityUtil.getCurrentMember("로그인이 필요해요.")).thenReturn(member);
             var mvc = MockMvcBuilders.standaloneSetup(new ChatImageController(images, limiter))
@@ -97,7 +103,13 @@ class ChatImageResponseTest {
                     .andExpect(status().isOk());
             verify(images).sendDocument(eq(member), eq(10L), argThat(file -> "자료.TXT".equals(file.getOriginalFilename())),
                     argThat(request -> "document-1".equals(request.getClientMessageId())));
+            mvc.perform(head("/api/v1/chat/files/35")).andExpect(status().isNoContent())
+                    .andExpect(header().string(ChatImageController.BROWSER_CACHE_KEY_HEADER, "fixture-document-cache-key"))
+                    .andExpect(header().string("Cache-Control", "no-store")).andExpect(content().bytes(new byte[0]));
+            verify(images).assertDocumentReadable(member, 35L);
+            verify(images, never()).readDocument(any(), any());
             var result = mvc.perform(get("/api/v1/chat/files/35")).andExpect(status().isOk())
+                    .andExpect(header().string(ChatImageController.BROWSER_CACHE_KEY_HEADER, "fixture-document-cache-key"))
                     .andExpect(header().string("Cache-Control", "no-store"))
                     .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                     .andExpect(content().contentType("application/octet-stream")).andExpect(content().bytes(bytes))

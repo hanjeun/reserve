@@ -1,5 +1,6 @@
 package kr.it.reserve.chat.controller;
 
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import jakarta.validation.Valid;
 import kr.it.reserve.chat.dto.ChatIntroRequest;
 import kr.it.reserve.chat.dto.ChatIntroResponse;
@@ -38,6 +39,7 @@ public class AdminChatIntroController {
 
     /** 고객지원 채팅 사진 올리기. 돌려준 주소를 PUT 의 avatarUrl 로 저장해야 적용된다. */
     @PreAuthorize("hasRole('ADMIN')")
+    @UploadRateLimit(parts = "image")
     @PostMapping("/avatar")
     public ResponseEntity<ApiResponse<Map<String, String>>> uploadAvatar(@RequestParam("image") MultipartFile image) {
         Member admin = SecurityUtil.getCurrentMember("로그인이 필요해요.");

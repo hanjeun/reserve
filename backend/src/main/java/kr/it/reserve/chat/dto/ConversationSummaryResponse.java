@@ -2,6 +2,7 @@ package kr.it.reserve.chat.dto;
 
 import kr.it.reserve.chat.entity.ChatRoom;
 import kr.it.reserve.chat.entity.SenderRole;
+import kr.it.reserve.member.dto.MemberBadges;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -11,6 +12,7 @@ import java.time.LocalDateTime;
 @Getter
 @Builder(toBuilder = true)
 public class ConversationSummaryResponse {
+    static final MemberBadges SUPPORT_BADGES = new MemberBadges(true, false, false);
     public static final String SUPPORT_NAME = "RESERVE 고객지원";
 
     private Long roomId;
@@ -19,6 +21,8 @@ public class ConversationSummaryResponse {
     private String storeName;
     private String storeImageUrl;
     private String counterpartName;
+    private MemberBadges counterpartBadges;
+    private boolean verifiedBusiness;
     private String counterpartProfileImage;
     private String viewerRole;
     private int unread;
@@ -36,9 +40,15 @@ public class ConversationSummaryResponse {
     }
 
     public static ConversationSummaryResponse forMember(ChatRoom room, String lastMessagePreview, String storeImageUrl) {
+        return forMember(room, lastMessagePreview, storeImageUrl, false);
+    }
+
+    public static ConversationSummaryResponse forMember(ChatRoom room, String lastMessagePreview, String storeImageUrl, boolean verifiedBusiness) {
         boolean support = room.getType() == ChatRoom.RoomType.SUPPORT;
         return base(room, lastMessagePreview)
                 .storeImageUrl(support ? null : storeImageUrl)
+                .verifiedBusiness(!support && verifiedBusiness)
+                .counterpartBadges(support ? SUPPORT_BADGES : null)
                 .counterpartName(support ? SUPPORT_NAME : room.getStoreNameSnapshot())
                 .viewerRole("MEMBER")
                 .unread(room.getMemberUnread())
@@ -59,12 +69,21 @@ public class ConversationSummaryResponse {
         return base(room, lastMessagePreview)
                 .storeImageUrl(storeImageUrl)
                 .counterpartName(room.getMember().getName())
+                .counterpartBadges(MemberBadges.visibleFor(room.getMember()))
                 .counterpartProfileImage(room.getMember().getProfileImage())
                 .viewerRole("OWNER")
                 .unread(room.getOwnerUnread())
                 .blocked(room.isBlocked())
                 .blockedByMe(room.isBlockedBy(SenderRole.OWNER))
                 .build();
+    }
+
+    public static ConversationSummaryResponse forDirect(ChatRoom room, SenderRole viewer, String preview,
+                                                        String name, String image, MemberBadges badges) {
+        return base(room, preview).viewerRole(viewer.name())
+                .unread(viewer == SenderRole.MEMBER ? room.getMemberUnread() : room.getOwnerUnread())
+                .counterpartName(name).counterpartProfileImage(image).counterpartBadges(badges)
+                .blocked(room.isBlocked()).blockedByMe(room.isBlockedBy(viewer)).build();
     }
 
     private static ConversationSummaryResponseBuilder base(ChatRoom room, String lastMessagePreview) {

@@ -30,7 +30,7 @@ const isPage = value => /^[1-9]\d*$/.test(value)
     && Number.isSafeInteger(Number(value)) && Number(value) <= 2147483647;
 const schemas = {
     '/my-stores': { view: VIEW_MODES, domain: domains, sort: ownerSorts },
-    '/my-favorites': { view: VIEW_MODES, kind: new Set(['all', 'stores', 'posts', 'news', 'comments']) },
+    '/my-favorites': { view: VIEW_MODES, kind: new Set(['all', 'stores', 'posts', 'news', 'comments', 'people']) },
     '/my-activity': { tab: valuesOf(MY_ACTIVITY_TABS), page: value => isPage(value) && Number(value) <= 10000,
         view: VIEW_MODES, kind: new Set(['all', 'stores', 'posts', 'news', 'comments', 'people']) },
     '/my-reservations': { view: VIEW_MODES, status: reservationStatuses, sort: reservationSorts, page: isPage,
@@ -46,7 +46,7 @@ const schemas = {
         period: new Set(['ONGOING', 'ALL']), page: value => isPage(value) && Number(value) <= 10_000 },
     '/feed': { view: valuesOf(FEED_DIRECTORY_VIEWS), region: value => value === 'all' || feedRegion(value) !== null,
         page: value => isPage(value) && Number(value) <= 10_000 },
-    '/feed/u/:publicId': { tab: new Set(['posts', 'comments', 'reviews']),
+    '/profile/:publicId': { tab: new Set(['posts', 'comments', 'stores', 'reviews']),
         page: value => isPage(value) && Number(value) <= 10_000 },
     '/feed/notifications': { view: new Set(['all', 'unread']), page: value => isPage(value) && Number(value) <= 10_000 },
 };
@@ -58,7 +58,7 @@ const defaults = {
     '/waiting': { view: 'cards', status: 'ALL', sort: 'recommended', page: '1' },
     '/benefits': { newsType: 'ALL', period: 'ONGOING', page: '1' },
     '/feed': { view: 'all', page: '1' },
-    '/feed/u/:publicId': { page: '1' },
+    '/profile/:publicId': { page: '1' },
     '/feed/notifications': { view: 'all', page: '1' },
 };
 const isAttribution = key => /^(utm_(source|medium|campaign|term|content|id)|gclid|fbclid)$/.test(key);
@@ -67,7 +67,7 @@ const isAttribution = key => /^(utm_(source|medium|campaign|term|content|id)|gcl
 export function normalizeListQueryParams(pathname, searchParams) {
     const next = new URLSearchParams(searchParams);
     const normalizedPath = pathname.replace(/\/+$/, '').toLowerCase();
-    const path = /^\/feed\/u\/[^/]+$/.test(normalizedPath) ? '/feed/u/:publicId' : normalizedPath;
+    const path = /^\/(?:profile|feed\/u)\/[^/]+$/.test(normalizedPath) ? '/profile/:publicId' : normalizedPath;
     const schema = schemas[path];
     if (!schema) return next;
     const defaultValues = { ...defaults[path] };

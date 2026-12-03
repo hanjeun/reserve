@@ -270,6 +270,13 @@ describe('useStoreForm detail image order', () => {
         useAuthStore.setState({ user: { id: 7, role: 'BUSINESS' }, isLoggedIn: true });
     });
 
+    it.each([true, false, undefined])('keeps the list photo setting from the server when editing (%s)', squareListImage => {
+        renderHook(() => useStoreForm({
+            mode: 'edit', initialData: { id: 3, name: '가게', squareListImage }, storeId: 3, form,
+        }), { wrapper });
+        expect(form.setFieldsValue).toHaveBeenCalledWith(expect.objectContaining({ squareListImage }));
+    });
+
     it('hydrates an explicitly disabled photo autoplay setting without replacing it with the default', () => {
         renderHook(() => useStoreForm({
             mode: 'edit', initialData: { id: 3, name: '가게', imageAutoplayEnabled: false }, storeId: 3, form,

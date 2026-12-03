@@ -76,7 +76,7 @@ class ChatRoomStateTest {
                 .hasMessage("Only participants can hide their conversations");
         assertThatThrownBy(() -> room.setBlocked(role, false, requested))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Only store conversation participants can block a room");
+                .hasMessage("Only conversation participants can block a room");
         assertThat(room).extracting(ChatRoom::getMemberHiddenAt, ChatRoom::getOwnerHiddenAt,
                         ChatRoom::getOwnerHiddenByMemberId, ChatRoom::getMemberBlockedAt,
                         ChatRoom::getOwnerBlockedAt, ChatRoom::getMemberUnread,

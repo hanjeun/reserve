@@ -4,6 +4,7 @@ import api from '../api/axios';
 import { advanceSession, currentSession, isCurrentSession } from '../api/sessionScope';
 import { refreshSessionOnce } from '../api/sessionRefresh';
 import useLocationStore from './useLocationStore';
+import { clearMemberChatAttachments, resumeChatAttachmentCleanup, waitForChatAttachmentCleanup } from '../utils/chatAttachmentDiskCache';
 
 const STARTUP_AUTH_RETRY_DELAYS_MS = [400, 1200];
 let authRestoreRuns = 0;
@@ -42,9 +43,13 @@ const isTransientAuthError = (error) => {
 
 const identity = user => user ? `${user.id ?? user.email}:${user.role}` : 'anonymous';
 const applyUser = (set, get, user, force = false, browserRegistrationReference = null) => {
-    const changed = force || identity(get().user) !== identity(user);
+    const previous = get().user;
+    const changed = force || identity(previous) !== identity(user);
     const sessionRevision = changed ? advanceSession() : currentSession().epoch;
-    if (changed) useLocationStore.getState().setLiveLocation(null);
+    if (changed) {
+        void clearMemberChatAttachments(previous?.id);
+        useLocationStore.getState().setLiveLocation(null);
+    }
     set({ user, isLoggedIn: Boolean(user), isLoggingOut: false, sessionRevision,
         ...(changed ? { browserRegistrationReference } : {}) });
 };
@@ -157,14 +162,20 @@ const useAuthStore = create(
 
 // 같은 출처의 다른 탭도 쿠키를 공유한다. 계정이 바뀌면 이전 화면/요청을 폐기하고 서버에서 다시 인증한다.
 if (typeof window !== 'undefined') {
+    void resumeChatAttachmentCleanup();
+    let reloading = false;
     const onStorage = event => {
-        if (event.key !== 'auth-storage' && event.key !== null) return;
+        if (reloading || (event.key !== 'auth-storage' && event.key !== null)) return;
         let externalUser = null;
         try { externalUser = event.newValue ? JSON.parse(event.newValue)?.state?.user : null; }
         catch { /* 손상된 저장값도 인증 근거로 사용하지 않는다. */ }
-        if (identity(externalUser) !== identity(useAuthStore.getState().user)) {
+        const previous = useAuthStore.getState().user;
+        if (identity(externalUser) !== identity(previous)) {
+            reloading = true;
             advanceSession();
-            window.location.reload();
+            // 공유 쿠키가 바뀐 뒤에는 저장된 이전 계정을 다시 쓰지 않고 화면과 입력을 즉시 닫는다.
+            document.documentElement.hidden = true;
+            void waitForChatAttachmentCleanup(previous?.id).then(() => window.location.reload());
         }
     };
     window.addEventListener('storage', onStorage);

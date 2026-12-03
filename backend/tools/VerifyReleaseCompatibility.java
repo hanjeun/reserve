@@ -11,7 +11,9 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarFile;
 
@@ -36,7 +39,10 @@ public final class VerifyReleaseCompatibility {
     public static void main(String[] args) {
         String boundary = "input";
         try {
-            if (args.length != 1) throw new IllegalArgumentException("Expected one release JAR");
+            if (args.length == 0) throw new IllegalArgumentException("Missing release JAR");
+            List<String> contracts = List.of(args).subList(1, args.length);
+            if (!List.of("--business-plan", "--profile-controls").containsAll(contracts)
+                    || contracts.stream().distinct().count() != contracts.size()) throw new IllegalArgumentException("Invalid contract");
             Path release = Path.of(args[0]).toRealPath();
             if (!Files.isRegularFile(release) || Files.size(release) > MAX_BYTES) throw new IOException("Invalid JAR");
             Path temporary = Files.createTempDirectory("reserve-release-contract-");
@@ -53,6 +59,14 @@ public final class VerifyReleaseCompatibility {
                     verifier.profileVisibility();
                     boundary = "single-visit";
                     verifier.singleVisit();
+                    if (contracts.contains("--business-plan")) {
+                        boundary = "business-plan";
+                        verifier.businessPlan();
+                    }
+                    if (contracts.contains("--profile-controls")) {
+                        boundary = "profile-controls";
+                        verifier.profileControls();
+                    }
                 }
             } finally {
                 try (var paths = Files.walk(temporary)) {
@@ -64,7 +78,9 @@ public final class VerifyReleaseCompatibility {
                 byte[] buffer = new byte[8192];
                 int count;
                 while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
-                System.out.println("PASS: " + CAPABILITY + " jar_sha256=" + HexFormat.of().formatHex(digest.digest()));
+                String sha = HexFormat.of().formatHex(digest.digest());
+                System.out.println("PASS: " + CAPABILITY + " jar_sha256=" + sha);
+                for (String contract : contracts) System.out.println("PASS: " + contract.substring(2) + " jar_sha256=" + sha);
             }
         } catch (Exception | LinkageError failure) {
             // 리플렉션 예외에도 합성 입력이나 외부 값이 담길 수 있어 원문은 출력하지 않아요.
@@ -130,6 +146,7 @@ public final class VerifyReleaseCompatibility {
             case "nickname" -> "Public visitor";
             case "publicId" -> "00000000-0000-0000-0000-000000000011";
             case "avatarUrl" -> "/example-avatar";
+            case "badges" -> null;
             default -> unexpected();
         });
         Class<?> summary = type("review.dto.ReviewInteractionResponse$Summary");
@@ -243,6 +260,129 @@ public final class VerifyReleaseCompatibility {
         // 과거 관리 객체의 값이 false여도 현재 DB 값을 소비하는 관문은 다시 통과할 수 없어야 해요.
         set(reservation, "reviewWritten", false);
         expectStatus(() -> mutations.getClass().getMethod("consumeVisit", reservation.getClass()).invoke(mutations, reservation), "global.error.ReviewException", 409);
+    }
+
+    private void businessPlan() throws Exception {
+        Object owner = member(41L);
+        set(owner, "role", enumValue("member.entity.Role", "BUSINESS"));
+        set(owner, "publicBadgesVisible", true);
+        var retained = new AtomicLong(4);
+        var locked = new AtomicBoolean();
+        Class<?> members = type("member.repository.MemberRepository");
+        Class<?> stores = type("member.service.MemberPlanService$StoreCounts");
+        Method lock = members.getMethod("findActiveByIdForUpdate", Long.class);
+        check("PESSIMISTIC_WRITE".equals(String.valueOf(call(annotation(lock, "org.springframework.data.jpa.repository.Lock"), "value"))));
+        Object plans = construct(type("member.service.MemberPlanService"), Map.of(
+                members.getName(), proxy(members, (method, args) -> {
+                    check(method.getName().equals("findActiveByIdForUpdate") && args[0].equals(41L));
+                    locked.set(true);
+                    return Optional.of(owner);
+                }),
+                stores.getName(), proxy(stores, (method, args) -> {
+                    check(method.getName().equals("countByOwnerIdAndDeletedAtIsNull") && args[0].equals(41L));
+                    check(locked.getAndSet(false));
+                    return retained.get();
+                })));
+        set(plans, "enabled", true);
+        Method register = plans.getClass().getMethod("ownerForRegistration", Long.class);
+        String transactional = "org.springframework.transaction.annotation.Transactional";
+        check("MANDATORY".equals(String.valueOf(call(annotation(register, transactional), "propagation"))));
+        check(register.invoke(plans, 41L) == owner);
+        Object storeService = construct(type("store.service.StoreService"), Map.of(plans.getClass().getName(), plans));
+        Object request = model("store.dto.StoreCreateRequest", "name", "Example store");
+        Method create = storeService.getClass().getMethod("createStore", request.getClass(), owner.getClass());
+        check("READ_COMMITTED".equals(String.valueOf(call(annotation(create, transactional), "isolation"))));
+        retained.set(5);
+        expectStatus(() -> create.invoke(storeService, request, owner), "global.error.BusinessException", 409);
+        var now = Instant.now();
+        var utc = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
+        set(owner, "businessProUntil", utc.plusDays(1));
+        retained.set(19);
+        check(register.invoke(plans, 41L) == owner);
+        retained.set(20);
+        expectStatus(() -> create.invoke(storeService, request, owner), "global.error.BusinessException", 409);
+
+        Class<?> badges = type("member.dto.MemberBadges");
+        Method visible = badges.getMethod("visibleFor", owner.getClass(), Instant.class);
+        Method verified = badges.getMethod("hasVisibleBusinessVerification", owner.getClass());
+        Object defaultBadge = visible.invoke(null, owner, now);
+        check(Boolean.TRUE.equals(call(defaultBadge, "verifiedBusiness")) && Boolean.FALSE.equals(call(defaultBadge, "pro")));
+        set(owner, "publicBadgePreference", enumValue("member.entity.PublicBadgePreference", "PRO"));
+        Object proBadge = visible.invoke(null, owner, now);
+        check(Boolean.FALSE.equals(call(proBadge, "verifiedBusiness")) && Boolean.TRUE.equals(call(proBadge, "pro")));
+        check(Boolean.TRUE.equals(verified.invoke(null, owner)));
+        set(owner, "publicBadgesVisible", false);
+        check(visible.invoke(null, owner, now) == null && Boolean.FALSE.equals(verified.invoke(null, owner)));
+        set(owner, "businessProUntil", utc.minusDays(1));
+        set(owner, "publicBadgesVisible", true);
+        check(Boolean.FALSE.equals(call(visible.invoke(null, owner, now), "pro")));
+        retained.set(5);
+        expectStatus(() -> create.invoke(storeService, request, owner), "global.error.BusinessException", 409);
+    }
+
+    private void profileControls() throws Exception {
+        Object owner = member(51L);
+        Object peer = member(52L);
+        Object outsider = member(53L);
+        String address = "00000000-0000-0000-0000-000000000051";
+        Object profile = model("feed.entity.FeedProfile", "member", owner, "publicId", address, "nickname", "Public visitor",
+                "nicknameKey", "public visitor", "acceptsDirectMessages", true);
+        Class<?> visibility = type("feed.entity.FeedProfile$Visibility");
+        Class<?> activity = type("feed.entity.FeedProfile$Activity");
+        Class<?> activitySettings = type("feed.entity.FeedProfile$ActivityVisibility");
+        Object publicScope = enumValue("feed.entity.FeedProfile$Visibility", "PUBLIC");
+        Object privateScope = enumValue("feed.entity.FeedProfile$Visibility", "PRIVATE");
+        profile.getClass().getMethod("setVisibility", visibility).invoke(profile, publicScope);
+        Object privateActivities = activitySettings.getConstructor(visibility, visibility, visibility, visibility)
+                .newInstance(privateScope, privateScope, privateScope, privateScope);
+        profile.getClass().getMethod("setActivityVisibility", activitySettings).invoke(profile, privateActivities);
+        check(call(profile, "getVisibility") == publicScope);
+        Method audience = profile.getClass().getMethod("activityAudience", activity);
+        for (String name : List.of("POSTS", "COMMENTS", "STORES", "REVIEWS")) {
+            check(audience.invoke(profile, enumValue("feed.entity.FeedProfile$Activity", name)) == privateScope);
+        }
+
+        Class<?> profiles = type("feed.repository.FeedProfileRepository");
+        Object feeds = construct(type("feed.service.FeedService"), Map.of(
+                profiles.getName(), proxy(profiles, (method, args) -> switch (method.getName()) {
+                    case "findByPublicId", "findByMemberIdForUpdate" -> Optional.of(profile);
+                    default -> unexpected();
+                }),
+                ROOT + "feed.FeedPolicy", type("feed.FeedPolicy").getConstructor(boolean.class).newInstance(true)));
+        // 꺼진 복구 앱도 이미 저장된 공개 범위를 모든 활동 조회에서 지켜야 해요.
+        set(feeds, "profileControlsEnabled", false);
+        for (String name : List.of("authorPosts", "authorComments", "authorStores", "authorReviews")) {
+            Method read = feeds.getClass().getMethod(name, String.class, int.class, int.class, Long.class);
+            expectStatus(() -> read.invoke(feeds, address, 0, 12, null), "feed.FeedException", 404);
+            expectStatus(() -> read.invoke(feeds, address, 0, 12, 53L), "feed.FeedException", 404);
+        }
+        Method permit = feeds.getClass().getMethod("requireDirectMessagePermission", Long.class, Long.class);
+        expectStatus(() -> permit.invoke(feeds, 51L, 52L), "feed.FeedException", 403);
+        Method recipient = feeds.getClass().getMethod("directRecipientId", String.class);
+        expectStatus(() -> recipient.invoke(feeds, address), "feed.FeedException", 503);
+
+        Object room = model("chat.entity.ChatRoom", "id", 54L, "type", enumValue("chat.entity.ChatRoom$RoomType", "DIRECT"),
+                "member", owner, "directPeer", peer);
+        Method role = room.getClass().getMethod("directRole", Long.class);
+        check("MEMBER".equals(String.valueOf(role.invoke(room, 51L))));
+        check("OWNER".equals(String.valueOf(role.invoke(room, 52L))) && role.invoke(room, 53L) == null);
+        Class<?> rooms = type("chat.repository.ChatRoomRepository");
+        Object chats = construct(type("chat.service.ChatService"), Map.of(feeds.getClass().getName(), feeds,
+                rooms.getName(), proxy(rooms, (method, args) -> {
+                    check(method.getName().equals("findByIdForUpdate") && args[0].equals(54L));
+                    return Optional.of(room);
+                })));
+        Method open = chats.getClass().getMethod("openDirectConversation", owner.getClass(), String.class);
+        expectStatus(() -> open.invoke(chats, peer, address), "feed.FeedException", 503);
+        Method read = chats.getClass().getMethod("readDirectConversation", owner.getClass(), Long.class);
+        expectStatus(() -> read.invoke(chats, outsider, 54L), "global.error.ChatException", 403);
+        Method send = chats.getClass().getMethod("sendDirect", owner.getClass(), Long.class, String.class, String.class);
+        expectStatus(() -> send.invoke(chats, outsider, 54L, "Example", null), "global.error.ChatException", 403);
+
+        set(feeds, "profileControlsEnabled", true);
+        permit.invoke(feeds, 51L, 52L);
+        set(profile, "acceptsDirectMessages", false);
+        expectStatus(() -> permit.invoke(feeds, 51L, 52L), "feed.FeedException", 403);
     }
 
     private Object member(long id) throws Exception {

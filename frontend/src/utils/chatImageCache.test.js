@@ -13,13 +13,13 @@ it('evicts by byte budget and keeps recently reused images', () => {
     expect(cachedChatImage('first')).toBe(large);
     expect(cachedChatImage('third')).toBeInstanceOf(Blob);
 });
-it('bounds entry count and expires plaintext after two minutes', () => {
+it('bounds entry count and expires plaintext after ten minutes', () => {
     vi.useFakeTimers();
     const scope = chatImageCacheScope();
     for (let id = 0; id < 25; id += 1) rememberChatImage(String(id), new Blob(['x']), scope);
     expect(cachedChatImage('0')).toBeUndefined();
     expect(cachedChatImage('24')).toBeInstanceOf(Blob);
-    vi.advanceTimersByTime(120_000);
+    vi.advanceTimersByTime(10 * 60 * 1000);
     expect(cachedChatImage('24')).toBeUndefined();
 });
 it('clears immediately on account change or deletion and cannot be repopulated by an old read', () => {

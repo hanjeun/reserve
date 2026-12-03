@@ -32,6 +32,7 @@ import java.util.function.Function;
 @RequiredArgsConstructor
 @PreAuthorize("isAuthenticated()")
 public class ChatImageController {
+    public static final String BROWSER_CACHE_KEY_HEADER = "X-Chat-Cache-Key";
     private final ChatImageService images;
     private final RateLimiter limiter;
 
@@ -68,9 +69,18 @@ public class ChatImageController {
 
     @RequestMapping(value = {"/images/{messageId:[0-9]+}", "/images/{messageId:[0-9]+}/thumbnail"}, method = RequestMethod.HEAD)
     public ResponseEntity<Void> checkRead(@PathVariable Long messageId) {
-        images.assertReadable(SecurityUtil.getCurrentMember("로그인이 필요해요."), messageId);
-        return ResponseEntity.noContent().cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.PRAGMA, "no-cache").build();
+        return readable(images.assertReadable(SecurityUtil.getCurrentMember("로그인이 필요해요."), messageId));
+    }
+
+    @RequestMapping(value = "/files/{messageId:[0-9]+}", method = RequestMethod.HEAD)
+    public ResponseEntity<Void> checkDocumentRead(@PathVariable Long messageId) {
+        return readable(images.assertDocumentReadable(SecurityUtil.getCurrentMember("로그인이 필요해요."), messageId));
+    }
+
+    private static ResponseEntity<Void> readable(String key) {
+        var response = ResponseEntity.noContent().cacheControl(CacheControl.noStore()).header(HttpHeaders.PRAGMA, "no-cache");
+        if (key != null) response.header(BROWSER_CACHE_KEY_HEADER, key);
+        return response.build();
     }
 
     @GetMapping("/images/{messageId:[0-9]+}")
@@ -99,10 +109,12 @@ public class ChatImageController {
 
     private static ResponseEntity<byte[]> attachmentResponse(ChatImageService.ImageContent attachment,
             ContentDisposition.Builder disposition, MediaType type) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+        var response = ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.PRAGMA, "no-cache").header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.filename(
                         ChatAttachmentFilename.forDownload(attachment.originalFilename(), attachment.contentType()), StandardCharsets.UTF_8).build().toString())
-                .contentType(type).body(attachment.bytes());
+                .contentType(type);
+        if (attachment.browserCacheKey() != null) response.header(BROWSER_CACHE_KEY_HEADER, attachment.browserCacheKey());
+        return response.body(attachment.bytes());
     }
 }

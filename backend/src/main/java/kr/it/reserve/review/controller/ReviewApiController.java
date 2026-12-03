@@ -1,5 +1,7 @@
 package kr.it.reserve.review.controller;
 
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.error.ReviewException;
@@ -9,6 +11,7 @@ import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.review.dto.ReviewCreateRequest;
 import kr.it.reserve.review.dto.ReviewResponse;
 import kr.it.reserve.review.dto.ReviewUpdateRequest;
+import kr.it.reserve.review.service.ReviewPhotos;
 import kr.it.reserve.review.service.ReviewService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -52,6 +55,7 @@ public class ReviewApiController {
                 .body(ApiResponse.success(review, "리뷰가 성공적으로 작성됐어요."));
     }
 
+    @UploadRateLimit(value = Upload.REVIEW, parts = "photos")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<ReviewResponse>> createWithPhotos(@Valid @RequestPart("review") ReviewCreateRequest request,
             @RequestPart(value = "photos", required = false) List<MultipartFile> photos, HttpServletRequest http) {
@@ -117,6 +121,7 @@ public class ReviewApiController {
         return ApiResponse.success(review, "리뷰가 수정됐어요.");
     }
 
+    @UploadRateLimit(value = Upload.REVIEW, parts = "photos")
     @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<ReviewResponse> updateWithPhotos(@PathVariable Long id, @Valid @RequestPart("review") ReviewUpdateRequest request,
             @RequestPart(value = "photos", required = false) List<MultipartFile> photos,
@@ -128,10 +133,13 @@ public class ReviewApiController {
     @GetMapping("/{id}/photos/{photoId}")
     public ResponseEntity<byte[]> getPhoto(@PathVariable Long id, @PathVariable Long photoId,
             @RequestParam(defaultValue = "original") String size, WebRequest request) {
-        if (!"original".equals(size) && !"thumbnail".equals(size)) {
-            throw new ReviewException("사진 크기를 확인해주세요.", HttpStatus.BAD_REQUEST);
-        }
-        var result = reviewService.getPhoto(id, photoId, "thumbnail".equals(size), request::checkNotModified);
+        var photoSize = switch (size) {
+            case "original" -> ReviewPhotos.Size.ORIGINAL;
+            case "thumbnail" -> ReviewPhotos.Size.THUMBNAIL;
+            case "display" -> ReviewPhotos.Size.DISPLAY;
+            default -> throw new ReviewException("사진 크기를 확인해주세요.", HttpStatus.BAD_REQUEST);
+        };
+        var result = reviewService.getPhoto(id, photoId, photoSize, request::checkNotModified);
         var cache = CacheControl.noCache().cachePrivate();
         var image = result.image();
         if (image == null) return ResponseEntity.status(HttpStatus.NOT_MODIFIED).cacheControl(cache).eTag(result.etag()).build();

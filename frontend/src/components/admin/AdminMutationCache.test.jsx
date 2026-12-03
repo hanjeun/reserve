@@ -129,7 +129,9 @@ it('closes a successful nonmarketing mail draft and refreshes the sent cache', a
     }, { signal: expect.any(AbortSignal) });
     fireEvent.click(screen.getByRole('button', { name: '보내기' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.post).toHaveBeenCalledWith(API_ENDPOINTS.MAIL.COMPOSE, { toEmail: 'reader@example.com', subject: '시험 안내', body: '안내 내용', marketing: false });
+    expect(api.post).toHaveBeenCalledWith(API_ENDPOINTS.MAIL.COMPOSE, {
+        toEmail: 'reader@example.com', subject: '시험 안내', body: '안내 내용', marketing: false,
+    }, { headers: { 'Idempotency-Key': expect.stringMatching(/^[0-9a-f-]{36}$/) } });
     expect(client.getQueryState(retainedKey).isInvalidated).toBe(true);
 });
 it('clears the selected trashed mail and refreshes both sent and trash caches', async () => {

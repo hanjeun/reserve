@@ -1,5 +1,7 @@
 package kr.it.reserve.store.dto;
 
+import kr.it.reserve.member.dto.MemberBadges;
+
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -38,6 +40,7 @@ public class StoreResponse {
     private String category;
     private String serviceDomain;
     private String mainImageUrl;
+    private boolean squareListImage;
     private Integer mainImageWidth;
     private Integer mainImageHeight;
     private List<String> detailImageUrls;
@@ -117,6 +120,7 @@ public class StoreResponse {
 
     private LocalDateTime createdAt;
     private Long ownerId;  // 소유자 ID (프론트 권한 검증용)
+    private boolean verifiedBusiness;
 
     // 제재 상태 (관리자 목록/소유자 화면용)
     private String status;            // ACTIVE | SUSPENDED | BANNED
@@ -189,6 +193,7 @@ public class StoreResponse {
                 .category(store.getCategory())
                 .serviceDomain(store.resolveServiceDomain().name())
                 .mainImageUrl(store.getMainImageUrl())
+                .squareListImage(store.isSquareListImage())
                 .mainImageWidth(store.getMainImageWidth())
                 .mainImageHeight(store.getMainImageHeight())
                 .detailImageUrls(detailUrls)
@@ -230,6 +235,7 @@ public class StoreResponse {
                 .bookingOpening(BookingOpeningResponse.of(store))
                 .createdAt(store.getCreatedAt())
                 .ownerId(store.getOwner() != null ? store.getOwner().getId() : null)
+                .verifiedBusiness(MemberBadges.hasVisibleBusinessVerification(store.getOwner()))
                 .status(store.getStatus() != null ? store.getStatus().name() : "ACTIVE")
                 .suspendedUntil(store.getSuspendedUntil() != null ? store.getSuspendedUntil().toLocalDate().toString() : null)
                 .suspendReason(store.getSuspendReason())

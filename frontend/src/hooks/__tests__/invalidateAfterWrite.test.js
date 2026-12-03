@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import {
-    adKeys, adminKeys, favoriteKeys, reservationKeys, reviewKeys, storeKeys,
+    adKeys, adminKeys, favoriteKeys, memberKeys, reservationKeys, reviewKeys, storeKeys,
 } from '../queryKeys';
 import { feedKeys } from '../feedQueries';
 import {
@@ -16,6 +16,7 @@ import {
 // 화면에 떠 있을 수 있는 캐시를 대표 키로 하나씩 채워 두고,
 // 쓰기 한 건 뒤에 어떤 캐시가 stale 로 표시되는지만 본다(실제 재조회는 관심사가 아니다).
 const SEEDED = {
+    memberPlan:       memberKeys.plan(9, 1),
     storeList:        storeKeys.list({ page: 0 }),
     storeDetail:      storeKeys.detail(7),
     storeMy:          storeKeys.my(),
@@ -75,7 +76,7 @@ describe('쓰기 후 캐시 무효화 규칙', () => {
         await invalidateStoreData(queryClient);
         expect(invalidatedNames()).toEqual([
             'adActive', 'adAdmin', 'adMy', 'favoriteMy', 'favoriteStatus',
-            'feedDetail', 'feedFavorites', 'feedLatest',
+            'feedDetail', 'feedFavorites', 'feedLatest', 'memberPlan',
             'storeDetail', 'storeList', 'storeMy', 'storeStatistics',
         ]);
     });

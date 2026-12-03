@@ -87,6 +87,16 @@ public class StoreNewsService {
         return publicDetail(promotions.findByPublicId(publicId.toString()));
     }
 
+    public record ReplyArticle(String title, String content, String publicId) {}
+
+    public List<ReplyArticle> replyArticles(Long storeId, String title) {
+        if (storeId == null || title == null || title.isBlank() || title.length() > 200) return List.of();
+        var articles = StoreNewsPolicy.publicSpecification(storeId, null, true)
+                .and((root, query, cb) -> cb.equal(root.get("title"), title));
+        return promotions.findAll(articles, PageRequests.bounded(0, 2)).getContent().stream()
+                .map(article -> new ReplyArticle(article.getTitle(), article.getContent(), article.getPublicId())).toList();
+    }
+
     private PromotionDto.PublicPromotionDetailResponse publicDetail(java.util.Optional<Promotion> candidate) {
         Promotion news = candidate.filter(StoreNewsPolicy::publiclyVisible).orElseThrow(FeedException::missing);
         var result = PromotionDto.PublicPromotionDetailResponse.fromEntity(news);

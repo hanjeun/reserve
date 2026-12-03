@@ -141,6 +141,10 @@ waiting:
     customer-notice-published-at: ${WAITING_CUSTOMER_RETENTION_NOTICE_PUBLISHED_AT:}
 
 reserve:
+  profile:
+    activity-controls-enabled: ${RESERVE_PROFILE_ACTIVITY_CONTROLS_ENABLED:false}
+  resource-limits:
+    enabled: ${RESERVE_RESOURCE_LIMITS_ENABLED:false}
   security:
     auth-limits:
       enabled: ${RESERVE_SECURITY_AUTH_LIMITS_ENABLED:false}
@@ -170,6 +174,12 @@ reserve:
       site-key: ${RESERVE_RESERVATION_TURNSTILE_SITE_KEY:}
       secret-key: ${RESERVE_RESERVATION_TURNSTILE_SECRET_KEY:}
       hostname: ${RESERVE_RESERVATION_TURNSTILE_HOSTNAME:}
+  business-plan:
+    enabled: ${RESERVE_BUSINESS_PLAN_ENABLED:false}
+  mail:
+    delivery-ledger-enabled: ${RESERVE_MAIL_DELIVERY_LEDGER_ENABLED:false}
+  ad-payment:
+    checkout-terms-enabled: ${RESERVE_AD_PAYMENT_CHECKOUT_TERMS_ENABLED:false}
   settlement:
     test-enabled: ${RESERVE_SETTLEMENT_TEST_ENABLED:false}
   service-admission:

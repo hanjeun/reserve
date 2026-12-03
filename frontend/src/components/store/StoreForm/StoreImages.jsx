@@ -10,7 +10,21 @@ import {
 import SortableImageUpload from '../../common/SortableImageUpload';
 import LoadingUpload from '../../common/LoadingUpload';
 import ImageUploadButton from '../../common/ImageUploadButton';
+import LoadingImage from '../../common/LoadingImage';
+import SegmentedControl from '../../common/SegmentedControl';
 import useMessage from '../../../hooks/useMessage';
+
+const listImageOptions = [{ value: 'original', label: '원본 비율' }, { value: 'square', label: '1:1 둥근 네모' }];
+
+function StoreListImageChoice({ value = false, onChange, id, src }) {
+    return <div className="reserve-store-list-image-choice">
+        <SegmentedControl id={id} aria-label="목록 사진 모양" options={listImageOptions}
+            value={value ? 'square' : 'original'} onChange={mode => onChange?.(mode === 'square')} block={false} />
+        {src && <span className="reserve-store-list-row-image">
+            <LoadingImage src={src} className="reserve-store-list-row-photo" data-square={value || undefined} alt="목록 사진 미리보기" />
+        </span>}
+    </div>;
+}
 
 /*
  * Upload의 fileList만 검증 값으로 전달해 빈 배열의 필수 검증을 유지한다. 실제 파일 전송은 폼 상태에서 관리한다.
@@ -22,6 +36,7 @@ const normFileList = (e) => (Array.isArray(e) ? e : e?.fileList ?? []);
  */
 const StoreImages = ({
     mainImage = [],
+    mainImagePreview,
     detailImages = [],
     onMainImageChange,
     onDetailImagesChange,
@@ -77,6 +92,10 @@ const StoreImages = ({
                 >
                     <ImageUploadButton />
                 </LoadingUpload>
+            </Form.Item>
+
+            <Form.Item label="목록 사진 모양" name="squareListImage" extra="가게 목록의 대표 사진에 적용돼요.">
+                <StoreListImageChoice src={mainImagePreview || mainImage[0]?.url || mainImage[0]?.thumbUrl} />
             </Form.Item>
 
             {/* 상세 이미지 */}

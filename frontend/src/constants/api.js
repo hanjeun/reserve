@@ -75,6 +75,7 @@ export const API_ENDPOINTS = {
     ADVERTISEMENT: {
         CREATE:          '/api/advertisements',
         PREPARE_PAYMENT: (id) => `/api/advertisements/${id}/prepare-payment`,
+        PAYMENT_TERMS: (id) => `/api/advertisements/${id}/payment-terms`,
         VERIFY_PAYMENT: '/api/advertisements/verify-payment',
         ACTIVE:         '/api/advertisements/active',
         MY_ADS:         '/api/advertisements/my',
@@ -169,6 +170,7 @@ export const API_ENDPOINTS = {
         STORE_INBOX:   '/api/chat/store-inbox',
         STORE_INBOX_ROOM: (roomId) => `/api/chat/store-inbox/${roomId}`,
         STORE_INBOX_SEND: (roomId) => `/api/chat/store-inbox/${roomId}/messages`,
+        STORE_REPLY_DRAFT: (roomId) => `/api/chat/store-inbox/${roomId}/reply-draft`,
         ROOM_MESSAGES: (roomId) => `/api/chat/rooms/${roomId}/messages`,
         ROOM_HISTORY:  (roomId) => `/api/chat/rooms/${roomId}/history`,
         ROOM_READ:     (roomId) => `/api/chat/rooms/${roomId}/read`,

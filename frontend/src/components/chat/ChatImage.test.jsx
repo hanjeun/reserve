@@ -11,10 +11,11 @@ vi.mock('../../store/useAuthStore', () => ({ default: Object.assign(
     selector => selector({ sessionRevision: state.revision }),
     { getState: () => ({ sessionRevision: state.revision }) },
 ) }));
-vi.mock('../../services/chatService', () => ({ default: { getImage: vi.fn(), checkImageAccess: vi.fn() } }));
+vi.mock('../../services/chatService', () => ({ default: { getImage: vi.fn(), checkAttachmentAccess: vi.fn() } }));
 vi.mock('../common/ImagePreviewPortal', () => ({ default: ({ open, items }) => open
     ? <div role="dialog"><img src={items[0].src} alt="확대 사진" /></div> : null }));
 const NativeURL = URL;
+const imageAttachment = (content, type = 'image/png') => ({ blob: new Blob([content], { type }) });
 let observers;
 let autoIntersect;
 let visibility;
@@ -34,17 +35,36 @@ beforeEach(() => {
     urls.createObjectURL = vi.fn().mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:second');
     urls.revokeObjectURL = vi.fn();
     vi.stubGlobal('URL', urls);
-    chatService.getImage.mockReset().mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
-    chatService.checkImageAccess.mockReset().mockResolvedValue(null);
+    chatService.getImage.mockReset().mockResolvedValue(imageAttachment('png'));
+    chatService.checkAttachmentAccess.mockReset().mockResolvedValue(null);
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
+it('keeps a local preview until the confirmed server image finishes decoding', async () => {
+    const file = new File(['png'], 'photo.png', { type: 'image/png' });
+    const view = render(<ChatImage localFile={file} roomId={3} compact />);
+    const local = await screen.findByAltText('전송한 사진 미리보기');
+    expect(local).toHaveAttribute('src', 'blob:first');
+    expect(chatService.getImage).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '사진 크게 보기' })).toBeNull();
+
+    view.rerender(<ChatImage url="/api/chat/images/48" thumbnailUrl="/api/chat/images/48/thumbnail" roomId={3} compact />);
+    const confirmed = await screen.findByAltText('대화에 첨부한 사진');
+    expect(local).toBeInTheDocument();
+    expect(chatService.getImage).toHaveBeenCalledWith('/api/chat/images/48/thumbnail', expect.any(AbortSignal));
+    fireEvent.load(confirmed);
+    expect(local).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '사진 크게 보기' })).toBeEnabled();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:first');
+});
+
 it('revokes the old account photo, closes its preview and aborts its request on account change', async () => {
+    URL.createObjectURL.mockReset().mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:preview').mockReturnValueOnce('blob:second');
     const { rerender, unmount } = render(<ChatImage url="/api/chat/images/1" />);
     fireEvent.load(await screen.findByAltText('대화에 첨부한 사진'));
     fireEvent.click(await screen.findByRole('button', { name: '사진 크게 보기' }));
+    expect(await screen.findByAltText('확대 사진')).toHaveAttribute('src', 'blob:preview');
     expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByAltText('확대 사진')).toHaveAttribute('src', 'blob:first');
     const signal = chatService.getImage.mock.calls[0][1];
     state.revision = advanceSession();
     await act(async () => { rerender(<ChatImage url="/api/chat/images/1" />); });
@@ -54,6 +74,7 @@ it('revokes the old account photo, closes its preview and aborts its request on 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(signal.aborted).toBe(true);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:first');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:second');
 });
@@ -66,7 +87,7 @@ it('keeps the supplied photo ratio while fetching and decoding without showing a
     expect(frame).toHaveStyle({ width: '240px', aspectRatio: '600 / 200' });
     expect(screen.getByLabelText('사진을 불러오는 중')).toBeInTheDocument();
     await flush();
-    await act(async () => resolve(new Blob(['png'], { type: 'image/png' })));
+    await act(async () => resolve(imageAttachment('png')));
     expect(screen.getByLabelText('사진을 불러오는 중')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '사진 크게 보기' })).toBeNull();
     fireEvent.load(screen.getByAltText('대화에 첨부한 사진'));
@@ -84,31 +105,80 @@ it('shows a failure explanation when the image cannot be decoded', async () => {
     expect(screen.queryByRole('button', { name: '사진 크게 보기' })).toBeNull();
 });
 
+it('shows the cached thumbnail on room reentry without another image request or skeleton', async () => {
+    const url = '/api/chat/images/61';
+    const thumbnailUrl = url + '/thumbnail';
+    const photo = { url, thumbnailUrl, roomId: 3, compact: true };
+    const first = render(<ChatImage {...photo} />);
+    fireEvent.load(await screen.findByAltText('대화에 첨부한 사진'));
+    first.unmount();
+
+    render(<ChatImage {...photo} thumbnailReadStartedAt={Date.now()} />);
+    expect(screen.getByAltText('대화에 첨부한 사진')).toHaveAttribute('src', 'blob:second');
+    expect(screen.queryByLabelText('사진을 불러오는 중')).toBeNull();
+    expect(chatService.getImage).toHaveBeenCalledOnce();
+    expect(chatService.checkAttachmentAccess).not.toHaveBeenCalled();
+});
+
 it('only fetches the original on click and reuses it after an access check', async () => {
     const original = '/api/chat/images/62';
     const thumbnail = original + '/thumbnail';
     let complete;
-    chatService.getImage.mockImplementationOnce(async () => new Blob(['small'], { type: 'image/jpeg' }))
+    chatService.getImage.mockImplementationOnce(async () => imageAttachment('small', 'image/jpeg'))
         .mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
     URL.createObjectURL.mockReturnValue('blob:again');
     render(<ChatImage roomId={3} url={original} thumbnailUrl={thumbnail} width={1000} height={2000} compact />);
     fireEvent.load(await screen.findByAltText('대화에 첨부한 사진'));
     expect(chatService.getImage.mock.calls.map(([url]) => url)).toEqual([thumbnail]);
     const button = screen.getByRole('button', { name: '사진 크게 보기' });
-    expect(button.closest('.reserve-chat-photo-frame')).toHaveStyle({ width: '38px' });
+    expect(button.closest('.reserve-chat-photo-frame')).toHaveStyle({ width: '38px', height: '76px' });
 
     fireEvent.click(button);
     expect(screen.getByLabelText('원본 사진을 불러오는 중')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     await flush();
-    await act(async () => complete(new Blob(['original'], { type: 'image/png' })));
+    await act(async () => complete(imageAttachment('original')));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.queryByLabelText('원본 사진을 불러오는 중')).toBeNull();
 
     fireEvent.keyDown(button, { key: 'Escape' });
     fireEvent.click(button);
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
-    expect(chatService.checkImageAccess).toHaveBeenCalledWith(original, expect.any(AbortSignal));
+    expect(chatService.checkAttachmentAccess).toHaveBeenCalledWith(original, expect.any(AbortSignal));
+    expect(chatService.getImage.mock.calls.map(([url]) => url)).toEqual([thumbnail, original]);
+});
+
+it.each([405, 403])('reopens through the authorized GET only when the previous server cannot handle HEAD (%s)', async status => {
+    const original = '/api/chat/images/63';
+    URL.createObjectURL.mockReturnValue('blob:current');
+    render(<ChatImage roomId={3} url={original} />);
+    fireEvent.load(await screen.findByAltText('대화에 첨부한 사진'));
+    const button = screen.getByRole('button', { name: '사진 크게 보기' });
+    fireEvent.click(button);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    fireEvent.keyDown(button, { key: 'Escape' });
+    chatService.checkAttachmentAccess.mockRejectedValueOnce(Object.assign(new Error('cannot check'), { status }));
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'false'));
+    if (status === 405) expect(screen.getByRole('dialog')).toBeInTheDocument();
+    else expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(chatService.getImage).toHaveBeenCalledTimes(status === 405 ? 2 : 1);
+});
+
+it.each([true, false])('uses a smaller photo for a missing original only while access holds (%s)', async readable => {
+    const original = '/api/chat/images/64';
+    const thumbnail = original + '/thumbnail';
+    chatService.getImage.mockResolvedValueOnce(imageAttachment('small'))
+        .mockRejectedValueOnce(Object.assign(new Error('not found'), { status: 404 }));
+    if (!readable) chatService.checkAttachmentAccess.mockRejectedValueOnce(Object.assign(new Error('not found'), { status: 404 }));
+    URL.createObjectURL.mockReturnValue('blob:small');
+    render(<ChatImage roomId={3} url={original} thumbnailUrl={thumbnail} />);
+    fireEvent.load(await screen.findByAltText('대화에 첨부한 사진'));
+    const button = screen.getByRole('button', { name: '사진 크게 보기' });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'false'));
+    expect(chatService.checkAttachmentAccess).toHaveBeenCalledWith(thumbnail, expect.any(AbortSignal));
+    expect(Boolean(screen.queryByRole('dialog'))).toBe(readable);
     expect(chatService.getImage.mock.calls.map(([url]) => url)).toEqual([thumbnail, original]);
 });
 
@@ -137,7 +207,7 @@ it.each(['account', 'room', 'unmount'])('discards a late photo after its %s scop
         autoIntersect = false;
         view.rerender(<ChatImage roomId={4} url="/api/chat/images/47" />);
     } else view.unmount();
-    await act(async () => finish(new Blob(['png'], { type: 'image/png' })));
+    await act(async () => finish(imageAttachment('png')));
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     if (change !== 'account') expect(signal.aborted).toBe(true);
 });
@@ -182,7 +252,7 @@ it.each([401, 403, 404, 410])('never automatically retries a %s photo response',
 
 it('does not mistake a non-image response for a retryable network failure', async () => {
     vi.useFakeTimers();
-    chatService.getImage.mockResolvedValue(new Blob(['html'], { type: 'text/html' }));
+    chatService.getImage.mockResolvedValue(imageAttachment('html', 'text/html'));
     render(<ChatImage roomId={3} url="/api/chat/images/51" />);
     await flush();
     await act(async () => vi.advanceTimersByTimeAsync(12000));
@@ -211,7 +281,7 @@ it('measures only nearby photos without IO and pauses hidden-tab work before res
     visibility.mockReturnValue('hidden');
     fireEvent(document, new Event('visibilitychange'));
     expect(signal.aborted).toBe(true);
-    await act(async () => finish(new Blob(['png'], { type: 'image/png' })));
+    await act(async () => finish(imageAttachment('png')));
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     visibility.mockReturnValue('visible');
     fireEvent(document, new Event('visibilitychange'));
@@ -228,7 +298,7 @@ it.each([
     { label: 'long Unicode name', filename: '사진🍊'.repeat(100) + '.png', type: 'image/png' },
 ])('downloads a protected image with $label and releases the temporary URL', async ({ filename, type, expected }) => {
     vi.useFakeTimers();
-    chatService.getImage.mockResolvedValue(new Blob(['image'], { type }));
+    chatService.getImage.mockResolvedValue(imageAttachment('image', type));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
         if (expected) expect(this.download).toBe(expected);
         else {
@@ -255,7 +325,7 @@ it('does not start a download after its account or request becomes stale', async
     const controller = new AbortController();
     const pending = downloadChatImage('/api/chat/images/33', controller.signal, () => current);
     current = false;
-    finish(new Blob(['png'], { type: 'image/png' }));
+    finish(imageAttachment('png'));
     await pending;
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     controller.abort();
@@ -266,7 +336,7 @@ it('does not start a download after its account or request becomes stale', async
 it('rejects arbitrary URLs and non-image responses before creating a download', async () => {
     await expect(getChatImageBlob('https://example.invalid/photo.png', new AbortController().signal)).rejects.toThrow('사진 주소');
     expect(chatService.getImage).not.toHaveBeenCalled();
-    chatService.getImage.mockResolvedValue(new Blob(['html'], { type: 'text/html' }));
+    chatService.getImage.mockResolvedValue(imageAttachment('html', 'text/html'));
     await expect(downloadChatImage('/api/chat/images/33', new AbortController().signal, () => true)).rejects.toThrow('사진 응답 형식');
     expect(URL.createObjectURL).not.toHaveBeenCalled();
 });

@@ -5,6 +5,20 @@ import { cachedChatImage, chatImageCacheScope, clearChatImageCache, rememberChat
 
 vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn(), head: vi.fn() } }));
 describe('chat transport contracts', () => {
+    it('opens the public target and reuses the room with a stable client message ID', () => {
+        api.post.mockClear();
+        const signal = new AbortController().signal;
+        const id = '00000000-0000-4000-8000-000000000009';
+        chatService.openDirectProfile(id, signal);
+        chatService.openDirectRoom(55);
+        chatService.sendDirect(55, '안녕하세요', 'client-55', { signal });
+        expect(api.post.mock.calls).toEqual([
+            ['/api/chat/direct/profiles/' + id + '/open', undefined, { signal }],
+            ['/api/chat/direct/rooms/55/open'],
+            ['/api/chat/direct/rooms/55/messages', { content: '안녕하세요', clientMessageId: 'client-55' }, { signal }],
+        ]);
+        api.post.mockClear();
+    });
     it('sends the received cursor for each reader while preserving legacy read calls', () => {
         api.post.mockClear();
         chatService.markRead(10, 'MEMBER', 51);
@@ -39,15 +53,15 @@ describe('chat transport contracts', () => {
         expect(form.get('clientMessageId')).toBe('attempt');
         expect(options).toBeUndefined();
         chatService.getImage('/api/chat/images/33');
-        expect(api.get).toHaveBeenCalledWith('/api/chat/images/33', { responseType: 'blob', signal: undefined });
+        expect(api.get).toHaveBeenCalledWith('/api/chat/images/33', { responseType: 'blob', chatAttachmentCache: true, signal: undefined });
     });
 });
 
-it('revalidates a cached participant image with a body-free authenticated HEAD', async () => {
+it.each(['/api/chat/images/33', '/api/chat/files/35'])('revalidates %s with a body-free authenticated HEAD', async path => {
     const signal = new AbortController().signal;
     api.head.mockResolvedValueOnce(null);
-    expect(await chatService.checkImageAccess('/api/chat/images/33', signal)).toBeNull();
-    expect(api.head).toHaveBeenCalledWith('/api/chat/images/33', { signal });
+    expect(await chatService.checkAttachmentAccess(path, signal)).toBeNull();
+    expect(api.head).toHaveBeenCalledWith(path, { chatAttachmentCache: true, signal });
 });
 
 it('keeps unrelated cached photos when a retraction poll returns historical deletions', async () => {

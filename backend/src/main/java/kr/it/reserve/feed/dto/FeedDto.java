@@ -2,7 +2,9 @@ package kr.it.reserve.feed.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.constraints.*;
+import kr.it.reserve.feed.entity.FeedProfile.ActivityVisibility;
 import kr.it.reserve.feed.entity.FeedProfile.Visibility;
+import kr.it.reserve.member.dto.MemberBadges;
 import kr.it.reserve.review.dto.PublicReviewAuthor;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -11,18 +13,50 @@ public final class FeedDto {
     private FeedDto() {}
     public record Configuration(boolean enabled, boolean imageEnabled, int maxImages, long maxImageBytes, int deleteGraceDays) {}
     public enum AvatarSource { ACCOUNT, CUSTOM, NONE }
+    public record ActivityAccess(boolean posts, boolean comments, boolean stores, boolean reviews) {}
     public record Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar, AvatarSource avatarSource,
-                          Visibility visibility, Boolean activityAvailable, Boolean mine) implements PublicReviewAuthor {
+                          Visibility visibility, Boolean activityAvailable, Boolean mine, MemberBadges badges,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) ActivityVisibility activityVisibility,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) ActivityAccess activityAccess,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) Boolean acceptsDirectMessages,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) Boolean canMessage) implements PublicReviewAuthor {
+        public Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar, AvatarSource source,
+                       Visibility visibility, Boolean activityAvailable, Boolean mine, MemberBadges badges,
+                       ActivityVisibility activityVisibility, ActivityAccess activityAccess) {
+            this(publicId, nickname, bio, avatarUrl, useAccountAvatar, source, visibility, activityAvailable, mine, badges,
+                    activityVisibility, activityAccess, null, null);
+        }
+        public Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar, AvatarSource source,
+                       Visibility visibility, Boolean activityAvailable, Boolean mine, MemberBadges badges) {
+            this(publicId, nickname, bio, avatarUrl, useAccountAvatar, source, visibility, activityAvailable, mine, badges, null, null);
+        }
+        public Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar, AvatarSource source,
+                       Visibility visibility, Boolean activityAvailable, Boolean mine) {
+            this(publicId, nickname, bio, avatarUrl, useAccountAvatar, source, visibility, activityAvailable, mine, null);
+        }
         public Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar, AvatarSource source) {
             this(publicId, nickname, bio, avatarUrl, useAccountAvatar, source, null, null, null);
         }
         public Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar) {
             this(publicId, nickname, bio, avatarUrl, useAccountAvatar, useAccountAvatar ? AvatarSource.ACCOUNT : AvatarSource.NONE);
         }
+        public Profile withBadges(MemberBadges visible) {
+            return new Profile(publicId, nickname, bio, avatarUrl, useAccountAvatar, avatarSource,
+                    visibility, activityAvailable, mine, visible, activityVisibility, activityAccess, acceptsDirectMessages, canMessage);
+        }
     }
     public record ProfileRequest(@NotBlank @Size(max = 30) String nickname, @Size(max = 160) String bio,
                                  Boolean useAccountAvatar, AvatarSource avatarSource,
-                                 Visibility visibility, Boolean resetPhoto) {
+                                 Visibility visibility, Boolean resetPhoto, ActivityVisibility activityVisibility,
+                                 Boolean acceptsDirectMessages) {
+        public ProfileRequest(String nickname, String bio, Boolean useAccountAvatar, AvatarSource source,
+                              Visibility visibility, Boolean resetPhoto, ActivityVisibility activityVisibility) {
+            this(nickname, bio, useAccountAvatar, source, visibility, resetPhoto, activityVisibility, null);
+        }
+        public ProfileRequest(String nickname, String bio, Boolean useAccountAvatar, AvatarSource source,
+                              Visibility visibility, Boolean resetPhoto) {
+            this(nickname, bio, useAccountAvatar, source, visibility, resetPhoto, null);
+        }
         public ProfileRequest(String nickname, String bio, Boolean useAccountAvatar, AvatarSource source) {
             this(nickname, bio, useAccountAvatar, source, null, false);
         }
@@ -30,14 +64,20 @@ public final class FeedDto {
             this(nickname, bio, useAccountAvatar, null);
         }
     }
+    public record ProfileStore(String publicId, String name, String category, String mainImageUrl, boolean verifiedBusiness,
+                               boolean squareListImage) {}
     public record ProfileComment(String postPublicId, String commentPublicId, String content, OffsetDateTime createdAt) {}
-    public record ProfileReviewPhoto(Long id, String url, int width, int height, String thumbnailUrl) {}
+    public record ProfileReviewPhoto(Long id, String url, int width, int height, String thumbnailUrl, String displayUrl) {}
     public record ProfileReview(Long id, String storePublicId, String storeName, int rating, String title, String content,
                               List<ProfileReviewPhoto> photos, OffsetDateTime createdAt) {}
     public record Image(Long id, String url, int width, int height) implements kr.it.reserve.promotion.dto.NewsImage {}
     public record RegionGroup(String name, long count, List<RegionArea> areas) {}
     public record RegionArea(String name, long count) {}
-    public record StoreLink(Long id, String name, boolean reservationEnabled, boolean waitingEnabled, String publicId) {}
+    public record StoreLink(Long id, String name, boolean reservationEnabled, boolean waitingEnabled, String publicId, boolean verifiedBusiness) {
+        public StoreLink(Long id, String name, boolean reservationEnabled, boolean waitingEnabled, String publicId) {
+            this(id, name, reservationEnabled, waitingEnabled, publicId, false);
+        }
+    }
     public record PromotionLink(Long id, String title, String periodStatus) {
         public PromotionLink(Long id, String title) { this(id, title, null); }
     }

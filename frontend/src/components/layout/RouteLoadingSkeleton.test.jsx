@@ -18,7 +18,7 @@ import { createLoadingPresentation, LoadingPresentationContext } from './loading
 
 const routes = {
     '/': 'discovery', '/search': 'search', '/benefits': 'benefits', '/benefits/1': 'benefit-detail', '/waiting': 'waiting', '/feed': 'feed',
-    '/feed/posts/1': 'feed-detail', '/feed/u/author': 'feed-author',
+    '/feed/posts/1': 'feed-detail', '/feed/u/author': 'feed-author', '/profile/author': 'feed-author',
     '/login': 'auth', '/signup': 'auth', '/forgot-password': 'auth', '/oauth2/callback': 'discovery', '/signup/social': 'auth',
     '/stores': 'store-list', '/store/12': 'detail', '/terms': 'legal', '/privacy': 'legal', '/content-sources': 'legal',
     '/operation-guide': 'guide', '/guide/user': 'guide', '/guide/business': 'guide', '/guide/common': 'guide',

@@ -93,3 +93,5 @@ export function ComposeGlyph() { return <><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 
 export function FolderGlyph() { return <path d="M3 7V6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />; }
 HeartGlyph.propTypes = { filled: PropTypes.bool };
 StarGlyph.propTypes = { filled: PropTypes.bool };
+
+export function SparkleGlyph() { return <><path d="M10 4.5c1 4.1 3.4 6.5 7.5 7.5-4.1 1-6.5 3.4-7.5 7.5-1-4.1-3.4-6.5-7.5-7.5 4.1-1 6.5-3.4 7.5-7.5ZM19.5 2.5v5m-2.5-2.5h5" /><circle cx="19.5" cy="18.5" r=".85" fill="currentColor" stroke="none" /></>; }

@@ -32,7 +32,8 @@ const Home = lazyPublicPage('/', () => import('./pages/Home'));
 const SearchPage = lazyPublicPage('/search', () => import('./pages/Search'));
 const Feed = lazyPublicPage('/feed', () => import('./pages/discovery/Feed'));
 const FeedDetail = lazyPublicPage('/feed/posts/:id', () => import('./pages/discovery/FeedDetail'));
-const FeedAuthor = lazyPublicPage('/feed/u/:publicId', () => import('./pages/discovery/FeedAuthor'));
+const PublicProfile = lazyPublicPage('/profile/:publicId', () => import('./pages/member/PublicProfile'));
+const ChatParticipantProfile = lazy(() => import('./pages/member/ChatParticipantProfile'));
 const FeedNotifications = lazy(() => import('./pages/discovery/FeedNotifications'));
 const Benefits = lazyPublicPage('/benefits', () => import('./pages/discovery/Benefits'));
 const BenefitDetail = lazyPublicPage('/benefits/:id', () => import('./pages/discovery/BenefitDetail'));
@@ -263,7 +264,8 @@ function AppRoutes() {
                     <Route path="/waiting" element={<Waiting />} />
                     <Route path="/feed" element={<Feed />} />
                     <Route path="/feed/posts/:id" element={<FeedDetail />} />
-                    <Route path="/feed/u/:publicId" element={<FeedAuthor />} />
+                    <Route path="/profile/:publicId" element={<PublicProfile />} />
+                    <Route path="/feed/u/:publicId" element={<PublicProfile legacy />} />
                     <Route path="/login" element={<Login />} />
                     <Route path="/forgot-password" element={<RecoveryPage />} />
                     <Route path="/account-recovery" element={<RecoveryPage accountProtection />} />
@@ -285,6 +287,7 @@ function AppRoutes() {
                     {/* OWNER / ADMIN 전용 */}
                     <Route element={<PrivateRoute allowedRoles={['ADMIN', 'BUSINESS']} />}>
                         <Route path="/my-stores" element={<MyStores />} />
+                        <Route path="/profile/chat/:roomId" element={<ChatParticipantProfile />} />
                         <Route path="/store/register" element={<StoreRegister />} />
                         <Route path="/store/:id/edit" element={<StoreEdit />} />
                         <Route path="/business" element={<BusinessPanel />} />

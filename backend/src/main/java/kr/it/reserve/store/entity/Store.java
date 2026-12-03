@@ -95,6 +95,9 @@ public class Store {
     @Column(name = "main_image_url")
     private String mainImageUrl;
 
+    @Column(name = "square_list_image", nullable = false, columnDefinition = "boolean default false")
+    private boolean squareListImage;
+
     // 메인 이미지 원본 크기 — 업로드 시 ImageIO로 헤더만 읽어 저장(전체 디코딩 안 함),
     // 프론트 스켈레톤이 실제 이미지 비율대로 미리 그려지게 해서 CLS 방지용. 측정 실패해도 업로드 자체는 막지 않고 null로 놓음
     @Column(name = "main_image_width")

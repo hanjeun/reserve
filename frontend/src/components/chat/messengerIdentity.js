@@ -12,6 +12,7 @@ export const useSupportIdentity = () => useContext(SupportIdentityContext);
 export const conversationTitle = (row, supportName = SUPPORT_LABEL) => {
     if (row?.viewerRole === 'ADMIN') return row?.counterpartName || '회원';
     if (row?.type === 'SUPPORT') return supportName;
+    if (row?.type === 'DIRECT') return row.counterpartName || '회원';
     if (row?.viewerRole === 'OWNER') return row?.counterpartName || '손님';
     return row?.storeName || row?.counterpartName || '가게';
 };

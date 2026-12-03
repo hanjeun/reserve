@@ -1,5 +1,7 @@
 package kr.it.reserve.chat.service;
 
+import kr.it.reserve.member.dto.MemberBadges;
+
 import kr.it.reserve.chat.dto.ChatMessageResponse;
 import kr.it.reserve.chat.dto.ChatAttachmentPayload;
 import kr.it.reserve.file.util.ChatDocumentValidator;
@@ -13,11 +15,15 @@ import kr.it.reserve.chat.entity.SenderRole;
 import kr.it.reserve.chat.repository.ChatMessageRepository;
 import kr.it.reserve.chat.repository.ChatMessageHiddenRepository;
 import kr.it.reserve.chat.repository.ChatRoomRepository;
+import kr.it.reserve.feed.service.FeedService;
 import kr.it.reserve.global.error.ChatException;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.repository.MemberRepository;
+import kr.it.reserve.review.dto.PublicReviewAuthor;
+import kr.it.reserve.review.service.ReviewAuthorReader;
 import kr.it.reserve.store.entity.Store;
+import kr.it.reserve.store.entity.StoreStatus;
 import kr.it.reserve.store.repository.StoreRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,7 +43,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
-/** 고객지원과 가게 문의의 접근 권한을 분리한다. */
+/** 고객지원·가게 문의·개인 대화의 접근 권한을 분리한다. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -57,6 +63,8 @@ public class ChatService {
     private final MemberRepository memberRepository;
     private final StoreRepository storeRepository;
     private final ChatMessageHiddenRepository hiddenRepository;
+    private final ReviewAuthorReader profileAuthors;
+    private final FeedService profiles;
 
     // 손님
 
@@ -116,6 +124,10 @@ public class ChatService {
     public ChatMessageResponse sendAttachment(Member member, Long roomId, String content, String clientMessageId,
                                                Supplier<ChatAttachmentPayload> upload) {
         ChatRoom room = findRoomForUpdate(roomId);
+        if (room.getType() == ChatRoom.RoomType.DIRECT) {
+            requireDirectParticipant(room, member);
+            throw new ChatException("개인 대화에서는 문자 메시지를 보낼 수 있어요.");
+        }
         SenderRole sender;
         if (room.getMember().getId().equals(member.getId())) {
             sender = SenderRole.MEMBER;
@@ -150,7 +162,7 @@ public class ChatService {
         assertParticipant(roomId, member);
     }
 
-    /** 내 고객지원·가게 문의를 하나의 메신저 목록으로 반환한다. */
+    /** 내가 참여한 대화를 하나의 메신저 목록으로 반환한다. */
     public Page<ConversationSummaryResponse> listMyConversations(Member member, int page) {
         return listMyConversations(member, page, false);
     }
@@ -160,11 +172,61 @@ public class ChatService {
         Page<ChatRoom> rooms = hidden ? roomRepository.findHiddenForMember(member.getId(), pageable)
                 : roomRepository.findForMember(member.getId(), pageable);
         Map<Long, String> previews = missingPreviewFallbacks(rooms.getContent());
-        Map<Long, String> storeImages = storeImageUrls(rooms.getContent());
+        Map<Long, Store> stores = storesForRooms(rooms.getContent());
         Map<Long, String> personalPreviews = personalPreviewOverrides(rooms.getContent(), member.getId());
-        return rooms.map(room -> withPersonalPreview(ConversationSummaryResponse.forMember(
-                room, previews.get(room.getId()), room.getStoreId() == null
-                        ? null : storeImages.get(room.getStoreId())), personalPreviews));
+        List<Long> directPeers = rooms.getContent().stream().filter(room -> room.getType() == ChatRoom.RoomType.DIRECT)
+                .map(room -> directCounterpart(room, room.directRole(member.getId())).getId()).distinct().toList();
+        var directProfiles = directPeers.isEmpty() ? Map.<Long, PublicReviewAuthor>of()
+                : profileAuthors.reviewAuthors(directPeers, member);
+        return rooms.map(room -> {
+            if (room.getType() == ChatRoom.RoomType.DIRECT) {
+                SenderRole role = room.directRole(member.getId());
+                var profile = directProfiles.get(directCounterpart(room, role).getId());
+                return withPersonalPreview(ConversationSummaryResponse.forDirect(room, role, previews.get(room.getId()),
+                        directName(profile), profile == null ? null : profile.avatarUrl(),
+                        profile == null ? null : profile.badges()), personalPreviews);
+            }
+            Store store = room.getStoreId() == null ? null : stores.get(room.getStoreId());
+            var summary = ConversationSummaryResponse.forMember(room, previews.get(room.getId()), storeImage(store), verifiedStore(store));
+            var storeBadge = administratorStoreBadge(store);
+            if (storeBadge != null) summary = summary.toBuilder().counterpartBadges(storeBadge).build();
+            return withPersonalPreview(summary, personalPreviews);
+        });
+    }
+
+    @Transactional
+    public ConversationThreadResponse openDirectConversation(Member viewer, String publicProfileId) {
+        Long target = profiles.directRecipientId(publicProfileId);
+        Long requester = viewer.getId();
+        if (target.equals(requester)) throw new ChatException("내 프로필에는 메시지를 보낼 수 없어요.");
+
+        // 요청 방향이 달라도 같은 두 회원을 순서대로 잠가 방을 한 번만 만든다.
+        Member first = lockDirectMember(Math.min(requester, target));
+        Member second = lockDirectMember(Math.max(requester, target));
+        var existing = roomRepository.findDirectPairForUpdate(first.getId(), second.getId());
+        profiles.requireDirectMessagePermission(target, requester);
+        ChatRoom room = existing.orElseGet(() -> roomRepository.save(ChatRoom.builder()
+                .member(first).directPeer(second).type(ChatRoom.RoomType.DIRECT).build()));
+        return directThread(room, viewer, recentWindow(room.getId(), requester));
+    }
+
+    @Transactional
+    public ConversationThreadResponse readDirectConversation(Member viewer, Long roomId) {
+        ChatRoom room = findRoomForUpdate(roomId);
+        SenderRole role = requireDirectParticipant(room, viewer);
+        room.markRead(role);
+        return directThread(room, viewer, recentWindow(roomId, viewer.getId()));
+    }
+
+    @Transactional
+    public ChatMessageResponse sendDirect(Member viewer, Long roomId, String content, String clientMessageId) {
+        ChatRoom room = findRoomForUpdate(roomId);
+        SenderRole role = requireDirectParticipant(room, viewer);
+        Member counterpart = directCounterpart(room, role);
+        assertNotBlocked(room);
+        if (!messageableMember(viewer) || !messageableMember(counterpart)) throw directUnavailable();
+        if (room.getLastMessageAt() == null) profiles.requireDirectMessagePermission(counterpart.getId(), viewer.getId());
+        return append(room, role, viewer.getId(), content, clientMessageId);
     }
 
     @Transactional
@@ -194,8 +256,23 @@ public class ChatService {
         ChatRoom room = findRoom(roomId);
         assertStoreOwner(room, owner);
         ChatHistoryResponse window = recentWindow(roomId, owner.getId());
-        return ConversationThreadResponse.from(room, room.getMember().getName(), OWNER_VIEWER_ROLE, isStoreMessageable(room.getStoreId()),
-                window);
+        return threadForResponder(room, owner, OWNER_VIEWER_ROLE, isStoreMessageable(room.getStoreId()), window);
+    }
+
+    public record StoreReplyQuestion(Long storeId, Long messageId, String question) {}
+
+    public StoreReplyQuestion getStoreReplyQuestion(Member owner, Long roomId) {
+        ChatIntroService.requireStoreFaqPro(owner);
+        ChatRoom room = findRoom(roomId);
+        assertStoreOwner(room, owner);
+        findMessageableStore(room.getStoreId());
+        assertNotBlocked(room);
+        var latest = messageRepository.findByRoomIdOrderByIdDesc(roomId, PageRequest.of(0, 1)).getContent();
+        if (latest.isEmpty()) return new StoreReplyQuestion(room.getStoreId(), null, null);
+        var message = latest.getFirst();
+        boolean canDraft = message.getSenderRole() == SenderRole.MEMBER && !message.isRetracted() && !message.isPurged()
+                && message.getImageKey() == null && !hiddenRepository.existsByMemberIdAndMessageId(owner.getId(), message.getId());
+        return new StoreReplyQuestion(room.getStoreId(), message.getId(), canDraft ? message.getContent() : null);
     }
 
     public List<ChatMessageResponse> getRoomAsAdmin(Long roomId) {
@@ -256,7 +333,7 @@ public class ChatService {
                 ChatRoom.RoomType.STORE, storeIds);
         long adminUnread = member.getRole() == Role.ADMIN
                 ? roomRepository.sumAdminUnread(ChatRoom.RoomType.SUPPORT) : 0;
-        return memberUnread + ownerUnread + adminUnread;
+        return memberUnread + roomRepository.sumDirectPeerUnread(member.getId()) + ownerUnread + adminUnread;
     }
 
     /** 사장님 받은 문의. 가게가 폐업해도 과거 대화를 읽을 수 있어 전체 소유 가게를 사용한다. */
@@ -271,10 +348,10 @@ public class ChatService {
         Page<ChatRoom> rooms = roomRepository.findVisibleStoreInbox(
                 ChatRoom.RoomType.STORE, storeIds, owner.getId(), hidden, pageable);
         Map<Long, String> previews = missingPreviewFallbacks(rooms.getContent());
-        Map<Long, String> storeImages = storeImageUrls(rooms.getContent());
+        Map<Long, Store> stores = storesForRooms(rooms.getContent());
         Map<Long, String> personalPreviews = personalPreviewOverrides(rooms.getContent(), owner.getId());
         return rooms.map(room -> withPersonalPreview(ConversationSummaryResponse.forOwner(
-                room, previews.get(room.getId()), storeImages.get(room.getStoreId())), personalPreviews));
+                room, previews.get(room.getId()), storeImage(stores.get(room.getStoreId()))), personalPreviews));
     }
 
     @Transactional
@@ -282,11 +359,8 @@ public class ChatService {
         ChatRoom room = findRoomForUpdate(roomId);
         assertStoreOwner(room, owner);
         room.markRead(SenderRole.OWNER);
-        String title = room.getMember().getName();
         ChatHistoryResponse window = recentWindow(roomId, owner.getId());
-        return ConversationThreadResponse.from(
-                room, title, OWNER_VIEWER_ROLE, isStoreMessageable(room.getStoreId()),
-                window);
+        return threadForResponder(room, owner, OWNER_VIEWER_ROLE, isStoreMessageable(room.getStoreId()), window);
     }
 
     @Transactional
@@ -415,10 +489,10 @@ public class ChatService {
         ChatRoom room = findRoom(roomId);
         boolean customer = room.getMember().getId().equals(member.getId());
         boolean support = room.getType() == ChatRoom.RoomType.SUPPORT;
-        String role = customer ? MEMBER_VIEWER_ROLE : support ? "ADMIN" : OWNER_VIEWER_ROLE;
-        String title = customer ? support ? ConversationSummaryResponse.SUPPORT_NAME : room.getStoreNameSnapshot() : room.getMember().getName();
-        return ConversationThreadResponse.from(room, title, role, support || isStoreMessageable(room.getStoreId()),
-                getOlderMessages(roomId, messageId + 1, PAGE_SIZE, member.getId()));
+        var history = getOlderMessages(roomId, messageId + 1, PAGE_SIZE, member.getId());
+        if (room.getType() == ChatRoom.RoomType.DIRECT) return directThread(room, member, history);
+        return customer ? threadForMember(room, history) : threadForResponder(room, member,
+                support ? "ADMIN" : OWNER_VIEWER_ROLE, support || isStoreMessageable(room.getStoreId()), history);
     }
 
     public void assertHistoryAccess(Long roomId, Member member) {
@@ -438,6 +512,10 @@ public class ChatService {
     /** 통합 메신저 폴링용 참가자 확인. 회원 본인 또는 해당 가게 소유자만 통과한다. */
     public void assertParticipant(Long roomId, Member member) {
         ChatRoom room = findRoom(roomId);
+        if (room.getType() == ChatRoom.RoomType.DIRECT) {
+            requireDirectParticipant(room, member);
+            return;
+        }
         if (room.getMember().getId().equals(member.getId())) return;
         if (room.getType() == ChatRoom.RoomType.STORE && ownsStore(room.getStoreId(), member)) return;
         throw new ChatException("접근 권한이 없어요.", HttpStatus.FORBIDDEN);
@@ -452,6 +530,12 @@ public class ChatService {
     @Transactional
     public void markReadAsParticipant(Long roomId, Member member, String viewerRole, Long readThroughId) {
         ChatRoom room = findRoomForUpdate(roomId);
+        if (room.getType() == ChatRoom.RoomType.DIRECT) {
+            SenderRole role = requireDirectParticipant(room, member);
+            if (!role.name().equalsIgnoreCase(viewerRole)) throw new ChatException("접근 권한이 없어요.", HttpStatus.FORBIDDEN);
+            markReadThrough(room, role, readThroughId);
+            return;
+        }
         if (OWNER_VIEWER_ROLE.equalsIgnoreCase(viewerRole)) {
             assertStoreOwner(room, member);
             markReadThrough(room, SenderRole.OWNER, readThroughId);
@@ -467,6 +551,47 @@ public class ChatService {
     }
 
     // 내부
+
+    private SenderRole requireDirectParticipant(ChatRoom room, Member viewer) {
+        SenderRole role = room.directRole(viewer.getId());
+        if (role == null) throw new ChatException("접근 권한이 없어요.", HttpStatus.FORBIDDEN);
+        return role;
+    }
+
+    private static Member directCounterpart(ChatRoom room, SenderRole role) {
+        return role == SenderRole.MEMBER ? room.getDirectPeer() : room.getMember();
+    }
+
+    private Member lockDirectMember(Long id) {
+        return memberRepository.findActiveByIdForUpdate(id).filter(ChatService::messageableMember)
+                .orElseThrow(ChatService::directUnavailable);
+    }
+
+    private static boolean messageableMember(Member member) {
+        return !member.isDeleted() && !member.isSuspended() && !member.isAccountProtected() && member.isTermsAgreed();
+    }
+
+    private static ChatException directUnavailable() {
+        return new ChatException("현재 메시지를 보낼 수 없는 대화예요.", HttpStatus.FORBIDDEN);
+    }
+
+    private static String directName(PublicReviewAuthor profile) {
+        return profile == null ? "회원" : profile.nickname();
+    }
+
+    private ConversationThreadResponse directThread(ChatRoom room, Member viewer, ChatHistoryResponse history) {
+        SenderRole role = requireDirectParticipant(room, viewer);
+        Member counterpart = directCounterpart(room, role);
+        var profile = profileAuthors.reviewAuthors(List.of(counterpart.getId()), viewer).get(counterpart.getId());
+        boolean canSend = messageableMember(viewer) && messageableMember(counterpart)
+                && (room.getLastMessageAt() != null || profiles.canStartDirectMessage(counterpart.getId(), viewer.getId()));
+        var thread = ConversationThreadResponse.from(room, directName(profile), role.name(), canSend, history);
+        return thread.toBuilder().counterpartPublicProfileId(profile == null ? null : profile.publicId())
+                .counterpartProfileImage(profile == null ? null : profile.avatarUrl())
+                .counterpartBadges(profile == null ? null : profile.badges())
+                .sendDisabledReason(!canSend && !thread.isBlocked() ? "DIRECT_UNAVAILABLE" : thread.getSendDisabledReason())
+                .build();
+    }
 
     /** 송신과 같은 방 잠금 안에서 권한 확인 후 호출한다. cursor 없는 기존 요청은 전체 읽음이다. */
     private void markReadThrough(ChatRoom room, SenderRole reader, Long readThroughId) {
@@ -581,31 +706,55 @@ public class ChatService {
         return previews;
     }
 
-    /** 대표 사진은 생성 시점에 고정하지 않고 페이지별로 일괄 조회한다. */
-    private Map<Long, String> storeImageUrls(List<ChatRoom> rooms) {
+    /** 대표 사진과 사업자 표시 상태를 페이지별로 일괄 조회한다. */
+    private Map<Long, Store> storesForRooms(List<ChatRoom> rooms) {
         List<Long> storeIds = rooms.stream().map(ChatRoom::getStoreId)
                 .filter(Objects::nonNull).distinct().toList();
         if (storeIds.isEmpty()) return Map.of();
-        Map<Long, String> imageUrls = new HashMap<>();
+        Map<Long, Store> stores = new HashMap<>();
         for (Store store : storeRepository.findAllById(storeIds)) {
-            if (store.getMainImageUrl() != null && !store.getMainImageUrl().isBlank()) {
-                imageUrls.put(store.getId(), store.getMainImageUrl());
-            }
+            stores.put(store.getId(), store);
         }
-        return imageUrls;
+        return stores;
+    }
+
+    private static String storeImage(Store store) {
+        return store == null || store.getMainImageUrl() == null || store.getMainImageUrl().isBlank() ? null : store.getMainImageUrl();
+    }
+
+    private static boolean verifiedStore(Store store) {
+        return store != null && !store.isDeleted() && !store.isSuspended() && MemberBadges.hasVisibleBusinessVerification(store.getOwner());
     }
 
     private ConversationThreadResponse threadForMember(ChatRoom room) {
+        return threadForMember(room, recentWindow(room.getId(), room.getMember().getId()));
+    }
+
+    private static MemberBadges administratorStoreBadge(Store store) {
+        if (store == null || store.isDeleted() || store.isSuspended()) return null;
+        var ownerBadge = MemberBadges.visibleFor(store.getOwner());
+        return ownerBadge != null && ownerBadge.administrator() ? new MemberBadges(true, false, false) : null;
+    }
+
+    private ConversationThreadResponse threadForMember(ChatRoom room, ChatHistoryResponse window) {
         String title = room.getType() == ChatRoom.RoomType.SUPPORT
                 ? ConversationSummaryResponse.SUPPORT_NAME : room.getStoreNameSnapshot();
-        ChatHistoryResponse window = recentWindow(room.getId(), room.getMember().getId());
         Store store = room.getType() == ChatRoom.RoomType.STORE
                 ? storeRepository.findById(room.getStoreId()).orElse(null) : null;
-        return ConversationThreadResponse.from(
+        var thread = ConversationThreadResponse.from(
                 room, title, MEMBER_VIEWER_ROLE, room.getType() == ChatRoom.RoomType.SUPPORT
                         || (store != null && !store.isDeleted() && !store.isSuspended()),
-                window,
-                store == null ? null : store.getMainImageUrl());
+                window, storeImage(store), verifiedStore(store));
+        if (store == null) return thread;
+        String publicId = !store.isDeleted() && store.getStatus() == StoreStatus.ACTIVE ? store.getPublicId() : null;
+        return thread.toBuilder().storePublicId(publicId).counterpartBadges(administratorStoreBadge(store)).build();
+    }
+
+    private ConversationThreadResponse threadForResponder(ChatRoom room, Member viewer, String role, boolean canSend, ChatHistoryResponse window) {
+        var counterpart = room.getMember();
+        var profile = profileAuthors.reviewAuthors(List.of(counterpart.getId()), viewer).get(counterpart.getId());
+        return ConversationThreadResponse.from(room, counterpart.getName(), role, canSend, window).toBuilder()
+                .counterpartPublicProfileId(profile == null ? null : profile.publicId()).build();
     }
 
     private Store findMessageableStore(Long storeId) {

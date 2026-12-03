@@ -1,5 +1,6 @@
 package kr.it.reserve.chat.service;
 
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.chat.dto.ChatAttachmentPayload;
 import kr.it.reserve.chat.dto.ChatMessageResponse;
 import kr.it.reserve.chat.dto.SendChatImageRequest;
@@ -35,6 +36,7 @@ public class ChatImageService {
     private final ChatModerationService moderation;
     private final ChatReportEvidenceRepository evidence;
     private final ChatReportAuditService audit;
+    private final ResourceRateLimiter resourceLimits;
     // 압축 이미지와 암호문을 동시에 보유하는 작업 수를 제한한다. 대기열은 만들지 않는다.
     private final Semaphore transfers = new Semaphore(2);
 
@@ -42,38 +44,53 @@ public class ChatImageService {
 
     public ChatMessageResponse send(Member member, Long roomId, MultipartFile file, SendChatImageRequest request) {
         cipher.requireKey();
-        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(), () -> {
-            var image = ImageFileValidator.inspect(file);
-            String prefix = FileStoragePaths.chatImage(member.getId(), roomId);
-            int orientation = JpegOrientation.read(image.bytes());
-            byte[] thumbnail = ChatImageThumbnail.create(image.bytes(), orientation);
-            String key = storage.storeEncryptedChatImage(cipher.encrypt(image.bytes(), prefix),
-                    cipher.encrypt(thumbnail, thumbnailContext(prefix)), prefix);
-            int width = orientation >= 5 ? image.height() : image.width();
-            int height = orientation >= 5 ? image.width() : image.height();
-            return new ChatAttachmentPayload(key, image.contentType(), width, height, image.bytes().length,
-                    file.getOriginalFilename());
-        }));
+        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(),
+                () -> storeNewAttachment(member, file, () -> {
+                    var image = ImageFileValidator.inspect(file);
+                    String prefix = FileStoragePaths.chatImage(member.getId(), roomId);
+                    int orientation = JpegOrientation.read(image.bytes());
+                    byte[] thumbnail = ChatImageThumbnail.create(image.bytes(), orientation);
+                    String key = storage.storeEncryptedChatImage(cipher.encrypt(image.bytes(), prefix),
+                            cipher.encrypt(thumbnail, thumbnailContext(prefix)), prefix);
+                    int width = orientation >= 5 ? image.height() : image.width();
+                    int height = orientation >= 5 ? image.width() : image.height();
+                    return new ChatAttachmentPayload(key, image.contentType(), width, height, image.bytes().length,
+                            file.getOriginalFilename());
+                })));
     }
 
     public ChatMessageResponse sendDocument(Member member, Long roomId, MultipartFile file, SendChatImageRequest request) {
         cipher.requireKey();
-        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(), () -> {
-            var document = ChatDocumentValidator.inspect(file);
-            String prefix = FileStoragePaths.chatDocument(member.getId(), roomId);
-            String key = storage.storeEncryptedChatDocument(cipher.encrypt(document.bytes(), prefix), prefix);
-            return new ChatAttachmentPayload(key, document.contentType(), null, null, document.bytes().length, file.getOriginalFilename());
-        }));
+        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(),
+                () -> storeNewAttachment(member, file, () -> {
+                    var document = ChatDocumentValidator.inspect(file);
+                    String prefix = FileStoragePaths.chatDocument(member.getId(), roomId);
+                    String key = storage.storeEncryptedChatDocument(cipher.encrypt(document.bytes(), prefix), prefix);
+                    return new ChatAttachmentPayload(key, document.contentType(), null, null, document.bytes().length, file.getOriginalFilename());
+                })));
+    }
+
+    /** 방 권한과 기존 메시지 확인을 마친 새 첨부만 파일 한도를 소비한다. */
+    private ChatAttachmentPayload storeNewAttachment(Member member, MultipartFile file, Supplier<ChatAttachmentPayload> store) {
+        if (file == null || file.isEmpty()) return store.get();
+        Runnable release = resourceLimits.upload(member.getId(), ResourceRateLimiter.Upload.CHAT, 1, file.getSize());
+        try {
+            return store.get();
+        } finally {
+            release.run();
+        }
     }
 
     @Transactional(readOnly = true)
     public ImageContent read(Member member, Long messageId) {
-        return readContent(readableAttachment(member, messageId, false));
+        ChatMessage message = readableAttachment(member, messageId, false);
+        return readContent(message).withBrowserCacheKey(browserCacheKey(member, message));
     }
 
     @Transactional(readOnly = true)
     public ImageContent readDocument(Member member, Long messageId) {
-        return readContent(readableAttachment(member, messageId, true));
+        ChatMessage message = readableAttachment(member, messageId, true);
+        return readContent(message).withBrowserCacheKey(browserCacheKey(member, message));
     }
 
     @Transactional(readOnly = true)
@@ -87,7 +104,7 @@ public class ChatImageService {
                 return cipher.encrypt(ChatImageThumbnail.create(original, JpegOrientation.read(original)), context);
             }), context);
             String type = (thumbnail[0] & 0xff) == 0x89 ? "image/png" : "image/jpeg";
-            return new ImageContent(thumbnail, type);
+            return new ImageContent(thumbnail, type, null, browserCacheKey(member, message));
         });
     }
 
@@ -96,9 +113,18 @@ public class ChatImageService {
     }
 
     @Transactional(readOnly = true)
-    public void assertReadable(Member member, Long messageId) {
-        cipher.requireKey();
-        readableAttachment(member, messageId, false);
+    public String assertReadable(Member member, Long messageId) {
+        return browserCacheKey(member, readableAttachment(member, messageId, false));
+    }
+
+    @Transactional(readOnly = true)
+    public String assertDocumentReadable(Member member, Long messageId) {
+        return browserCacheKey(member, readableAttachment(member, messageId, true));
+    }
+
+    private String browserCacheKey(Member reader, ChatMessage message) {
+        // 회수·숨김 상태와 현재 열람 권한을 검사한 참가자 응답에서만 사용한다.
+        return cipher.browserCacheKey(reader.getId(), message.getImageKey());
     }
 
     private ChatMessage readableAttachment(Member member, Long messageId, boolean document) {
@@ -174,20 +200,24 @@ public class ChatImageService {
         finally { transfers.release(); }
     }
 
-    public record ImageContent(byte[] bytes, String contentType, String originalFilename) {
+    public record ImageContent(byte[] bytes, String contentType, String originalFilename, String browserCacheKey) {
         public ImageContent(byte[] bytes, String contentType) { this(bytes, contentType, null); }
+        public ImageContent(byte[] bytes, String contentType, String originalFilename) { this(bytes, contentType, originalFilename, null); }
+
+        ImageContent withBrowserCacheKey(String cacheKey) { return new ImageContent(bytes, contentType, originalFilename, cacheKey); }
 
         @Override
         public boolean equals(Object other) {
-            return this == other || other instanceof ImageContent(var imageBytes, var imageContentType, var imageOriginalFilename)
+            return this == other || other instanceof ImageContent(var imageBytes, var imageContentType, var imageOriginalFilename, var cacheKey)
                     && Arrays.equals(bytes, imageBytes)
                     && Objects.equals(contentType, imageContentType)
-                    && Objects.equals(originalFilename, imageOriginalFilename);
+                    && Objects.equals(originalFilename, imageOriginalFilename)
+                    && Objects.equals(browserCacheKey, cacheKey);
         }
 
         @Override
         public int hashCode() {
-            return 31 * Arrays.hashCode(bytes) + Objects.hash(contentType, originalFilename);
+            return 31 * Arrays.hashCode(bytes) + Objects.hash(contentType, originalFilename, browserCacheKey);
         }
 
         @Override

@@ -202,16 +202,21 @@ class FeedRegionQueryTest {
         var owner = profile(member);
         var viewer = member("profile-viewer");
         var post = post(owner, "서울", null, false);
+        var visibleStore = store(member, "서울 종로구");
+        store(member, "서울 성동구").softDelete();
         String address = owner.getPublicId();
         assertThat(feeds.publicProfile(address).activityAvailable()).isFalse();
         assertThat(feeds.authorPosts(address, 0, 12, null).getTotalElements()).isEqualTo(1);
         assertThatThrownBy(() -> feeds.authorComments(address, 0, 12, null)).isInstanceOf(FeedException.class);
         assertThatThrownBy(() -> feeds.authorReviews(address, 0, 12, null)).isInstanceOf(FeedException.class);
+        assertThatThrownBy(() -> feeds.authorStores(address, 0, 12, null)).isInstanceOf(FeedException.class);
 
         owner.setVisibility(FeedProfile.Visibility.MEMBERS);
         assertThatThrownBy(() -> feeds.publicProfile(address)).isInstanceOfSatisfying(FeedException.class,
                 error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
         assertThat(feeds.publicProfile(address, viewer.getId()).activityAvailable()).isTrue();
+        assertThat(feeds.authorStores(address, 0, 12, viewer.getId()).getContent())
+                .extracting(FeedDto.ProfileStore::publicId).containsExactly(visibleStore.getPublicId());
         assertThat(feeds.reviewAuthors(java.util.List.of(member.getId()), null)).isEmpty();
         assertThat(feeds.reviewAuthors(java.util.List.of(member.getId()), viewer)).containsKey(member.getId());
         assertThat(feeds.readPost(post.getId(), null).author().publicId()).isNull();
@@ -226,11 +231,55 @@ class FeedRegionQueryTest {
         assertThatThrownBy(() -> feeds.authorPosts(address, 0, 12, viewer.getId())).isInstanceOf(FeedException.class);
         assertThatThrownBy(() -> feeds.authorComments(address, 0, 12, viewer.getId())).isInstanceOf(FeedException.class);
         assertThatThrownBy(() -> feeds.authorReviews(address, 0, 12, viewer.getId())).isInstanceOf(FeedException.class);
+        assertThatThrownBy(() -> feeds.authorStores(address, 0, 12, viewer.getId())).isInstanceOf(FeedException.class);
         assertThat(feeds.publicProfile(address, member.getId()).mine()).isTrue();
         assertThat(feeds.authorPosts(address, 0, 12, member.getId()).getTotalElements()).isEqualTo(1);
         assertThat(feeds.readPost(post.getId(), null).author().nickname()).isEqualTo(owner.getNickname());
         assertThat(feeds.readPost(post.getId(), null).author().publicId()).isNull();
         assertThat(feeds.readPost(post.getId(), member.getId()).author().publicId()).isEqualTo(address);
+    }
+
+    @Test void disabledControlsPreserveSavedPrivacyAndRejectNewSettings() {
+        var owner = member("compat-owner");
+        var profile = profile(owner);
+        profile.setVisibility(FeedProfile.Visibility.PUBLIC);
+        profile.setActivityVisibility(new FeedProfile.ActivityVisibility(null, null, null, FeedProfile.Visibility.PRIVATE));
+        var address = profile.getPublicId();
+        assertThat(feeds.publicProfile(address).activityAccess().reviews()).isFalse();
+        assertThat(feeds.publicProfile(address, owner.getId()).acceptsDirectMessages()).isNull();
+        assertThatThrownBy(() -> feeds.directRecipientId(address)).isInstanceOf(FeedException.class);
+        var request = new FeedDto.ProfileRequest("공개 표시", "", true, null, FeedProfile.Visibility.PUBLIC, false, null, true);
+        assertThatThrownBy(() -> feeds.updateProfile(owner.getId(), request)).isInstanceOf(FeedException.class);
+    }
+
+    @Test void profileActivityScopesAreEnforcedOnEveryReadAndPersistIndependently() {
+        var member = member("activity-owner");
+        var viewer = member("activity-viewer");
+        var author = profile(member);
+        author.setVisibility(FeedProfile.Visibility.PUBLIC);
+        author.setActivityVisibility(new FeedProfile.ActivityVisibility(FeedProfile.Visibility.PRIVATE,
+                FeedProfile.Visibility.MEMBERS, null, FeedProfile.Visibility.PRIVATE));
+        post(author, "서울", null, false);
+        store(member, "서울 종로구");
+        entityManager.flush();
+        entityManager.clear();
+
+        String address = author.getPublicId();
+        assertThat(feeds.publicProfile(address).activityAccess())
+                .isEqualTo(new FeedDto.ActivityAccess(false, false, true, false));
+        assertThat(feeds.publicProfile(address).activityVisibility()).isNull();
+        assertThat(feeds.publicProfile(address, viewer.getId()).activityAccess())
+                .isEqualTo(new FeedDto.ActivityAccess(false, true, true, false));
+        assertThat(feeds.publicProfile(address, member.getId()).activityAccess())
+                .isEqualTo(new FeedDto.ActivityAccess(true, true, true, true));
+        assertThatThrownBy(() -> feeds.authorPosts(address, 0, 12, viewer.getId())).isInstanceOf(FeedException.class);
+        assertThatThrownBy(() -> feeds.authorComments(address, 0, 12, null)).isInstanceOf(FeedException.class);
+        assertThatThrownBy(() -> feeds.authorReviews(address, 0, 12, viewer.getId())).isInstanceOf(FeedException.class);
+        assertThat(feeds.authorComments(address, 0, 12, viewer.getId())).isEmpty();
+        assertThat(feeds.authorStores(address, 0, 12, null)).hasSize(1);
+        assertThat(feeds.authorPosts(address, 0, 12, member.getId())).hasSize(1);
+        assertThat(entityManager.createNativeQuery("SELECT profile_visibility FROM feed_profile WHERE public_id=?1")
+                .setParameter(1, address).getSingleResult()).isEqualTo("PRIVATE");
     }
 
     @Test void aggregateShowsOnlyPublishedCommentsAndReviewsWithPublicDestinations() {
@@ -298,7 +347,7 @@ class FeedRegionQueryTest {
             assertThat(review.id()).isEqualTo(latest.getId());
             String url = "/api/reviews/" + latest.getId() + "/photos/" + photo.getId();
             assertThat(review.photos()).containsExactly(new FeedDto.ProfileReviewPhoto(photo.getId(), url, 180, 320,
-                    url + "?size=thumbnail"));
+                    url + "?size=thumbnail", url + "?size=display"));
         });
         var second = feeds.authorReviews(profile.getPublicId(), 1, 1, null);
         assertThat(second.getTotalElements()).isEqualTo(3);

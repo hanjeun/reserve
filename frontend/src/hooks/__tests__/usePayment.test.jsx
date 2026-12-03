@@ -336,9 +336,11 @@ describe('선택한 예약 결제 경로', () => {
     it('준비 중 중복 클릭으로 주문을 다시 만들지 않아요', async () => {
         let ready; fixture.prepare.mockImplementationOnce(() => new Promise(resolve => { ready = resolve; }));
         const { result } = renderHook(() => usePayment()); let first;
-        await act(async () => { first = result.current.pay(reservation, buyer); await result.current.pay(reservation, buyer); });
+        await act(async () => { first = result.current.pay(reservation, buyer); await result.current.pay({ ...reservation, id: 8 }, buyer); });
         expect(fixture.prepare).toHaveBeenCalledTimes(1);
+        expect(result.current.payingReservationId).toBe(reservation.id);
         await act(async () => { ready(prepared); await first; });
+        expect(result.current.payingReservationId).toBeNull();
         expect(fixture.sdk).toHaveBeenCalledTimes(1);
     });
     it('선택 중 계정이 바뀌면 이전 회원의 PG 창을 열지 않아요', async () => {

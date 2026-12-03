@@ -13,12 +13,6 @@ const savedTimeLabel = savedAt => {
     }).format(savedAt);
 };
 
-// 제출 버튼 문구 — 등록/수정 × 진행 중 여부
-const submitLabel = (mode, loading) => {
-    if (loading) return mode === 'create' ? '등록 중...' : '수정 중...';
-    return mode === 'create' ? '등록 완료' : '수정 완료';
-};
-
 const draftLabel = draftState => {
     if (draftState?.autoSaveEnabled === false && !['saving', 'saved', 'error'].includes(draftState?.status)) {
         return '자동 임시저장 꺼짐';
@@ -61,7 +55,7 @@ const StoreFormActions = ({ mode = 'create', loading = false, onSaveDraft, draft
                     onClick={onSaveDraft}
                     block
                 >
-                    {savingDraft ? '저장 중…' : '임시저장'}
+                    임시저장
                 </Button>
                 <Button
                     variant="primary"
@@ -71,7 +65,7 @@ const StoreFormActions = ({ mode = 'create', loading = false, onSaveDraft, draft
                     disabled={savingDraft}
                     block
                 >
-                    {onNext ? nextLabel : submitLabel(mode, loading)}
+                    {onNext ? nextLabel : mode === 'create' ? '등록 완료' : '수정 완료'}
                 </Button>
             </Flex>
         </div>

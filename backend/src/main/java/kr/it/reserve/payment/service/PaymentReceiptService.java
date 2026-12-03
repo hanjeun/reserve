@@ -4,10 +4,13 @@ import kr.it.reserve.advertisement.repository.AdPaymentAttemptRepository;
 import kr.it.reserve.global.error.PaymentException;
 import kr.it.reserve.payment.dto.PaymentReceiptResponse;
 import kr.it.reserve.payment.dto.PortoneV2PaymentResponse;
+import kr.it.reserve.payment.dto.ReservationPaymentReceipt;
+import kr.it.reserve.payment.entity.Payment;
 import kr.it.reserve.payment.repository.PaymentRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.util.Objects;
@@ -30,12 +33,32 @@ public class PaymentReceiptService {
         return lookup(type, merchantUid, ownerId, id -> {});
     }
 
+    @Transactional(readOnly = true)
+    public ReservationPaymentReceipt reservationReceipt(String merchantUid, long ownerId) {
+        String uid = orderNumber(merchantUid);
+        Payment payment = payments.findReceiptOrder(uid, ownerId)
+                .filter(order -> uid.equals(order.getMerchantUid()) && order.getAmount() != null && order.getAmount() > 0)
+                .orElseThrow(PaymentException::notFound);
+        int refunded = payment.refundedSoFar();
+        boolean consistentRefund = switch (payment.getStatus()) {
+            case PAID -> refunded == 0;
+            case PARTIAL_REFUNDED -> refunded > 0 && refunded < payment.getAmount();
+            case REFUNDED -> refunded == payment.getAmount();
+            case REFUND_PENDING -> refunded >= 0 && refunded < payment.getAmount();
+            default -> false;
+        };
+        if (!consistentRefund) {
+            throw new PaymentException("확인서에 표시할 결제 금액을 확인하지 못했어요.", HttpStatus.CONFLICT);
+        }
+        var reservation = payment.getReservation();
+        return new ReservationPaymentReceipt(uid, reservation.getReservationCode(), reservation.getStore().getName(),
+                reservation.getReservationDate(), reservation.getReservationTime(), payment.getPaidAt(), payment.getStatus(),
+                payment.getAmount(), refunded, payment.getPayMethod(), payment.getVerifiedChannelType());
+    }
+
     /** 원장의 소유자를 먼저 확인하고 트랜잭션 없이 PG를 조회한다. */
     public PaymentReceiptResponse lookup(String type, String merchantUid, long ownerId, LongConsumer onAuthorized) {
-        if (merchantUid == null || merchantUid.isBlank() || merchantUid.length() > 255) {
-            throw new PaymentException("주문번호를 확인해주세요.");
-        }
-        String orderNumber = merchantUid.strip();
+        String orderNumber = orderNumber(merchantUid);
         ReceiptOrder order = ownedOrder(type, orderNumber, ownerId);
         onAuthorized.accept(order.id());
 
@@ -54,6 +77,13 @@ public class PaymentReceiptService {
         var cashReceipt = upstream.getCashReceipt();
         if (url == null && cashReceipt != null && "ISSUED".equals(cashReceipt.getStatus())) url = safeUrl(cashReceipt.getUrl());
         return new PaymentReceiptResponse(type, orderNumber, url, upstream.getPayMethod(), upstream.getPgProvider());
+    }
+
+    private String orderNumber(String merchantUid) {
+        if (merchantUid == null || merchantUid.isBlank() || merchantUid.length() > 255) {
+            throw new PaymentException("주문번호를 확인해주세요.");
+        }
+        return merchantUid.strip();
     }
 
     private ReceiptOrder ownedOrder(String type, String uid, long ownerId) {

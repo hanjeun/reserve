@@ -8,7 +8,7 @@ import { isReviewDetail, rememberReviewDeparture, savedReviewPosition } from '..
 const PAGE_LOADING = '.reserve-route-skeleton, .reserve-skeleton-block:not(.reserve-skeleton-block--local)';
 const RESTORE_WAIT_MS = 8000;
 const isMessagesPath = pathname => /^\/messages\/?$/.test(pathname);
-const isProfilePath = pathname => /^\/feed\/u\/[^/]+\/?$/.test(pathname ?? '');
+const isProfilePath = pathname => /^\/(?:profile|feed\/u)\/[^/]+\/?$/.test(pathname ?? '');
 const currentPosition = () => ({ left: window.scrollX, top: window.scrollY });
 const scrollInstantly = position => window.scrollTo({ ...position, behavior: 'instant' });
 

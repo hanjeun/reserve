@@ -31,11 +31,18 @@ public class ReviewPhoto {
     @Column(nullable = false)
     private int height;
 
+    @Column(name = "display_order", nullable = false)
+    private int displayOrder;
+
     public ReviewPhoto(Review review, String objectKey, String contentType, int width, int height) {
         this.review = review;
         this.objectKey = objectKey;
         this.contentType = contentType;
         this.width = width;
         this.height = height;
+    }
+
+    public void moveTo(int displayOrder) {
+        this.displayOrder = displayOrder;
     }
 }

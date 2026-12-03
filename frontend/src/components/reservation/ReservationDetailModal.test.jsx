@@ -7,14 +7,14 @@ import ReservationDetailModal from './ReservationDetailModal';
 vi.mock('antd', () => ({
     Modal: ({ open, children }) => <section role="dialog" data-open={String(open)}>{children}</section>,
     Typography: { Text: ({ children }) => <span>{children}</span> },
-    Flex: ({ children }) => <div>{children}</div>, Divider: () => null,
+    Divider: () => null,
 }));
 vi.mock('../common/icons', () => ({
     UserOutlined: () => null, CalendarOutlined: () => null, ClockCircleOutlined: () => null,
     TeamOutlined: () => null, MailOutlined: () => null, DollarOutlined: () => null, CheckCircleOutlined: () => null,
     FileTextOutlined: () => <span aria-hidden="true" />,
 }));
-vi.mock('./ReservationStatusBadge', () => ({ default: () => null }));
+vi.mock('./ReservationStatusBadge', () => ({ default: ({ status }) => status === 'CANCELLED' ? '취소됨' : null }));
 vi.mock('../common/CopyableText', () => ({ default: ({ value }) => <span>{value}</span> }));
 
 const reservation = { storeName: '예약 가게', memberName: '예약자', guestCount: 2, depositAmount: 0 };
@@ -37,6 +37,21 @@ describe('reservation details during closing', () => {
     it('does not mount an empty modal before a reservation exists', () => {
         render(<ReservationDetailModal reservation={null} open={false} />);
         expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('예약 신고를 상태와 같은 상단 영역에 두고 닫힐 때 유지해요', () => {
+        const data = { ...reservation, status: 'CANCELLED', reservationCode: 'SYNTHETIC-1' };
+        const renderHeaderAction = (_reservation, open) => <button type="button" disabled={!open}>예약 신고</button>;
+        const { rerender } = render(<ReservationDetailModal reservation={data} open renderHeaderAction={renderHeaderAction} />);
+        const report = screen.getByRole('button', { name: '예약 신고' });
+        const header = screen.getByText('취소됨').parentElement;
+        expect(header).toContainElement(screen.getByText('SYNTHETIC-1'));
+        expect(header).toContainElement(report);
+        expect(report).toBeEnabled();
+
+        rerender(<ReservationDetailModal reservation={null} open={false} renderHeaderAction={renderHeaderAction} />);
+        expect(screen.getByRole('button', { name: '예약 신고' })).toBe(report);
+        expect(report).toBeDisabled();
     });
 
     it('내 예약의 결제 내역을 금액과 같은 정보 행으로 표시하고 닫힐 때 유지해요', () => {

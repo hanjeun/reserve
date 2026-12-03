@@ -24,6 +24,7 @@ export const BUSINESS_TAB_QUERY_KEYS = Object.freeze({
         'noShowMemberStore', 'noShowMemberFilter', 'noShowMemberSort', 'noShowMemberPage']),
     'qr-checkin': Object.freeze([]),
     'chat-intro': Object.freeze(['chatIntroStore']),
+    'ai-support': Object.freeze(['aiSupportStore']),
     waiting: Object.freeze(['waitingStore', 'waitingStatus', 'view']),
     news: Object.freeze(['newsStore', 'newsState', 'newsPage', 'view']),
 });

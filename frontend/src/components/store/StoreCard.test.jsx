@@ -70,7 +70,9 @@ describe('photo store card rating summaries', () => {
         const identity = info.querySelector('.reserve-store-identity-text');
         expect(titleLine).toHaveTextContent('가게');
         expect(titleLine.querySelector('.reserve-store-card-favorite')).toBeTruthy();
-        expect(identity).toHaveTextContent('한식AD광고우리동네');
+        expect(identity).toHaveTextContent('한식AD광고');
+        expect(screen.getByRole('img', { name: '우리동네' })).toHaveAttribute('title', '우리동네');
+        expect(screen.queryByText('우리동네')).not.toBeInTheDocument();
         expect(identity.querySelector('.reserve-ad-mark')).toHaveTextContent('광고');
         expect(identity.querySelector('[style*="background"]')).toBeNull();
         expect(titleLine.nextElementSibling).toBe(identity);

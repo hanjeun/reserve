@@ -51,7 +51,8 @@ class FeedProfileReviewReaderTest {
         String photoJson = mapper.writeValueAsString(item.photos().getFirst());
         assertThat(photoJson).isEqualTo(mapper.writeValueAsString(ReviewResponse.photoList(review).getFirst()));
         assertThat(photoJson).isEqualTo("{\"id\":40,\"url\":\"/api/reviews/30/photos/40\",\"width\":180,\"height\":320,"
-                + "\"thumbnailUrl\":\"/api/reviews/30/photos/40?size=thumbnail\"}");
+                + "\"thumbnailUrl\":\"/api/reviews/30/photos/40?size=thumbnail\","
+                + "\"displayUrl\":\"/api/reviews/30/photos/40?size=display\"}");
         verify(repository).findPublishedProfileReviews(7L, false, now, page);
     }
 }

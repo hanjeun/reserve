@@ -1,0 +1,123 @@
+@page {
+    size: A5 portrait;
+    margin: 15mm 14mm 21mm;
+
+    @bottom-left {
+        content: element(receipt-footer);
+        vertical-align: middle;
+    }
+}
+
+/* 앱의 라이트 테마와 개인정보 처리방침 표의 인쇄 색상 */
+body {
+    margin: 0;
+    color: #1a1f27;
+    font-family: Pretendard, sans-serif;
+    font-size: 10pt;
+    line-height: 1.45;
+}
+
+.wordmark {
+    margin: 0 0 8pt;
+    color: #3182f6;
+    font-size: 16.5pt;
+    font-weight: 800;
+    letter-spacing: -0.6pt;
+    line-height: 1;
+}
+
+h1 {
+    margin: 0;
+    font-size: 19pt;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.payment-environment {
+    margin: 5pt 0 0;
+    color: #4e5968;
+    font-size: 9pt;
+}
+
+h2 {
+    margin: 17pt 0 5pt;
+    font-size: 12pt;
+    font-weight: 700;
+    page-break-after: avoid;
+}
+
+table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    width: 100%;
+}
+
+thead th {
+    background: #f8f9fa;
+    border-bottom: 0.6pt solid #e5e8eb;
+    color: #4e5968;
+    font-weight: 600;
+}
+
+th:first-child {
+    width: 88pt;
+}
+
+th, td {
+    padding: 4pt 9pt;
+    border-bottom: 0.5pt solid #f2f4f6;
+    vertical-align: top;
+    text-align: left;
+    word-wrap: break-word;
+}
+
+th {
+    font-weight: 400;
+}
+
+tbody td { color: #4e5968; }
+
+tr {
+    page-break-inside: avoid;
+}
+
+.amount {
+    color: #1a1f27;
+    font-weight: 600;
+}
+
+.verification, footer {
+    color: #4e5968;
+    font-size: 8.5pt;
+    page-break-inside: avoid;
+}
+
+.verification { margin-top: 12pt; }
+footer { position: running(receipt-footer); }
+
+.verification td {
+    border: 0;
+    padding: 0;
+    vertical-align: middle;
+}
+
+.verification .qr {
+    width: 62pt;
+    text-align: right;
+}
+
+.qr img {
+    width: 54pt;
+    height: 54pt;
+}
+
+.verification p, footer p {
+    margin: 0 0 3pt;
+}
+
+footer p:last-child { margin-bottom: 0; }
+
+.issuer-name {
+    color: #1a1f27;
+    font-weight: 700;
+}

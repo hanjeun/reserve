@@ -17,7 +17,7 @@ RESERVE의 코드와 사용한 라이브러리·글꼴·이미지의 권리는 �
 | Pretendard | OFL-1.1 | npm 패키지의 원문 |
 | SUITE | OFL-1.1 | [SUITE-LICENSE.txt](frontend/public/fonts/SUITE-LICENSE.txt) |
 
-글꼴과 함께 원문 라이선스와 저작권 고지를 보존해요.
+글꼴과 함께 원문 라이선스와 저작권 고지를 보존해요. 예약 확인서 PDF의 Pretendard TTF는 [백엔드 글꼴 라이선스](backend/src/main/resources/payment/fonts/Pretendard-LICENSE.txt)와 함께 배포해요.
 
 ## 상태 그림과 아이콘
 

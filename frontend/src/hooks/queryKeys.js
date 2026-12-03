@@ -39,6 +39,8 @@ export const reservationKeys = {
 
 export const memberKeys = {
     me: () => ['member', 'me'],
+    plans: () => ['member', 'plan'],
+    plan: (memberId, revision) => [...memberKeys.plans(), memberId, revision],
 };
 
 // 광고 도메인 — 사업자 본인 광고 목록 / 관리자 전체 광고 목록 / 공개 활성 광고(런딩 위젯, 유형별)

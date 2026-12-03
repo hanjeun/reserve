@@ -25,3 +25,10 @@ button.reserve-search-recent-clear:enabled:not([aria-disabled="true"]):is(:hover
 button.reserve-btn.reserve-text-link:enabled:not([aria-disabled="true"]):is(:hover, :focus-visible, :active) {
     opacity: 1;
 }
+
+a.reserve-identity-link,
+a.reserve-identity-link:is(:visited, :hover, :focus-visible, :active) {
+    color: var(--c-text-primary);
+    text-underline-offset: 3px;
+}
+a.reserve-identity-link:is(:hover, :focus-visible, :active) { text-decoration: underline; }

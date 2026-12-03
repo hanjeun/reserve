@@ -12,7 +12,7 @@ describe('list URL conventions', () => {
         ['/waiting', { view: 'cards', status: 'all', sort: 'recommended', page: '1' }],
         ['/benefits', { newsType: 'all', period: 'ONGOING', page: '1' }],
         ['/feed', { view: 'all', page: '1', region: 'all' }],
-        ['/feed/u/author-id', { page: '1' }],
+        ['/feed/u/author-id', { page: '1' }], ['/profile/author-id', { page: '1' }],
     ])('shows every default selection on %s and retains it on refresh', (pathname, expected) => {
         const normalized = normalizeListQueryParams(pathname, new URLSearchParams());
         expect(Object.fromEntries(normalized)).toEqual(expected);

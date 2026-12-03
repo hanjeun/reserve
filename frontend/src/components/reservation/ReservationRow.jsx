@@ -1,3 +1,4 @@
+import IdentityBadges from '../common/IdentityBadges';
 import React from 'react';
 import { Typography } from 'antd';
 import Tooltip from '../common/Tooltip';
@@ -15,7 +16,7 @@ const { Text } = Typography;
 
 /** 상세 진입과 상태·실행 도구를 분리해 터치 영역과 눌림 효과가 겹치지 않게 한다. */
 export function ReservationRowLayout({
-    itemKey, storeName, imageUrl, onOpenDetail, detailLabel, isWide,
+    itemKey, storeName, imageUrl, onOpenDetail, detailLabel, isWide, verifiedBusiness,
     titleAccessory, statusLabel, reference, summary, metadata, tools, extraNote,
 }) {
     return (
@@ -29,7 +30,7 @@ export function ReservationRowLayout({
                         </span>
                         <span className="reserve-reservation-row-copy">
                             <span style={isWide ? styles.line1Wide : styles.line1}>
-                                <Text strong style={isWide ? styles.storeNameWide : styles.storeName}>{storeName}</Text>
+                                <Text strong style={isWide ? styles.storeNameWide : styles.storeName}>{storeName}<IdentityBadges verifiedStore={verifiedBusiness} /></Text>
                                 {titleAccessory}
                             </span>
                             <span style={styles.metaLine}>
@@ -62,7 +63,7 @@ const ReservationRow = ({ reservation, onOpenDetail, renderActions, extraNote, s
     const actions = filterReservationActions(renderActions?.(isWide), paymentState.expired);
     const hasActions = actions != null && (!Array.isArray(actions) || actions.length > 0);
     const notice = reservationActionNotice(reservation, paymentState.expired, hasActions);
-    return <ReservationRowLayout itemKey={'reservation:' + reservation.id} storeName={storeName} imageUrl={storeMainImageUrl}
+    return <ReservationRowLayout itemKey={'reservation:' + reservation.id} storeName={storeName} imageUrl={storeMainImageUrl} verifiedBusiness={reservation.verifiedBusiness}
         onOpenDetail={onOpenDetail} detailLabel={storeName + ' 예약 상세 보기'} isWide={isWide}
         titleAccessory={specialRequest && <Tooltip title="요청사항 있음 — 눌러서 확인"><FileTextOutlined style={styles.requestIcon} /></Tooltip>}
         statusLabel={<ReservationStatusBadge status={status} unpaid={unpaid} />}
@@ -75,6 +76,7 @@ const ReservationRow = ({ reservation, onOpenDetail, renderActions, extraNote, s
             {showMemberInfo && isWide && <>
                 <UserOutlined style={styles.metaIcon} />
                 <span style={styles.ellipsis}>{reservation.personalInfoHidden ? '조회 기간 만료' : memberName}</span>
+                {memberName && !reservation.personalInfoHidden && <IdentityBadges badges={reservation.memberBadges} />}
                 <span style={styles.dot}>·</span>
                 <TeamOutlined style={styles.metaIcon} />
                 <span style={styles.fixedText}>{guestCount}명</span>

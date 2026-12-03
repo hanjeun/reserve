@@ -8,6 +8,8 @@ const adService = {
     }),
     /* 기존 광고의 결제 대기·실패 상태에서 재결제를 준비한다. */
     preparePayment: (id) => api.post(API_ENDPOINTS.ADVERTISEMENT.PREPARE_PAYMENT(id)),
+    acceptPaymentTerms: (id, merchantUid, terms) => api.post(API_ENDPOINTS.ADVERTISEMENT.PAYMENT_TERMS(id),
+        { merchantUid, terms, termsAccepted: true }),
     verifyPayment: (merchantUid) => api.post(API_ENDPOINTS.ADVERTISEMENT.VERIFY_PAYMENT, { merchantUid }),
     cancelAd: (id) => api.delete(API_ENDPOINTS.ADVERTISEMENT.CANCEL(id)),
     // 종료 상태 광고는 서버에서 소프트 삭제해 목록에서 숨긴다.

@@ -8,6 +8,7 @@ import { isNearby } from '../../utils/distance';
 import { normalizeStoreRating } from '../../utils/storeRating';
 import { storeDetailPath } from '../../utils/storePublicAddress';
 import adService from '../../services/adService';
+import FittedTitle from '../common/FittedTitle';
 import StoreIdentityText from './StoreIdentityText';
 import LoadingImage from '../common/LoadingImage';
 
@@ -40,7 +41,7 @@ StoreListRowLayout.propTypes = {
     detailLabel: PropTypes.string,
     onOpenDetail: PropTypes.func,
     detailDisabled: PropTypes.bool,
-    title: PropTypes.string,
+    title: PropTypes.node,
     cover: PropTypes.node,
     children: PropTypes.node,
     actions: PropTypes.node,
@@ -74,11 +75,12 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
         </div>
     );
 
-    return <StoreListRowLayout itemKey={`store:${store.id}`} className={className} title={name}
+    return <StoreListRowLayout itemKey={`store:${store.id}`} className={className} title={<FittedTitle>{name}</FittedTitle>}
         detailPath={preview ? undefined : detailPath} detailLabel={`${name} 상세 보기`}
         actions={actions && <>{actions}{extraTools}</>} trailing={favorite}
         cover={<LoadingImage src={getThumbnailUrl(store.mainImageUrl)} alt={`${name} 대표 이미지`}
-            width={160} height={160} loading="lazy" decoding="async" onError={handleImageError} />}>
+            className="reserve-store-list-row-photo" data-square={store.squareListImage === true || undefined}
+            loading="lazy" decoding="async" onError={handleImageError} />}>
         {store.description && <span className="reserve-store-list-row-description">{store.description}</span>}
         <span className="reserve-store-list-row-meta">
             <span className="reserve-store-list-row-rating">
@@ -86,7 +88,7 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
                 <b>{rating.toFixed(1)}</b>
                 <span>({reviewCount.toLocaleString('ko-KR')})</span>
             </span>
-            <StoreIdentityText category={store.category} isAdvertised={isAdvertised} nearby={nearby} />
+            <StoreIdentityText category={store.category} isAdvertised={isAdvertised} nearby={nearby} verifiedBusiness={store.verifiedBusiness} />
         </span>
         {metadata}
     </StoreListRowLayout>;
@@ -98,7 +100,9 @@ StoreListRow.propTypes = {
         name: PropTypes.string,
         category: PropTypes.string,
         description: PropTypes.string,
+        verifiedBusiness: PropTypes.bool,
         mainImageUrl: PropTypes.string,
+        squareListImage: PropTypes.bool,
         rating: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
         reviewCount: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
         latitude: PropTypes.number,

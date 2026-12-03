@@ -1,5 +1,7 @@
 package kr.it.reserve.member.controller;
 
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.config.util.CookieUtil;
 import kr.it.reserve.global.common.ApiResponse;
@@ -63,6 +65,7 @@ public class MemberApiController {
     }
 
     // 프로필 이미지 업로드
+    @UploadRateLimit(value = Upload.PROFILE, parts = "image")
     @PostMapping("/profile-image")
     public ApiResponse<MemberResponse> uploadProfileImage(@RequestParam("image") MultipartFile image, HttpServletRequest http) {
         Member member = limitedUpdate(http, UPDATE_PERMISSION_DENIED_MESSAGE);

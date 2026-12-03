@@ -1,5 +1,7 @@
 package kr.it.reserve.business.controller;
 
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.business.dto.BusinessVerificationRequest;
 import kr.it.reserve.business.dto.BusinessVerificationResponse;
 import kr.it.reserve.business.entity.BusinessVerification.VerificationStatus;
@@ -28,6 +30,7 @@ public class BusinessVerificationApiController {
 
     private final BusinessVerificationService verificationService;
 
+    @UploadRateLimit(value = Upload.STORE, parts = "licenseImage")
     @PostMapping("/submit")
     public ApiResponse<BusinessVerificationResponse> submitVerification(@ModelAttribute BusinessVerificationRequest request) {
         Member member = SecurityUtil.getCurrentMember();
@@ -121,6 +124,7 @@ public class BusinessVerificationApiController {
     /**
      * 사업자 인증 신청 수정 (PENDING 상태일 때만)
      */
+    @UploadRateLimit(value = Upload.STORE, parts = "licenseImage")
     @PatchMapping("/update")
     public ApiResponse<BusinessVerificationResponse> updateVerification(@ModelAttribute BusinessVerificationRequest request) {
         Member member = SecurityUtil.getCurrentMember();

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { Form } from 'antd';
+import { Form, Switch } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { Button, DataState } from '../common';
+import FormSelect from '../common/FormSelect';
 import FeedProfileFields from '../feed/FeedProfileFields';
 import { useFeedProfile } from '../../hooks/feedQueries';
 import useSaveFeedProfile from '../../hooks/useSaveFeedProfile';
@@ -25,6 +26,18 @@ const NICKNAME_SUGGESTIONS = [
     '콩을 줍는 다람쥐', '꽃을 보는 참새', '별을 세는 여우', '빵을 굽는 곰',
 ];
 
+const activities = { posts: '게시물', comments: '댓글', stores: '가게', reviews: '리뷰' };
+const activityAudienceOptions = [
+    { value: 'INHERIT', label: '프로필 공개 범위 따르기' },
+    { value: 'PUBLIC', label: '전체 공개' },
+    { value: 'MEMBERS', label: '로그인한 회원만' },
+    { value: 'PRIVATE', label: '나만 보기' },
+];
+
+const activityValues = profile => profile?.activityVisibility
+    ? Object.fromEntries(Object.keys(activities).map(key => [key, profile.activityVisibility[key] ?? 'INHERIT']))
+    : undefined;
+
 function PublicProfileEditor({ profile }) {
     const [form] = Form.useForm();
     const lock = useRef(false);
@@ -40,13 +53,17 @@ function PublicProfileEditor({ profile }) {
         if (current) navigate(current.path, { replace: true });
     };
     const save = useSaveFeedProfile(data => {
-        form.setFieldsValue({ nickname: data.nickname, bio: data.bio, visibility: data.visibility || 'PRIVATE' });
+        form.setFieldsValue({ nickname: data.nickname, bio: data.bio, visibility: data.visibility || 'PRIVATE',
+            activityVisibility: activityValues(data), acceptsDirectMessages: data.acceptsDirectMessages });
         setPendingPhoto(null);
     });
     const submit = async values => {
         if (lock.current || save.isPending) return;
         lock.current = true;
-        try { await save.mutateAsync({ ...values, session: session.current, avatarFile: pendingPhoto?.file,
+        const { activityVisibility, acceptsDirectMessages, ...base } = values;
+        try { await save.mutateAsync({ ...base, ...(profile?.activityVisibility && { activityVisibility }),
+            ...(typeof profile?.acceptsDirectMessages === 'boolean' && { acceptsDirectMessages }),
+            session: session.current, avatarFile: pendingPhoto?.file,
             resetPhoto: pendingPhoto === 'reset' }); }
         catch { /* 공유 저장 처리에서 오류를 표시하고 입력값을 보존한다. */ }
         finally { lock.current = false; }
@@ -63,7 +80,8 @@ function PublicProfileEditor({ profile }) {
     const legacyVisibility = Boolean(profile?.publicId && !profile.visibility);
     return <Form form={form} layout="vertical" size="large" requiredMark={false} disabled={save.isPending} onFinish={submit}
         initialValues={{ nickname: profile?.nickname || '', bio: profile?.bio || '',
-            visibility: legacyVisibility ? undefined : profile?.visibility || 'PRIVATE' }}>
+            visibility: legacyVisibility ? undefined : profile?.visibility || 'PRIVATE', activityVisibility: activityValues(profile),
+            acceptsDirectMessages: profile?.acceptsDirectMessages }}>
         <FeedProfileFields legacyVisibility={legacyVisibility}
             nicknameTool={<IconTool label="랜덤 닉네임" icon={<SyncOutlined aria-hidden="true" />} onClick={suggestNickname} disabled={save.isPending} />}
             avatarField={<Form.Item className="reserve-account-public-profile-avatar"
@@ -77,6 +95,19 @@ function PublicProfileEditor({ profile }) {
                     : savedImage && <ProfilePhotoResetButton disabled={save.isPending} onClick={() => setPendingPhoto('reset')} />}
             </div>
         </Form.Item>} />
+        {profile?.activityVisibility && <fieldset className="reserve-profile-audiences">
+            <legend>프로필 활동별 공개 범위</legend>
+            <p>프로필 전체 범위 안에서 각 목록을 볼 수 있는 대상을 정해요.</p>
+            <div>
+                {Object.entries(activities).map(([key, label]) => <Form.Item key={key} name={['activityVisibility', key]} label={label}>
+                    <FormSelect aria-label={`${label} 공개 범위`} options={activityAudienceOptions} />
+                </Form.Item>)}
+            </div>
+        </fieldset>}
+        {typeof profile?.acceptsDirectMessages === 'boolean' && <Form.Item label="새 메시지 받기"
+            name="acceptsDirectMessages" valuePropName="checked" extra="프로필을 볼 수 있는 로그인 회원이 대화를 시작할 수 있어요.">
+            <Switch aria-label="새 메시지 받기" />
+        </Form.Item>}
         <Button htmlType="submit" loading={save.isPending} block>저장</Button>
         <div className="reserve-account-public-profile-actions">
             {commentDraft && <span style={{ marginRight: 'auto' }}><IconTool kind="navigation" label="댓글로 돌아가기" icon={<ArrowLeftOutlined aria-hidden="true" />}

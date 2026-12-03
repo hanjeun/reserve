@@ -145,11 +145,14 @@ FormInput.WithButton = ({
                 onClick={onButtonClick}
                 disabled={buttonDisabled || buttonLoading || verified}
                 className="reserve-form-field-button"
-                aria-label={buttonLoading && buttonLabel ? `${buttonLabel} 처리 중` : buttonLabel}
+                aria-label={buttonLabel}
                 aria-busy={buttonLoading || undefined}
                 style={btnStyle}
             >
-                {buttonLoading ? <span className="reserve-form-field-button-spin" aria-hidden="true"><SpinIndicator /></span> : buttonText}
+                {buttonLoading ? <>
+                    <span className="reserve-btn__loading-label">{buttonText}</span>
+                    <span className="reserve-btn__center-spinner" aria-hidden="true"><SpinIndicator /></span>
+                </> : buttonText}
             </button>
         </div>
     );

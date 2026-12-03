@@ -110,6 +110,11 @@ instance.interceptors.response.use(
     (response) => {
         assertCurrentSession(response.config._sessionEpoch);
 
+        if (response.config.chatAttachmentCache) {
+            const cacheKey = response.headers['x-chat-cache-key'];
+            if (response.config.method?.toLowerCase() === 'head') return cacheKey ?? null;
+            if (response.data instanceof Blob) return { blob: response.data, cacheKey };
+        }
         if (response.status === 204 || response.config.method?.toLowerCase() === 'head') return null;
         // 인증·세션 관문을 통과한 사진 다운로드만 binary 본문을 반환한다.
         if (response.config.responseType === 'blob' && response.data instanceof Blob) return response.data;

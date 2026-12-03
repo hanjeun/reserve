@@ -66,13 +66,14 @@ const reasonNote = (res) => {
 /*
  * 상태별 버튼만 반환하고 정렬·간격은 공통 ReservationRow가 맡는다.
  */
-const createReservationActions = ({ res, paying, onPay, onEdit, onQr, onCancel, onReview, onRemove }) => {
+const createReservationActions = ({ res, paying, payingReservationId, onPay, onEdit, onQr, onCancel, onReview, onRemove }) => {
     const actions = [];
     if (res.status === 'PENDING' && res.depositAmount > 0 && !res.depositPaid) {
         actions.push(
-            <Button key="pay" variant="ghost-sm-primary" loading={paying}
+            <Button key="pay" variant="ghost-sm-primary" icon={<CreditCardOutlined />} loading={paying && payingReservationId === res.id}
+                disabled={paying && payingReservationId !== res.id}
                 onClick={(e) => { e.stopPropagation(); onPay(res); }}>
-                <CreditCardOutlined /> 결제하기
+                결제하기
             </Button>,
         );
     }
@@ -160,7 +161,7 @@ const ReservationHistory = () => {
     const [urlSearchParams, setUrlSearchParams] = useSearchParams();
     const { message, confirm } = useMessage();
     const { user } = useAuthStore();
-    const { pay, paying, paymentDialog } = usePayment();
+    const { pay, paying, payingReservationId, paymentDialog } = usePayment();
     usePaymentIncompleteNotice();
     useDocumentTitle('내 예약');
 
@@ -191,9 +192,10 @@ const ReservationHistory = () => {
     const accessDenied = [401, 403].includes(queryErrorStatus(error));
     const blockingError = isBlockingListReadError(error, reservations);
     const initialLoading = useInitialLoading(loading);
+    const resultsKey = JSON.stringify([view, resultPage, keyword.trim(), statusFilter]);
     useListRefreshAnchor(listRef, JSON.stringify([view, page, statusFilter, sort, keyword]), refetching, hasData ? reservations : null);
     useListSelectionMotion(resultRef, {
-        selection: JSON.stringify([keyword, statusFilter, resultSort]), view,
+        selection: resultSort, view: resultsKey,
         ids: reservations.map(item => item.id), ready: !loading && !blockingError,
     });
     useEffect(() => {
@@ -303,7 +305,7 @@ const ReservationHistory = () => {
     };
 
     const actionHandlers = {
-        paying,
+        paying, payingReservationId,
         onPay: handlePay, onEdit: handleEdit, onQr: handleQr,
         onCancel: handleCancel, onReview: handleReview, onRemove: handleRemove,
     };
@@ -366,7 +368,7 @@ const ReservationHistory = () => {
                 initialLoading={initialLoading}
             />
 
-            <AnimatedListingContent motionKey={view} ready={!resultsLoading} keepResultsHeight={total > DEFAULT_PAGE_SIZE}
+            <AnimatedListingContent motionKey={resultsKey} ready={!resultsLoading} keepResultsHeight={total > DEFAULT_PAGE_SIZE}
                 notice={!loading && error && !blockingError && (
                 <DataState state="error" kind="reservation" subject="예약 목록" error={error}
                     title="최신 예약을 확인하지 못해 이전 목록을 보여드리고 있어요."
@@ -391,7 +393,7 @@ const ReservationHistory = () => {
                 open={currentDetailReservation != null}
                 onClose={() => setDetailReservation(null)}
                 showPaymentHistory
-                tools={(reservation, open) => open && <Button variant="ghost-sm" onClick={() => {
+                renderHeaderAction={(reservation, open) => <Button variant="ghost-sm" disabled={!open} onClick={() => {
                     setReportTarget({ id: reservation.id, type: 'RESERVATION' });
                     setReportOpen(true);
                 }}><FlagOutlined aria-hidden="true" /> 예약 신고</Button>}

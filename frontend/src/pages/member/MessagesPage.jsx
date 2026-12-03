@@ -8,10 +8,17 @@ import useGoBack from '../../hooks/useGoBack';
 import { useWindowWidth } from '../../hooks';
 import useMessengerStore from '../../store/useMessengerStore';
 import useAuthStore from '../../store/useAuthStore';
-import { parseSearchMessageTarget } from '../../utils/searchResults';
+import { parseSearchMessageTarget, positiveSearchId } from '../../utils/searchResults';
 import { breakpoints } from '../../styles/tokens';
 
 const EXIT_FALLBACK_MS = 360;
+
+function messageTarget(params, role) {
+    if (!params.has('directRoomId')) return parseSearchMessageTarget(params, role);
+    if (params.getAll('directRoomId').length !== 1 || ['storeId', 'ownerRoomId', 'kind'].some(key => params.has(key))) return null;
+    const roomId = positiveSearchId(params.get('directRoomId'));
+    return roomId ? { kind: 'direct', roomId } : null;
+}
 
 const MessagesPage = () => {
     useDocumentTitle('메시지');
@@ -23,7 +30,7 @@ const MessagesPage = () => {
     const openSupport = useMessengerStore((state) => state.openSupport);
     const openOwnerRoom = useMessengerStore((state) => state.openOwnerRoom);
     const userRole = useAuthStore(state => state.user?.role);
-    const initialSelection = parseSearchMessageTarget(params, userRole);
+    const initialSelection = messageTarget(params, userRole);
     const skeletonShown = useSkeletonShown();
     const documentEntry = useDocumentEntry();
     const [entryRequested] = useState(() => !skeletonShown && !documentEntry);
@@ -41,9 +48,13 @@ const MessagesPage = () => {
     useEffect(() => {
         if (!handOffToDesktopPanel || completedRef.current) return;
         completedRef.current = true;
-        const target = parseSearchMessageTarget(params, userRole);
+        const target = messageTarget(params, userRole);
         if (target?.kind === 'store') openStore(target.storeId);
         else if (target?.kind === 'owner') openOwnerRoom(target.roomId);
+        else if (target?.kind === 'direct') {
+            useMessengerStore.getState().select(target);
+            useMessengerStore.setState({ open: true });
+        }
         else if (target?.kind === 'support') openSupport();
         else openPanel();
         goBack();

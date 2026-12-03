@@ -114,7 +114,7 @@ export const StoreIdentity = ({ store, nearby, canContact, onContact, preview = 
                     )}
                 </fieldset>
                 <div ref={summary} className="reserve-store-identity-summary">
-                    <StoreIdentityText category={store.category} nearby={nearby} />
+                    <StoreIdentityText category={store.category} nearby={nearby} verifiedBusiness={store.verifiedBusiness} />
                     {store.description && <><span className="reserve-store-identity-separator" aria-hidden="true">·</span><p className="reserve-store-identity-description">{store.description}</p></>}
                 </div>
             </div>

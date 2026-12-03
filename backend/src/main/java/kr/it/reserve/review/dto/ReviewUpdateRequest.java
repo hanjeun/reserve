@@ -10,6 +10,8 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
@@ -33,7 +35,10 @@ public class ReviewUpdateRequest {
     @Pattern(regexp = "[\\p{L}\\p{N} ]*", message = "리뷰 닉네임을 다시 선택해주세요.")
     private String authorAlias;
 
+    @Size(max = 5, message = "사진 순서를 다시 선택해주세요.")
+    private List<@NotBlank @Pattern(regexp = "[en]\\d{1,19}") String> photoOrder;
+
     public ReviewUpdateRequest(Integer rating, String title, String content) {
-        this(rating, title, content, null);
+        this(rating, title, content, null, null);
     }
 }

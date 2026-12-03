@@ -8,7 +8,7 @@ import useAuthStore from '../../store/useAuthStore';
 import ChatReportDialog from './ChatReportDialog';
 import Tooltip from '../common/Tooltip';
 
-/** STORE 대화에만 노출되는 차단·신고 메뉴. 자동 제재는 하지 않는다. */
+/** 목록 표시, 차단과 신고는 대화 종류에 맞춰 제공한다. */
 const ChatModerationMenu = ({ thread, onChanged, onHidden, hidden = false, pending = false, disabled = false }) => {
     const { message, confirm } = useMessage();
     const [reportOpen, setReportOpen] = useState(false);
@@ -24,6 +24,7 @@ const ChatModerationMenu = ({ thread, onChanged, onHidden, hidden = false, pendi
     }
 
     const viewerRole = thread.viewerRole === 'OWNER' ? 'OWNER' : 'MEMBER';
+    const direct = thread.type === 'DIRECT';
     const blockedByOther = thread.blocked && !thread.blockedByMe;
     const changeBlock = () => {
         const revision = useAuthStore.getState().sessionRevision;
@@ -31,7 +32,8 @@ const ChatModerationMenu = ({ thread, onChanged, onHidden, hidden = false, pendi
         confirm({
             title: nextBlocked ? '대화를 차단할까요?' : '차단을 해제할까요?',
             content: nextBlocked
-                ? '차단하면 양쪽 모두 새 메시지를 보낼 수 없어요. 이전 대화와 신고 기록은 그대로 보존돼요.'
+                ? direct ? '차단하면 새 메시지 교환이 멈춰요. 이전 대화는 계속 볼 수 있어요.'
+                    : '차단하면 양쪽 모두 새 메시지를 보낼 수 없어요. 이전 대화와 신고 기록은 그대로 보존돼요.'
                 : '상대방도 차단한 상태라면 내 차단을 풀어도 메시지는 계속 보낼 수 없어요.',
             okText: nextBlocked ? '차단' : '차단 해제',
             okButtonProps: nextBlocked ? { danger: true } : undefined,
@@ -52,7 +54,8 @@ const ChatModerationMenu = ({ thread, onChanged, onHidden, hidden = false, pendi
     const changeVisibility = () => {
         const revision = useAuthStore.getState().sessionRevision;
         confirm({ title: hidden ? '대화를 목록에 복원할까요?' : '내 목록에서 대화를 숨길까요?',
-            content: '상대방 화면과 원문·신고 자료는 삭제되지 않아요. 숨긴 대화에서 이전 내용을 확인하거나 신고할 수 있으며 새 메시지가 오면 다시 표시돼요.',
+            content: direct ? '이전 메시지는 숨긴 대화에서 볼 수 있어요. 새 메시지가 오면 대화 목록에 다시 표시돼요.'
+                : '상대방 화면과 원문·신고 자료는 삭제되지 않아요. 숨긴 대화에서 이전 내용을 확인하거나 신고할 수 있으며 새 메시지가 오면 다시 표시돼요.',
             okText: hidden ? '복원' : '숨기기',
             onOk: async () => {
                 if (revision !== useAuthStore.getState().sessionRevision) return;
@@ -71,15 +74,15 @@ const ChatModerationMenu = ({ thread, onChanged, onHidden, hidden = false, pendi
     else if (blockedByOther) blockLabel = '상대방이 차단한 대화';
     const items = [
         { key: 'visibility', icon: hidden ? <EyeOutlined /> : <EyeInvisibleOutlined />, label: hidden ? '대화 복원' : '내 목록에서 숨기기' },
-        ...(thread.type === 'STORE' ? [
+        ...(['STORE', 'DIRECT'].includes(thread.type) ? [
         {
             key: 'block',
             icon: thread.blockedByMe ? <UnlockOutlined /> : <StopOutlined />,
             label: blockLabel,
             disabled: blockedByOther,
         },
-        { key: 'report', icon: <FlagOutlined />, label: '대화 신고' },
         ] : []),
+        ...(thread.type === 'STORE' ? [{ key: 'report', icon: <FlagOutlined />, label: '대화 신고' }] : []),
     ];
 
     return (

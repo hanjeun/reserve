@@ -6,6 +6,7 @@ import kr.it.reserve.chat.repository.*;
 import kr.it.reserve.chat.service.ChatMessageVisibilityService;
 import kr.it.reserve.chat.service.ChatRetractionService;
 import kr.it.reserve.chat.service.ChatService;
+import kr.it.reserve.feed.service.FeedService;
 import kr.it.reserve.global.error.ChatException;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -26,6 +28,7 @@ import static org.assertj.core.api.Assertions.*;
 @Import({ChatService.class, ChatMessageVisibilityService.class, ChatRetractionService.class})
 class ChatMessageVisibilityTest {
     @Autowired ChatService chats;
+    @MockitoBean FeedService profiles;
     @Autowired ChatMessageVisibilityService visibility;
     @Autowired ChatRetractionService retractions;
     @Autowired ChatRoomRepository rooms;

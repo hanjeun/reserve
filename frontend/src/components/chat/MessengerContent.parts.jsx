@@ -411,13 +411,13 @@ export function ThreadPanel({
                 </button>
                 <ThreadAvatar {...avatarProps} />
                 <span className="reserve-messenger-thread-copy">
-                    <strong id="reserve-messenger-thread-title" className="reserve-messenger-badged-title">
-                        {titlePath ? <Link to={titlePath} className="reserve-messenger-title-text reserve-identity-link"
+                    <strong className="reserve-messenger-badged-title">
+                        {titlePath ? <Link id="reserve-messenger-thread-title" to={titlePath} className="reserve-messenger-title-text reserve-identity-link"
                             draggable={false} aria-description={avatarProps.thread?.type === 'STORE' && avatarProps.thread.viewerRole === 'MEMBER' ? '가게 상세로 이동'
                                 : titlePath.startsWith('/profile/chat/') ? '대화 상대 프로필로 이동' : '공개 프로필로 이동'}
                             onClick={event => {
                                 if (!event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) onFollowTitle?.();
-                            }}>{title}</Link> : <span className="reserve-messenger-title-text">{title}</span>}
+                            }}>{title}</Link> : <span id="reserve-messenger-thread-title" className="reserve-messenger-title-text">{title}</span>}
                         {isSupport ? <SupportBadge /> : <IdentityBadges
                             badges={(avatarProps.thread || avatarProps.selectedRow)?.counterpartBadges}
                             verifiedStore={(avatarProps.thread || avatarProps.selectedRow)?.verifiedBusiness} />}

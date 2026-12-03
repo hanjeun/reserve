@@ -346,8 +346,10 @@ describe('app discovery home', () => {
         expect(first).toHaveAttribute('href', `/store/${FIRST_STORE_PUBLIC_ID}`);
         const photo = within(first).getByRole('img', { name: '모던 필라테스 대표 이미지' });
         expect(photo).toHaveAttribute('src', 'https://cdn.reserve.it.kr/users/1/stores/3/thumbnails/cover.png');
-        expect(photo).toHaveAttribute('width', '160');
-        expect(photo).toHaveAttribute('height', '160');
+        expect(photo.parentElement).toHaveClass('reserve-store-list-row-image');
+        expect(photo).toHaveClass('reserve-store-list-row-photo');
+        expect(photo).not.toHaveAttribute('width');
+        expect(photo).not.toHaveAttribute('height');
         expect(photo).toHaveAttribute('loading', 'lazy');
         const body = first.querySelector('.reserve-store-list-row-body');
         expect(photo.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

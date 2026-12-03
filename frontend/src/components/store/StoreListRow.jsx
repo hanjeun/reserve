@@ -80,7 +80,7 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
         actions={actions && <>{actions}{extraTools}</>} trailing={favorite}
         cover={<LoadingImage src={getThumbnailUrl(store.mainImageUrl)} alt={`${name} 대표 이미지`}
             className="reserve-store-list-row-photo" data-square={store.squareListImage === true || undefined}
-            width={160} height={160} loading="lazy" decoding="async" onError={handleImageError} />}>
+            loading="lazy" decoding="async" onError={handleImageError} />}>
         {store.description && <span className="reserve-store-list-row-description">{store.description}</span>}
         <span className="reserve-store-list-row-meta">
             <span className="reserve-store-list-row-rating">

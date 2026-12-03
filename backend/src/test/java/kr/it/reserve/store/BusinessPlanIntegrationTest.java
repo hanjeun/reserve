@@ -7,6 +7,8 @@ import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.PublicBadgePreference;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.service.MemberPlanService;
+import kr.it.reserve.search.SearchFilter;
+import kr.it.reserve.search.SearchService;
 import kr.it.reserve.store.dto.StoreCreateRequest;
 import kr.it.reserve.store.dto.StoreResponse;
 import kr.it.reserve.store.entity.Store;
@@ -21,6 +23,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.function.Consumer;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +36,7 @@ class BusinessPlanIntegrationTest {
     @Autowired EntityManager entities;
     @Autowired MemberPlanService plans;
     @Autowired StoreService stores;
+    @Autowired SearchService search;
     @Autowired PlatformTransactionManager transactions;
 
     @Test
@@ -128,35 +132,55 @@ class BusinessPlanIntegrationTest {
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
 
-    @Test @Transactional
+    @Test
     void publicSearchUsesTheSameVerificationAsStoreDetails() {
-        var owner = owner("public-search", true);
-        var shop = seedStore(owner, "검색 인증");
-        var now = java.time.Instant.now();
-        owner.setBusinessProUntil(LocalDateTime.ofInstant(now, ZoneOffset.UTC));
-        assertThat(owner.hasPro(now)).isFalse();
-        assertThat(owner.hasPro(now.minusSeconds(1))).isTrue();
-        assertPublicVerification(owner, shop, true);
-        owner.setPublicBadgesVisible(false);
-        assertPublicVerification(owner, shop, false);
-        owner.setPublicBadgesVisible(true);
-        owner.suspend(LocalDateTime.now().plusDays(1), "합성 정지");
-        assertPublicVerification(owner, shop, false);
-        owner.setSuspendedUntil(LocalDateTime.now().minusDays(1));
-        assertPublicVerification(owner, shop, true);
-        owner.setDeletedAt(LocalDateTime.now());
-        assertPublicVerification(owner, shop, false);
+        var fixture = new TransactionTemplate(transactions).execute(status -> {
+            Member owner = owner("public-search", true);
+            owner.setTermsAgreed(true);
+            Store shop = seedStore(owner, "검색 인증");
+            var now = java.time.Instant.now();
+            owner.setBusinessProUntil(LocalDateTime.ofInstant(now, ZoneOffset.UTC));
+            assertThat(owner.hasPro(now)).isFalse();
+            assertThat(owner.hasPro(now.minusSeconds(1))).isTrue();
+            return new SearchFixture(owner.getId(), shop.getId());
+        });
+
+        assertPublicVerification(fixture, true, true);
+        changeOwner(fixture, owner -> owner.setPublicBadgesVisible(false));
+        assertPublicVerification(fixture, true, false);
+        changeOwner(fixture, owner -> {
+            owner.setPublicBadgesVisible(true);
+            owner.suspend(LocalDateTime.now().plusDays(1), "합성 정지");
+        });
+        assertPublicVerification(fixture, false, false);
+        changeOwner(fixture, owner -> owner.setSuspendedUntil(LocalDateTime.now().minusDays(1)));
+        assertPublicVerification(fixture, true, true);
+        changeOwner(fixture, owner -> owner.setDeletedAt(LocalDateTime.now()));
+        assertPublicVerification(fixture, false, false);
     }
 
-    private void assertPublicVerification(Member owner, Store store, boolean expected) {
-        entities.flush();
-        var builder = entities.getCriteriaBuilder();
-        var query = builder.createQuery(Boolean.class);
-        var root = query.from(Store.class);
-        query.select(kr.it.reserve.store.repository.StoreSearchSpecification.publicBusinessBadge(root, builder))
-                .where(builder.equal(root.get("id"), store.getId()));
-        assertThat(entities.createQuery(query).getSingleResult()).isEqualTo(expected);
-        assertThat(MemberBadges.hasVisibleBusinessVerification(owner)).isEqualTo(expected);
+    private record SearchFixture(Long ownerId, Long storeId) {}
+
+    private void changeOwner(SearchFixture fixture, Consumer<Member> update) {
+        new TransactionTemplate(transactions).executeWithoutResult(status ->
+                update.accept(entities.find(Member.class, fixture.ownerId())));
+    }
+
+    private void assertPublicVerification(SearchFixture fixture, boolean searchable, boolean verified) {
+        var filter = new SearchFilter("stores", "검색 인증", null, "");
+        var result = search.publicSearch("검색 인증", 5, filter).groups().getFirst();
+        assertThat(result.error()).isNull();
+        if (searchable) {
+            assertThat(result.items()).singleElement().satisfies(item -> {
+                assertThat(item.id()).isEqualTo(fixture.storeId());
+                assertThat(Boolean.TRUE.equals(item.verifiedBusiness())).isEqualTo(verified);
+            });
+        } else {
+            assertThat(result.items()).isEmpty();
+        }
+        var visible = new TransactionTemplate(transactions).execute(status ->
+                MemberBadges.hasVisibleBusinessVerification(entities.find(Member.class, fixture.ownerId())));
+        assertThat(visible).isEqualTo(verified);
     }
 
     private boolean registerAfter(CountDownLatch start, Member owner, String name) throws InterruptedException {

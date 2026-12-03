@@ -2,6 +2,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MyPage from './MyPage';
 import useAuthStore from '../../store/useAuthStore';
 import { businessService, memberService } from '../../services';
@@ -56,7 +57,10 @@ const deferred = () => {
     const promise = new Promise((success, failure) => { resolve = success; reject = failure; });
     return { promise, resolve, reject };
 };
-const show = () => render(<MemoryRouter><MyPage /></MemoryRouter>);
+const show = () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(<QueryClientProvider client={client}><MemoryRouter><MyPage /></MemoryRouter></QueryClientProvider>);
+};
 const openBusiness = async () => {
     const rendered = show();
     fireEvent.click(screen.getByRole('tab', { name: /사업자/ }));

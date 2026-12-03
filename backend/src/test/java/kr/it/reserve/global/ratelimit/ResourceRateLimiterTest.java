@@ -1,6 +1,5 @@
 package kr.it.reserve.global.ratelimit;
 
-import kr.it.reserve.config.jwt.JwtProperties;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.redis.RedisFailureBackoff;
 import kr.it.reserve.global.redis.RedisNamespace;
@@ -60,9 +59,7 @@ class ResourceRateLimiterTest {
         if (shared != null) beans.addBean("shared", shared);
         var environment = new MockEnvironment().withProperty("reserve.resource-limits.enabled", Boolean.toString(enabled));
         environment.setActiveProfiles("prod");
-        var jwt = new JwtProperties();
-        jwt.setSecretKey("synthetic-resource-limit-test".repeat(3));
-        return new ResourceRateLimiter(beans.getBeanProvider(RedisResourceRateLimiter.class), jwt, environment);
+        return new ResourceRateLimiter(beans.getBeanProvider(RedisResourceRateLimiter.class), "synthetic-resource-limit-test".repeat(3), environment);
     }
 
     @Test

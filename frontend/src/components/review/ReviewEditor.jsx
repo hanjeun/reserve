@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { Checkbox, Rate, Upload } from 'antd';
 import { Avatar, Card, FormField, FormInput, FormTextArea } from '../common';
 import ImageUploadButton from '../common/ImageUploadButton';
+import { SpinIndicator } from '../common/Loading';
 import SortableImageUpload from '../common/SortableImageUpload';
 import { CheckOutlined, CloseOutlined, StarFilled } from '../common/icons';
 import useFormErrors from '../../hooks/useFormErrors';
@@ -103,10 +104,14 @@ export default function ReviewEditor({ review, profile, reservationDate, submitt
         tabIndex={-1} aria-label={review ? '리뷰 수정' : '리뷰 작성'} aria-busy={submitting} onSubmit={submit}>
         <Card style={{ borderRadius: radius.xl }} actions={[
             <button key="cancel" type="button" className="reserve-card-action reserve-review-card-action" disabled={submitting} onClick={onCancel}>
-                <CloseOutlined aria-hidden="true" />취소
+                <span className="reserve-card-action-content"><CloseOutlined aria-hidden="true" />취소</span>
             </button>,
-            <button key="submit" type="submit" className="reserve-card-action reserve-review-card-action is-primary" disabled={submitting}>
-                <CheckOutlined aria-hidden="true" />{submitting ? '저장 중…' : review ? '저장' : '리뷰 등록'}
+            <button key="submit" type="submit" disabled={submitting} aria-busy={submitting || undefined}
+                className={`reserve-card-action reserve-review-card-action is-primary${submitting ? ' reserve-btn--center-loading' : ''}`}>
+                <span className={`reserve-card-action-content${submitting ? ' reserve-btn__loading-label' : ''}`}>
+                    <CheckOutlined aria-hidden="true" />{review ? '저장' : '리뷰 등록'}
+                </span>
+                {submitting && <span className="reserve-btn__center-spinner" aria-hidden="true"><SpinIndicator /></span>}
             </button>,
         ]}>
             <Card.Body>

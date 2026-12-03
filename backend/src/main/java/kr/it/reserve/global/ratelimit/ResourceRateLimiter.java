@@ -1,8 +1,8 @@
 package kr.it.reserve.global.ratelimit;
 
-import kr.it.reserve.config.jwt.JwtProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
@@ -68,9 +68,9 @@ public final class ResourceRateLimiter {
     private final boolean enabled;
 
     @Autowired
-    public ResourceRateLimiter(ObjectProvider<RedisResourceRateLimiter> shared, JwtProperties jwt,
+    public ResourceRateLimiter(ObjectProvider<RedisResourceRateLimiter> shared, @Value("${jwt.secret-key}") String signingKey,
                                Environment environment) {
-        this(shared.getIfAvailable(), Clock.systemUTC(), jwt.getSecretKey().getBytes(StandardCharsets.UTF_8),
+        this(shared.getIfAvailable(), Clock.systemUTC(), signingKey.getBytes(StandardCharsets.UTF_8),
                 environment.getProperty("reserve.resource-limits.enabled", Boolean.class, false),
                 environment.acceptsProfiles(Profiles.of("prod | blue | green"))
                         || environment.getProperty("reserve.redis.enabled", Boolean.class, false));

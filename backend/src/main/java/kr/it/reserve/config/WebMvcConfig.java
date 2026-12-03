@@ -1,5 +1,6 @@
 package kr.it.reserve.config;
 
+import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.global.ratelimit.UploadRateLimitInterceptor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -21,6 +22,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        resourceLimits.ifAvailable(limits -> registry.addInterceptor(new UploadRateLimitInterceptor(limits)));
+        resourceLimits.ifAvailable(limits -> registry.addInterceptor(new UploadRateLimitInterceptor(limits,
+                () -> SecurityUtil.isLoggedIn() ? SecurityUtil.getCurrentMemberId() : null)));
     }
 }

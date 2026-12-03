@@ -131,7 +131,7 @@ it('only fetches the original on click and reuses it after an access check', asy
     fireEvent.load(await screen.findByAltText('대화에 첨부한 사진'));
     expect(chatService.getImage.mock.calls.map(([url]) => url)).toEqual([thumbnail]);
     const button = screen.getByRole('button', { name: '사진 크게 보기' });
-    expect(button.closest('.reserve-chat-photo-frame')).toHaveStyle({ width: '56px', height: '112px' });
+    expect(button.closest('.reserve-chat-photo-frame')).toHaveStyle({ width: '38px', height: '76px' });
 
     fireEvent.click(button);
     expect(screen.getByLabelText('원본 사진을 불러오는 중')).toBeInTheDocument();

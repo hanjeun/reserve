@@ -2,20 +2,24 @@ package kr.it.reserve.global.ratelimit;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import kr.it.reserve.config.util.SecurityUtil;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.util.WebUtils;
 
+import java.util.function.Supplier;
+
 public final class UploadRateLimitInterceptor implements HandlerInterceptor {
     private static final String RELEASE = UploadRateLimitInterceptor.class.getName() + ".release";
 
     private final ResourceRateLimiter limits;
 
-    public UploadRateLimitInterceptor(ResourceRateLimiter limits) {
+    private final Supplier<Long> currentMemberId;
+
+    public UploadRateLimitInterceptor(ResourceRateLimiter limits, Supplier<Long> currentMemberId) {
         this.limits = limits;
+        this.currentMemberId = currentMemberId;
     }
 
     @Override
@@ -25,8 +29,8 @@ public final class UploadRateLimitInterceptor implements HandlerInterceptor {
         }
         UploadRateLimit rule = method.getMethodAnnotation(UploadRateLimit.class);
         if (rule == null || !limits.enabled()) return true;
-        boolean authenticated = SecurityUtil.isLoggedIn();
-        if (!authenticated && !rule.allowGuests()) return true;
+        Long memberId = currentMemberId.get();
+        if (memberId == null && !rule.allowGuests()) return true;
         var multipart = WebUtils.getNativeRequest(request, MultipartHttpServletRequest.class);
         if (multipart == null) return true;
 
@@ -41,8 +45,8 @@ public final class UploadRateLimitInterceptor implements HandlerInterceptor {
             }
         }
         if (count > 0) {
-            Runnable release = authenticated
-                    ? limits.upload(SecurityUtil.getCurrentMemberId(), rule.value(), count, bytes)
+            Runnable release = memberId != null
+                    ? limits.upload(memberId, rule.value(), count, bytes)
                     : limits.guestUpload(IpExtractor.extract(request), rule.value(), count, bytes);
             request.setAttribute(RELEASE, release);
         }

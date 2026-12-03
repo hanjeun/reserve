@@ -32,8 +32,9 @@ export default function RetryButton({ onRetry, loading = false, disabled = false
         } catch (error) { finish(); throw error; }
     };
     if (!onRetry) return null;
-    return <Button {...rest} variant={variant} size={size} disabled={disabled} loading={loading || pending}
-        icon={<SyncOutlined aria-hidden="true" />} loadingIcon={<SyncOutlined spin aria-hidden="true" />}
+    const busy = loading || pending;
+    return <Button {...rest} variant={variant} size={size} disabled={disabled || busy} aria-busy={busy || undefined}
+        icon={<SyncOutlined spin={busy} aria-hidden="true" />}
         className={['reserve-retry-button', className].filter(Boolean).join(' ')} onClick={retry}>
         {children}
     </Button>;

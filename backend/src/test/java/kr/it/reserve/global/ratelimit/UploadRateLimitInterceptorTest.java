@@ -1,5 +1,7 @@
 package kr.it.reserve.global.ratelimit;
 
+import kr.it.reserve.config.util.SecurityUtil;
+
 import kr.it.reserve.feed.controller.FeedController;
 import kr.it.reserve.feed.news.controller.StoreNewsController;
 import kr.it.reserve.feed.news.service.StoreNewsEvents;
@@ -48,7 +50,8 @@ class UploadRateLimitInterceptorTest {
         var news = new StoreNewsController(mock(StoreNewsService.class), media, limiter, mock(StoreNewsEvents.class));
         mvc = MockMvcBuilders.standaloneSetup(feed, news, new ReviewApiController(reviews, limiter))
                 .setControllerAdvice(new GlobalExceptionHandler())
-                .addInterceptors(new UploadRateLimitInterceptor(limits))
+                .addInterceptors(new UploadRateLimitInterceptor(limits,
+                        () -> SecurityUtil.isLoggedIn() ? SecurityUtil.getCurrentMemberId() : null))
                 .build();
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(member, null, List.of()));
     }

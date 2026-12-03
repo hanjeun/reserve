@@ -3,6 +3,7 @@ package kr.it.reserve.chat;
 import kr.it.reserve.chat.dto.ChatIntroRequest;
 import kr.it.reserve.chat.dto.ChatIntroResponse;
 import kr.it.reserve.chat.entity.ChatIntro;
+import kr.it.reserve.chat.entity.ChatIntroItem;
 import kr.it.reserve.chat.repository.ChatIntroRepository;
 import kr.it.reserve.chat.service.ChatIntroService;
 import kr.it.reserve.global.error.ChatException;
@@ -18,6 +19,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -27,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -36,6 +40,7 @@ class ChatIntroServiceTest {
     @Mock StoreRepository storeRepository;
     @Mock kr.it.reserve.file.service.FileStorageService fileStorageService;
     @Mock kr.it.reserve.file.service.FileDeletionOutboxService fileDeletionOutboxService;
+    @Mock kr.it.reserve.feed.news.service.StoreNewsService storeNewsService;
     @InjectMocks ChatIntroService introService;
 
     @Test
@@ -48,6 +53,107 @@ class ChatIntroServiceTest {
         assertThat(intro.items()).extracting(ChatIntroResponse.Item::question)
                 .containsExactly("예약을 확인하고 싶어요", "예약 변경·취소가 궁금해요", "가게 등록·이용 문의", "기타 문의");
         assertThat(intro.items()).allSatisfy(item -> assertThat(item.answer()).isNotBlank());
+    }
+
+    @Test
+    void proPreviewReturnsStoredEvidenceAndAbstainsOnMultipleOrNoMatches() {
+        Member owner = business(8L);
+        owner.setBusinessProUntil(LocalDateTime.now(ZoneOffset.UTC).plusDays(1));
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
+        ChatIntro intro = ChatIntro.forStore(31L);
+        intro.replace(null, null, null, null, List.of(new ChatIntroItem("주차 되나요?", "건물 뒤편에 2대 가능해요."),
+                new ChatIntroItem("반려동물 동반", "소형견만 가능해요.")), owner.getId());
+        when(introRepository.findByScopeKey("STORE:31")).thenReturn(Optional.of(intro));
+
+        assertThat(introService.previewStoreReply(owner, 31L, "차로 가는데 주차할 수 있나요?"))
+                .isEqualTo(new ChatIntroResponse.ReplySource("주차 되나요?", "건물 뒤편에 2대 가능해요.", "/business?tab=chat-intro&chatIntroStore=31"));
+        assertThat(introService.previewStoreReply(owner, 31L, "반려동물 동반").answer()).isEqualTo("소형견만 가능해요.");
+        assertThat(introService.previewStoreReply(owner, 31L, "주차와 반려동물 동반 되나요?")).isNull();
+        assertThat(introService.previewStoreReply(owner, 31L, "영업시간이 어떻게 되나요?")).isNull();
+        verify(introRepository, never()).save(any());
+    }
+
+    @Test
+    void inboxDraftUsesOnlyTheSelectedStoresExactPublishedFaq() {
+        Member owner = business(8L);
+        owner.setBusinessProUntil(LocalDateTime.now(ZoneOffset.UTC).plusDays(1));
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
+        ChatIntro intro = ChatIntro.forStore(31L);
+        intro.replace(null, null, null, null, List.of(new ChatIntroItem("주차 되나요?", "건물 뒤 주차장을 이용해주세요.")), owner.getId());
+        when(introRepository.findByScopeKey("STORE:31")).thenReturn(Optional.of(intro));
+
+        assertThat(introService.draftStoreReply(owner, 31L, "주차 되나요？"))
+                .isEqualTo(new ChatIntroResponse.ReplySource("주차 되나요?", "건물 뒤 주차장을 이용해주세요.", "/business?tab=chat-intro&chatIntroStore=31"));
+        assertThat(introService.draftStoreReply(owner, 31L, "제 예약에 주차 되나요?")).isNull();
+        verify(introRepository, never()).findByScopeKey("STORE:32");
+        verify(introRepository, never()).save(any());
+    }
+
+    @Test
+    void draftsPublicQuantitiesOnlyWhenTheCurrentStoreFaqSupportsThem() {
+        Member owner = business(8L);
+        owner.setBusinessProUntil(LocalDateTime.now(ZoneOffset.UTC).plusDays(1));
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
+        ChatIntro intro = ChatIntro.forStore(31L);
+        String answer = "방문 고객은 주차 두 시간 무료예요.";
+        intro.replace(null, null, null, null, List.of(new ChatIntroItem("주차 되나요?", answer),
+                new ChatIntroItem("단체 인원", "단체 인원은 6명까지예요."),
+                new ChatIntroItem("영업 시간", "오전 10시부터 영업해요.")), owner.getId());
+        when(introRepository.findByScopeKey("STORE:31")).thenReturn(Optional.of(intro));
+
+        assertThat(introService.draftStoreReply(owner, 31L, "주차 2시간 무료인가요?").answer()).isEqualTo(answer);
+        assertThat(introService.draftStoreReply(owner, 31L, "주차2시간 무료인가요?").answer()).isEqualTo(answer);
+        assertThat(introService.draftStoreReply(owner, 31L, "주차 두 시간 무료인가요?").answer()).isEqualTo(answer);
+        assertThat(introService.draftStoreReply(owner, 31L, "주차 ２ 시간 무료인가요?").answer()).isEqualTo(answer);
+        assertThat(introService.draftStoreReply(owner, 31L, "단체 인원 6인까지인가요?").answer()).contains("6명");
+        assertThat(introService.draftStoreReply(owner, 31L, "영업 시간 오전 10시부터인가요?").answer()).contains("오전");
+        assertThat(introService.draftStoreReply(owner, 31L, "주차 3시간 무료인가요?")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "주차3시간 무료인가요?")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "예약번호27 주차2시간 무료인가요?")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "주차 2시간 무료인가요? person＠example.test")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "주차 2시간 무료인가요? ٠١٠-١٢٣٤-٥٦٧٨")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "주말 주차 2시간 무료인가요?")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "영업 시간 오후 10시부터인가요?")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "제 예약에 주차 2시간 무료인가요?")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "전화 번호 010-1234-5678 주차 2시간 무료? ")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "예약 번호 27 주차 2시간 무료?")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "주차 2시간 무료? 단체 인원 6명?")).isNull();
+        verify(storeNewsService, never()).replyArticles(31L, "예약 번호 27 주차 2시간 무료?");
+    }
+
+    @Test
+    void draftsFromOnePublishedArticleAndHandsConflictingOrPrivateQuestionsToTheOwner() {
+        Member owner = business(8L);
+        owner.setBusinessProUntil(LocalDateTime.now(ZoneOffset.UTC).plusDays(1));
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
+        String publicId = "00000000-0000-4000-8000-000000000012";
+        var article = new kr.it.reserve.feed.news.service.StoreNewsService.ReplyArticle("방문 안내", "정문을 이용해주세요.", publicId);
+        when(storeNewsService.replyArticles(31L, "방문 안내")).thenReturn(List.of(article));
+        assertThat(introService.draftStoreReply(owner, 31L, "방문 안내"))
+                .isEqualTo(new ChatIntroResponse.ReplySource("방문 안내", "정문을 이용해주세요.", "/benefits/" + publicId));
+
+        ChatIntro intro = ChatIntro.forStore(31L);
+        intro.replace(null, null, null, null, List.of(new ChatIntroItem("방문 안내", "후문을 이용해주세요.")), owner.getId());
+        when(introRepository.findByScopeKey("STORE:31")).thenReturn(Optional.of(intro));
+        assertThat(introService.draftStoreReply(owner, 31L, "방문 안내")).isNull();
+        assertThat(introService.draftStoreReply(owner, 31L, "제 결제 환불 상태")).isNull();
+        verify(storeNewsService, never()).replyArticles(31L, "제 결제 환불 상태");
+    }
+
+    @Test
+    void proPreviewChecksPlanAndOwnershipBeforeReadingFaq() {
+        Member owner = business(8L);
+        owner.setBusinessProUntil(LocalDateTime.now(ZoneOffset.UTC).minusDays(1));
+        assertThatThrownBy(() -> introService.previewStoreReply(owner, 31L, "주차"))
+                .isInstanceOfSatisfying(ChatException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verifyNoInteractions(introRepository, storeRepository);
+
+        Member other = business(9L);
+        other.setBusinessProUntil(LocalDateTime.now(ZoneOffset.UTC).plusDays(1));
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
+        assertThatThrownBy(() -> introService.previewStoreReply(other, 31L, "주차"))
+                .isInstanceOfSatisfying(ChatException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verifyNoInteractions(introRepository);
     }
 
     @Test

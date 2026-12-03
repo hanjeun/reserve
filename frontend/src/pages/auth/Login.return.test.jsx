@@ -10,7 +10,7 @@ import { saveSecurityReturn, takeSecurityReturn } from '../../utils/securityRetu
 
 const fixture = vi.hoisted(() => ({ state: {}, post: vi.fn(), login: vi.fn(),
     message: { warning: vi.fn(), error: vi.fn(), success: vi.fn() } }));
-vi.mock('../../api/axios', () => ({ default: { post: fixture.post } }));
+vi.mock('../../api/axios', () => ({ default: { post: fixture.post, get: vi.fn().mockResolvedValue({}) } }));
 vi.mock('../../store/useAuthStore', () => ({ default: selector => typeof selector === 'function' ? selector(fixture.state) : fixture.state }));
 vi.mock('../../hooks', () => ({ useMessage: () => ({ message: fixture.message }) }));
 vi.mock('../../hooks/useMessage', () => ({ default: () => ({ message: fixture.message }) }));

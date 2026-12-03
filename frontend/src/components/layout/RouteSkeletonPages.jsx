@@ -22,6 +22,7 @@ import PropTypes from 'prop-types';
 import { SkeletonPageTitle as PageTitle, SkeletonPageDescription as PageDescription } from '../common/PageTypography';
 import TextBone from '../common/SkeletonText';
 import Bone from '../common/Bone';
+import CheckboxSkeleton from '../common/CheckboxSkeleton';
 import PageContainer from '../common/PageContainer';
 import { ReservationCardSkeleton, ReservationSummaryCardSkeleton, MyReservationCardSkeleton } from '../common/Skeletons';
 import StoreDetailLoading from '../store/StoreDetailLoading';
@@ -38,7 +39,7 @@ import { discoveryComingSoonScreen } from '../../constants/discoveryComingSoon';
 import { useWindowWidth } from '../../hooks/useWindowWidth';
 import { resolveViewMode } from '../../utils/viewMode';
 import { readQuerySelection } from '../../utils/querySelection';
-import { breakpoints, colors, field } from '../../styles/tokens';
+import { agreement, breakpoints, colors, field } from '../../styles/tokens';
 import { StateIllustrationSkeleton } from '../common/StateIllustration';
 import { GUIDE_PAGES, guidePageForPath, guideStyles } from '../../pages/legal/GuidePageMetadata';
 import { hasOwnerAccess } from '../../constants/roles';
@@ -68,20 +69,27 @@ const AuthInput = () => <div style={{ marginBottom: 24 }}><Bone height={field.he
 
 // 약관 동의 묶음(styles/tokens/agreement): 전체 동의 줄 → 구분선 → 항목 줄들. 순서는 화면마다 다르다.
 function AgreementRows({ dividerFirst, itemGap, allHeight = 22 }) {
-    const divider = <div style={{ height: 1, background: colors.border.light, marginBottom: 20 }} />;
+    const divider = <div style={agreement.divider} />;
+    const items = ['서비스 이용약관', '개인정보 처리방침', dividerFirst ? '이메일 마케팅 수신' : '이메일 마케팅 수신 동의'];
     return <>
         {dividerFirst && divider}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: allHeight, marginBottom: 14 }}>
-            <Bone width={16} height={16} borderRadius={4} /><Bone width={150} height={14} />
+        <div style={{ ...agreement.allRow, cursor: 'default', minHeight: allHeight }}>
+            <CheckboxSkeleton /><TextBone style={{ ...agreement.allText, cursor: 'default' }}>
+                {dividerFirst ? '전체 동의하기' : 'RESERVE 서비스 이용에 모두 동의해요'}
+            </TextBone>
         </div>
         {!dividerFirst && divider}
         <div style={{ display: 'flex', flexDirection: 'column', gap: itemGap }}>
-            {['terms', 'privacy', 'marketing'].map(key => (
-                <div key={key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 26 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <Bone width={16} height={16} borderRadius={4} /><Bone width={30} height={16} borderRadius={4} /><Bone width={110} height={13} />
+            {items.map((label, index) => (
+                <div key={label} style={{ ...agreement.itemRow, minHeight: 26, boxSizing: 'border-box' }}>
+                    <div style={{ ...agreement.itemLeft, cursor: 'default' }}>
+                        <CheckboxSkeleton />
+                        <span style={{ ...agreement.itemText, cursor: 'default' }}>
+                            <TextBone className="reserve-field-requirement">{index < 2 ? '필수' : '선택'}</TextBone>
+                            <TextBone>{label}</TextBone>
+                        </span>
                     </div>
-                    {key !== 'marketing' && <Bone width={22} height={12} />}
+                    {index < 2 && <span style={{ ...agreement.viewLink, cursor: 'default' }}><TextBone>보기</TextBone></span>}
                 </div>
             ))}
         </div>
@@ -95,7 +103,10 @@ function LoginSkeleton() {
             <PageTitle aria-label="로그인" className="reserve-auth-title" style={authTitle}><LockOutlined aria-hidden="true" /></PageTitle>
             <PageDescription style={{ ...authSubtitle, marginBottom: 48 }}>예약이 필요한 순간, RESERVE</PageDescription>
             <AuthInput /><AuthInput />
-            <div style={{ ...centerRow(44, { marginTop: -8, marginBottom: 16 }), justifyContent: 'space-between' }}><Bone width={100} height={16} /><div style={{ display: 'flex', gap: 12 }}><Bone width={32} height={32} borderRadius={10} /><Bone width={32} height={32} borderRadius={10} /></div></div>
+            <div className="reserve-login-tools" style={{ ...centerRow(44), justifyContent: 'space-between' }}>
+                <CheckboxSkeleton label="로그인 유지" />
+                <div style={{ display: 'flex', gap: 12 }}><Bone width={32} height={32} borderRadius={10} /><Bone width={32} height={32} borderRadius={10} /></div>
+            </div>
             <div className="reserve-login-actions">{buttonBone}{buttonBone}</div>
             {/* '또는 소셜 로그인' 구분선 */}
             <div style={{ ...centerRow(22), gap: 16, margin: '32px 0' }}>

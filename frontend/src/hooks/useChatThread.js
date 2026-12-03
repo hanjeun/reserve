@@ -116,7 +116,7 @@ const sendFailureText = (error, controller) => {
  * @param {number}   [o.pollMs]
  */
 export default function useChatThread({
-    threadKey, myRole,
+    threadKey, myRole: fallbackRole,
     load, poll, send, pollChanges, cancellable = false,
     onLoaded, onSent, onPolled, onChanged, onError,
     pollMs = 4000,
@@ -126,6 +126,7 @@ export default function useChatThread({
     const [roomId, setRoomId] = useState(null);
     const [sending, setSending] = useState(false);
     const [thread, setThread] = useState(null);
+    const myRole = thread?.type === 'DIRECT' ? thread.viewerRole : fallbackRole;
     const [loading, setLoading] = useState(threadKey != null);
     const [loadError, setLoadError] = useState(false);
     const [reloadRevision, setReloadRevision] = useState(0);
@@ -170,6 +171,7 @@ export default function useChatThread({
         let cancelled = false;
         const active = activeRef.current;
         if (active?.accessDenied) return undefined;
+        const thumbnailReadStartedAt = Date.now();
         load()
             .then((res) => {
                 if (cancelled || activeRef.current !== active || active?.invalidated || active?.accessDenied) return;
@@ -177,7 +179,7 @@ export default function useChatThread({
                 active.ready = true;
                 setRoomId(res?.roomId ?? null);
                 setMessages(res?.messages ?? []);
-                setThread(res ?? null);
+                setThread(res ? { ...res, thumbnailReadStartedAt } : null);
                 setLoading(false);
                 setLoadError(false);
                 onLoaded?.(res);

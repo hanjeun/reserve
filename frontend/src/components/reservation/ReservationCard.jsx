@@ -109,33 +109,33 @@ const ReservationCard = ({ reservation, actionLoading, onApprove, onReject, onCo
         if (hasAction) {
             if (status === 'PENDING') {
                 return [
-                    ...(!requiresAdvancePayment ? [<Button key="approve" variant="ghost-sm-primary" loading={isActing('approve')} onClick={() => onApprove(id)}>
-                        <CheckOutlined /> 승인
+                    ...(!requiresAdvancePayment ? [<Button key="approve" variant="ghost-sm-primary" icon={<CheckOutlined />} loading={isActing('approve')} onClick={() => onApprove(id)}>
+                        승인
                     </Button>] : []),
-                    <Button key="reject" variant="ghost-sm-danger" loading={isActing('reject')} onClick={() => setReasonModal('reject')}>
-                        <CloseOutlined /> 거절
+                    <Button key="reject" variant="ghost-sm-danger" icon={<CloseOutlined />} loading={isActing('reject')} onClick={() => setReasonModal('reject')}>
+                        거절
                     </Button>,
                 ];
             }
             // 확정 예약은 완료·노쇼·가게 취소 세 칸을 같은 폭으로 둔다.
             return [
-                <Button key="complete" variant="ghost-sm-success" loading={isActing('complete')} onClick={() => onComplete(id)}>
-                    <CheckCircleOutlined /> 완료
+                <Button key="complete" variant="ghost-sm-success" icon={<CheckCircleOutlined />} loading={isActing('complete')} onClick={() => onComplete(id)}>
+                    완료
                 </Button>,
-                <Button key="noshow" variant="ghost-sm-danger" loading={isActing('noshow')} disabled={Boolean(actionLoading)}
+                <Button key="noshow" variant="ghost-sm-danger" icon={<WarningOutlined />} loading={isActing('noshow')} disabled={Boolean(actionLoading)}
                     unavailableReason={reservation.checkedInAt ? '체크인된 예약은 노쇼로 처리할 수 없어요.' : undefined}
                     onUnavailable={reason => message.info(reason)} onClick={handleNoShow}>
-                    <WarningOutlined /> 노쇼
+                    노쇼
                 </Button>,
-                <Button key="cancel" variant="ghost-sm-danger" loading={isActing('storecancel')}
+                <Button key="cancel" variant="ghost-sm-danger" icon={<StopOutlined />} loading={isActing('storecancel')}
                     onClick={() => setReasonModal('cancel')}>
-                    <StopOutlined /> 취소
+                    취소
                 </Button>,
             ];
         }
         if (status === 'NO_SHOW' && onUndoNoShow) {
-            return [<Button key="undo-noshow" variant="ghost-sm" loading={isActing('undo-noshow')}
-                disabled={Boolean(actionLoading)} onClick={handleUndoNoShow}><UndoOutlined /> 되돌리기</Button>];
+            return [<Button key="undo-noshow" variant="ghost-sm" icon={<UndoOutlined />} loading={isActing('undo-noshow')}
+                disabled={Boolean(actionLoading)} onClick={handleUndoNoShow}>되돌리기</Button>];
         }
         if (onRemove) {
             return [

@@ -2,6 +2,10 @@ package kr.it.reserve.store.search;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.criteria.CompoundSelection;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Root;
+import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.store.dto.StoreResponse;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.repository.StoreRepository;
@@ -43,7 +47,20 @@ public class StoreFulltextSearch {
     @PersistenceContext private EntityManager entityManager;
     private volatile Boolean available;
 
-    public record Preview(Long id, String publicId, String name, String category, String address, String mainImageUrl) {}
+    public record Preview(Long id, String publicId, String name, String category, String address, String mainImageUrl,
+                          Role ownerRole, boolean ownerBadgesVisible, boolean squareListImage) {
+        public static CompoundSelection<Preview> selection(CriteriaBuilder builder, Root<Store> store) {
+            var owner = store.get("owner");
+            return builder.construct(Preview.class, store.get("id"), store.get("publicId"), store.get("name"),
+                    store.get("category"), store.get("address"), store.get("mainImageUrl"), owner.get("role"),
+                    owner.get("publicBadgesVisible"), store.get("squareListImage"));
+        }
+
+        public boolean verifiedBusiness() {
+            // 공개 조건을 통과한 행의 열거형을 읽어 JDBC 문자 비교 없이 같은 배지를 표시한다.
+            return ownerRole == Role.BUSINESS && ownerBadgesVisible;
+        }
+    }
 
     /** 짧은 문자·기호는 LIKE로, 색인 가능한 두 글자는 연산자 없는 후보로만 사용한다. */
     public String candidateQuery(String keyword) {
@@ -81,8 +98,7 @@ public class StoreFulltextSearch {
         Specification<Store> selected = missing ? literalSearch : StoreSearchSpecification.withFulltextCandidate(literalSearch, candidate);
         var query = builder.createQuery(Preview.class);
         var root = query.from(Store.class);
-        query.select(builder.construct(Preview.class, root.get("id"), root.get("publicId"), root.get("name"),
-                root.get("category"), root.get("address"), root.get("mainImageUrl")));
+        query.select(Preview.selection(builder, root));
         query.where(selected.toPredicate(root, query, builder));
         return entityManager.createQuery(query).setMaxResults(resultLimit).getResultList();
     }

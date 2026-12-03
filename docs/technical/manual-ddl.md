@@ -11,6 +11,8 @@
 
 이 저장소는 Flyway나 Liquibase를 사용하지 않아요. 운영 구조 변경은 앱 실행과 분리해 관리해요.
 
+관리자 발송 원장은 기본 비활성이에요. 표를 준비한 뒤 `RESERVE_MAIL_DELIVERY_LEDGER_ENABLED=true`로 켜요. 관리자 새 메일은 같은 요청 키로, 문의 답변은 같은 문의 번호로 재시도해요. 헤더 없이 보내는 구버전의 새 메일은 매번 별도 요청으로 처리해요. `SENT`는 추가 발송 없이 성공을 반환해요. `SENDING`과 `UNCERTAIN`은 중복 발송을 막아요. 보낸 메일함과 공급자의 수락·전달 기록을 대조하고, 기존 요청의 미발송을 확인한 뒤에만 재발송을 승인해요. 원장 사용 중에 이전 앱으로 복구할 때도 미확정 내역을 먼저 확인해요.
+
 ## 변경 기준
 
 - 변경할 구조와 기존 데이터에 미치는 영향을 먼저 확인해요.
@@ -29,12 +31,14 @@
 | [feed-public-ids.sql](../../scripts/sql/feed-public-ids.sql) | 피드 게시물·댓글과 가게 소식의 고유 공개 UUID |
 | [VerifyDatabaseSchema.java](../../scripts/java/kr/it/reserve/tools/VerifyDatabaseSchema.java) | 스키마 확인 도구 |
 | [login-methods.sql](../../backend/src/main/resources/db/manual/login-methods.sql) | 기존 회원을 보존하는 로그인 수단 관리와 검증 요청 |
+| [admin-mail-delivery.sql](../../backend/src/main/resources/db/manual/admin-mail-delivery.sql) | 관리자 메일 발송 요청과 결과를 기록해요. 표와 기본키를 확인한 뒤 별도 설정으로 활성화해요. |
 | [jwt-session.sql](../../backend/src/main/resources/db/manual/jwt-session.sql) | 원문 토큰을 저장하지 않는 기기별 로그인 세션 |
 | [reservation-admission.sql](../../backend/src/main/resources/db/manual/reservation-admission.sql) | 같은 요청의 예약 결과를 복구하는 멱등성 기록 |
 | [reservation-no-show-record.sql](../../backend/src/main/resources/db/manual/reservation-no-show-record.sql) | 같은 가게의 반복 노쇼 제한과 관리자 정정 기록 |
 | [reservation-no-show-management.sql](../../backend/src/main/resources/db/manual/reservation-no-show-management.sql) | 수동 방문 확인 시각, 노쇼 복구 상태, 가게별 수동 예약 제한 |
 | [reservation-cancellation-actor.sql](../../backend/src/main/resources/db/manual/reservation-cancellation-actor.sql) | 예약 취소 주체와 과거 내역의 미확인 상태 |
 | [store-booking-opening.sql](../../backend/src/main/resources/db/manual/store-booking-opening.sql) | 예약 오픈 일시와 적용할 방문일 범위 |
+| [store-list-image-shape.sql](../../backend/src/main/resources/db/manual/store-list-image-shape.sql) | 가게 목록 사진의 정사각형 표시 설정. 기존 가게는 원래 비율을 사용하고, 설정을 생략한 수정은 저장값을 유지해요. |
 | [reservation-notifications.sql](../../backend/src/main/resources/db/manual/reservation-notifications.sql) | 예약 알림 발송 대기·전달·회원별 읽음 기록 |
 | [chat-conversation-leave.sql](../../backend/src/main/resources/db/manual/chat-conversation-leave.sql) | 채팅 나가기의 참가자별 목록 상태 |
 | [inquiry-inbound-email.sql](../../backend/src/main/resources/db/manual/inquiry-inbound-email.sql) | 지원 이메일 발신 주소 길이와 Resend의 수신 식별자 고유 제약 |
@@ -43,9 +47,11 @@
 | [account-protection.sql](../../backend/src/main/resources/db/manual/account-protection.sql) | 계정 보호·검증된 연락처·대상별 관리자 MFA 요청 |
 | [mfa-completion-settlement.sql](../../backend/src/main/resources/db/manual/mfa-completion-settlement.sql) | MFA·예약 종료 기준·방문 보증금·TEST 가상 정산 |
 | [reservation-consent.sql](../../backend/src/main/resources/db/manual/reservation-consent.sql) | 예약 안내·동의의 버전과 거래 증거 |
+| [reservation-receipt-issue.sql](../../backend/src/main/resources/db/manual/reservation-receipt-issue.sql) | 서명된 예약 확인서의 인쇄본 QR 대조 기록 |
 | [reservation-retention.sql](../../backend/src/main/resources/db/manual/reservation-retention.sql) | 예약 증거의 사건별 파기 보류와 해제 이력 |
 | [waiting-customer-hidden.sql](../../backend/src/main/resources/db/manual/waiting-customer-hidden.sql) | 취소된 웨이팅을 고객의 조회에서만 숨기는 시각 |
 | [review-photos.sql](../../backend/src/main/resources/db/manual/review-photos.sql) | 리뷰 사진의 참조와 원본 비율 |
+| [review-photo-order.sql](../../backend/src/main/resources/db/manual/review-photo-order.sql) | 리뷰 사진 표시 순서. `review-photos.sql` 적용 후 실행하며, 기존 사진은 수정 전까지 ID 순서를 유지해요. |
 | [review-moderation.sql](../../backend/src/main/resources/db/manual/review-moderation.sql) | 리뷰 숨김과 가게 답변 |
 | [service-report.sql](../../backend/src/main/resources/db/manual/service-report.sql) | 리뷰·예약 신고 사건과 접수·처리·이의 내역 |
 | [review-interactions.sql](../../backend/src/main/resources/db/manual/review-interactions.sql) | 리뷰별 닉네임, 좋아요·댓글 저장 |
@@ -76,3 +82,9 @@ v11 DDL을 준비한 뒤 `RESERVE_VERIFY_V11_SCHEMA=1`로 읽기 전용 점검 �
 스키마 확인 결과와 실제 운영 적용은 구분해요.
 
 공개 주소를 사용하는 앱을 기동하기 전에 가게·피드 게시물·댓글·가게 소식의 공개 UUID 컬럼과 고유 인덱스를 준비해요. 숫자 기본키와 외래 키는 내부 참조에 사용해요. 공개 ID 컬럼은 구버전의 쓰기 호환성을 위해 NULL을 허용해요. 구버전 쓰기가 끝나면 두 SQL을 다시 실행해 빠진 값만 채우고 각 누락 건수가 0인지 확인해요. 공개 상세 주소와 댓글 바로가기는 UUID를 사용해요. 기존 숫자 상세 주소는 404로 처리하므로 숫자 주소가 들어간 공유 링크와 현장 웨이팅 QR은 다시 발급해요.
+
+활동별 공개 범위를 지원하는 JAR을 기동하기 전에 [profile-activity-visibility.sql](../../backend/src/main/resources/db/manual/profile-activity-visibility.sql)의 nullable 컬럼 5개를 적용하고 제한 계정으로 스키마를 확인해요. 기존 행은 저장한 전체 범위와 기존 게시물 공개 계약으로 읽어요. 항목별 범위를 저장한 뒤 복구할 때는 같은 공개 범위 정책을 이해하는 JAR을 사용해요.
+
+개인 대화에는 [profile-direct-chat.sql](../../backend/src/main/resources/db/manual/profile-direct-chat.sql)이 필요해요. 사람 좋아요는 [profile-favorite.sql](../../backend/src/main/resources/db/manual/profile-favorite.sql)의 `profile_favorite`에 저장해요. 회원과 상대 프로필 조합은 유일하며, 계정이나 프로필이 삭제되면 연결된 좋아요도 삭제돼요.
+
+운영에서 새 활동 범위 저장과 개인 대화 시작은 `RESERVE_PROFILE_ACTIVITY_CONTROLS_ENABLED`로 켜요. 먼저 대상과 복구 이미지가 기존 공개 범위와 `DIRECT` 참가자 권한을 읽는지 확인해요. 쓰기를 끈 뒤에도 저장된 비공개 설정과 기존 대화의 읽기 권한은 계속 적용해요.

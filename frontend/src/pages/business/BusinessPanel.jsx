@@ -36,6 +36,7 @@ import businessTabSearch, { BUSINESS_TAB_QUERY_KEYS } from './businessTabQuery';
 import useTabQueryMemory from '../../hooks/useTabQueryMemory';
 
 const WaitingTab = lazy(() => import('../../components/business/WaitingTab'));
+const BusinessAiSupportTab = lazy(() => import('../../components/business/BusinessAiSupportTab'));
 const StoreNewsTab = lazy(() => import('../../components/business/StoreNewsTab'));
 const NoShowTab = lazy(() => import('../../components/business/NoShowTab'));
 const CustomersTab = lazy(() => import('../../components/business/CustomersTab'));
@@ -289,6 +290,7 @@ const BusinessPanel = () => {
         { key: 'analytics', label: '통계 · 분석', children: <StatisticsTab /> },
         { key: 'settlements', label: 'TEST 가상 정산', children: <TestSettlementTab /> },
         { key: 'chat-intro', label: '채팅 관리', children: <ChatIntroTab /> },
+        { key: 'ai-support', label: '가게 FAQ 답변', children: <Suspense fallback={<AdminTableSkeleton />}><BusinessAiSupportTab /></Suspense> },
     ];
 
     return <WorkspaceLayout title="사업자 파트너 패널"

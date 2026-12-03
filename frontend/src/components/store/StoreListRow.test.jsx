@@ -65,8 +65,9 @@ describe('StoreListRow', () => {
         const image = screen.getByRole('img', { name: '예약 식당 대표 이미지' });
         expect(image.parentElement).toHaveClass('reserve-store-list-row-image');
         expect(image).toHaveAttribute('src', getThumbnailUrl(store.mainImageUrl));
-        expect(image).toHaveAttribute('width', '160');
-        expect(image).toHaveAttribute('height', '160');
+        expect(image).toHaveClass('reserve-store-list-row-photo');
+        expect(image).not.toHaveAttribute('width');
+        expect(image).not.toHaveAttribute('height');
         expect(image).toHaveAttribute('loading', 'lazy');
         expect(image).toHaveAttribute('decoding', 'async');
         const body = container.querySelector('.reserve-store-list-row-body');
@@ -78,7 +79,7 @@ describe('StoreListRow', () => {
         expect(body.querySelector('.reserve-store-list-row-title-line .reserve-store-list-row-name')).toHaveTextContent(store.name);
         expect(screen.getByText('4.9')).toBeInTheDocument();
         expect(screen.getByText('(2,576)')).toBeInTheDocument();
-        expect(screen.getByText('한식').parentElement).toHaveClass('reserve-store-identity-text');
+        expect(screen.getByText('한식').parentElement).toHaveClass('reserve-store-identity-category');
         expect(screen.getByText('한식').closest('.reserve-store-list-row-meta')).not.toBeNull();
         expect(container.querySelector('.reserve-store-list-row-rating svg').closest('[aria-hidden="true"]')).toBeTruthy();
     });
@@ -163,10 +164,10 @@ describe('StoreListRow', () => {
         expect(screen.queryByText('NaN')).toBeNull();
     });
 
-    it('shows nearby as plain identity text for an existing supplied location', () => {
+    it('shows the nearby icon beside the category for a supplied location', () => {
         const { container } = renderRow({ userLocation: { latitude: 37.5, longitude: 127 } });
-        expect(screen.getByText('우리동네')).toBeInTheDocument();
-        expect(screen.getByText('우리동네').parentElement).toHaveClass('reserve-store-identity-text');
+        expect(screen.getByRole('img', { name: '우리동네' }).parentElement).toHaveClass('reserve-store-identity-text');
+        expect(screen.queryByText('우리동네')).not.toBeInTheDocument();
         expect(container.querySelector('.reserve-store-identity-text').parentElement).toHaveClass('reserve-store-list-row-meta');
         expect(container.querySelector('.reserve-store-list-row-title-line')).not.toHaveTextContent('우리동네');
         expect(container.querySelector('.reserve-store-list-row-body')).toHaveClass('reserve-store-list-row-body');
@@ -176,21 +177,21 @@ describe('StoreListRow', () => {
         { userLocation: undefined },
         { userLocation: { latitude: 37.5, longitude: 127 }, store: { ...store, nearbyRadiusKm: 0 } },
         { userLocation: { latitude: 35, longitude: 127 } },
-    ])('does not create nearby text without an eligible saved location', (props) => {
+    ])('does not show a nearby icon without an eligible saved location', (props) => {
         renderRow(props);
-        expect(screen.queryByText('우리동네')).toBeNull();
+        expect(screen.queryByRole('img', { name: '우리동네' })).toBeNull();
     });
 
-    it('shows advertised and nearby as plain text and preserves impression effect semantics', () => {
+    it('keeps advertised text and the nearby icon together without changing impression accounting', () => {
         const props = { store, userLocation: { latitude: 37.5, longitude: 127 }, isAdvertised: true, adId: 41 };
         const { rerender } = renderRow(props);
         // 화면에는 AD, 화면 낭독기에는 '광고' (AdMark)
         const adMark = screen.getByText('AD').parentElement;
         expect(adMark).toHaveClass('reserve-ad-mark');
         expect(screen.getByText('광고')).toHaveClass('reserve-sr-only');
-        expect(screen.getByText('우리동네')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: '우리동네' })).toBeInTheDocument();
         expect(adMark.parentElement).toHaveClass('reserve-store-identity-text');
-        expect(adMark.parentElement).toHaveTextContent('한식AD광고우리동네');
+        expect(adMark.parentElement).toHaveTextContent('한식AD광고');
         expect(adMark.parentElement.parentElement).toHaveClass('reserve-store-list-row-meta');
         expect(adService.recordImpression).toHaveBeenCalledExactlyOnceWith(41);
         rerender(<MemoryRouter><StoreListRow {...props} store={{ ...store, name: '이름 수정' }} /></MemoryRouter>);

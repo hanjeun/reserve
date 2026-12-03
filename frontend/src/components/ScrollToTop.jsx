@@ -1,19 +1,21 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigationType } from 'react-router-dom';
 import { isDiscoveryRootPath } from '../constants/discovery';
 import { discoveryScrollPosition, rememberDiscoveryLocation } from '../utils/discoveryNavigation';
 import { STORE_DETAIL_PATH } from '../utils/storePublicAddress';
+import { isReviewDetail, rememberReviewDeparture, savedReviewPosition } from '../utils/storeReviewNavigation';
 
 const PAGE_LOADING = '.reserve-route-skeleton, .reserve-skeleton-block:not(.reserve-skeleton-block--local)';
 const RESTORE_WAIT_MS = 8000;
 const isMessagesPath = pathname => /^\/messages\/?$/.test(pathname);
-const isProfilePath = pathname => /^\/feed\/u\/[^/]+\/?$/.test(pathname ?? '');
+const isProfilePath = pathname => /^\/(?:profile|feed\/u)\/[^/]+\/?$/.test(pathname ?? '');
 const currentPosition = () => ({ left: window.scrollX, top: window.scrollY });
 const scrollInstantly = position => window.scrollTo({ ...position, behavior: 'instant' });
 
 /* 탐색 탭과 검색·메시지·프로필에서 돌아오는 화면의 스크롤 위치를 보존한다. */
 function ScrollToTop() {
     const location = useLocation();
+    const navigationType = useNavigationType();
     const current = useRef(null);
     const position = useRef(currentPosition());
     const restoring = useRef(false);
@@ -53,7 +55,9 @@ function ScrollToTop() {
             origin = previous.state.searchOrigin;
         }
         const returningToOrigin = origin?.key === location.key && Number.isFinite(origin.left) && Number.isFinite(origin.top);
-        let saved = returningToOrigin ? { left: Math.max(0, origin.left), top: Math.max(0, origin.top) } : discoveryScrollPosition(location);
+        const reviewTrip = rememberReviewDeparture(previous, location, position.current);
+        const reviewReturn = reviewTrip && navigationType === 'POP' ? savedReviewPosition(location) : null;
+        let saved = reviewReturn ?? (returningToOrigin ? { left: Math.max(0, origin.left), top: Math.max(0, origin.top) } : discoveryScrollPosition(location));
         let returningFromMessages = false;
         if (isMessagesPath(location.pathname)) {
             if (previous && !isMessagesPath(previous.pathname)) {
@@ -69,12 +73,12 @@ function ScrollToTop() {
         rememberDiscoveryLocation(location);
 
         // 필터·쿼리 변경은 기존 화면의 스크롤 처리를 따른다.
-        if (previous?.pathname === location.pathname) {
+        if (previous?.pathname === location.pathname && !reviewReturn && (!reviewTrip || isReviewDetail(location))) {
             position.current = currentPosition();
             restoring.current = false;
             return undefined;
         }
-        if ((!returningToOrigin && !returningFromMessages && !isDiscoveryRootPath(location.pathname, location.search))
+        if ((!reviewReturn && !returningToOrigin && !returningFromMessages && !isDiscoveryRootPath(location.pathname, location.search))
             || !saved || (saved.top === 0 && saved.left === 0)) {
             position.current = { left: 0, top: 0 };
             restoring.current = false;
@@ -153,7 +157,7 @@ function ScrollToTop() {
         window.addEventListener('keydown', onKeyDown);
         frame = requestAnimationFrame(check);
         return stop;
-    }, [location]);
+    }, [location, navigationType]);
 
     return null;
 }

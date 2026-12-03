@@ -320,11 +320,16 @@
 }
 
 /* 카드 액션의 배경은 항목 전체에 적용하고 버튼은 눌림 반응만 담당한다. 파괴적 동작의 색상 구분은 유지한다. */
-.reserve-card-action {
-    transition: transform 0.12s ease;
+.reserve-card-action-content {
+    display: inline-flex;
+    align-items: center;
+    gap: inherit;
 }
-.reserve-card-action:active {
-    transform: scale(0.94);
+@media (prefers-reduced-motion: no-preference) {
+    .reserve-card-action,
+    .reserve-card-action-content { transition: transform 0.12s ease; }
+    .reserve-card-action:active:not(:disabled, [aria-disabled='true']):not(:has(> .reserve-card-action-content)),
+    .reserve-card-action:active:not(:disabled, [aria-disabled='true']) > .reserve-card-action-content { transform: scale(0.94); }
 }
 
 /* 상세 버튼의 가상 요소를 행 전체로 넓혀 클릭·키보드 경로를 공유한다. 독립 액션만 오버레이 위에 두고 중간 위치 기준·잘림은 만들지 않는다. */

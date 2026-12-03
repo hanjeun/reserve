@@ -53,6 +53,7 @@ const initialValuesFromStore = initialData => {
         allowDuplicateReservation: initialData.allowDuplicateReservation ?? false,
         emailNotificationEnabled: initialData.emailNotificationEnabled ?? true,
         imageAutoplayEnabled: initialData.imageAutoplayEnabled ?? true,
+        squareListImage: initialData.squareListImage,
         waitingIntakeMode: initialData.waitingIntakeMode ?? 'OFF',
         fullRefundDays: initialData.fullRefundDays ?? 3,
         partialRefundDays: initialData.partialRefundDays ?? 1,
@@ -118,6 +119,7 @@ export const useStoreForm = ({
     storeId = null,
     form,
     formReady = true,
+    onRegistrationConflict,
 }) => {
     const navigate = useNavigate();
     const location = useLocation();
@@ -547,7 +549,8 @@ export const useStoreForm = ({
             navigate('/my-stores');
         } catch (error) {
             void persistDraft({ automatic: true }).catch(() => undefined);
-            handleApiError(error, message, mode === 'create' ? '가게 등록에 실패했어요' : '가게 수정에 실패했어요');
+            const planLimit = mode === 'create' && error.response?.status === 409 && await onRegistrationConflict?.();
+            if (!planLimit) handleApiError(error, message, mode === 'create' ? '가게 등록에 실패했어요' : '가게 수정에 실패했어요');
         } finally {
             setLoading(false);
         }

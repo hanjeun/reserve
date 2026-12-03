@@ -76,6 +76,8 @@ public class FileStorageService {
     private final ChatImageCiphertextCache chatImageCache = new ChatImageCiphertextCache();
     private final ChatImageCiphertextCache reviewThumbnailCache =
             new ChatImageCiphertextCache(4L * 1024 * 1024, 128, Duration.ofMinutes(2), System::nanoTime);
+    private final ChatImageCiphertextCache reviewDisplayCache =
+            new ChatImageCiphertextCache(8L * 1024 * 1024, 128, Duration.ofMinutes(15), System::nanoTime);
     private Counter chatImageOriginRequests;
     private DistributionSummary chatImageOriginBytes;
 
@@ -322,6 +324,11 @@ public class FileStorageService {
         return reviewThumbnailCache.read(thumbnail, () -> readEncryptedMedia(thumbnail, prefixPath, REVIEW_THUMB_MAX_BYTES, fromLegacy));
     }
 
+    public byte[] readEncryptedReviewDisplay(String key, String prefixPath, Supplier<byte[]> createDisplay) {
+        requireReviewImageKey(key, prefixPath);
+        return reviewDisplayCache.read(key, createDisplay);
+    }
+
     private void requireReviewImageKey(String key, String prefixPath) {
         if (prefixPath == null || !prefixPath.matches("users/\\d+/reviews/images") || !isManagedFileUnderPrefix(key, prefixPath)) {
             throw FileException.invalid("올바른 리뷰 사진이 아니에요.");
@@ -443,6 +450,7 @@ public class FileStorageService {
             } finally {
                 if (thumbnail != null) reviewThumbnailCache.invalidate(thumbnail);
                 reviewThumbnailCache.invalidate(fileUrlOrKey + "#thumbnail");
+                reviewDisplayCache.invalidate(fileUrlOrKey);
             }
             return;
         }
@@ -462,6 +470,7 @@ public class FileStorageService {
         finally {
             chatImageCache.invalidate(key + "#thumbnail");
             reviewThumbnailCache.invalidate(key + "#thumbnail");
+            reviewDisplayCache.invalidate(key);
         }
         log.info("S3 delete success");
     }

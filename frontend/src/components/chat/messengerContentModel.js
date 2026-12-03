@@ -26,7 +26,8 @@ export const matchesSelection = (row, selection) => {
         return (row.roomId ?? row.id) === selection.roomId
             && (row.viewerRole ?? 'ADMIN') === 'ADMIN';
     }
-    if (selection?.kind === 'owner') return row.roomId === selection.roomId && row.viewerRole === 'OWNER';
+    if (selection?.kind === 'direct') return row.type === 'DIRECT' && row.roomId === selection.roomId;
+    if (selection?.kind === 'owner') return row.type === 'STORE' && row.roomId === selection.roomId && row.viewerRole === 'OWNER';
     if (selection?.kind === 'store') return row.storeId === selection.storeId && row.viewerRole !== 'OWNER';
     return row.type === 'SUPPORT' && row.viewerRole === 'MEMBER';
 };
@@ -41,6 +42,7 @@ const adminConversationRow = (room) => ({
     roomId: room.id,
     type: 'SUPPORT',
     counterpartName: room.memberName || room.memberEmail || '회원',
+    counterpartBadges: room.memberBadges,
     counterpartProfileImage: room.memberProfileImage,
     viewerRole: 'ADMIN',
     unread: room.adminUnread ?? 0,
@@ -155,6 +157,10 @@ export function useConversationLists({ showHidden, canOwnStores, canAdminSupport
 
 // 대화 종류(관리자 · 고객지원 · 사업자 · 가게 문의)별 제목/부제/빈 대화 문구.
 export const threadCopyOf = ({ selection, thread, selectedRow, supportName }) => {
+    if (selection.kind === 'direct') {
+        return { title: thread?.title || selectedRow?.counterpartName || '개인 대화',
+            threadKind: '개인 대화', emptyText: '아직 메시지가 없어요.' };
+    }
     if (selection.kind === 'admin') {
         return {
             title: thread?.title || selectedRow?.counterpartName || '고객 문의',
@@ -195,6 +201,7 @@ export const introVisibilityOf = ({ selection, thread, messageCount, hasMoreHist
 };
 
 export const disabledMessageOf = (reason) => {
+    if (reason === 'DIRECT_UNAVAILABLE') return '현재 메시지를 보낼 수 없는 대화예요.';
     if (reason === 'BLOCKED_BY_ME') return '내가 차단한 대화예요. 대화 관리에서 차단을 해제할 수 있어요.';
     if (reason === 'BLOCKED_BY_OTHER') return '상대방이 차단해 새 메시지를 보낼 수 없어요. 이전 대화는 계속 볼 수 있어요.';
     return '현재 운영 상태에서는 새 메시지를 보낼 수 없지만 이전 대화는 계속 볼 수 있어요.';

@@ -1,0 +1,2 @@
+ALTER TABLE store
+    ADD COLUMN square_list_image BOOLEAN NOT NULL DEFAULT FALSE;

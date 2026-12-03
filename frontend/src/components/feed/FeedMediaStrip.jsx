@@ -6,12 +6,13 @@ import { photoPreviewClassNames, rememberPhotoPreviewOrigin } from '../../utils/
 import useMediaStripDrag from '../../hooks/useMediaStripDrag';
 
 /** 목록 사진은 원본 비율의 작은 가로 묶음, 확대는 가게 상세와 같은 뷰어다. */
-export default function FeedMediaStrip({ images, label = '게시물' }) {
+export default function FeedMediaStrip({ images, label = '게시물', className = '' }) {
     const drag = useMediaStripDrag('.reserve-feed-media-item');
     if (!images.length) return null;
-    return <div {...drag} className={`reserve-feed-media-strip${images.length === 1 ? ' is-single' : ''}`} data-discovery-swipe-ignore="true"
+    return <div {...drag} className={['reserve-feed-media-strip', images.length === 1 && 'is-single', className].filter(Boolean).join(' ')} data-discovery-swipe-ignore="true"
         role="group" tabIndex={images.length > 1 ? 0 : undefined} aria-label={`${label} 사진 ${images.length}장${images.length > 1 ? ', 좌우로 넘겨보세요.' : ''}`}
         onClickCapture={event => {
+            if (!event.currentTarget.contains(event.target)) return;
             drag.onClickCapture(event);
             if (!event.defaultPrevented) rememberPhotoPreviewOrigin(event);
         }}>
@@ -27,4 +28,4 @@ export default function FeedMediaStrip({ images, label = '게시물' }) {
         </Image.PreviewGroup>
     </div>;
 }
-FeedMediaStrip.propTypes = { images: PropTypes.arrayOf(PropTypes.object).isRequired, label: PropTypes.string };
+FeedMediaStrip.propTypes = { images: PropTypes.arrayOf(PropTypes.object).isRequired, label: PropTypes.string, className: PropTypes.string };

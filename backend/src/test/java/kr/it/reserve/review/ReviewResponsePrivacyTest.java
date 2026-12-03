@@ -71,4 +71,19 @@ class ReviewResponsePrivacyTest {
         assertThat(anonymous.getAuthorPublicId()).isNull();
         assertThat(anonymous.getAuthorAvatarUrl()).isNull();
     }
+
+    @Test
+    void anUnavailableStoreCannotExposeCachedReviewReactionsToItsAuthor() {
+        var store = Store.builder().id(8L).build();
+        var member = Member.builder().id(7L).build();
+        var review = Review.builder().id(9L).member(member).store(store).build();
+        var summary = new Summary(true, 5, 2);
+
+        assertThat(ReviewResponse.fromEntity(review, null, true, summary).getInteractions()).isEqualTo(summary);
+        store.suspend(null, "가게 이용 정지");
+        assertThat(ReviewResponse.fromEntity(review, null, true, summary).getInteractions()).isNull();
+        store.unban();
+        store.softDelete();
+        assertThat(ReviewResponse.fromEntity(review, null, true, summary).getInteractions()).isNull();
+    }
 }

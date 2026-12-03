@@ -12,7 +12,7 @@ dependencyLocking {
 group = 'kr.it.reserve'
 // 프론트 package.json과 릴리스 버전을 맞춘다.
 
-version = '2.18.0'
+version = '2.20.0'
 description = 'We are reserve'
 
 java {
@@ -61,6 +61,10 @@ dependencies {
     implementation 'jakarta.annotation:jakarta.annotation-api'
     implementation 'com.bucket4j:bucket4j-core:8.10.1'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.apache.pdfbox:pdfbox:3.0.8'
+    implementation 'io.github.openhtmltopdf:openhtmltopdf-pdfbox:1.1.125'
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.87'
+    implementation 'com.google.zxing:core:3.5.4'
 
 
     implementation 'software.amazon.awssdk:s3'
@@ -123,6 +127,7 @@ tasks.named('test') {
     useJUnitPlatform()
     // 워커를 재사용하는 동안 쌓인 Spring·ArchUnit 상태를 주기적으로 해제한다.
     forkEvery = 50
+    maxHeapSize = '1024m'
     systemProperty 'reserve.toolTestClasspath', toolTestClasspath.get().archiveFile.get().asFile.absolutePath
 }
 

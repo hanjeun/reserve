@@ -439,7 +439,10 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           IMAGE_ID=$(docker image inspect --format '{{.Id}}' "reserve-security:$COMMIT_SHA")
-          bash scripts/check-release-compatibility-image.sh "$IMAGE_ID"
+          contracts=()
+          if [[ -f backend/src/test/java/kr/it/reserve/store/BusinessPlanIntegrationTest.java ]]; then contracts+=(--business-plan=true); fi
+          if [[ -f backend/src/test/java/kr/it/reserve/chat/DirectChatAccessTest.java ]]; then contracts+=(--profile-controls=true); fi
+          bash scripts/check-release-compatibility-image.sh "$IMAGE_ID" "${contracts[@]}"
 
       - name: Scan backend image vulnerabilities
         env:

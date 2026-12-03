@@ -384,7 +384,7 @@ describe('추가 인증', () => {
         expect(screen.getByRole('heading', { name: '패스키 등록하기' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: '패스키 추가' }));
         await screen.findByRole('heading', { name: '복구코드 보관' });
-        expect(performPasskey).toHaveBeenCalledWith('synthetic-options', true, expect.any(AbortSignal));
+        expect(performPasskey).toHaveBeenCalledWith('synthetic-options', true, expect.any(AbortSignal), undefined);
         expect(fixture.post.mock.calls.some(([path]) => path.endsWith('/totp/setup'))).toBe(false);
     });
     it('복구코드를 확인하기 전에는 로그인 완료를 요청하지 않아요', async () => {

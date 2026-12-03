@@ -9,6 +9,10 @@ const memberService = {
     /** 내 정보 조회 */
     getMe: () => api.get(API_ENDPOINTS.MEMBER.ME),
 
+    getPlan: signal => api.get('/api/member/plan', { signal }),
+    setBadgeVisibility: (memberId, visible) => api.patch('/api/member/plan/badge-visibility', { visible }, loginMethodMutationScope(memberId)),
+    setBadgePreference: (memberId, preference) => api.patch('/api/member/plan/badge-preference', { preference }, loginMethodMutationScope(memberId)),
+
     getRegisteredDevices: memberId => api.get('/api/member/login-methods/devices', loginMethodMutationScope(memberId)),
     registerCurrentDevice: memberId => api.post('/api/member/login-methods/devices', undefined, loginMethodMutationScope(memberId)),
     forgetRegisteredDevice: (memberId, deviceId) => api.delete(`/api/member/login-methods/devices/${deviceId}`, loginMethodMutationScope(memberId)),

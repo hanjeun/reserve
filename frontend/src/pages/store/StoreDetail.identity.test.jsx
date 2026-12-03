@@ -47,8 +47,9 @@ describe('store detail identity rating', () => {
         expect(identity).not.toHaveClass('reserve-store-identity--has-contact-actions');
         expect(identity.querySelector('.reserve-store-identity-actions').parentElement).toHaveClass('reserve-store-identity-title-row');
         expect(identity.querySelector('.reserve-store-identity-actions [aria-label="즐겨찾기 추가"]')).toHaveAttribute('data-appearance', 'plain');
-        expect(identity.querySelector('.reserve-store-identity-text')).toHaveTextContent('맛집우리동네');
-        expect(identity.querySelector('.reserve-store-identity-summary')).toHaveTextContent('맛집우리동네·소개');
+        expect(identity.querySelector('.reserve-store-identity-text')).toHaveTextContent('맛집');
+        expect(screen.getByRole('img', { name: '우리동네' })).toHaveAttribute('title', '우리동네');
+        expect(identity.querySelector('.reserve-store-identity-summary')).toHaveTextContent('맛집·소개');
         expect(identity.querySelector('.reserve-store-identity-summary').parentElement).toHaveClass('reserve-store-identity-title-row');
         expect(identity.querySelector('.reserve-store-identity-tags')).toHaveTextContent('주차');
         expect(screen.getByRole('button', { name: '가게에 채팅 문의하기' })).toBeInTheDocument();

@@ -116,9 +116,9 @@ function variant(name, filename, replace) {
     execute('javac', ['--release', '21', '-cp', classes, '-d', classes, sourcePath]);
     return jarFromClasses(name, classes);
 }
-function verify(jar, contaminated = false) {
+function verify(jar, contaminated = false, contracts = []) {
     const classpath = [join(root, 'verifier'), ...(contaminated ? [join(root, 'valid/classes')] : [])].join(process.platform === 'win32' ? ';' : ':');
-    return execute('java', ['-Xmx96m', '-Djava.io.tmpdir=' + root, '-cp', classpath, 'VerifyReleaseCompatibility', jar], null);
+    return execute('java', ['-Xmx96m', '-Djava.io.tmpdir=' + root, '-cp', classpath, 'VerifyReleaseCompatibility', jar, ...contracts], null);
 }
 before(() => {
     mkdirSync(join(root, 'verifier'));
@@ -142,6 +142,19 @@ test('the actual JAR passes metadata and executable privacy, visibility and cons
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /^PASS: review-profile-once-v1 jar_sha256=[a-f0-9]{64}\r?\n$/);
     assert.equal(readdirSync(root).some(name => name.startsWith('reserve-release-contract-')), false);
+});
+test('each optional contract rejects a base-only JAR while the base contract still passes', () => {
+    for (const contract of ['business-plan', 'profile-controls']) {
+        const result = verify(validJar, true, ['--' + contract]);
+        assert.notEqual(result.status, 0);
+        assert.ok(result.stderr.includes('boundary=' + contract));
+        assert.doesNotMatch(result.stdout, /PASS:/);
+    }
+    for (const options of [['--unknown'], ['--business-plan', '--business-plan']]) {
+        const result = verify(validJar, false, options);
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, /boundary=input/);
+    }
 });
 test('a representative v2.16.6 JAR fails even when compatible classes exist in the parent classpath', () => {
     const classes = join(root, 'legacy/classes'); mkdirSync(classes, { recursive: true });
@@ -180,14 +193,25 @@ test('image verification refuses mutable references and propagates a failed reco
     const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
     const image = 'sha256:' + 'a'.repeat(64);
     const recovery = 'sha256:' + 'b'.repeat(64);
-    const run = (args, fail = '') => spawnSync(bash, ['-c', `docker() {
+    const run = (args, fail = '', contracts = []) => spawnSync(bash, ['-c', `docker() {
       [[ "$*" == *'--network none'* && "$*" == *'--read-only'* && "$*" == *'--entrypoint java'* && "$*" == *'VerifyReleaseCompatibility /app.jar'* ]] || return 91
+      [[ "$*" == *"VerifyReleaseCompatibility /app.jar$TASK_CONTRACTS" ]] || return 92
       [[ "$*" != *"$TASK_FAIL_IMAGE"* || -z "$TASK_FAIL_IMAGE" ]] || return 42
+      echo checked
     }
-${wrapper}`, '_', ...args], { encoding: 'utf8', timeout: 5000, env: { ...environment, TASK_FAIL_IMAGE: fail } });
+${wrapper}`, '_', ...args], { encoding: 'utf8', timeout: 5000, env: { ...environment, TASK_FAIL_IMAGE: fail, TASK_CONTRACTS: contracts.map(value => ' ' + value).join('') } });
     assert.equal(run([image, recovery]).status, 0);
     assert.equal(run([image, recovery], recovery).status, 42);
-    for (const args of [[], ['mutable:latest'], ['false'], ['true', image], [image, 'broken']]) {
+    for (const business of [false, true]) for (const profile of [false, true]) {
+        const contracts = [...(business ? ['--business-plan'] : []), ...(profile ? ['--profile-controls'] : [])];
+        const args = [image, recovery, '--business-plan=' + business, '--profile-controls=' + profile];
+        const result = run(args, '', contracts);
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout.trim(), 'checked\nchecked');
+        assert.equal(run(args, recovery, contracts).status, 42);
+    }
+    for (const args of [[], ['mutable:latest'], ['false'], ['true', image], [image, 'broken'],
+        ['--business-plan=true'], [image, '--profile-controls=unexpected'], [image, '--other=true']]) {
         const result = run(args); assert.ifError(result.error); assert.notEqual(result.status, 0);
     }
     assert.ok(!existsSync(join(root, 'application-started')));

@@ -17,6 +17,7 @@ import kr.it.reserve.store.util.StoreRegionNames;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;

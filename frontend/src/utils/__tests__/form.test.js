@@ -7,6 +7,11 @@ describe('store image autoplay form contract', () => {
             .toBe(String(imageAutoplayEnabled));
     });
 
+    it.each([true, false, undefined])('preserves an omitted list photo setting and submits explicit choices (%s)', value => {
+        const data = buildStoreFormData({ name: '가게', squareListImage: value });
+        expect(data.get('squareListImage')).toBe(value === undefined ? null : String(value));
+    });
+
     it('does not overwrite an existing setting when an older form omits the field', () => {
         expect(buildStoreFormData({ name: '가게' }).has('imageAutoplayEnabled')).toBe(false);
     });

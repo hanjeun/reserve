@@ -29,6 +29,8 @@ public class SiteUrls {
     }
     public String getFrontendOrigin() { return frontendOrigin; }
     public String getAppOrigin() { return appOrigin; }
+    // 발급 원장이 있는 환경의 검증 화면으로 연결해요.
+    public String getReceiptVerificationOrigin() { return localEnvironment ? frontendOrigin : appOrigin; }
     public String getMarketingOrigin() { return marketingOrigin; }
     public java.util.List<String> browserOrigins(java.util.List<String> configured) {
         var allowed = new java.util.LinkedHashSet<>(configured);

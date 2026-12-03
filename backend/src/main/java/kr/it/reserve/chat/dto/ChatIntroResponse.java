@@ -35,6 +35,8 @@ public record ChatIntroResponse(boolean configured, String notice, String greeti
     public record Item(String question, String answer) {
     }
 
+    public record ReplySource(String question, String answer, String sourceUrl) {}
+
     public static ChatIntroResponse from(ChatIntro intro) {
         boolean support = intro.getStoreId() == null;
         return new ChatIntroResponse(

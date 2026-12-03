@@ -9,6 +9,7 @@ public final class ApiPaths {
     public static final String LEGACY_PREFIX = "/api";
     public static final String V1_PREFIX = "/api/v1";
     public static final String RESEND_INBOUND = "/api/inquiries/inbound/resend";
+    public static final String RESERVATION_RECEIPT_VERIFICATION = "/api/payment/receipt/verify";
     private static final Pattern VERSION_SEGMENT = Pattern.compile("v[0-9]+");
 
     private ApiPaths() {

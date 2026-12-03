@@ -10,6 +10,7 @@ import { normalizeStoreRating } from '../../utils/storeRating';
 import { storeDetailPath } from '../../utils/storePublicAddress';
 import { colors, fontSize } from '../../styles/tokens';
 import adService from '../../services/adService';
+import FittedTitle from '../common/FittedTitle';
 import StoreIdentityText from './StoreIdentityText';
 
 const { Title, Text } = Typography;
@@ -65,11 +66,11 @@ const StoreCard = React.memo(({ store, userLocation, isAdvertised = false, adId,
         if (!preview && isAdvertised && adId) void adService.recordImpression(adId);
     }, [isAdvertised, adId, preview]);
 
-    return <StoreCardLayout itemKey={`store:${id}`} title={name} actions={actions} preview={preview}
+    return <StoreCardLayout itemKey={`store:${id}`} title={name && <FittedTitle>{name}</FittedTitle>} actions={actions} preview={preview}
         detailPath={detailPath} detailLabel={`${name} 상세 보기`}
         cover={<Card.Cover src={getThumbnailUrl(mainImageUrl)} alt={name} width={mainImageWidth} height={mainImageHeight} />}
         titleTools={<>{showFavorite && <FavoriteButton storeId={id} appearance="plain" preview={preview} />}{extraTools}</>}>
-        <StoreIdentityText category={category} isAdvertised={isAdvertised} nearby={nearby} />
+        <StoreIdentityText category={category} isAdvertised={isAdvertised} nearby={nearby} verifiedBusiness={store.verifiedBusiness} />
         <Flex align="center" gap={4} className="reserve-store-card-rating">
             <StarFilled aria-hidden="true" style={{ color: colors.warning.main, fontSize: 14 }} />
             <Text strong style={{ fontSize: fontSize.sm }}>{rating.toFixed(1)}</Text>
@@ -84,6 +85,7 @@ StoreCard.propTypes = {
         id: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired,
         name: PropTypes.string,
         category: PropTypes.string,
+        verifiedBusiness: PropTypes.bool,
         mainImageUrl: PropTypes.string,
         mainImageWidth: PropTypes.number,
         mainImageHeight: PropTypes.number,

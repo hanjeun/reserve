@@ -10,7 +10,7 @@ import { normalizePublicId } from '../../utils/publicAddress';
 
 export default function FeedRouteSkeleton({ pathname, search = '' }) {
     const detail = pathname.startsWith('/feed/posts/');
-    const profile = pathname.startsWith('/feed/u/');
+    const profile = pathname.startsWith('/profile/') || pathname.startsWith('/feed/u/');
     const signedIn = useAuthStore((state) => Boolean(state.user));
     // 인증 복구 전 부트 셸에는 QueryClient가 없다. 뼈대는 조회를 시작하지 않고 기존 공개 설정만 읽는다.
     const client = useContext(QueryClientContext);

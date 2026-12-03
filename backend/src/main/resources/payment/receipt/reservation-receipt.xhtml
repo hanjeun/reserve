@@ -1,0 +1,38 @@
+<html xmlns="http://www.w3.org/1999/xhtml" lang="ko" xml:lang="ko">
+<head>
+    <title>RESERVE 예약금 결제 확인서</title>
+    <meta name="author" content="RESERVE" />
+    <style type="text/css">%s</style>
+</head>
+<body>
+    <footer>
+        <p class="issuer-name">발급 서비스 RESERVE</p>
+        <p>카드 매출전표는 결제 서비스에서, 발급된 현금영수증은 홈택스에서 확인할 수 있어요.</p>
+    </footer>
+
+    <header>
+        <p class="wordmark">RESERVE</p>
+        <h1>예약금 결제 확인서</h1>
+        %s
+    </header>
+
+    <h2>결제 정보</h2>
+    <table>
+        <thead><tr><th scope="col">항목</th><th scope="col">내역</th></tr></thead>
+        <tbody>
+        <tr><th scope="row">결제 금액</th><td class="amount">%s</td></tr>
+        %s
+        </tbody>
+    </table>
+
+    <h2>예약 정보</h2>
+    <table>
+        <thead><tr><th scope="col">항목</th><th scope="col">내역</th></tr></thead>
+        <tbody>
+        %s
+        </tbody>
+    </table>
+
+    %s
+</body>
+</html>

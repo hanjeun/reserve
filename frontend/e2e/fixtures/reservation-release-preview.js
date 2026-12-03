@@ -196,7 +196,7 @@ export async function installReleasePreview(page, { port = '4173', theme = 'ligh
             }
             return ok(route, state.profile);
         }
-        if (pathname === `/api/feed/authors/${PUBLIC_ID}`) return ok(route, state.profile);
+        if (pathname === `/api/profiles/${PUBLIC_ID}`) return ok(route, state.profile);
         if (pathname === '/api/feed/posts' || pathname === '/api/feed/me/posts' || pathname.endsWith(`/authors/${PUBLIC_ID}/posts`)) return ok(route, pageOf([post()]));
         if (pathname === '/api/feed/posts/501' || pathname === '/api/feed/posts/' + POST_PUBLIC_ID) return ok(route, post());
         if (pathname === '/api/feed/media/501') return route.fulfill({ contentType: 'image/svg+xml', body: svg(false, false) });

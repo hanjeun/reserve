@@ -82,7 +82,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     /** 검색·상태를 회원의 전체 내역에 적용한 뒤 페이지를 자른다. to-one fetch만 사용한다. */
     @Query(value = """
-            SELECT r FROM Reservation r JOIN FETCH r.store s JOIN FETCH r.member
+            SELECT r FROM Reservation r JOIN FETCH r.store s LEFT JOIN FETCH s.owner JOIN FETCH r.member
              WHERE r.member = :member AND r.deletedAt IS NULL
                AND (:status IS NULL OR r.status = :status)
                AND (:keyword = ''
@@ -105,14 +105,14 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
      * 특정 가게 소유자의 전체 예약 목록 조회 (최신순) - store, member fetch join으로 N+1 방지
      * ADMIN: 전체 예약, BUSINESS: 본인 가게 예약
      */
-    @Query("SELECT r FROM Reservation r JOIN FETCH r.store s JOIN FETCH r.member WHERE s.owner = :owner AND r.deletedAt IS NULL ORDER BY r.createdAt DESC")
+    @Query("SELECT r FROM Reservation r JOIN FETCH r.store s LEFT JOIN FETCH s.owner JOIN FETCH r.member WHERE s.owner = :owner AND r.deletedAt IS NULL ORDER BY r.createdAt DESC")
     List<Reservation> findByStoreOwnerOrderByCreatedAtDesc(@Param("owner") Member owner);
 
     /**
      * BUSINESS 전용: 본인 가게 예약 목록 조회 (최신순, 페이지네이션)
      * countQuery 분리로 fetch join + Page 조합 시 발생하는 count 쿼리 오류 방지
      */
-    @Query(value = "SELECT r FROM Reservation r JOIN FETCH r.store s JOIN FETCH r.member WHERE s.owner = :owner AND r.deletedAt IS NULL ORDER BY r.createdAt DESC",
+    @Query(value = "SELECT r FROM Reservation r JOIN FETCH r.store s LEFT JOIN FETCH s.owner JOIN FETCH r.member WHERE s.owner = :owner AND r.deletedAt IS NULL ORDER BY r.createdAt DESC",
            countQuery = "SELECT COUNT(r) FROM Reservation r JOIN r.store s WHERE s.owner = :owner AND r.deletedAt IS NULL")
     Page<Reservation> findByStoreOwnerOrderByCreatedAtDesc(@Param("owner") Member owner, Pageable pageable);
 
@@ -120,13 +120,14 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
      * ADMIN 전용: 전체 예약 목록 조회 (최신순, 페이지네이션) - store, member fetch join으로 N+1 방지
      * 소프트 삭제된 예약은 휴지통 탭에서 관리
      */
-    @Query("SELECT r FROM Reservation r JOIN FETCH r.store JOIN FETCH r.member WHERE r.deletedAt IS NULL ORDER BY r.createdAt DESC")
+    @Query("SELECT r FROM Reservation r JOIN FETCH r.store s LEFT JOIN FETCH s.owner JOIN FETCH r.member WHERE r.deletedAt IS NULL ORDER BY r.createdAt DESC")
     Page<Reservation> findAllWithStoreAndMemberPaged(Pageable pageable);
 
     /** 관리자 예약 목록: 검색·상태를 전체 집합에 적용한 뒤 페이지를 자른다. */
     @Query(value = """
             SELECT r FROM Reservation r
               JOIN FETCH r.store s
+              LEFT JOIN FETCH s.owner
               JOIN FETCH r.member m
              WHERE r.deletedAt IS NULL
                AND (:status IS NULL OR r.status = :status)
@@ -166,6 +167,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     @Query(value = """
             SELECT r FROM Reservation r
               JOIN FETCH r.store s
+              LEFT JOIN FETCH s.owner
               JOIN FETCH r.member m
              WHERE s.owner = :owner
                AND r.deletedAt IS NULL

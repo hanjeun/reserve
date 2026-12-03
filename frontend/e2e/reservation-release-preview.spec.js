@@ -170,7 +170,7 @@ test('account security forms, settings order, and public profile photo actions',
         .getByRole('button', { name: '저장', exact: true }).click();
     await expect.poll(() => fixture.lastProfileSave?.avatarSource).toBe('NONE');
     await viewProfile.click();
-    await expect(page).toHaveURL(new RegExp(`/feed/u/${PUBLIC_ID}`));
+    await expect(page).toHaveURL(new RegExp(`/profile/${PUBLIC_ID}`));
     await expect(page.getByRole('heading', { name: '피드 프로필', exact: true })).toBeVisible();
     await capture(page, info, '13-public-profile-view');
     expect(fixture.errors).toEqual([]);

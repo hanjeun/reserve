@@ -2,7 +2,7 @@ import {
     BarChartOutlined, CalendarOutlined, ClockCircleOutlined, DeleteOutlined, DollarOutlined,
     FileTextOutlined, FlagOutlined, IdcardOutlined, MailOutlined, MessageOutlined,
     NotificationOutlined, PartitionOutlined, QrcodeOutlined, SafetyCertificateOutlined,
-    ShopOutlined, TeamOutlined, WarningOutlined,
+    ShopOutlined, SparkleOutlined, TeamOutlined, WarningOutlined,
 } from '../components/common/icons';
 
 // 메뉴, 직접 진입 정규화, 로딩 화면이 같은 항목과 이름을 사용한다.
@@ -43,6 +43,7 @@ export const BUSINESS_WORKSPACE_GROUPS = [
     { key: 'customers', label: '가게 소식·고객 응대', items: [
         { key: 'news', label: '가게 소식', icon: NotificationOutlined },
         { key: 'chat-intro', label: '채팅 관리', icon: MessageOutlined },
+        { key: 'ai-support', label: '가게 FAQ 답변', icon: SparkleOutlined },
     ] },
     { key: 'growth', label: '광고·통계', items: [
         { key: 'ads', label: '광고 관리', icon: NotificationOutlined },

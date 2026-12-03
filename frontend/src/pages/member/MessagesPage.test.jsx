@@ -21,6 +21,16 @@ describe('MessagesPage route motion', () => {
         useMessengerStore.setState({ open: false, view: 'home', activeThread: false });
     });
 
+    it.each([['?directRoomId=55', 'direct'], ['?directRoomId=55&storeId=2', 'support'], ['?directRoomId=0', 'support']])(
+        'hands a desktop personal chat link to an authorized panel selection (%s)', async (query, kind) => {
+            Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
+            useMessengerStore.setState({ selection: { kind: 'support' } });
+            render(<MemoryRouter initialEntries={['/messages' + query]}><MessagesPage /></MemoryRouter>);
+            await waitFor(() => expect(goBack).toHaveBeenCalledOnce());
+            expect(useMessengerStore.getState().open).toBe(true);
+            expect(useMessengerStore.getState().selection).toEqual(kind === 'direct' ? { kind, roomId: 55 } : { kind });
+        });
+
     it('closes through the content X using the existing route motion without a second launcher', async () => {
         const { container } = render(
             <MemoryRouter initialEntries={['/messages']}>

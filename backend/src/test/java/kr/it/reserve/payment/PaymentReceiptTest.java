@@ -19,13 +19,19 @@ import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.repository.ReservationRepository;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.repository.StoreRepository;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
+import org.springframework.http.ContentDisposition;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -36,10 +42,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -50,6 +58,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class PaymentReceiptTest {
     private static final String RECEIPT = "/api/v1/payment/receipt";
+    private static final String PDF = RECEIPT + "/pdf";
     private static final String LOOKUP = "/api/v1/admin/payment-operations/receipts/lookup";
     private static final String URL = "https://receipts.example.test/view?document=synthetic";
     private static final LocalDateTime PAID_AT = LocalDateTime.of(2026, 10, 1, 12, 0);
@@ -69,6 +78,7 @@ class PaymentReceiptTest {
     private Member admin;
     private Store store;
     private Payment hiddenOrder;
+    private String reservationCode;
 
     @BeforeEach
     void seedHiddenReservation() {
@@ -76,9 +86,10 @@ class PaymentReceiptTest {
         other = member(Role.USER);
         admin = member(Role.ADMIN);
         store = stores.save(Store.builder().name("합성 가게").owner(other).category("카페").address("테스트 주소").build());
+        reservationCode = "R-20261002-" + UUID.randomUUID().toString().substring(0, 4);
         var reservation = reservations.save(Reservation.builder().member(customer).store(store)
-                .reservationDate(LocalDate.of(2026, 10, 1)).reservationTime(LocalTime.NOON).guestCount(1)
-                .status(Reservation.ReservationStatus.CANCELLED).deletedAt(PAID_AT.plusDays(1)).build());
+                .reservationDate(LocalDate.of(2026, 10, 2)).reservationTime(LocalTime.of(17, 30)).guestCount(1)
+                .reservationCode(reservationCode).status(Reservation.ReservationStatus.CANCELLED).deletedAt(PAID_AT.plusDays(1)).build());
         hiddenOrder = payments.save(Payment.builder().member(customer).reservation(reservation).merchantUid("ORD-" + UUID.randomUUID())
                 .status(Payment.PaymentStatus.REFUNDED).paidAt(PAID_AT).amount(10_000).refundAmount(10_000).build());
     }
@@ -98,6 +109,71 @@ class PaymentReceiptTest {
         assertThat(payments.findById(hiddenOrder.getId()).orElseThrow().getStatus()).isEqualTo(Payment.PaymentStatus.REFUNDED);
         verify(portone).getPaymentInfo(uid);
         verifyNoMoreInteractions(portone);
+    }
+
+    @Test
+    void downloadRequiresAnAuthenticatedOwnerAndConfirmedPayment() throws Exception {
+        var uid = hiddenOrder.getMerchantUid();
+        mvc.perform(get(PDF).param("merchantUid", uid)).andExpect(status().isUnauthorized());
+        mvc.perform(get(PDF).param("merchantUid", uid).with(as(other, "PASSWORD"))).andExpect(status().isNotFound());
+        mvc.perform(get(PDF).param("merchantUid", uid).with(as(admin, "PASSKEY"))).andExpect(status().isNotFound());
+
+        var request = get(PDF).param("merchantUid", uid).with(as(customer, "PASSWORD"));
+        hiddenOrder.setStatus(Payment.PaymentStatus.READY);
+        payments.save(hiddenOrder);
+        mvc.perform(request).andExpect(status().isNotFound());
+        hiddenOrder.setStatus(Payment.PaymentStatus.REFUNDED);
+        hiddenOrder.setRefundAmount(11_000);
+        payments.save(hiddenOrder);
+        mvc.perform(request).andExpect(status().isConflict());
+        verifyNoInteractions(portone);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PAID, 0, LIVE, 결제 확인", "REFUNDED, 10000, TEST, 환불 완료",
+            "PARTIAL_REFUNDED, 3000, TEST, 부분 환불 완료", "REFUND_PENDING, 3000, , 환불 확인 중"})
+    void downloadsAReadableKoreanPdfFromTheReservationLedger(Payment.PaymentStatus paymentStatus, int refunded,
+                                                              String channel, String statusLabel) throws Exception {
+        var uid = hiddenOrder.getMerchantUid();
+        hiddenOrder.setStatus(paymentStatus);
+        hiddenOrder.setRefundAmount(refunded);
+        hiddenOrder.setVerifiedChannelType(channel);
+        hiddenOrder.setPayMethod("PaymentMethodCard");
+        payments.save(hiddenOrder);
+        var response = mvc.perform(get(PDF).param("merchantUid", uid).with(as(customer, "PASSWORD")))
+                .andExpect(status().isOk()).andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn().getResponse();
+        String attachment = response.getHeader("Content-Disposition");
+        assertThat(attachment).startsWith("attachment; filename=\"RESERVE-receipt-" + reservationCode + ".pdf\"");
+        assertThat(ContentDisposition.parse(attachment).getFilename()).isEqualTo("RESERVE-결제확인서-" + reservationCode + ".pdf");
+        try (var document = Loader.loadPDF(response.getContentAsByteArray())) {
+            assertThat(document.getNumberOfPages()).isEqualTo(1);
+            var page = document.getPage(0);
+            assertThat(page.getMediaBox().getWidth()).isCloseTo(PDRectangle.A5.getWidth(), within(1f));
+            assertThat(page.getMediaBox().getHeight()).isCloseTo(PDRectangle.A5.getHeight(), within(1f));
+            String receiptText = new PDFTextStripper().getText(document);
+            assertThat(receiptText).contains("예약금 결제 확인서", "합성 가게", statusLabel, "10,000원", "카드결제",
+                            reservationCode, "결제 정보", "예약 정보", "결제 확인 일시", "2026-10-01 12:00", "2026-10-02 17:30 (KST)",
+                            "발급 서비스 RESERVE", "발급된 현금영수증은 홈택스에서 확인할 수 있어요.")
+                    .doesNotContain(customer.getEmail(), customer.getName());
+            assertThat(receiptText.replaceAll("\\s+", "")).contains(uid);
+            var resources = document.getPage(0).getResources();
+            var embeddedFaces = new ArrayList<String>();
+            for (var name : resources.getFontNames()) {
+                var font = resources.getFont(name);
+                if (font.isEmbedded()) embeddedFaces.add(font.getName());
+            }
+            assertThat(embeddedFaces).anyMatch(name -> name.endsWith("Pretendard-Regular"))
+                    .anyMatch(name -> name.endsWith("Pretendard-SemiBold"))
+                    .anyMatch(name -> name.endsWith("Pretendard-ExtraBold"))
+                    .anyMatch(name -> name.endsWith("Pretendard-Bold"));
+            if ("TEST".equals(channel)) assertThat(receiptText).contains("테스트 결제");
+            if (channel == null) assertThat(receiptText).contains("결제 환경 미확인");
+            if (refunded == 3000) assertThat(receiptText).contains("확정 환불액", "3,000원");
+        }
+        verifyNoInteractions(portone);
+        assertThat(payments.findById(hiddenOrder.getId()).orElseThrow().getStatus()).isEqualTo(paymentStatus);
     }
 
     @Test

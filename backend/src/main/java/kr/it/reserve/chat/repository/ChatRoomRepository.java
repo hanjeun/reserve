@@ -38,6 +38,13 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
     @Query("SELECT r FROM ChatRoom r WHERE r.id = :id")
     Optional<ChatRoom> findByIdForUpdate(@Param("id") Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT r FROM ChatRoom r WHERE r.type = kr.it.reserve.chat.entity.ChatRoom.RoomType.DIRECT
+              AND r.member.id = :first AND r.directPeer.id = :second
+            """)
+    Optional<ChatRoom> findDirectPairForUpdate(@Param("first") Long first, @Param("second") Long second);
+
     /** 응답 대기 방을 먼저 표시하고, 목록의 회원 정보를 한 번에 조회한다. */
     @Query(value = """
             SELECT r FROM ChatRoom r
@@ -63,19 +70,28 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
     long sumMemberUnread(@Param("memberId") Long memberId);
 
     @Query("""
+            SELECT COALESCE(SUM(r.ownerUnread), 0) FROM ChatRoom r
+             WHERE r.type = kr.it.reserve.chat.entity.ChatRoom.RoomType.DIRECT AND r.directPeer.id = :memberId
+            """)
+    long sumDirectPeerUnread(@Param("memberId") Long memberId);
+
+    @Query("""
             SELECT r FROM ChatRoom r
-             WHERE r.member.id = :memberId
-               AND r.lastMessageAt IS NOT NULL
-               AND r.memberHiddenAt IS NULL
-               AND r.memberLeftAt IS NULL
-             ORDER BY CASE WHEN r.memberUnread > 0 THEN 0 ELSE 1 END,
+             WHERE r.lastMessageAt IS NOT NULL
+               AND ((r.member.id = :memberId AND r.memberHiddenAt IS NULL AND r.memberLeftAt IS NULL)
+                 OR (r.type = kr.it.reserve.chat.entity.ChatRoom.RoomType.DIRECT AND r.directPeer.id = :memberId
+                   AND r.ownerHiddenAt IS NULL AND r.ownerLeftByMemberId IS NULL))
+             ORDER BY CASE WHEN (r.member.id = :memberId AND r.memberUnread > 0)
+                          OR (r.directPeer.id = :memberId AND r.ownerUnread > 0) THEN 0 ELSE 1 END,
                       r.lastMessageAt DESC NULLS LAST, r.id DESC
             """)
     Page<ChatRoom> findForMember(@Param("memberId") Long memberId, Pageable pageable);
 
     @Query("""
-            SELECT r FROM ChatRoom r WHERE r.member.id = :memberId
-               AND r.memberHiddenAt IS NOT NULL AND r.memberLeftAt IS NULL
+            SELECT r FROM ChatRoom r
+             WHERE (r.member.id = :memberId AND r.memberHiddenAt IS NOT NULL AND r.memberLeftAt IS NULL)
+                OR (r.type = kr.it.reserve.chat.entity.ChatRoom.RoomType.DIRECT AND r.directPeer.id = :memberId
+                  AND r.ownerHiddenAt IS NOT NULL AND r.ownerLeftByMemberId IS NULL AND r.lastMessageAt IS NOT NULL)
              ORDER BY r.lastMessageAt DESC, r.id DESC
             """)
     Page<ChatRoom> findHiddenForMember(@Param("memberId") Long memberId, Pageable pageable);

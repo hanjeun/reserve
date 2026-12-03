@@ -1,5 +1,6 @@
 package kr.it.reserve.mailbox.controller;
 
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.mailbox.dto.AdminSentMailResponse;
@@ -20,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** 관리자 메일함의 발송 내역을 다룬다. 받은 문의와 답변 등록은 Inquiry에서 처리한다. */
 @RestController
@@ -71,18 +73,21 @@ public class AdminMailController {
     @PostMapping(value = "/compose", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<Void>> compose(
             @AuthenticationPrincipal Member admin,
+            @RequestHeader(name = "Idempotency-Key", required = false) UUID requestId,
             @Valid @RequestBody ComposeMailRequest request) {
 
-        adminMailService.compose(admin.getId(), request, List.of());
+        adminMailService.compose(admin.getId(), requestId, request, List.of());
         return ResponseEntity.ok(ApiResponse.success(null, "메일을 보냈어요."));
     }
 
     @PreAuthorize("hasRole('ADMIN')")
+    @UploadRateLimit(parts = "photos")
     @PostMapping(value = "/compose", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<Void>> composeWithPhotos(@AuthenticationPrincipal Member admin,
+            @RequestHeader(name = "Idempotency-Key", required = false) UUID requestId,
             @Valid @RequestPart("request") ComposeMailRequest request,
             @RequestPart(value = "photos", required = false) List<MultipartFile> photos) {
-        adminMailService.compose(admin.getId(), request, photos);
+        adminMailService.compose(admin.getId(), requestId, request, photos);
         return ResponseEntity.ok(ApiResponse.success(null, "메일을 보냈어요."));
     }
 

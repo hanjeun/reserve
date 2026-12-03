@@ -49,10 +49,12 @@ describe('unified search navigation boundary', () => {
     it('accepts only the matching public thumbnail while keeping the result if the optional image is unusable', () => {
         const root = 'https://cdn.reserve.it.kr/users/7/stores/12';
         const thumbnailUrl = root + '/thumbnails/main.webp';
-        const normalize = value => normalizeSearchResponse({ keyword: '카페', groups: [
-            group('stores', [{ ...store, publicId, thumbnailUrl: value }]),
+        const normalize = (value, squareListImage) => normalizeSearchResponse({ keyword: '카페', groups: [
+            group('stores', [{ ...store, publicId, thumbnailUrl: value, squareListImage }]),
         ] }, '카페', ['stores']).groups[0].items[0];
         expect(normalize(thumbnailUrl)).toEqual({ ...store, thumbnailUrl });
+        expect(normalize(thumbnailUrl, true)).toEqual({ ...store, thumbnailUrl, squareListImage: true });
+        expect(normalize(thumbnailUrl, 'true')).toEqual({ ...store, thumbnailUrl });
         const localThumbnail = thumbnailUrl.replace('/users/', '/local/users/');
         expect(normalize(localThumbnail)).toEqual({ ...store, thumbnailUrl: localThumbnail });
         for (const unsafe of [null, thumbnailUrl + '?signed=fixture', root + '/images/detail.webp',

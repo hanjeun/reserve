@@ -44,9 +44,9 @@ describe('FormInput.WithButton', () => {
             />,
         );
 
-        const button = screen.getByRole('button', { name: '인증번호 발송 처리 중' });
+        const button = screen.getByRole('button', { name: '인증번호 발송' });
         expect(button).toBeDisabled();
         expect(button).toHaveAttribute('aria-busy', 'true');
-        expect(button.querySelector('.reserve-arc-spinner')).not.toBeNull();
+        expect(button.querySelector('.reserve-btn__center-spinner .reserve-arc-spinner')).not.toBeNull();
     });
 });

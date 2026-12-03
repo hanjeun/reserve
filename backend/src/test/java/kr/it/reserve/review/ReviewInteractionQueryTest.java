@@ -180,6 +180,8 @@ class ReviewInteractionQueryTest {
         var second = reviews.save(Review.builder().member(writer).store(store).rating(5).title("둘째 후기").content("후기").authorAlias("익명").build());
         reviews.save(Review.builder().member(other).store(store).rating(3).title("타인 후기").content("후기").build());
         reviews.save(Review.builder().member(writer).store(store).rating(3).title("삭제 후기").content("후기").deletedAt(LocalDateTime.now()).build());
+        interactions.setLike(second.getId(), writer, true);
+        interactions.addComment(second.getId(), other, UUID.randomUUID(), "방문 댓글");
         LocalDateTime sameTime = LocalDateTime.of(2026, 1, 1, 12, 0);
         reviews.flush();
         jdbc.update("UPDATE review SET created_at = ? WHERE review_id IN (?, ?)", sameTime, first.getId(), second.getId());
@@ -190,9 +192,18 @@ class ReviewInteractionQueryTest {
             assertThat(row.getStorePublicId()).isEqualTo(store.getPublicId());
             assertThat(row.isMine()).isTrue();
             assertThat(row.getAuthorPublicId()).isNull();
+            assertThat(row.getInteractions()).isEqualTo(new Summary(true, 1, 1));
         });
         assertThat(reviewService.getMyReviews(writer, 1, 1).getContent()).extracting(ReviewResponse::getId).containsExactly(first.getId());
         assertThat(reviewService.getMyReviews(writer, -1, 1000).getSize()).isEqualTo(100);
+
+        reviewService.moderateVisibility(second.getId(), true);
+        assertThat(reviewService.getMyReviews(writer, 0, 1).getContent()).singleElement().satisfies(row -> {
+            assertThat(row.getId()).isEqualTo(second.getId());
+            assertThat(row.getInteractions()).isNull();
+        });
+        assertThat(reviewService.getMyReviews(writer)).filteredOn(row -> row.getId().equals(second.getId()))
+                .singleElement().satisfies(row -> assertThat(row.getInteractions()).isNull());
     }
 
     @Test

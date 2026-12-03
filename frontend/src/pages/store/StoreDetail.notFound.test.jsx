@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import StoreDetail from './StoreDetail';
+import { ReviewList } from '../../components/review';
 import { useStoreData, useStoreDetailActions } from '../../hooks';
 import useAuthStore from '../../store/useAuthStore';
 
 vi.mock('../../api/axios', () => ({ default: {} }));
 vi.mock('../../components/store', () => ({ BookingCalendar: () => null }));
-vi.mock('../../components/review', () => ({ ReviewList: () => null }));
+vi.mock('../../components/review', () => ({ ReviewList: vi.fn(() => null) }));
 vi.mock('../../components/waiting/WaitingJoin', () => ({ default: () => null }));
 vi.mock('../../components/common/PhotoGallery', () => ({ default: () => null }));
 vi.mock('../../components/common', async importOriginal => ({ ...await importOriginal(), FavoriteButton: () => null, KakaoMap: () => null }));
@@ -31,6 +32,7 @@ const idle = { store: null, loading: false, error: null, refetch: vi.fn() };
 describe('store detail for an address that is not a store', () => {
     beforeEach(() => {
         useStoreData.mockReturnValue(idle);
+        useStoreDetailActions.mockReturnValue({});
         useAuthStore.setState({ user: null, isLoggedIn: false, isLoggingOut: false });
     });
 
@@ -67,6 +69,22 @@ describe('store detail for an address that is not a store', () => {
         expect(useStoreData).toHaveBeenCalledWith(publicId.toUpperCase(), { reservationId: null });
         expect(useStoreDetailActions).toHaveBeenLastCalledWith(expect.objectContaining({ id: 12, store }));
         expect(screen.getByRole('heading', { name: '공유 가게' })).toBeInTheDocument();
+    });
+
+    it.each([
+        ['?reviewId=73', undefined, 73],
+        ['?reviewId=73', 19, 73],
+        ['', 19, 19],
+        ['', undefined, null],
+        ['?reviewId=', 19, null],
+        ['?reviewId=-3', undefined, null],
+        ['?reviewId=9007199254740992', undefined, null],
+    ])('selects a review from the shareable address %s or the existing entry state %s', (search, legacyId, expected) => {
+        const publicId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+        useStoreDetailActions.mockReturnValue({ stateOpenReviewId: legacyId });
+        useStoreData.mockReturnValue({ ...idle, store: { id: 12, publicId, name: '공유 가게', reservationEnabled: false } });
+        renderAt('/store/' + publicId + search);
+        expect(ReviewList.mock.lastCall[0]).toMatchObject({ storeId: 12, focusReviewId: expected });
     });
 
     it.each(['abc', '42'])('shows the not-found state without a retry for a retired or invalid address %s', address => {

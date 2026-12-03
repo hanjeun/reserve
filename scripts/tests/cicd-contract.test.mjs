@@ -87,6 +87,34 @@ test('actual JAR review and profile compatibility is mandatory in image build, C
 });
 
 
+test('optional store policy and profile controls check both actual JARs independently of the default-off deployment', () => {
+    const launch = deployment.steps.find(entry => entry.name === 'Docker compose up (target)');
+    const cutover = deployment.steps.find(entry => entry.name === 'Cut over frontend and backend');
+    const build = backend.steps.find(entry => entry.name === 'Verify actual backend JAR compatibility');
+    const flags = ['RESERVE_BUSINESS_PLAN_ENABLED', 'RESERVE_PROFILE_ACTIVITY_CONTROLS_ENABLED',
+        'RESERVE_MAIL_DELIVERY_LEDGER_ENABLED', 'RESERVE_AD_PAYMENT_CHECKOUT_TERMS_ENABLED'];
+    for (const flag of flags) {
+        assert.equal(launch.env[flag], "${{ vars." + flag + " || 'false' }}");
+        assert.ok(launch.with.envs.split(',').includes(flag));
+        for (const color of ['blue', 'green']) {
+            assert.ok(read('infra/compose/docker-compose-' + color + '.yml').includes(flag + '=${' + flag + ':-false}'));
+        }
+    }
+    for (const [index, option] of ['business-plan', 'profile-controls'].entries()) {
+        const flag = flags[index];
+        assert.equal(cutover.env[flag], launch.env[flag]);
+        assert.ok(cutover.with.envs.split(',').includes(flag));
+        const expected = '"--' + option + '=$' + flag + '"';
+        for (const step of [launch, cutover]) {
+            const command = step.with.script.split('\n').find(line => line.includes('scripts/check-release-compatibility-image.sh'));
+            assert.ok(command.includes(expected));
+        }
+        const selector = index === 0 ? 'store/BusinessPlanIntegrationTest.java' : 'chat/DirectChatAccessTest.java';
+        assert.ok(build.run.split('\n').some(line => line.includes(selector) && line.includes('--' + option + '=true')));
+    }
+    assert.ok(build.run.includes('"$IMAGE_ID" "${contracts[@]}"'));
+});
+
 test('shared authentication activation refuses an unsupported recovery image before startup and again at cutover', () => {
     const launch = deployment.steps.find(entry => entry.name === 'Docker compose up (target)');
     const transfer = deployment.steps.find(entry => entry.name === 'Deploy deployment guards to EC2');

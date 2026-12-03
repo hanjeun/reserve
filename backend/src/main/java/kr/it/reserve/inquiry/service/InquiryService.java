@@ -207,7 +207,7 @@ public class InquiryService implements PaymentReceiptRequests {
         if (email == null || email.isBlank()) {
             throw new InquiryException("회신할 이메일을 확인할 수 없어요.", HttpStatus.BAD_REQUEST);
         }
-        adminMailService.sendInquiryReply(adminId, email, inquiry.replySubject(), answer, inquiry.isInboundEmail(),
+        adminMailService.sendInquiryReply(adminId, inquiryId, email, inquiry.replySubject(), answer, inquiry.isInboundEmail(),
                 inquiry.getInboundMessageId(), photos);
         inquiry.answer(answer);
         return InquiryDto.InquiryResponse.fromEntity(inquiry);

@@ -1,7 +1,10 @@
 package kr.it.reserve.global.error;
 
 import kr.it.reserve.global.common.ApiResponse;
+import kr.it.reserve.global.ratelimit.ResourceLimitException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -12,6 +15,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
@@ -22,6 +26,19 @@ import java.util.Map;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    protected ResponseEntity<ApiResponse<Void>> handleUploadSize(MaxUploadSizeExceededException failure) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).cacheControl(CacheControl.noStore())
+                .body(ApiResponse.error("첨부 용량이 허용 범위를 초과했어요."));
+    }
+
+    @ExceptionHandler(ResourceLimitException.class)
+    protected ResponseEntity<ApiResponse<Void>> handleResourceLimit(ResourceLimitException failure) {
+        return ResponseEntity.status(failure.getStatus())
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(failure.retryAfterSeconds()))
+                .cacheControl(CacheControl.noStore()).body(ApiResponse.error(failure.getMessage()));
+    }
 
     @ExceptionHandler(kr.it.reserve.global.ratelimit.RedisAuthRateLimiter.Unavailable.class)
     protected ResponseEntity<ApiResponse<Void>> handleAuthenticationLimitUnavailable(

@@ -117,7 +117,7 @@ public class ReviewService {
         Review review = findReviewForUpdate(reviewId);
         validateReviewOwnership(review, member);
 
-        photos.update(review, removedIds, files);
+        photos.update(review, removedIds, files, request.getPhotoOrder());
         review.update(request.getRating(), request.getTitle(), request.getContent());
         String previousAlias = review.getAuthorAlias();
         if (request.getAuthorAlias() != null) review.setAuthorAlias(normalizeAlias(request.getAuthorAlias()));
@@ -140,14 +140,14 @@ public class ReviewService {
     }
 
     @Transactional(readOnly = true)
-    public PhotoRead getPhoto(Long reviewId, Long photoId, boolean thumbnail, Predicate<String> notModified) {
+    public PhotoRead getPhoto(Long reviewId, Long photoId, ReviewPhotos.Size size, Predicate<String> notModified) {
         var photo = reviewRepository.findPublishedPhoto(reviewId, photoId)
                 .filter(row -> !row.getReview().getStore().isDeleted() && !row.getReview().getStore().isSuspended())
                 .orElseThrow(() -> new ReviewException("리뷰 사진을 찾을 수 없어요.", HttpStatus.NOT_FOUND));
         photos.requireKey();
         String imageId = UUID.nameUUIDFromBytes(photo.getObjectKey().getBytes(StandardCharsets.UTF_8)).toString();
-        String etag = "\"" + imageId + (thumbnail ? "-thumbnail-v1" : "-original") + "\"";
-        return new PhotoRead(etag, notModified.test(etag) ? null : photos.read(photo, thumbnail));
+        String etag = "\"" + imageId + "-" + size.cacheVersion() + "\"";
+        return new PhotoRead(etag, notModified.test(etag) ? null : photos.read(photo, size));
     }
 
     public record PhotoRead(String etag, ReviewPhotos.ImageContent image) { }
@@ -246,7 +246,7 @@ public class ReviewService {
         return reviews.stream().map(review -> {
             Long authorId = review.getMember().getId();
             boolean mine = viewer != null && authorId.equals(viewer.getId());
-            return ReviewResponse.fromEntity(review, authors.get(authorId), mine, summaries.getOrDefault(review.getId(), Summary.EMPTY));
+            return ReviewResponse.fromEntity(review, authors.get(authorId), mine, summaries.get(review.getId()));
         }).toList();
     }
 

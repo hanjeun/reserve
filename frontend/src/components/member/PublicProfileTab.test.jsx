@@ -21,6 +21,10 @@ vi.mock('../common', () => ({
 }));
 vi.mock('../common/IconTool', () => ({ default: ({ label, to, disabled, onClick }) => to && !disabled
     ? <a href={to} aria-label={label}>{label}</a> : <button type="button" disabled={disabled} onClick={onClick}>{label}</button> }));
+vi.mock('../common/FormSelect', () => ({ default: ({ options, value, onChange, ...props }) => <select
+    {...props} value={value} onChange={event => onChange(event.target.value)}>
+    {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+</select> }));
 vi.mock('../feed/FeedProfileFields', async () => {
     const { Form, Input } = await import('antd');
     return { default: ({ avatarField, nicknameTool }) => <>
@@ -58,7 +62,7 @@ describe('public profile background read preservation', () => {
         state.profile.data = { ...state.profile.data, publicId };
         render(view());
         const link = screen.getByRole('link', { name: '내 프로필 보기' });
-        expect(link).toHaveAttribute('href', '/feed/u/' + publicId);
+        expect(link).toHaveAttribute('href', '/profile/' + publicId);
         expect(link.closest('.ant-form-item-label')).toHaveTextContent('프로필 사진');
         expect(link.closest('.reserve-account-public-profile-avatar')).not.toBeNull();
         expect(link.closest('.reserve-account-public-profile-actions')).toBeNull();
@@ -101,6 +105,34 @@ describe('public profile background read preservation', () => {
         fireEvent.click(screen.getByRole('button', { name: '저장', exact: true }));
         await waitFor(() => expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
             visibility: 'MEMBERS', nickname: '기존 이름', avatarFile: expect.any(File), resetPhoto: false, session: 1,
+        })));
+    });
+
+    it('omits optional controls and fields after the server stops supplying them', async () => {
+        state.profile.data = { ...state.profile.data, activityVisibility: { posts: 'PUBLIC' }, acceptsDirectMessages: true };
+        const { rerender } = render(view());
+        expect(screen.getByRole('switch', { name: '새 메시지 받기' })).toBeChecked();
+        state.profile.data = { ...state.profile.data, activityVisibility: null, acceptsDirectMessages: null };
+        rerender(view());
+        expect(screen.queryByRole('switch', { name: '새 메시지 받기' })).toBeNull();
+        expect(screen.queryByLabelText('게시물 공개 범위')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: '저장', exact: true }));
+        await waitFor(() => expect(state.save).toHaveBeenCalledOnce());
+        const [saved] = state.save.mock.calls[0];
+        expect(saved).not.toHaveProperty('activityVisibility');
+        expect(saved).not.toHaveProperty('acceptsDirectMessages');
+    });
+
+    it('edits each activity audience with an explicit inherit choice', async () => {
+        state.profile.data = { ...state.profile.data, visibility: 'MEMBERS', activityVisibility: { posts: 'PRIVATE', reviews: 'MEMBERS' } };
+        render(view());
+        expect(screen.getByLabelText('게시물 공개 범위')).toHaveValue('PRIVATE');
+        expect(screen.getByLabelText('댓글 공개 범위')).toHaveValue('INHERIT');
+        fireEvent.change(screen.getByLabelText('댓글 공개 범위'), { target: { value: 'MEMBERS' } });
+        fireEvent.change(screen.getByLabelText('리뷰 공개 범위'), { target: { value: 'INHERIT' } });
+        fireEvent.click(screen.getByRole('button', { name: '저장', exact: true }));
+        await waitFor(() => expect(state.save).toHaveBeenCalledWith(expect.objectContaining({
+            activityVisibility: { posts: 'PRIVATE', comments: 'MEMBERS', stores: 'INHERIT', reviews: 'INHERIT' },
         })));
     });
 

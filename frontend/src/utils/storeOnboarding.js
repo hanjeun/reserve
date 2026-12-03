@@ -5,7 +5,7 @@ export const STORE_ONBOARDING_DEFAULTS = Object.freeze({
     reservationEnabled: true, bookingType: 'SLOT', reservationSlotMinutes: 30,
     waitingIntakeMode: 'OFF', noShowDeposit: 0, autoApprovalEnabled: false, autoCompletionEnabled: false, serviceDurationMinutes: 60,
     allowLatePayment: false, allowDuplicateReservation: false, emailNotificationEnabled: true,
-    imageAutoplayEnabled: true, nearbyRadiusKm: 3, fullRefundDays: 3,
+    imageAutoplayEnabled: true, squareListImage: false, nearbyRadiusKm: 3, fullRefundDays: 3,
     partialRefundDays: 1, partialRefundRate: 50, paymentTimeoutMinutes: 30,
     closedDays: [], closedDates: [], bookingDeadlineHours: 0, bookingOpeningMode: 'IMMEDIATE',
 });
@@ -87,7 +87,8 @@ export const STORE_ONBOARDING_DOMAINS = Object.freeze([
         description: '가게 이름·주소·연락처·소개와 사진을 바꿔요.', applies: always,
         fields: [field('name', VALIDATION_RULES.storeName), field('address', VALIDATION_RULES.address),
             field('zipCode'), field('addressDetail'), field('latitude'), field('longitude'), field('phone', VALIDATION_RULES.phone),
-            field('description', VALIDATION_RULES.description), field('mainImage'), field('detailImages'), field('imageAutoplayEnabled')] },
+            field('description', VALIDATION_RULES.description), field('mainImage'), field('squareListImage'), field('detailImages'),
+            field('imageAutoplayEnabled')] },
 ]);
 export const STORE_EDIT_SECTIONS = Object.freeze(STORE_ONBOARDING_DOMAINS.map(domain => ({
     value: domain.key, label: domain.label, asset: domain.asset, description: domain.description,
@@ -106,7 +107,7 @@ export const onboardingEditDestination = (name, values, mode = 'create') => {
 const previewFields = {
     '업종': 'category', '접수 방식': 'reservationEnabled', '예약 방식': 'bookingType', '웨이팅': 'waitingIntakeMode',
     '가게 이름': 'name', '연락처': 'phone', '주소': 'address', '가게 소개': 'description',
-    '대표 이미지': 'mainImage', '상세 이미지': 'detailImages', '사진 자동 넘김': 'imageAutoplayEnabled',
+    '대표 이미지': 'mainImage', '목록 사진 모양': 'squareListImage', '상세 이미지': 'detailImages', '사진 자동 넘김': 'imageAutoplayEnabled',
     '영업 시간': 'times', '브레이크 타임': 'breakTimes', '정기 휴무': 'closedDays', '임시 휴무일': 'closedDates',
     '운영 기간': 'operatingPeriod', '우리동네 배지 기준': 'nearbyRadiusKm', '예약 승인': 'autoApprovalEnabled', '이용 완료': 'autoCompletionEnabled', '이용 시간': 'serviceDurationMinutes',
     '최대 인원': 'maxCapacityPerSlot', '중복 예약': 'allowDuplicateReservation', '예약 알림 메일': 'emailNotificationEnabled',

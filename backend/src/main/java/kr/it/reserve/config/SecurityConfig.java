@@ -130,6 +130,8 @@ public class SecurityConfig {
                         .requestMatchers("/oauth2/**", "/login/oauth2/**", "/login/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 ApiPaths.withV1Aliases("/api/updates/public/events")).permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                ApiPaths.withV1Aliases(ApiPaths.RESERVATION_RECEIPT_VERIFICATION + PublicId.SEGMENT)).permitAll()
 
                         // 숫자·공개 UUID 상세만 허용해 수정·통계 경로가 매칭되지 않게 한다.
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
@@ -169,7 +171,10 @@ public class SecurityConfig {
                                         "/api/feed/authors/{publicId:[0-9a-fA-F\\-]{36}}/posts",
                                         "/api/feed/authors/{publicId:[0-9a-fA-F\\-]{36}}/comments",
                                         "/api/feed/authors/{publicId:[0-9a-fA-F\\-]{36}}/reviews",
-                                        "/api/feed/media/{id:\\d+}")).permitAll()
+                                        "/api/feed/media/{id:\\d+}",
+                                        "/api/profiles" + PublicId.SEGMENT, "/api/profiles" + PublicId.SEGMENT + "/stores",
+                                        "/api/profiles" + PublicId.SEGMENT + "/posts", "/api/profiles" + PublicId.SEGMENT + "/comments",
+                                        "/api/profiles" + PublicId.SEGMENT + "/reviews")).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 ApiPaths.withV1Aliases("/api/store-news/config", "/api/store-news/media/{id:\\d+}")).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,

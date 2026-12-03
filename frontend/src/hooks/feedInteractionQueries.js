@@ -19,5 +19,6 @@ export const useFeedInteractions = () => useQuery({ queryKey: interactionKeys.co
     queryFn: ({ signal }) => service.config(signal), staleTime: 60_000, retry: false });
 export const invalidateInteractions = client => Promise.all([
     client.invalidateQueries({ queryKey: interactionKeys.all() }),
+    client.invalidateQueries({ queryKey: ['feed', 'me', 'posts'] }),
     client.invalidateQueries({ queryKey: ['admin', 'feed'] }),
 ]);

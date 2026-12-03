@@ -1,5 +1,7 @@
 package kr.it.reserve.chat.controller;
 
+import kr.it.reserve.chat.service.ChatIntroService;
+import kr.it.reserve.chat.dto.ReplyDraftResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import kr.it.reserve.chat.dto.ChatMessageResponse;
@@ -48,6 +50,7 @@ public class ChatApiController {
     private final ChatModerationService moderationService;
     private final RateLimiter rateLimiter;
     private final ReservationNotificationService reservationNotifications;
+    private final ChatIntroService introService;
 
     /** MessengerShell 목록. 빈 고객지원 방은 만들지 않고 실제 대화만 반환한다. */
     @PreAuthorize("isAuthenticated()")
@@ -116,6 +119,34 @@ public class ChatApiController {
     }
 
     @PreAuthorize("isAuthenticated()")
+    @PostMapping("/direct/profiles/{publicId}/open")
+    public ResponseEntity<ApiResponse<ConversationThreadResponse>> openDirectConversation(
+            @PathVariable String publicId, HttpServletRequest httpRequest) {
+        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        if (!canSend(me, httpRequest)) return tooManyRequests();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(
+                chatService.openDirectConversation(me, publicId), QUERY_SUCCESS_MESSAGE));
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/direct/rooms/{roomId}/open")
+    public ResponseEntity<ApiResponse<ConversationThreadResponse>> directConversation(@PathVariable Long roomId) {
+        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(
+                chatService.readDirectConversation(me, roomId), QUERY_SUCCESS_MESSAGE));
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/direct/rooms/{roomId}/messages")
+    public ResponseEntity<ApiResponse<ChatMessageResponse>> sendDirectMessage(
+            @PathVariable Long roomId, @Valid @RequestBody SendMessageRequest request, HttpServletRequest httpRequest) {
+        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        if (!canSend(me, httpRequest)) return tooManyRequests();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(
+                chatService.sendDirect(me, roomId, request.getContent(), request.getClientMessageId()), SEND_SUCCESS_MESSAGE));
+    }
+
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/store-inbox")
     public ResponseEntity<ApiResponse<Page<ConversationSummaryResponse>>> storeInbox(
             @RequestParam(defaultValue = "0") int page,
@@ -131,6 +162,18 @@ public class ChatApiController {
             @PathVariable Long roomId) {
         Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
         return ResponseEntity.ok(ApiResponse.success(chatService.getRoomAsOwner(me, roomId), "가게 문의 조회 성공"));
+    }
+
+    @PreAuthorize("hasRole('BUSINESS') and @memberPlanService.enabled()")
+    @GetMapping("/store-inbox/{roomId}/reply-draft")
+    public ResponseEntity<ApiResponse<ReplyDraftResponse>> storeReplyDraft(@PathVariable Long roomId) {
+        Member owner = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        var message = chatService.getStoreReplyQuestion(owner, roomId);
+        var source = message.question() == null ? null : introService.draftStoreReply(owner, message.storeId(), message.question());
+        var draft = source == null ? new ReplyDraftResponse(null, null, null, message.messageId())
+                : new ReplyDraftResponse(source.answer(), source.question(), source.sourceUrl(), message.messageId());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(draft, "답변 초안을 확인했어요."));
     }
 
     @PreAuthorize("isAuthenticated()")
@@ -309,7 +352,7 @@ public class ChatApiController {
                 && rateLimiter.tryConsume(IpExtractor.extract(request), RateLimiter.Policy.CHAT_SEND);
     }
 
-    private ResponseEntity<ApiResponse<ChatMessageResponse>> tooManyRequests() {
+    private <T> ResponseEntity<ApiResponse<T>> tooManyRequests() {
         return ResponseEntity.status(429)
                 .body(ApiResponse.error("메시지를 너무 빠르게 보내고 있어요. 잠시 후 다시 시도해주세요."));
     }

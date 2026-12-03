@@ -6,8 +6,9 @@ import DataState from '../../components/common/DataState';
 import Pagination from '../../components/common/Pagination';
 import FeedPostCard from '../../components/feed/FeedPostCard';
 import FeedSkeleton from '../../components/feed/FeedSkeleton';
-import { ReviewCardView } from '../../components/review/ReviewCard';
+import ReviewRows from '../../components/review/ReviewRows';
 import { feedKeys, useFeedConfig } from '../../hooks/feedQueries';
+import useFeedActions from '../../hooks/useFeedActions';
 import { isBlockingListReadError, isReadAccessDenied } from '../../hooks/liveUpdateQueries';
 import { reviewKeys } from '../../hooks/queryKeys';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
@@ -19,7 +20,7 @@ import { FavoriteListing } from '../favorite/MyFavorites';
 import { activityTab } from '../../constants/myActivity';
 import MyActivityLayout from './MyActivityLayout';
 
-function ActivityList({ query, posts = false, page }) {
+function ActivityList({ query, posts = false, page, renderItems }) {
     const [, setParams] = useSearchParams();
     const total = feedTotal(query.data);
     const lastPage = Math.max(1, Math.ceil(total / FEED_PAGE_SIZE));
@@ -34,13 +35,11 @@ function ActivityList({ query, posts = false, page }) {
     const notice = query.isError && <DataState state="error" subject={label} error={query.error}
         onRetry={query.refetch} retrying={query.isFetching} compact={!blocking} />;
     if (blocking) return notice;
-    if (!items.length) return <DataState state="empty" kind={posts ? 'feed' : 'review'} title={posts ? '아직 작성한 게시글이 없어요.' : '아직 작성한 리뷰가 없어요.'} />;
+    if (posts && !items.length) return <DataState state="empty" kind="feed" title="아직 작성한 게시글이 없어요." />;
     return <>
         {notice}
-        <section className={posts ? 'reserve-feed-list' : 'reserve-feed-list reserve-review-list'} aria-label={label} aria-busy={query.isFetching}>
-            {items.map(item => posts
-                ? <FeedPostCard key={item.id} post={item} listItemId={`post:${item.id}`} showInteractions={false} />
-                : <ReviewCardView key={item.id} review={item} showStore />)}
+        <section className={posts ? 'reserve-feed-list' : 'reserve-reviews'} aria-label={label} aria-busy={query.isFetching}>
+            {renderItems(items)}
         </section>
         {lastPage > 1 && <nav className="reserve-feed-pagination" aria-label={label + ' 페이지'}>
             <Pagination current={page} total={total} pageSize={FEED_PAGE_SIZE} showSizeChanger={false}
@@ -48,10 +47,11 @@ function ActivityList({ query, posts = false, page }) {
         </nav>}
     </>;
 }
-ActivityList.propTypes = { query: PropTypes.object.isRequired, posts: PropTypes.bool, page: PropTypes.number.isRequired };
+ActivityList.propTypes = { query: PropTypes.object.isRequired, posts: PropTypes.bool, page: PropTypes.number.isRequired, renderItems: PropTypes.func.isRequired };
 
 function OwnPosts({ memberId, page }) {
     const config = useFeedConfig();
+    const { onShare } = useFeedActions();
     const available = config.data?.enabled === true && !isReadAccessDenied(config.error);
     const params = { page: page - 1, size: FEED_PAGE_SIZE, drafts: false };
     const query = useQuery({ queryKey: [...feedKeys.mine(params), memberId], queryFn: ({ signal }) => feedService.myPosts(params, signal),
@@ -59,12 +59,14 @@ function OwnPosts({ memberId, page }) {
     if (config.isPending) return <FeedSkeleton />;
     if (config.isError && !available) return <DataState state="error" subject="내 게시글" error={config.error} onRetry={config.refetch} retrying={config.isFetching} />;
     if (!available) return <DataState state="empty" kind="feed" title="피드를 준비하고 있어요." />;
-    return <ActivityList query={query} page={page} posts />;
+    return <ActivityList query={query} page={page} posts renderItems={items => items.map(post =>
+        <FeedPostCard key={post.id} post={post} listItemId={`post:${post.id}`} pageUpdatedAt={query.dataUpdatedAt} onShare={onShare} />)} />;
 }
 function OwnReviews({ memberId, page }) {
     const query = useQuery({ queryKey: reviewKeys.mine(memberId, page), retry: false,
         queryFn: ({ signal }) => reviewService.getMyReviews({ page: page - 1, size: FEED_PAGE_SIZE }, signal) });
-    return <ActivityList query={query} page={page} />;
+    return <ActivityList query={query} page={page} renderItems={reviews =>
+        <ReviewRows reviews={reviews} memberId={memberId} linked emptyTitle="아직 작성한 리뷰가 없어요." />} />;
 }
 const collectionProps = { memberId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired, page: PropTypes.number.isRequired };
 OwnPosts.propTypes = collectionProps;
@@ -91,7 +93,7 @@ export default function MyActivity({ legacyFavorites = false }) {
     };
     return <MyActivityLayout tab={tab} onChange={changeTab}>
         {memberId == null ? <FeedSkeleton /> : tab === 'favorites' ? <FavoriteListing embedded />
-            : tab === 'reviews' ? <OwnReviews memberId={memberId} page={page} /> : <OwnPosts memberId={memberId} page={page} />}
+            : tab === 'reviews' ? <OwnReviews key={memberId} memberId={memberId} page={page} /> : <OwnPosts key={memberId} memberId={memberId} page={page} />}
     </MyActivityLayout>;
 }
 MyActivity.propTypes = { legacyFavorites: PropTypes.bool };

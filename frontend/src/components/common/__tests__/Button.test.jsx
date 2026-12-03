@@ -66,6 +66,27 @@ describe('Button', () => {
         expect(screen.getByRole('button', { name: '상세보기' })).toBeInTheDocument();
     });
 
+    it('centers the spinner for an action with a leading icon and keeps its label', () => {
+        const view = render(<Button icon={<DeleteOutlined />}>삭제</Button>);
+        const button = screen.getByRole('button', { name: '삭제' });
+        expect(button.querySelector('.reserve-btn__center-spinner')).toBeNull();
+        view.rerender(<Button icon={<DeleteOutlined />} loading>삭제</Button>);
+        expect(button.querySelector('.reserve-btn__loading-label .reserve-btn__leading')).toBeInTheDocument();
+        expect(button.querySelector('.reserve-btn__center-spinner svg.reserve-arc-spinner')).toBeInTheDocument();
+        expect(button).toHaveAccessibleName('삭제');
+    });
+
+    it('keeps a centered cancel spinner separate from the label that sizes the button', () => {
+        render(<Button variant="ghost-sm-danger" icon={<DeleteOutlined />} loading>취소하기</Button>);
+        const button = screen.getByRole('button', { name: '취소하기' });
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute('aria-busy', 'true');
+        expect(button).toHaveClass('reserve-btn--center-loading');
+        expect(button.querySelector('.reserve-btn__loading-label')).toHaveTextContent('취소하기');
+        expect(button.querySelector('.reserve-btn__center-spinner svg.reserve-arc-spinner')).toBeInTheDocument();
+        expect(button.querySelector('.reserve-btn__leading svg.reserve-arc-spinner')).toBeNull();
+    });
+
     it('explains an unavailable action by pointer and keyboard without calling it or submitting its form', async () => {
         const user = userEvent.setup();
         const onClick = vi.fn();

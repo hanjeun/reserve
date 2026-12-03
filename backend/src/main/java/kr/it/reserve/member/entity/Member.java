@@ -1,6 +1,8 @@
 package kr.it.reserve.member.entity;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.LocalDateTime;
 import jakarta.persistence.*;
 import lombok.*;
@@ -59,6 +61,25 @@ public class Member implements LoginIdentity {
     @Column(name = "role", nullable = false)
     @Builder.Default
     private Role role = Role.USER; // 기본값: 일반 사용자
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "business_pro_until")
+    private LocalDateTime businessProUntil;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Builder.Default
+    @Column(name = "public_badges_visible", nullable = false, columnDefinition = "BOOLEAN DEFAULT TRUE")
+    private boolean publicBadgesVisible = true;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @Column(name = "public_badge_preference", length = 20)
+    private PublicBadgePreference publicBadgePreference;
+
+    public boolean hasPro(Instant now) {
+        return !isDeleted() && !isSuspended() && businessProUntil != null && businessProUntil.toInstant(ZoneOffset.UTC).isAfter(now);
+    }
 
     // OAuth2 관련 필드
     @Enumerated(EnumType.STRING)

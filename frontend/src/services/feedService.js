@@ -7,10 +7,14 @@ export default {
     regions: signal => publicRead('/api/feed/regions', undefined, signal),
     list: (params, signal) => params?.favoriteOnly ? api.get('/api/feed/posts', { params, signal }) : publicRead('/api/feed/posts', params, signal),
     detail: (id, signal) => publicRead(`/api/feed/posts/${id}`, undefined, signal),
-    author: (id, signal) => publicRead(`/api/feed/authors/${encodeURIComponent(id)}`, undefined, signal),
-    authorPosts: (id, params, signal) => publicRead(`/api/feed/authors/${encodeURIComponent(id)}/posts`, params, signal),
-    authorComments: (id, params, signal) => publicRead(`/api/feed/authors/${encodeURIComponent(id)}/comments`, params, signal),
-    authorReviews: (id, params, signal) => publicRead(`/api/feed/authors/${encodeURIComponent(id)}/reviews`, params, signal),
+    author: (id, signal) => publicRead(`/api/profiles/${encodeURIComponent(id)}`, undefined, signal),
+    favoriteProfiles: (page, signal) => api.get('/api/feed/me/profile-favorites', { params: { page }, signal }),
+    profileFavorite: (id, signal) => api.get(`/api/feed/me/profile-favorites/${encodeURIComponent(id)}`, { signal }),
+    setProfileFavorite: (id, liked, signal) => api.put(`/api/feed/me/profile-favorites/${encodeURIComponent(id)}`, { liked }, { signal }),
+    authorPosts: (id, params, signal) => publicRead(`/api/profiles/${encodeURIComponent(id)}/posts`, params, signal),
+    authorComments: (id, params, signal) => publicRead(`/api/profiles/${encodeURIComponent(id)}/comments`, params, signal),
+    authorStores: (id, params, signal) => publicRead(`/api/profiles/${encodeURIComponent(id)}/stores`, params, signal),
+    authorReviews: (id, params, signal) => publicRead(`/api/profiles/${encodeURIComponent(id)}/reviews`, params, signal),
     myProfile: signal => api.get('/api/feed/me/profile', { signal }),
     saveProfile: (values, image) => {
         if (!image) return api.put('/api/feed/me/profile', values);

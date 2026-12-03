@@ -2,8 +2,6 @@ package kr.it.reserve.feed.controller;
 
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.feed.FeedException;
-import kr.it.reserve.feed.service.FeedMediaService;
-import kr.it.reserve.feed.service.FeedModerationService;
 import kr.it.reserve.feed.service.FeedService;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import org.junit.jupiter.api.Test;
@@ -25,8 +23,7 @@ import static org.mockito.Mockito.when;
 class FeedProfileReadRateLimitTest {
     private final FeedService feeds = mock(FeedService.class);
     private final RateLimiter limiter = mock(RateLimiter.class);
-    private final FeedController controller = new FeedController(feeds, mock(FeedMediaService.class),
-            mock(FeedModerationService.class), limiter);
+    private final PublicProfileController controller = new PublicProfileController(feeds, limiter);
 
     @Test
     void anonymousProfileAndPostsShareTheIpQuotaAcrossAuthors() {

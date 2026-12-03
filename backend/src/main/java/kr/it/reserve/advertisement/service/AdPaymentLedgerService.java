@@ -1,5 +1,7 @@
 package kr.it.reserve.advertisement.service;
 
+import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse.CheckoutAcceptance;
+import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse.CheckoutTerms;
 import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse;
 import kr.it.reserve.advertisement.dto.AdvertisementResponse;
 import kr.it.reserve.advertisement.entity.AdPaymentAttempt;
@@ -38,13 +40,17 @@ public class AdPaymentLedgerService {
     private final AdPaymentAttemptRepository attempts;
     private final AdvertisementRepository ads;
     private final StoreRepository stores;
+    private final AdPaymentOrderTerms orderTerms;
 
     public record Claim(String merchantUid, String token) {}
     public record RefundCommand(String merchantUid, String token, int amount, String key) {}
 
     /** 신규 광고와 최초 시도는 반드시 하나의 트랜잭션에서 생성한다. */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void registerNew(Advertisement ad) { attempts.save(AdPaymentAttempt.create(ad, false)); }
+    public CheckoutTerms registerNew(Advertisement ad) {
+        attempts.save(AdPaymentAttempt.create(ad, false));
+        return orderTerms.quote(ad);
+    }
 
     /** 기존 광고 쓰기 경로도 같은 잠금 순서를 쓰게 한다. 호출자 트랜잭션 안에서만 사용한다. */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -122,7 +128,26 @@ public class AdPaymentLedgerService {
         return AdPaymentPrepareResponse.builder().adId(adId).merchantUid(ad.getMerchantUid()).amount(ad.getAmount())
                 .productName(ad.getStore().getName() + (ad.getAdType() == AdType.BADGE ? " 노출형 광고" : " 배너 광고"))
                 .buyerName(owner.getName() == null || owner.getName().isBlank() ? "고객" : owner.getName())
-                .buyerEmail(owner.getEmail()).buyerTel("").storeId(portoneStoreId).build();
+                .buyerEmail(owner.getEmail()).buyerTel("").storeId(portoneStoreId).checkoutTerms(orderTerms.quote(ad)).build();
+    }
+
+    public void acceptCheckoutTerms(Long adId, Long ownerId, CheckoutAcceptance acceptance) {
+        if (!orderTerms.enabled() || ownerId == null) throw AdvertisementException.notFound();
+        if (acceptance == null || !acceptance.termsAccepted()) {
+            throw new AdvertisementException("광고의 결제·취소·환불 안내를 먼저 확인해주세요.", HttpStatus.BAD_REQUEST);
+        }
+        Advertisement ad = lockAd(adId);
+        requireOwner(ad, ownerId);
+        CheckoutTerms quote = orderTerms.quote(ad);
+        if (!ad.getMerchantUid().equals(acceptance.merchantUid()) || !quote.equals(acceptance.terms())) {
+            throw conflict("광고 결제 조건이 바뀌었어요. 결제 정보를 다시 확인해주세요.");
+        }
+        AdPaymentAttempt attempt = current(ad);
+        requirePayable(ad, attempt);
+        if (!Objects.equals(attempt.getAmount(), ad.getAmount())) {
+            throw conflict("광고 결제 금액을 확인하지 못했어요. 광고 내역을 확인해주세요.");
+        }
+        orderTerms.accept(ad.getMerchantUid(), quote);
     }
 
     private void requirePayable(Advertisement ad, AdPaymentAttempt attempt) {

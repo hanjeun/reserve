@@ -12,13 +12,15 @@ import java.time.LocalDateTime;
 @Entity
 @Table(
         name = "chat_room",
+        uniqueConstraints = @UniqueConstraint(name = "uk_chat_room_direct_pair", columnNames = {"member_id", "direct_peer_member_id"}),
         indexes = {
                 // 관리자 목록: 안 읽은 방 먼저, 그다음 최근 순. 두 컬럼이 같이 쓰인다.
                 @Index(name = "idx_chat_room_last_message", columnList = "last_message_at"),
                 // 손님이 자기 방을 찾는 경로. member + type 조합으로 조회한다.
                 @Index(name = "idx_chat_room_member_type", columnList = "member_id, type"),
                 // 사장님 받은 문의: 소유 가게 ID 집합 + 최근 시각으로 조회한다.
-                @Index(name = "idx_chat_room_store_type", columnList = "store_id, type, last_message_at")
+                @Index(name = "idx_chat_room_store_type", columnList = "store_id, type, last_message_at"),
+                @Index(name = "idx_chat_room_direct_peer", columnList = "direct_peer_member_id, last_message_at")
         }
 )
 @EntityListeners(AuditingEntityListener.class)
@@ -33,7 +35,7 @@ public class ChatRoom {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** 방의 주인 = 손님. 관리자는 방을 소유하지 않고 모든 방에 들어간다. */
+    /** 문의한 회원 또는 개인 대화의 첫 번째 참가자. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "member_id", nullable = false)
     private Member member;
@@ -54,6 +56,11 @@ public class ChatRoom {
      */
     @Column(name = "store_id")
     private Long storeId;
+
+    /** 개인 대화의 두 번째 참가자. 안 읽음·차단·목록 상태는 기존 두 번째 참가자 축을 사용한다. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "direct_peer_member_id")
+    private Member directPeer;
 
     /** 가게가 닫히거나 이름이 바뀌어도 과거 대화의 상대를 식별할 수 있는 생성 시점 이름. */
     @Column(name = "store_name_snapshot", length = 255)
@@ -156,7 +163,8 @@ public class ChatRoom {
         /** 손님 ↔ 관리자(서비스 문의). */
         SUPPORT,
         /** 손님 ↔ 사장님(가게 문의). 고객지원과 운영 권한·받은편지함이 분리된다. */
-        STORE
+        STORE,
+        DIRECT
     }
 
     /**
@@ -185,10 +193,16 @@ public class ChatRoom {
             }
             case MEMBER -> {
                 this.memberUnread = 0;
-                if (this.type == RoomType.STORE) this.ownerUnread += 1;
+                if (this.type != RoomType.SUPPORT) this.ownerUnread += 1;
                 else this.adminUnread += 1;
             }
         }
+    }
+
+    public SenderRole directRole(Long memberId) {
+        if (type != RoomType.DIRECT) return null;
+        if (member.getId().equals(memberId)) return SenderRole.MEMBER;
+        return directPeer != null && directPeer.getId().equals(memberId) ? SenderRole.OWNER : null;
     }
 
     /** 그 쪽이 방을 열었다 — 안 읽은 수를 0으로. */
@@ -219,12 +233,12 @@ public class ChatRoom {
         return false;
     }
 
-    /** 서비스가 참가자 권한과 STORE 유형을 확인한 뒤 호출한다. 같은 요청은 멱등이다. */
+    /** 서비스가 차단 가능한 대화의 참가자 권한을 확인한 뒤 호출한다. */
     public void setBlocked(SenderRole role, boolean blocked, LocalDateTime at) {
         switch (role) {
             case MEMBER -> memberBlockedAt = blocked ? at : null;
             case OWNER -> ownerBlockedAt = blocked ? at : null;
-            case null, default -> throw new IllegalArgumentException("Only store conversation participants can block a room");
+            case null, default -> throw new IllegalArgumentException("Only conversation participants can block a room");
         }
     }
 

@@ -18,7 +18,7 @@ const usePayment = () => {
     const queryClient = useQueryClient();
     const { message } = useMessage();
     const { choosePayment, paymentDialog } = usePaymentMethodDialog();
-    const [paying, setPaying] = useState(false);
+    const [pendingPayment, setPendingPayment] = useState(null);
     const active = useRef(false);
     const mounted = useRef(true);
     const attempt = useRef(0);
@@ -28,18 +28,18 @@ const usePayment = () => {
     }, []);
     useEffect(() => useAuthStore.subscribe((state, before) => {
         if (state.sessionRevision !== before.sessionRevision) {
-            clearPaymentReturns(); attempt.current++; active.current = false; setPaying(false);
+            clearPaymentReturns(); attempt.current++; active.current = false; setPendingPayment(null);
         }
     }), []);
     const beginHandoff = usePaymentHandoff(order => {
-        active.current = false; setPaying(false);
+        active.current = false; setPendingPayment(null);
         navigate('/payment/result?checkout_return=true&merchant_uid=' + encodeURIComponent(order.merchantUid));
     });
     const pay = useCallback(async (reservation, buyer) => {
         if (active.current) return { success: false };
         active.current = true;
         const operation = ++attempt.current;
-        setPaying(true);
+        setPendingPayment({ reservationId: reservation.id });
         const revision = useAuthStore.getState().sessionRevision;
         const current = () => mounted.current && revision === useAuthStore.getState().sessionRevision;
         let handedOff = false;
@@ -114,8 +114,8 @@ const usePayment = () => {
                 else message.error(error instanceof Error ? error.message : '결제를 준비하지 못했어요.');
             }
             return { success: false };
-        } finally { if (mounted.current && !handedOff && operation === attempt.current) { active.current = false; setPaying(false); } }
+        } finally { if (mounted.current && !handedOff && operation === attempt.current) { active.current = false; setPendingPayment(null); } }
     }, [navigate, location, queryClient, message, choosePayment, beginHandoff]);
-    return { pay, paying, paymentDialog };
+    return { pay, paying: pendingPayment != null, payingReservationId: pendingPayment?.reservationId ?? null, paymentDialog };
 };
 export default usePayment;

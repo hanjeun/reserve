@@ -408,19 +408,26 @@
 .reserve-btn--link:hover:not(:disabled)     { opacity: 0.75; }
 .reserve-btn--link:active:not(:disabled)    { opacity: 0.5; transform: scale(0.96); }
 
-.reserve-btn-spin {
-    display: inline-flex;
-    flex: 0 0 auto;
-    width: 14px;
-    height: 14px;
-    font-size: 14px;
-}
-.reserve-btn-loading-icon {
+.reserve-btn--icon-label { word-break: keep-all; }
+.reserve-btn__leading {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
+    flex: 0 0 auto;
     font-size: 0.9em;
 }
+.reserve-btn--icon-only .reserve-btn__leading { font-size: var(--reserve-icon-glyph-size, 20px); }
+.reserve-btn--center-loading,
+.reserve-form-field-button[aria-busy='true'] { position: relative; }
+.reserve-btn__loading-label { display: inline-flex; align-items: center; justify-content: center; gap: inherit; opacity: 0; }
+.reserve-btn__center-spinner {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    font-size: 1em;
+}
+.reserve-btn--icon-only > .reserve-btn__center-spinner { font-size: var(--reserve-icon-glyph-size, 20px); }
 
 /* 즐겨찾기는 토글 버튼이다. JSX의 aria-pressed와 함께 키보드 포커스를 공통 정책으로 보인다. */
 .reserve-favorite-button:hover:not(:disabled) { box-shadow: none !important; }
@@ -447,14 +454,6 @@
     position: relative;
     z-index: 1;
 }
-.reserve-form-field-button-spin {
-    display: inline-flex;
-    flex: 0 0 auto;
-    width: 14px;
-    height: 14px;
-    font-size: 14px;
-}
-
 /* 골격의 강조 위치는 뷰포트 기준으로 공유하고 테마별 바탕과 하이라이트를 분리한다. */
 @keyframes reserve-shimmer {
     0%   { background-position: -70vw 0; }

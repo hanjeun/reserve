@@ -64,6 +64,7 @@ const StoreForm = ({
                     allowDuplicateReservation: false,
                     emailNotificationEnabled: true,
                     imageAutoplayEnabled: true,
+                    squareListImage: false,
                     waitingIntakeMode: 'OFF',
                     reservationEnabled: true,
                     noShowDeposit: 0,

@@ -1,5 +1,7 @@
 package kr.it.reserve.store.controller;
 
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.error.StoreException;
@@ -30,6 +32,7 @@ public class StoreApiController {
 
     private final StoreService storeService;
 
+    @UploadRateLimit(value = Upload.STORE, parts = {"mainImage", "detailImages"})
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<StoreResponse> createStore(@ModelAttribute StoreCreateRequest request) {
@@ -104,6 +107,7 @@ public class StoreApiController {
         return ApiResponse.success(store, "가게 수정 정보 조회 성공");
     }
 
+    @UploadRateLimit(value = Upload.STORE, parts = {"mainImage", "detailImages"})
     @PutMapping("/{id}")
     public ApiResponse<StoreResponse> updateStore(
             @PathVariable Long id,

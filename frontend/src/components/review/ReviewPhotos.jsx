@@ -6,15 +6,20 @@ import UnderlinedTextButton from '../common/UnderlinedTextButton';
 import useExitAnimation from '../../hooks/useExitAnimation';
 import useImagePreview from '../../hooks/useImagePreview';
 import useReducedMotion from '../../hooks/useReducedMotion';
+import useTouchTapGuard from '../../hooks/useTouchTapGuard';
 import { rememberPhotoPreviewOrigin } from '../../utils/photoPreview';
+
+const THUMBNAIL_SIDE = 320;
 
 export default function ReviewPhotos({ photos, label = '리뷰' }) {
     if (!photos?.length) return null;
-    return <FeedMediaStrip images={photos.map(photo => ({ ...photo, src: photo.thumbnailUrl ?? photo.url, previewSrc: photo.url }))} label={label} />;
+    return <FeedMediaStrip className="reserve-review-media-strip"
+        images={photos.map(photo => ({ ...photo, src: photo.displayUrl ?? photo.thumbnailUrl ?? photo.url, previewSrc: photo.url }))} label={label} />;
 }
 
 const photoList = PropTypes.arrayOf(PropTypes.shape({
-    id: PropTypes.number, url: PropTypes.string, thumbnailUrl: PropTypes.string, width: PropTypes.number, height: PropTypes.number,
+    id: PropTypes.number, url: PropTypes.string, thumbnailUrl: PropTypes.string, displayUrl: PropTypes.string,
+    width: PropTypes.number, height: PropTypes.number,
 }));
 ReviewPhotos.propTypes = { photos: photoList, label: PropTypes.string };
 
@@ -26,6 +31,7 @@ export function ReviewPhotoOverview({ photos, isPC }) {
     const grid = useRef(null);
     const extraId = useId();
     const { handlePreview, previewNode } = useImagePreview({ showImageLoading: true });
+    const tap = useTouchTapGuard();
     useLayoutEffect(() => {
         const node = grid.current;
         if (!isPC || !node) return undefined;
@@ -56,7 +62,7 @@ export function ReviewPhotoOverview({ photos, isPC }) {
                 {expanded ? '사진 접기' : '사진 더 보기'}
             </UnderlinedTextButton>}
         </header>
-        <div ref={grid} className="reserve-review-photo-grid" id={extraId}
+        <div {...tap} ref={grid} className="reserve-review-photo-grid" id={extraId}
             style={isPC ? { '--review-photo-columns': columns } : undefined}>
             {visiblePhotos.map((photo, index) => {
                 const extra = index >= limit;
@@ -64,6 +70,9 @@ export function ReviewPhotoOverview({ photos, isPC }) {
                 const hasDimensions = photo.width > 0 && photo.height > 0;
                 const width = hasDimensions ? photo.width : 4;
                 const height = hasDimensions ? photo.height : 3;
+                const src = photo.thumbnailUrl ?? photo.displayUrl ?? photo.url;
+                const srcSet = photo.thumbnailUrl && photo.displayUrl && Math.max(photo.width, photo.height) > THUMBNAIL_SIDE
+                    ? `${photo.thumbnailUrl} 1x, ${photo.displayUrl} 2x` : undefined;
                 return <button key={photo.id} type="button" className="reserve-review-photo-tile"
                     data-extra={extra || undefined} inert={closing || undefined} aria-hidden={closing || undefined}
                     style={{ aspectRatio: width + ' / ' + height, '--review-photo-ratio': width / height }}
@@ -71,7 +80,7 @@ export function ReviewPhotoOverview({ photos, isPC }) {
                         rememberPhotoPreviewOrigin(event);
                         handlePreview(previewFile(photo), (expanded ? photos : firstPhotos).map(previewFile));
                     }}>
-                    <LoadingImage src={photo.thumbnailUrl ?? photo.url} alt="" loading="lazy" decoding="async" draggable={false} />
+                    <LoadingImage src={src} srcSet={srcSet} alt="" loading="lazy" decoding="async" draggable={false} />
                 </button>;
             })}
         </div>

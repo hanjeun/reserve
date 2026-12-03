@@ -108,8 +108,8 @@ describe('QrScannerTab sheet surface', () => {
         await waitFor(() => expect(scannerState.start).toHaveBeenCalledTimes(1));
         expect(start).toBeDisabled();
         expect(start).toHaveAttribute('aria-busy', 'true');
-        expect(start.querySelector('.reserve-btn-spin')).toBeInTheDocument();
-        expect(start.querySelector('.reserve-btn-loading-icon, .anticon-reload')).toBeNull();
+        expect(start.querySelector('.reserve-btn__center-spinner')).toBeInTheDocument();
+        expect(start.querySelector('.anticon-reload')).toBeNull();
         await act(async () => { startCamera(); await pending; });
         expect(screen.getByRole('button', { name: '스캔 중지' })).toBeEnabled();
         const statusRow = screen.getByText('스캔 대기 중…').parentElement;

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import useAuthStore from './useAuthStore';
 import api from '../api/axios';
 import { currentSession } from '../api/sessionScope';
+import * as attachmentDisk from '../utils/chatAttachmentDiskCache';
 vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 
 const a = { id: 1, name: 'A', email: 'a@example.test', role: 'USER' };
@@ -132,5 +133,21 @@ describe('auth identity transitions', () => {
 
         expect(api.get).toHaveBeenCalledTimes(1);
         expect(useAuthStore.getState().user).toBeNull();
+    });
+    it('closes the old account immediately on a cross-tab logout without writing the shared auth record', () => {
+        useAuthStore.getState().login(a);
+        const epoch = currentSession().epoch;
+        const cleanup = vi.spyOn(attachmentDisk, 'waitForChatAttachmentCleanup').mockReturnValue(new Promise(() => {}));
+        const writes = vi.spyOn(Storage.prototype, 'setItem');
+        const wasHidden = document.documentElement.hidden;
+        try {
+            const logout = new StorageEvent('storage', { key: 'auth-storage', newValue: null });
+            window.dispatchEvent(logout);
+            window.dispatchEvent(logout);
+            expect(currentSession().epoch).toBe(epoch + 1);
+            expect(document.documentElement.hidden).toBe(true);
+            expect(cleanup).toHaveBeenCalledExactlyOnceWith(a.id);
+            expect(writes).not.toHaveBeenCalledWith('auth-storage', expect.anything());
+        } finally { document.documentElement.hidden = wasHidden; writes.mockRestore(); cleanup.mockRestore(); }
     });
 });

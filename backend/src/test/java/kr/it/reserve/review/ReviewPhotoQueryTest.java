@@ -41,7 +41,7 @@ class ReviewPhotoQueryTest {
         Review saved = reviews.findByStoreIdOrderByCreatedAtDesc(store.getId()).getFirst();
         String url = "/api/reviews/" + reviewId + "/photos/" + photoId;
         assertThat(ReviewResponse.fromEntity(saved).getPhotos()).containsExactly(new ReviewResponse.Photo(photoId,
-                url, 180, 320, url + "?size=thumbnail"));
+                url, 180, 320, url + "?size=thumbnail", url + "?size=display"));
         assertThat(reviews.findPublishedPhoto(reviewId, photoId)).isPresent();
         assertThat(reviews.findPublishedPhoto(reviewId + 1, photoId)).isEmpty();
 

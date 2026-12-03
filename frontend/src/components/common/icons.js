@@ -10,7 +10,7 @@ import {
     IdentityGlyph, InboxGlyph, InfoGlyph, LeftGlyph, LockGlyph, LogoutGlyph, MailGlyph, MinusGlyph, DisconnectGlyph, MobileGlyph,
     MoonGlyph, MoreGlyph, SpeakerGlyph, HashGlyph, PaperclipGlyph, PartitionGlyph, PauseGlyph, PhoneGlyph,
     PictureGlyph, PlusGlyph, ProfileGlyph, QrGlyph, BookGlyph, ReloadGlyph, RightGlyph, RollbackGlyph, ShieldGlyph,
-    ScheduleGlyph, SearchGlyph, SendGlyph, SettingsGlyph, StoreGlyph, SmileGlyph, StarGlyph, StopGlyph, SunGlyph,
+    ScheduleGlyph, SearchGlyph, SendGlyph, SettingsGlyph, StoreGlyph, SmileGlyph, SparkleGlyph, StarGlyph, StopGlyph, SunGlyph,
     SyncGlyph, TeamGlyph, LightningGlyph, UndoGlyph, UnlockGlyph, ListGlyph, UploadGlyph, UserGlyph, WalletGlyph,
     WarningGlyph, WifiGlyph, MenuGlyph, FolderGlyph,
 } from './IconGlyphs';
@@ -109,6 +109,7 @@ export const SettingOutlined = /*#__PURE__*/createIcon('SettingOutlined', Settin
 export const ShopOutlined = /*#__PURE__*/createIcon('ShopOutlined', StoreGlyph);
 export const SmileOutlined = /*#__PURE__*/createIcon('SmileOutlined', SmileGlyph);
 export const StarFilled = /*#__PURE__*/createIcon('StarFilled', StarGlyph, true);
+export const SparkleOutlined = /*#__PURE__*/createIcon('SparkleOutlined', SparkleGlyph);
 export const StarOutlined = /*#__PURE__*/createIcon('StarOutlined', StarGlyph);
 export const StopOutlined = /*#__PURE__*/createIcon('StopOutlined', StopGlyph);
 export const SunOutlined = /*#__PURE__*/createIcon('SunOutlined', SunGlyph);

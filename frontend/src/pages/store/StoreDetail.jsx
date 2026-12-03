@@ -22,6 +22,7 @@ import { httpStatusOf } from '../../utils/listErrorMessage';
 import { getDetailImageUrl } from '../../utils';
 import { isNearby } from '../../utils/distance';
 import { normalizeStoreRating } from '../../utils/storeRating';
+import { selectedReviewId } from '../../utils/storeReviewNavigation';
 import useLocationStore from '../../store/useLocationStore';
 import useMessengerStore from '../../store/useMessengerStore';
 import { breakpoints, colors, radius, fontWeight } from '../../styles/tokens';
@@ -113,7 +114,7 @@ export const StoreIdentity = ({ store, nearby, canContact, onContact, preview = 
                     )}
                 </fieldset>
                 <div ref={summary} className="reserve-store-identity-summary">
-                    <StoreIdentityText category={store.category} nearby={nearby} />
+                    <StoreIdentityText category={store.category} nearby={nearby} verifiedBusiness={store.verifiedBusiness} />
                     {store.description && <><span className="reserve-store-identity-separator" aria-hidden="true">·</span><p className="reserve-store-identity-description">{store.description}</p></>}
                 </div>
             </div>
@@ -344,7 +345,7 @@ const StoreDetail = ({ onReservationSuccess } = {}) => {
         onCompletedReservationRetry: refetchReviewEligibility,
         autoOpenWrite: stateOpenWrite,
         reviewNavigationKey,
-        focusReviewId: stateOpenReviewId,
+        focusReviewId: selectedReviewId(searchParams, stateOpenReviewId),
     };
 
     return (

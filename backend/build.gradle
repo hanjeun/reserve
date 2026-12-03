@@ -127,8 +127,7 @@ tasks.named('test') {
     useJUnitPlatform()
     // 워커를 재사용하는 동안 쌓인 Spring·ArchUnit 상태를 주기적으로 해제한다.
     forkEvery = 50
-    maxHeapSize = '768m'
-    systemProperty 'spring.test.context.cache.maxSize', '6'
+    maxHeapSize = '1024m'
     systemProperty 'reserve.toolTestClasspath', toolTestClasspath.get().archiveFile.get().asFile.absolutePath
 }
 

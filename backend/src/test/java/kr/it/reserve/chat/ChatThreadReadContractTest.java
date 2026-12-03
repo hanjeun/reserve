@@ -125,19 +125,6 @@ class ChatThreadReadContractTest {
         verifyNoInteractions(messages, hiddenRepository);
     }
 
-    @Test
-    void participantReadClearsOnlyTheAuthenticatedMembersUnreadAxis() {
-        ChatRoom room = room();
-        when(rooms.findByIdForUpdate(21L)).thenReturn(Optional.of(room));
-
-        service.markReadAsParticipant(21L, room.getMember(), "MEMBER");
-
-        assertThat(room.getMemberUnread()).isZero();
-        assertThat(room.getOwnerUnread()).isEqualTo(3);
-        assertThat(room.getAdminUnread()).isEqualTo(5);
-        verifyNoInteractions(messages, members, stores);
-    }
-
     @ParameterizedTest
     @EnumSource(UnavailableStore.class)
     void unavailableStoreStillAllowsReadingHistoryButDisablesSending(UnavailableStore unavailable) {

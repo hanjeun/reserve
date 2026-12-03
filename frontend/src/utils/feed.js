@@ -62,6 +62,6 @@ export function postCommentsPath(postPublicId, commentPublicId) {
 }
 export const authorPath = id => typeof id === 'string'
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
-    ? '/feed/u/' + id.toLowerCase() : null;
+    ? '/profile/' + id.toLowerCase() : null;
 export const normalizeProfileSettingsTab = key => key === 'photo' || key === 'public-profile' ? 'profile' : key;
 export const feedStateLabel = state => ({ DRAFT: '임시저장', HIDDEN: '관리자 숨김', DELETED: '삭제됨' }[state]);

@@ -13,8 +13,12 @@ export default function useSaveFeedProfile(onSaved) {
     return useMutation({
         mutationFn: async values => {
             assertCurrentSession(values.session);
+            const activityVisibility = values.activityVisibility && Object.fromEntries(Object.entries(values.activityVisibility)
+                .map(([activity, audience]) => [activity, audience === 'INHERIT' ? null : audience]));
             return feedService.saveProfile({ nickname: values.nickname.trim(), bio: values.bio?.trim() || '',
-                visibility: values.visibility, resetPhoto: values.resetPhoto === true }, values.avatarFile)
+                visibility: values.visibility, resetPhoto: values.resetPhoto === true,
+                ...(activityVisibility && { activityVisibility }),
+                ...(typeof values.acceptsDirectMessages === 'boolean' && { acceptsDirectMessages: values.acceptsDirectMessages }) }, values.avatarFile)
                 .finally(() => assertCurrentSession(values.session));
         },
         onSuccess: async (data, values) => {

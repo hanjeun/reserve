@@ -113,7 +113,7 @@ describe('review read states', () => {
         await waitFor(() => expect(within(composer).getByRole('img', { name: '프로필' })).toHaveAttribute('src', expectedPhoto));
         const [ownReview, otherReview] = screen.getAllByRole('article');
         expect(within(ownReview).getByRole('img', { name: '프로필' })).toHaveAttribute('src', expectedPhoto);
-        expect(within(ownReview).getByRole('link', { name: '내 프로필 닉네임의 프로필' })).toHaveAttribute('href', '/feed/u/' + publicId);
+        expect(within(ownReview).getByRole('link', { name: '내 프로필 닉네임의 프로필' })).toHaveAttribute('href', '/profile/' + publicId);
         expect(within(otherReview).getByRole('img', { name: '프로필' })).toHaveAttribute('src', 'https://example.com/other.jpg');
 
         fireEvent.click(within(ownReview).getByRole('button', { name: '리뷰 메뉴' }));
@@ -460,7 +460,7 @@ describe('review read states', () => {
         await waitFor(() => expect(reviewService.updateReview).toHaveBeenCalledExactlyOnceWith(12,
             { rating: 5, title: entry.title, content: entry.content, authorAlias: useAccount ? '' : '익명' }, [], []));
         const saved = await screen.findByRole('article');
-        if (useAccount) expect(within(saved).getByRole('link', { name: profile.nickname })).toHaveAttribute('href', '/feed/u/' + publicId);
+        if (useAccount) expect(within(saved).getByRole('link', { name: profile.nickname })).toHaveAttribute('href', '/profile/' + publicId);
         else {
             expect(within(saved).getByText('익명')).toBeInTheDocument();
             expect(within(saved).queryByRole('link')).toBeNull();
@@ -481,8 +481,8 @@ describe('review read states', () => {
         const { client } = renderReviews();
         fireEvent.click(await screen.findByRole('button', { name: '댓글 보기' }));
         const thread = await screen.findByRole('region', { name: '리뷰 댓글' });
-        expect(await within(thread).findByRole('link', { name: '리뷰 작성자의 프로필' })).toHaveAttribute('href', '/feed/u/' + ownerId);
-        expect(within(thread).getByRole('link', { name: '공개 댓글 회원' })).toHaveAttribute('href', '/feed/u/' + commenterId);
+        expect(await within(thread).findByRole('link', { name: '리뷰 작성자의 프로필' })).toHaveAttribute('href', '/profile/' + ownerId);
+        expect(within(thread).getByRole('link', { name: '공개 댓글 회원' })).toHaveAttribute('href', '/profile/' + commenterId);
 
         let finish;
         reviewService.listComments.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -496,7 +496,7 @@ describe('review read states', () => {
         const anonymous = await within(thread).findByRole('article', { name: '익명의 댓글' });
         expect(within(anonymous).queryByRole('link')).toBeNull();
         expect(within(anonymous).queryByRole('img', { name: '프로필' })).toBeNull();
-        expect(within(thread).getByRole('link', { name: '공개 댓글 회원의 프로필' })).toHaveAttribute('href', '/feed/u/' + commenterId);
+        expect(within(thread).getByRole('link', { name: '공개 댓글 회원의 프로필' })).toHaveAttribute('href', '/profile/' + commenterId);
     });
 
     it('uses the feed composer and scrolls to the returned comment once it appears in the list', async () => {

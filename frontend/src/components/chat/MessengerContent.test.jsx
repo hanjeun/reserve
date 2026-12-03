@@ -40,6 +40,8 @@ vi.mock('../../services', () => ({
         sendFile: vi.fn(),
         getStore: vi.fn(),
         sendStore: vi.fn(),
+        openDirectRoom: vi.fn(),
+        sendDirect: vi.fn(),
         getStoreInboxRoom: vi.fn(),
         sendStoreInbox: vi.fn(),
         listAdminSupportInbox: vi.fn(),
@@ -135,6 +137,48 @@ describe('MessengerContent', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
+    });
+
+    it('hides the old direct heading and profile link when the room refuses a fresh read', async () => {
+        useMessengerStore.setState({ selection: { kind: 'direct', roomId: 55 } });
+        chatService.listConversations.mockResolvedValue(page([{ type: 'DIRECT', roomId: 55, viewerRole: 'MEMBER',
+            counterpartName: '이전 대화 상대', counterpartPublicProfileId: '00000000-0000-4000-8000-000000000009' }]));
+        chatService.openDirectRoom.mockRejectedValue({ status: 403 });
+        const { container } = renderMessenger();
+        const thread = container.querySelector('.reserve-messenger-thread');
+        await waitFor(() => expect(chatService.openDirectRoom).toHaveBeenCalledOnce());
+        expect(await within(thread).findByText('대화를 불러오지 못했어요.')).toBeInTheDocument();
+        expect(thread.querySelector('a[href^="/profile/"]')).toBeNull();
+        expect(within(thread).getByRole('link', { name: '보관 정책 보기' })).toHaveAttribute('href', '/privacy');
+        expect(within(thread).queryByText('이전 대화 상대')).toBeNull();
+        expect(chatService.pollRoom).not.toHaveBeenCalled();
+    });
+
+    it.each(['MEMBER', 'OWNER'])('opens and sends in a direct conversation as the server-assigned %s reader', async viewerRole => {
+        const id = '00000000-0000-4000-8000-000000000009';
+        const other = viewerRole === 'OWNER' ? 'MEMBER' : 'OWNER';
+        const createdAt = new Date().toISOString();
+        chatService.openDirectRoom.mockResolvedValue({ roomId: 55, type: 'DIRECT', viewerRole, canSend: true,
+            title: '예시 대화 상대', counterpartPublicProfileId: id, messages: [] });
+        chatService.sendDirect.mockResolvedValue({ id: 81, content: '새 개인 메시지', senderRole: viewerRole, createdAt });
+        vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        renderMessenger({ initialSelection: { kind: 'direct', roomId: 55 } });
+        const link = await screen.findByRole('link', { name: '예시 대화 상대' });
+        expect(link).toHaveAttribute('href', '/profile/' + id);
+        expect(link).toHaveAccessibleDescription('공개 프로필로 이동');
+        expect(screen.queryByRole('button', { name: '파일 첨부' })).toBeNull();
+        expect(attachmentService.getImageConfig).not.toHaveBeenCalled();
+        fireEvent.change(screen.getByRole('textbox', { name: '메시지 입력' }), { target: { value: '새 개인 메시지' } });
+        fireEvent.click(screen.getByRole('button', { name: '보내기', exact: true }));
+        await waitFor(() => expect(chatService.sendDirect).toHaveBeenCalledWith(55, '새 개인 메시지',
+            expect.any(String), expect.objectContaining({ signal: expect.anything() })));
+        expect(await screen.findByText('새 개인 메시지')).toBeInTheDocument();
+        chatService.pollRoom.mockResolvedValueOnce([{ id: 82, content: '받은 개인 메시지', senderRole: other, createdAt }]);
+        act(() => window.dispatchEvent(new Event('focus')));
+        expect(await screen.findByText('받은 개인 메시지')).toBeInTheDocument();
+        await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith(55, viewerRole, 82));
+        expect(chatService.sendSupport).not.toHaveBeenCalled();
+        expect(chatService.sendStoreInbox).not.toHaveBeenCalled();
     });
 
     it('uses one local queue for picker, clipboard and files dropped on the thread, then restores only the unsent files', async () => {

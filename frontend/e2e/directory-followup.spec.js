@@ -62,8 +62,8 @@ async function setup(page, { holdInteractions = false } = {}) {
             return ok({ enabled: true, notificationsEnabled: true, commentLikesEnabled: true });
         }
         if (endpoint === '/api/feed/me/profile') return ok(profile);
-        if (endpoint === `/api/feed/authors/${profile.publicId}`) return ok(profile);
-        if (endpoint === `/api/feed/authors/${profile.publicId}/posts`) return ok(pageOf([post]));
+        if (endpoint === `/api/profiles/${profile.publicId}`) return ok(profile);
+        if (endpoint === `/api/profiles/${profile.publicId}/posts`) return ok(pageOf([post]));
         if (endpoint === '/api/feed/notifications') return ok(pageOf([]));
         if (endpoint === '/api/feed/posts') return ok(pageOf([post]));
         if (endpoint === '/api/feed/posts/00000000-0000-4000-8000-000000000008') return ok(post);
@@ -224,7 +224,7 @@ test('feed detail, profile and notifications return through the shared back cont
     await expect(avatar.locator(':scope > div')).toHaveCSS('scale', '0.96');
     await page.mouse.up();
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await expect(page).toHaveURL(url => url.pathname === `/feed/u/${profile.publicId}`);
+    await expect(page).toHaveURL(url => url.pathname === `/profile/${profile.publicId}`);
     await expect(page.getByRole('heading', { name: '프로필', level: 1, exact: true })).toBeVisible();
     await expect(page.locator('.reserve-feed-profile')).toContainText(profile.nickname);
     await capture(page, 'feed-profile-back', info);

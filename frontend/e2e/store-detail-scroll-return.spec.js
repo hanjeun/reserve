@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { PUBLIC_ID, STORE_PUBLIC_ID, store } from './fixtures/reservation-release-preview';
 
 const storePath = '/store/' + STORE_PUBLIC_ID;
-const profilePath = '/feed/u/' + PUBLIC_ID;
+const profilePath = '/profile/' + PUBLIC_ID;
 const profile = { publicId: PUBLIC_ID, nickname: '흙빛 산책', activityAvailable: true, mine: false };
 const reviewTitle = '돌아올 방문 후기';
 const reviews = Array.from({ length: 14 }, (_, index) => {
@@ -29,8 +29,8 @@ test.beforeEach(async ({ page, isMobile }) => {
         } else if (path === '/api/stores/' + STORE_PUBLIC_ID) data = { ...store, address: null, reviewCount: reviews.length };
         else if (path === '/api/reviews/store/' + store.id) data = reviews;
         else if (path === '/api/feed/config') data = { enabled: true };
-        else if (path === '/api/feed/authors/' + PUBLIC_ID) data = profile;
-        else if (path.startsWith('/api/feed/authors/' + PUBLIC_ID + '/')) {
+        else if (path === '/api/profiles/' + PUBLIC_ID) data = profile;
+        else if (path.startsWith('/api/profiles/' + PUBLIC_ID + '/')) {
             const content = path.endsWith('/reviews') ? authorReviews : [];
             data = { content, page: { number: 0, size: 12, totalElements: content.length, totalPages: content.length } };
         }

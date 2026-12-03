@@ -4,6 +4,7 @@ import { API_ENDPOINTS } from '../constants';
 import { normalizeListPage } from '../utils/listResponse';
 
 const messageBody = (content, clientMessageId) => ({ content, clientMessageId });
+const directRoom = roomId => `/api/chat/direct/rooms/${roomId}`;
 
 const chatService = {
     search: (keyword, scope, page, signal) => api.post('/api/chat/search', { keyword, scope, page }, { signal }).then(result => {
@@ -18,12 +19,26 @@ const chatService = {
     listStoreInbox: (page = 0, hidden = false) => api.get(
         API_ENDPOINTS.CHAT.STORE_INBOX, { params: { page, ...(hidden ? { hidden } : {}) } }).then(data => normalizeListPage(data, page)),
     getSupport: () => api.post(`${API_ENDPOINTS.CHAT.SUPPORT}/open`),
+    openDirectProfile: (publicId, signal) => api.post(`/api/chat/direct/profiles/${encodeURIComponent(publicId)}/open`, undefined, { signal }),
+    openDirectRoom: roomId => api.post(`${directRoom(roomId)}/open`),
+    sendDirect: (roomId, content, clientMessageId, config) => api.post(
+        `${directRoom(roomId)}/messages`, messageBody(content, clientMessageId), config),
     sendSupport: (content, clientMessageId, config) => api.post(
         API_ENDPOINTS.CHAT.SUPPORT_SEND, messageBody(content, clientMessageId), config),
     getStore: (storeId) => api.post(`${API_ENDPOINTS.CHAT.STORE(storeId)}/open`),
     sendStore: (storeId, content, clientMessageId, config) => api.post(
         API_ENDPOINTS.CHAT.STORE_SEND(storeId), messageBody(content, clientMessageId), config),
     getStoreInboxRoom: (roomId) => api.post(`${API_ENDPOINTS.CHAT.STORE_INBOX_ROOM(roomId)}/open`),
+    getStoreInboxProfile: async (roomId, signal) => {
+        const room = await api.get(API_ENDPOINTS.CHAT.STORE_INBOX_ROOM(roomId), { signal });
+        if (room?.type !== 'STORE' || room.viewerRole !== 'OWNER' || room.roomId !== roomId) return null;
+        return {
+            name: room.counterpartName || room.title,
+            avatarUrl: room.counterpartProfileImage,
+            badges: room.counterpartBadges,
+            publicId: room.counterpartPublicProfileId,
+        };
+    },
     sendStoreInbox: (roomId, content, clientMessageId, config) => api.post(
         API_ENDPOINTS.CHAT.STORE_INBOX_SEND(roomId), messageBody(content, clientMessageId), config),
     listAdminSupportInbox: (page = 0) => api.get(

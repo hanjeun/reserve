@@ -42,7 +42,7 @@ export const getRouteSkeletonKind = pathname => {
     if (/^\/store\/[^/]+$/.test(path)) return 'detail';
     if (/^\/benefits\/[^/]+$/.test(path)) return 'benefit-detail';
     if (/^\/feed\/posts\/[^/]+$/.test(path)) return 'feed-detail';
-    if (/^\/feed\/u\/[^/]+$/.test(path)) return 'feed-author';
+    if (/^\/(?:profile|feed\/u|profile\/chat)\/[^/]+$/.test(path)) return 'feed-author';
     // App.jsx 의 어떤 라우트에도 맞지 않는 주소 — NotFound(path="*")와 같은 틀의 골격을 그린다.
     return 'not-found';
 };

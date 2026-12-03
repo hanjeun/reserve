@@ -968,19 +968,32 @@ button.reserve-date-part-label:focus-visible { outline: none; }
     min-width: 0;
     flex: 1;
 }
-.reserve-messenger-thread-copy strong,
-.reserve-messenger-thread-copy span {
+.reserve-messenger-thread-copy > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 2px;
+    color: var(--c-text-secondary, #4e5968);
+    font-size: 11px;
+}
+.reserve-messenger-thread-copy > strong { font-size: 15px; }
+.reserve-messenger-thread-copy > strong:not(.reserve-messenger-badged-title) {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.reserve-messenger-thread-copy strong { font-size: 15px; }
-.reserve-messenger-thread-copy span {
-    margin-top: 2px;
-    color: var(--c-text-tertiary, #8b95a1);
-    font-size: 11px;
+.reserve-messenger-badged-title {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 5px;
 }
+.reserve-messenger-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reserve-messenger-title-text.reserve-identity-link { max-width: 100%; }
+.reserve-messenger-title-text.reserve-identity-link:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 2px; }
+.reserve-messenger-badged-title > .reserve-identity-badges { margin-inline-start: 0; }
 .reserve-messenger-thread-actions {
     display: inline-flex;
     align-items: center;
@@ -3187,6 +3200,12 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-profile-author-link:focus-visible strong { text-decoration: underline; }
 .reserve-profile-author-link:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 4px; }
 .reserve-profile-tabs { margin: 12px 0; }
+.reserve-profile-audiences { min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }
+.reserve-profile-audiences > legend { margin-bottom: 4px; font-weight: 600; }
+.reserve-profile-audiences > p { margin: 0 0 12px; color: var(--c-text-secondary); }
+.reserve-profile-audiences > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 16px; }
+.reserve-profile-activity > article { min-width: 0; padding: 20px; }
+.reserve-profile-activity > article + article { border-top: 1px solid var(--c-border-default); }
 .reserve-profile-activity p { margin: 8px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .reserve-profile-activity-meta {
     display: flex;

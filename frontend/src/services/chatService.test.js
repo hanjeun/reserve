@@ -5,6 +5,20 @@ import { cachedChatImage, chatImageCacheScope, clearChatImageCache, rememberChat
 
 vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn(), head: vi.fn() } }));
 describe('chat transport contracts', () => {
+    it('opens the public target and reuses the room with a stable client message ID', () => {
+        api.post.mockClear();
+        const signal = new AbortController().signal;
+        const id = '00000000-0000-4000-8000-000000000009';
+        chatService.openDirectProfile(id, signal);
+        chatService.openDirectRoom(55);
+        chatService.sendDirect(55, '안녕하세요', 'client-55', { signal });
+        expect(api.post.mock.calls).toEqual([
+            ['/api/chat/direct/profiles/' + id + '/open', undefined, { signal }],
+            ['/api/chat/direct/rooms/55/open'],
+            ['/api/chat/direct/rooms/55/messages', { content: '안녕하세요', clientMessageId: 'client-55' }, { signal }],
+        ]);
+        api.post.mockClear();
+    });
     it('sends the received cursor for each reader while preserving legacy read calls', () => {
         api.post.mockClear();
         chatService.markRead(10, 'MEMBER', 51);

@@ -1,12 +1,13 @@
 import PropTypes from 'prop-types';
-import IdentityBadges from '../common/IdentityBadges';
 import { Link } from 'react-router-dom';
 import { Avatar } from '../common';
 import TextLink from '../common/TextLink';
 import { storeDetailPath } from '../../utils/storePublicAddress';
 import InterfaceIcon from '../common/InterfaceIcon';
+import IdentityBadges from '../common/IdentityBadges';
 import FeedMediaStrip from './FeedMediaStrip';
 import FeedItemMenu from './FeedItemMenu';
+import useDirectProfileChat from '../../hooks/useDirectProfileChat';
 import PostInteractionBar from './PostInteractionBar';
 import { authorPath, feedDate, feedRelativeDate, feedMediaUrl, feedStateLabel, postPath } from '../../utils/feed';
 import { StoreNewsMetadata } from '../store-news/StoreNewsPresentation';
@@ -31,8 +32,11 @@ export default function FeedPostCard({ post, detail = false, preview = false, sh
         {post.content && <p className={`reserve-feed-post-text${detail || preview ? '' : ' is-summary'}`}>{post.content}</p>}
     </>;
     const avatar = <Avatar src={author.avatarUrl} size={36} referrerPolicy="no-referrer" />;
-    const name = <strong>{author.nickname || '프로필'}{!removed && <IdentityBadges badges={author.badges} />}</strong>;
+    const name = <strong>{author.nickname || '프로필'}</strong>;
+    const { openConversation, opening } = useDirectProfileChat(author.publicId);
     const actions = [
+        !post.mine && !preview && !removed && profilePath && author.canMessage === true
+            && { key: 'message', icon: 'comment', label: '메시지 보내기', disabled: opening, onClick: openConversation },
         post.mine && ['DRAFT', 'PUBLISHED'].includes(post.state) && onEdit && { key: 'edit', icon: 'edit', label: post.state === 'DRAFT' ? '임시저장 계속 작성' : '게시물 수정', onClick: () => onEdit(post) },
         post.mine && onDelete && { key: 'delete', icon: 'delete', label: '게시물 삭제', danger: true, onClick: () => onDelete(post) },
         !post.mine && onReport && { key: 'report', icon: 'report', label: '게시물 신고', onClick: () => onReport(post) },
@@ -43,8 +47,11 @@ export default function FeedPostCard({ post, detail = false, preview = false, sh
         <div className="reserve-feed-post-content">
         <header className="reserve-feed-post-header">
             <div className="reserve-feed-post-byline">
-                {profilePath ? <Link className="reserve-feed-post-name" to={profilePath}>{name}</Link>
-                    : <span className="reserve-feed-post-name">{name}</span>}
+                <span className="reserve-feed-post-identity">
+                    {profilePath ? <Link className="reserve-feed-post-name reserve-identity-link" to={profilePath}>{name}</Link>
+                        : <span className="reserve-feed-post-name">{name}</span>}
+                    {!removed && <IdentityBadges badges={author.badges} />}
+                </span>
                 <time dateTime={post.createdAt} title={feedDate(post.createdAt)}>{feedRelativeDate(post.createdAt)}</time>
                 {state && <span className="reserve-feed-post-meta">{state}</span>}
             </div>

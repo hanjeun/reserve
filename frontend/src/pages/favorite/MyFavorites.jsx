@@ -8,6 +8,7 @@ import AnimatedContent from '../../components/common/AnimatedContent';
 import ListingContent from '../../components/common/ListingContent';
 import TextLink from '../../components/common/TextLink';
 import LikedContentList from '../../components/feed/LikedContentList';
+import FavoriteProfiles from '../../components/feed/ProfileFavorites';
 import { useFeedInteractions } from '../../hooks/feedInteractionQueries';
 import { StoreCard } from '../../components/store';
 import StoreListViewToggle from '../../components/store/StoreListViewToggle';
@@ -28,7 +29,9 @@ export const FavoriteListing = ({ embedded = false }) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const [view, setView] = useViewModeParam(searchParams, 'cards');
     const interactions = useFeedInteractions();
-    const kinds = [{ value: 'all', label: '전체 좋아요' }, { value: 'stores', label: '가게' }, { value: 'posts', label: '게시물' }, { value: 'news', label: '가게 소식' }, { value: 'comments', label: '댓글' }];
+    const showPeople = interactions.data?.enabled === true;
+    const kinds = [{ value: 'all', label: '전체 좋아요' }, { value: 'stores', label: '가게' }, { value: 'posts', label: '게시물' },
+        { value: 'news', label: '가게 소식' }, { value: 'comments', label: '댓글' }, ...(showPeople ? [{ value: 'people', label: '사람' }] : [])];
     const kind = kinds.some(item => item.value === searchParams.get('kind')) ? searchParams.get('kind') : 'all';
     const hasContentLikes = interactions.data?.enabled === true || interactions.data?.newsEnabled === true;
     const showStores = !hasContentLikes || kind === 'all' || kind === 'stores';
@@ -121,11 +124,12 @@ export const FavoriteListing = ({ embedded = false }) => {
             {!embedded && <div className="reserve-listing-heading">
                 <PageTitle loading={loading} style={styles.title}>좋아요</PageTitle>
                 <PageDescription loading={loading}>
-                    {hasContentLikes ? '좋아요한 가게·게시물·소식·댓글을 한곳에서 볼 수 있어요.' : headerMessage()}
+                    {hasContentLikes ? '좋아요한 항목을 한곳에서 볼 수 있어요.' : headerMessage()}
                 </PageDescription>
             </div>}
 
-            <FilterToolbar onReload={() => Promise.all([refetch(), client.invalidateQueries({ queryKey: ['feed', 'interactions', 'mine'] })])}
+            <FilterToolbar onReload={() => Promise.all([refetch(), client.invalidateQueries({ queryKey: ['feed', 'interactions', 'mine'] }),
+                client.invalidateQueries({ queryKey: ['feed', 'profile-favorites'] })])}
                 autoRefreshDomain={autoRefreshDomain}
                 loading={showStores && (loading || refetching)} initialLoading={showStores && loading}
                 extraSkeleton={<Bone width={44} height={44} borderRadius={10} />}
@@ -143,7 +147,8 @@ export const FavoriteListing = ({ embedded = false }) => {
                         title="최신 즐겨찾기를 확인하지 못해 이전 목록을 보여드리고 있어요."
                         onRetry={refetch} retrying={isFetching} compact />}>{renderContent()}</ListingContent>
                 </section>}
-                {hasContentLikes && kind !== 'stores' && <section className="reserve-liked-section" aria-label="좋아요한 게시물과 소식">
+                {showPeople && (kind === 'all' || kind === 'people') && <FavoriteProfiles view={view} showEmpty={kind === 'people'} />}
+                {hasContentLikes && kind !== 'stores' && kind !== 'people' && <section className="reserve-liked-section" aria-label="좋아요한 게시물과 소식">
                     {kind === 'all' && <h2>게시물 · 가게 소식 · 댓글</h2>}
                     <LikedContentList view={view} type={kind === 'posts' ? 'POST' : kind === 'news' ? 'NEWS' : kind === 'comments' ? 'COMMENT' : 'ALL'} />
                 </section>}

@@ -22,7 +22,7 @@ describe('route skeleton path normalization', () => {
         ['/', 'discovery'], ['/search', 'search'], ['/my-page', 'my-page'],
         ['/store/register', 'store-form'], ['/store/12/edit', 'store-form'], ['/store/12', 'detail'],
         ['/stores', 'store-list'], ['/benefits', 'benefits'], ['/benefits/abc', 'benefit-detail'],
-        ['/waiting', 'waiting'], ['/feed', 'feed'], ['/feed/posts/12', 'feed-detail'], ['/feed/u/author', 'feed-author'],
+        ['/waiting', 'waiting'], ['/feed', 'feed'], ['/feed/posts/12', 'feed-detail'], ['/feed/u/author', 'feed-author'], ['/profile/author', 'feed-author'], ['/profile/chat/77', 'feed-author'],
         ['/my-stores', 'cards'], ['/my-favorites', 'activity'], ['/my-activity', 'activity'], ['/my-reservations', 'reservations'],
         ['/login', 'auth'], ['/signup', 'auth'], ['/forgot-password', 'auth'], ['/signup/social', 'auth'],
         ['/terms', 'legal'], ['/privacy', 'legal'], ['/content-sources', 'legal'],

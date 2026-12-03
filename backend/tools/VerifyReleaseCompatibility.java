@@ -146,6 +146,7 @@ public final class VerifyReleaseCompatibility {
             case "nickname" -> "Public visitor";
             case "publicId" -> "00000000-0000-0000-0000-000000000011";
             case "avatarUrl" -> "/example-avatar";
+            case "badges" -> null;
             default -> unexpected();
         });
         Class<?> summary = type("review.dto.ReviewInteractionResponse$Summary");

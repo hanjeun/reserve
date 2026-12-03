@@ -1,18 +1,17 @@
 package kr.it.reserve.chat;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import java.time.ZoneOffset;
-import org.springframework.http.HttpStatus;
-import kr.it.reserve.global.error.ChatException;
-import kr.it.reserve.chat.entity.SenderRole;
 import kr.it.reserve.chat.entity.ChatMessage;
 import kr.it.reserve.chat.entity.ChatRoom;
+import kr.it.reserve.chat.entity.SenderRole;
 import kr.it.reserve.chat.repository.ChatMessageRepository;
 import kr.it.reserve.chat.repository.ChatRoomRepository;
 import kr.it.reserve.chat.service.ChatService;
+import kr.it.reserve.global.error.ChatException;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.repository.MemberRepository;
+import kr.it.reserve.feed.dto.FeedDto;
+import kr.it.reserve.review.service.ReviewAuthorReader;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.entity.StoreStatus;
 import kr.it.reserve.store.repository.StoreRepository;
@@ -25,12 +24,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.SliceImpl;
+import org.springframework.http.HttpStatus;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -39,13 +42,14 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ChatThreadReadContractTest {
-    private enum DraftSource { CUSTOMER, OWNER, HIDDEN, RETRACTED, PURGED, ATTACHED }
     private enum UnavailableStore { MISSING, DELETED, SUSPENDED }
+    private enum DraftSource { CUSTOMER, OWNER, HIDDEN, RETRACTED, PURGED, ATTACHED }
 
     @Mock ChatRoomRepository rooms;
     @Mock ChatMessageRepository messages;
     @Mock MemberRepository members;
     @Mock StoreRepository stores;
+    @Mock ReviewAuthorReader profileAuthors;
     @Mock private kr.it.reserve.chat.repository.ChatMessageHiddenRepository hiddenRepository;
     @InjectMocks ChatService service;
 
@@ -57,34 +61,25 @@ class ChatThreadReadContractTest {
         when(rooms.findById(21L)).thenReturn(Optional.of(room));
         when(rooms.findByIdForUpdate(21L)).thenReturn(Optional.of(room));
         when(stores.findById(31L)).thenReturn(Optional.of(store));
+        String profileId = "00000000-0000-4000-8000-000000000007";
+        when(profileAuthors.reviewAuthors(List.of(7L), owner)).thenAnswer(call -> Map.of(7L, new FeedDto.Profile(profileId, "고객", "", null, false)));
         emptyMessageWindow();
 
         var queried = service.getRoomAsOwner(owner, 21L);
         assertThat(queried.getViewerRole()).isEqualTo("OWNER");
         assertThat(queried.getTitle()).isEqualTo("고객");
+        assertThat(queried.getCounterpartPublicProfileId()).isEqualTo(profileId);
         assertThat(queried.isCanSend()).isTrue();
         assertThat(room.getOwnerUnread()).isEqualTo(3);
 
         var read = service.readRoomAsOwner(owner, 21L);
         assertThat(read.getViewerRole()).isEqualTo("OWNER");
+        assertThat(read.getCounterpartPublicProfileId()).isEqualTo(profileId);
         assertThat(room.getOwnerUnread()).isZero();
         assertThat(room.getMemberUnread()).isEqualTo(4);
         assertThat(room.getAdminUnread()).isEqualTo(5);
         verify(rooms, never()).save(any());
         verify(messages, never()).save(any());
-    }
-
-    @Test
-    void participantReadClearsOnlyTheAuthenticatedMembersUnreadAxis() {
-        ChatRoom room = room();
-        when(rooms.findByIdForUpdate(21L)).thenReturn(Optional.of(room));
-
-        service.markReadAsParticipant(21L, room.getMember(), "MEMBER");
-
-        assertThat(room.getMemberUnread()).isZero();
-        assertThat(room.getOwnerUnread()).isEqualTo(3);
-        assertThat(room.getAdminUnread()).isEqualTo(5);
-        verifyNoInteractions(messages, members, stores);
     }
 
     @ParameterizedTest
@@ -123,6 +118,19 @@ class ChatThreadReadContractTest {
         assertThatThrownBy(() -> service.getStoreReplyQuestion(owner(9L), 21L))
                 .isInstanceOfSatisfying(ChatException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
         verifyNoInteractions(messages, hiddenRepository);
+    }
+
+    @Test
+    void participantReadClearsOnlyTheAuthenticatedMembersUnreadAxis() {
+        ChatRoom room = room();
+        when(rooms.findByIdForUpdate(21L)).thenReturn(Optional.of(room));
+
+        service.markReadAsParticipant(21L, room.getMember(), "MEMBER");
+
+        assertThat(room.getMemberUnread()).isZero();
+        assertThat(room.getOwnerUnread()).isEqualTo(3);
+        assertThat(room.getAdminUnread()).isEqualTo(5);
+        verifyNoInteractions(messages, members, stores);
     }
 
     @ParameterizedTest

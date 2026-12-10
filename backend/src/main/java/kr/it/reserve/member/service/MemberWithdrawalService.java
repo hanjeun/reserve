@@ -3,10 +3,12 @@ package kr.it.reserve.member.service;
 import kr.it.reserve.config.jwt.TokenProvider;
 import kr.it.reserve.config.oauth2.subject.OAuthSubjectSecurity;
 import kr.it.reserve.config.oauth2.subject.OAuthSubjectSecurityService;
+import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.error.AuthException;
 import kr.it.reserve.member.entity.AuthProvider;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.repository.MemberRepository;
+import kr.it.reserve.member.recovery.WithdrawalRecoveryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,9 +23,22 @@ public class MemberWithdrawalService {
     private final MemberRepository members;
     private final OAuthSubjectSecurityService subjects;
     private final TokenProvider tokens;
+    private final WithdrawalRecoveryService recovery;
+
+    public boolean recoveryEnabled() { return recovery.enabled(); }
 
     @Transactional
     public void withdraw(Member authenticated, LocalDateTime oauthAuthenticatedAt) {
+        withdraw(authenticated, oauthAuthenticatedAt, SecurityUtil.getSessionId(), null);
+    }
+
+    @Transactional
+    public void withdrawWithRecovery(Member authenticated, LocalDateTime oauthAuthenticatedAt, String sessionId, String code) {
+        if (code == null) throw reauthenticate();
+        withdraw(authenticated, oauthAuthenticatedAt, sessionId, code);
+    }
+
+    private void withdraw(Member authenticated, LocalDateTime oauthAuthenticatedAt, String sessionId, String code) {
         if (authenticated == null || authenticated.getId() == null) throw reauthenticate();
         // 잠금을 기다린 뒤 현재 Member 값으로 요청의 인증 문맥을 바꾸지 않는다.
         Long memberId = authenticated.getId();
@@ -52,6 +67,7 @@ public class MemberWithdrawalService {
             // 기존 정리 쿼리가 persistence context를 비워도 cutoff는 같은 TX에 남는다.
             members.flush();
         }
+        recovery.beforeWithdrawal(current, sessionId, code);
         memberService.deleteMember(memberId);
     }
 

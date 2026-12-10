@@ -47,6 +47,7 @@ const useMessage = () => {
              * 확인 모달은 기본으로 세로 중앙에 둔다. 개별 호출은 options로 덮어쓸 수 있다.
              */
             centered: true,
+            transitionName: 'reserve-modal-fade',
             ...options,
             // Portal 안에서도 확인 모달의 좁은 화면·긴 본문 레이아웃을 한 관문에서 적용한다.
             // 호출부의 rootClassName과 안전 조건/onOk 등은 그대로 보존한다.

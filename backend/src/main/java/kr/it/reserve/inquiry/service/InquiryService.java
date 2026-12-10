@@ -1,5 +1,7 @@
 package kr.it.reserve.inquiry.service;
 
+import kr.it.reserve.chat.ai.AiSupportHandoffs;
+import kr.it.reserve.chat.dto.ReplyDraftResponse.Topic;
 import kr.it.reserve.email.service.EmailService;
 import kr.it.reserve.file.service.SupportMailPhotos;
 import kr.it.reserve.file.util.ImageFileValidator.ValidatedImage;
@@ -26,12 +28,15 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
-public class InquiryService implements PaymentReceiptRequests {
+public class InquiryService implements PaymentReceiptRequests, AiSupportHandoffs {
+    private static final Pattern SUPPORT_SECRET = Pattern.compile(
+            "(?i)((?:비밀번호|인증번호|인증코드|카드번호|otp|api[ _-]?(?:키|key))\\s*[:=]\\s*)[^\\s,;]+|sk-(?:proj-)?[A-Za-z0-9_-]{12,}");
 
     private final InquiryRepository inquiryRepository;
     private final MemberRepository memberRepository;
@@ -63,15 +68,45 @@ public class InquiryService implements PaymentReceiptRequests {
 
     public Page<InquiryDto.InquiryResponse> getAllInquiries(int page, int size, String search) {
         Pageable pageable = getPageable(page, size);
+        String pattern = adminSearchPattern(search);
+        if (pattern == null) return inquiryRepository.findAllByOrderByCreatedAtDesc(pageable).map(InquiryDto.InquiryResponse::fromEntity);
+        return inquiryRepository.searchForAdmin(pattern, pageable).map(InquiryDto.InquiryResponse::fromEntity);
+    }
+
+    public Page<InquiryDto.InquiryResponse> getAiHandoffs(int page, int size, String search) {
+        var pageable = PageRequests.bounded(page, size).withSort(Sort.by(Sort.Direction.DESC, "createdAt", "id"));
+        return inquiryRepository.findAiHandoffs(adminSearchPattern(search), pageable).map(InquiryDto.InquiryResponse::fromEntity);
+    }
+
+    private static String adminSearchPattern(String search) {
         String keyword = search == null ? "" : search.strip().toLowerCase(Locale.ROOT);
-        if (keyword.isEmpty()) {
-            return inquiryRepository.findAllByOrderByCreatedAtDesc(pageable).map(InquiryDto.InquiryResponse::fromEntity);
-        }
+        if (keyword.isEmpty()) return null;
         if (keyword.length() > 100) {
             throw new InquiryException("검색어는 100자까지 입력해주세요.", HttpStatus.BAD_REQUEST);
         }
-        String pattern = "%" + keyword.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
-        return inquiryRepository.searchForAdmin(pattern, pageable).map(InquiryDto.InquiryResponse::fromEntity);
+        return "%" + keyword.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    }
+
+    @Override
+    @Transactional
+    public Long handOffFromAi(Long memberId, UUID requestId, Topic topic, String question, boolean refund) {
+        String key = requestId.toString();
+        var previous = inquiryRepository.findByMemberIdAndAiRequestId(memberId, key);
+        if (previous.isPresent()) return previous.get().getId();
+        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId)
+                .orElseThrow(() -> new InquiryException("문의를 접수할 수 없는 계정이에요.", HttpStatus.FORBIDDEN));
+        var category = switch (topic) {
+            case ADVERTISING -> Inquiry.InquiryCategory.AD;
+            case REGISTRATION -> Inquiry.InquiryCategory.STORE;
+            case RESERVATION -> Inquiry.InquiryCategory.RESERVATION;
+            case ACCOUNT -> Inquiry.InquiryCategory.ACCOUNT;
+            case BILLING -> refund ? Inquiry.InquiryCategory.REFUND : Inquiry.InquiryCategory.PAYMENT;
+            case REPORT, GENERAL -> Inquiry.InquiryCategory.ETC;
+        };
+        String label = topic == Topic.REPORT ? "신고 검토" : category.getDisplayName();
+        String content = SUPPORT_SECRET.matcher(question.strip()).replaceAll("$1[숨김]");
+        return inquiryRepository.saveAndFlush(Inquiry.builder().member(member).aiRequestId(key)
+                .category(category).title("AI 상담 · " + label).content(content).build()).getId();
     }
 
     public InquiryDto.InquiryResponse getInquiry(Long inquiryId, Long memberId) {

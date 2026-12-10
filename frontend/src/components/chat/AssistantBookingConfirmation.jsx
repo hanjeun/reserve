@@ -1,0 +1,80 @@
+import { useEffect, useId, useState } from 'react';
+import PropTypes from 'prop-types';
+import { Form, Typography } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
+import { reservationKeys } from '../../hooks/queryKeys';
+import useMessage from '../../hooks/useMessage';
+import useStoreData from '../../hooks/useStoreData';
+import useStoreDetailActions from '../../hooks/useStoreDetailActions';
+import reservationService from '../../services/reservationService';
+import useAuthStore from '../../store/useAuthStore';
+import { formatCurrency } from '../../utils';
+import { readAiBookingDraft } from '../../utils/aiBookingDraft';
+import Button from '../common/Button';
+import DataState from '../common/DataState';
+import LoadingStatus from '../common/LoadingStatus';
+import AdmissionModal from '../reservation/AdmissionModal';
+import ReservationChallengeModal from '../reservation/ReservationChallengeModal';
+import ReservationConsentField from '../reservation/ReservationConsentField';
+import ReservationEntryNotice from '../reservation/ReservationEntryNotice';
+
+export default function AssistantBookingConfirmation({ draft, completed }) {
+    const user = useAuthStore(state => state.isLoggedIn ? state.user : null);
+    const [form] = Form.useForm();
+    const formId = useId();
+    const [expired, setExpired] = useState(() => !readAiBookingDraft(draft));
+    const [consentReady, setConsentReady] = useState(false);
+    const { message } = useMessage();
+    const { store, loading, error, refetch } = useStoreData(draft.storePublicId);
+    const createAvailable = Boolean(store?.id && store.reservationEnabled !== false && store.bookingType !== 'DAY');
+    const reservationDate = dayjs(draft.date);
+    const { onFinish, reservationSubmitting, reservationEntry, admissionModalProps, reservationChallengeProps } = useStoreDetailActions({
+        id: store?.id, store, form, message, user, isLoggedIn: Boolean(user), reservationDate, reservationTime: draft.time,
+        onReservationSuccess: completed, assistantAction: { reservationId: null, expiresAt: draft.expiresAt },
+    });
+    const slots = useQuery({
+        queryKey: reservationKeys.availability(store?.id, draft.date), enabled: createAvailable && !expired, retry: false, staleTime: 0,
+        queryFn: async ({ signal }) => {
+            const result = await reservationService.getAvailability(store.id, draft.date, signal);
+            if (!Array.isArray(result)) throw new Error('Invalid availability results');
+            return result;
+        },
+    });
+    useEffect(() => {
+        const timer = window.setTimeout(() => setExpired(true), Math.max(0, draft.expiresAt - Date.now()));
+        return () => window.clearTimeout(timer);
+    }, [draft.expiresAt]);
+
+    if (expired && !reservationSubmitting) return <p role="status">확인 시간이 지났어요. AI 도우미에게 다시 물어봐주세요.</p>;
+    if (loading) return <LoadingStatus aria-label="가게 정보를 불러오는 중" />;
+    if (error || !store) return <DataState compact state="error" subject="가게 정보" error={error} onRetry={refetch} />;
+    const slot = slots.data?.find(value => value.time === draft.time && value.available === true);
+    const hasSpace = createAvailable && slot && (slot.remainingCapacity ?? Infinity) >= draft.guests
+        && (store.maxCapacityPerSlot <= 0 || store.maxCapacityPerSlot == null || store.maxCapacityPerSlot >= draft.guests);
+    const submit = values => {
+        if (!readAiBookingDraft(draft)) { setExpired(true); return; }
+        if (!consentReady || !hasSpace || slots.isFetching || slots.isError) return;
+        return onFinish({ ...values, reservationDate, reservationTime: draft.time, guestCount: draft.guests });
+    };
+    return <div className="reserve-messenger-ai-booking">
+        <strong>{store.name}</strong>
+        <p>{draft.date} · {draft.time} · {draft.guests}명</p>
+        {Number(store.noShowDeposit) > 0 && <Typography.Text type="secondary">
+            예약금 {formatCurrency(store.noShowDeposit)} · 신청 후 내 예약에서 결제
+        </Typography.Text>}
+        <AdmissionModal {...admissionModalProps} />
+        {reservationChallengeProps && <ReservationChallengeModal {...reservationChallengeProps} />}
+        {slots.isError ? <DataState compact state="error" subject="예약 가능 시간" error={slots.error} onRetry={slots.refetch} />
+            : createAvailable && slots.isPending ? <LoadingStatus aria-label="예약 가능 시간을 불러오는 중" />
+                : !hasSpace && !reservationSubmitting ? <p role="status">예약 조건이 바뀌었어요. AI 도우미에게 다시 물어봐주세요.</p>
+                    : <Form form={form} name={formId} aria-label="AI 예약 신청" layout="vertical" requiredMark={false} onFinish={submit}>
+                        <ReservationConsentField storeId={store.id} noticeInNewTab onReadyChange={setConsentReady} />
+                        {reservationEntry && <ReservationEntryNotice expiresAt={reservationEntry.expiresAt} />}
+                        <Button variant="primary" size="sm" htmlType="submit" className="reserve-messenger-ai-booking-action"
+                            loading={reservationSubmitting} disabled={!consentReady || expired || slots.isFetching}>예약 신청하기</Button>
+                    </Form>}
+    </div>;
+}
+
+AssistantBookingConfirmation.propTypes = { draft: PropTypes.object.isRequired, completed: PropTypes.func.isRequired };

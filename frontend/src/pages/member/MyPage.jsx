@@ -2,6 +2,7 @@ import PlanManagement from '../../components/member/PlanManagement';
 import IdentityBadges from '../../components/common/IdentityBadges';
 import useMemberPlan from '../../hooks/useMemberPlan';
 import useMemberWithdrawal from '../../hooks/useMemberWithdrawal';
+import WithdrawalRecoveryDialog from '../../components/member/WithdrawalRecoveryDialog';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Typography, Divider, Tabs } from 'antd';
 import { UserOutlined, ShopOutlined, EnvironmentOutlined, IdcardOutlined } from '../../components/common/icons';
@@ -34,7 +35,7 @@ const MyPage = () => {
     const planSession = useAuthStore(state => state.sessionRevision);
     useDocumentTitle('마이페이지');
     const plan = useMemberPlan();
-    const { handleDeleteAccount, withdrawChecking } = useMemberWithdrawal();
+    const { handleDeleteAccount, withdrawChecking, recoveryOpen, closeRecovery, finishWithdrawal } = useMemberWithdrawal();
     const [params, setParams] = useSearchParams();
 
     // 마이페이지 진입 시 항상 최신 user 정보를 서버에서 재조회 (localStorage 캐시 신뢰하지 않음)
@@ -167,6 +168,7 @@ const MyPage = () => {
                 <div style={styles.pcLeft}>{leftColumn}</div>
                 <div style={styles.pcRight}>{rightColumn}</div>
             </div>
+            <WithdrawalRecoveryDialog open={recoveryOpen} onClose={closeRecovery} onWithdrawn={finishWithdrawal} />
         </PageContainer>
     );
 };

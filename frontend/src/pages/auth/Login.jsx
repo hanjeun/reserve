@@ -3,9 +3,12 @@ import React, { useState, useEffect, useRef } from 'react';
 import api from '../../api/axios';
 import useAuthStore from '../../store/useAuthStore';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { Form, Typography, Divider, Flex, Modal, Checkbox } from 'antd';
-import { ExclamationCircleFilled, LockOutlined, MailOutlined, SafetyCertificateOutlined, InfoCircleOutlined } from '../../components/common/icons';
+import { ExclamationCircleFilled, LockOutlined, MailOutlined, QrcodeOutlined, InfoCircleOutlined } from '../../components/common/icons';
 import IconTool from '../../components/common/IconTool';
+import Bone from '../../components/common/Bone';
+import ResponsiveModal from '../../components/common/ResponsiveModal';
 import { PageContainer, Button, DataState, FormInput } from '../../components/common';
 import MfaFlow from '../../components/member/MfaFlow';
 import { authenticateWithPasskey, finishMfaSession } from '../../utils/mfaAuthentication';
@@ -21,7 +24,8 @@ import { peekSecurityReturn } from '../../utils/securityReturn';
 import { clearPendingLoginMethodNotice, loginMethodRecoveryText, pendingLoginMethodNotice } from '../../utils/loginMethodRecovery';
 import TextLink from '../../components/common/TextLink';
 import { APP_ORIGIN, isLegacyAppOrigin } from '../../config/siteUrls';
-import { colors, fontSize } from '../../styles/tokens';
+import { colors, fontSize, heights, radius } from '../../styles/tokens';
+import QrLoginDialog from './QrLoginDialog';
 
 const { Text } = Typography;
 const PASSKEY_SETTINGS = '/my-page?tab=name#account-security';
@@ -53,7 +57,6 @@ const LoginForm = () => {
         : null;
     const fromRef = useRef(fromState);
     // 안내 후에도 로그인 전환 방향을 유지한다.
-    const preventedRef = useRef(Boolean(location.state?.prevented));
     const hasHandledRef = useRef(false);
     const oauthOutcomeRef = useRef(null);
     const enrollmentNoticeRef = useRef(null);
@@ -61,16 +64,24 @@ const LoginForm = () => {
     const [passkeyPrompt, setPasskeyPrompt] = useState(null);
     const loading = pendingLogin !== null;
     const [rememberMe, setRememberMe] = useState(false);
+    const [qrOpen, setQrOpen] = useState(false);
     const loginAttempt = useRef(false);
     const socialNavigation = useRef(false);
     const requestController = useRef(null);
     const mounted = useRef(true);
     const [rememberNotice, setRememberNotice] = useState(false);
-    const [loginPolicy, setLoginPolicy] = useState(null);
-    const [policyError, setPolicyError] = useState(null);
-    const [policyAttempt, setPolicyAttempt] = useState(0);
-    const [policyRetrying, setPolicyRetrying] = useState(false);
-    const policyReady = loginPolicy !== null || policyError !== null;
+    const { data: loginPolicy, error: policyError, isPending: policyPending, isFetching: policyRetrying, refetch: retryPolicy } = useQuery({
+        queryKey: ['auth', 'login-policy'],
+        queryFn: async ({ signal }) => {
+            await Promise.resolve();
+            signal.throwIfAborted();
+            return (await api.get('/api/auth/login-policy', { skipAuthRefresh: true, timeout: 5000, signal })) ?? {};
+        },
+        staleTime: 5 * 60_000,
+        retry: false,
+    });
+    const policyReady = !policyPending;
+    const qrLoginAvailable = loginPolicy?.qrLoginEnabled === true;
     const passkeyEntryAvailable = policyReady && loginPolicy?.passkeyLoginEnabled !== false;
     const enrollmentPending = registrationRequested && !policyReady;
     useEffect(() => {
@@ -84,20 +95,6 @@ const LoginForm = () => {
         window.addEventListener('pageshow', restore);
         return () => { mounted.current = false; requestController.current?.abort(); window.removeEventListener('pageshow', restore); };
     }, []);
-    useEffect(() => {
-        const controller = new AbortController();
-        // StrictMode에서 바로 정리되는 첫 효과는 조회를 시작하지 않아요.
-        queueMicrotask(async () => {
-            if (controller.signal.aborted) return;
-            try {
-                const policy = await api.get('/api/auth/login-policy', { skipAuthRefresh: true, timeout: 5000, signal: controller.signal });
-                if (!controller.signal.aborted) { setLoginPolicy(policy ?? {}); setPolicyError(null); }
-            } catch (error) {
-                if (!controller.signal.aborted) setPolicyError(error);
-            } finally { if (!controller.signal.aborted) setPolicyRetrying(false); }
-        });
-        return () => controller.abort();
-    }, [policyAttempt]);
     const [mfa, setMfa] = useState(() => new URLSearchParams(location.search).get('mfa') === '1' ? {} : null);
     const showingMfa = Boolean(mfa || browserRegistrationReference);
     useEffect(() => {
@@ -192,15 +189,14 @@ const LoginForm = () => {
     const continueToRememberLogin = (path, passkey = false) => {
         if (path) saveRedirect(path);
         navigate('/oauth2/callback?remember=1', { replace: true,
-            ...(passkey ? { state: { passkeyReturn: { path, prevented: preventedRef.current } } } : {}) });
+            ...(passkey ? { state: { passkeyReturn: { path } } } : {}) });
     };
     const completeLogin = (member, offerRemember = false) => {
         login(member);
         if (offerRemember) { continueToRememberLogin(fromRef.current, true); return; }
         notifyLoginSuccess(member);
         const target = consumeLoginRedirect(fromRef.current);
-        const direction = preventedRef.current && target !== '/' ? 'from-right' : 'from-left';
-        navigate(target, { replace: true, state: { reserveRouteMotion: direction } });
+        navigate(target, { replace: true });
     };
     const openMfa = view => {
         setMfa(view);
@@ -347,37 +343,42 @@ const LoginForm = () => {
                         navigate(home ? '/' : target, { replace: true });
                     }}
                     onCancel={() => { setMfa(null); navigate('/login', { replace: true }); }} /> : <>
-                <Form onFinish={onLoginSubmit} layout="vertical" size="large" requiredMark={false}>
+                <Form name="login" onFinish={onLoginSubmit} layout="vertical" size="large" requiredMark={false}>
                     <Form.Item name="email" rules={VALIDATION_RULES.loginEmail}>
-                        <FormInput type="email" placeholder="이메일 주소" autoComplete="username webauthn" />
+                        <FormInput type="email" name="username" placeholder="이메일 주소" autoComplete="username webauthn" />
                     </Form.Item>
                     <Form.Item name="password" rules={VALIDATION_RULES.loginPassword}>
-                        <FormInput type="password" placeholder="비밀번호" autoComplete="current-password" />
+                        <FormInput type="password" name="password" placeholder="비밀번호" autoComplete="current-password" />
                     </Form.Item>
 
                     <Flex justify="space-between" align="center" className="reserve-login-tools">
-                        <Checkbox checked={rememberMe} disabled={loading}
+                        <Checkbox name="rememberMe" checked={rememberMe} disabled={loading}
                             onChange={event => { if (event.target.checked) setRememberNotice(true); else setRememberMe(false); }}>
                             로그인 유지
                         </Checkbox>
                         <Flex align="center">
-                            {passkeyEntryAvailable && <IconTool label="패스키 등록" icon={<SafetyCertificateOutlined />} disabled={loading}
-                                onClick={() => {
-                                    fromRef.current = PASSKEY_SETTINGS;
-                                    saveRedirect(PASSKEY_SETTINGS);
-                                    message.info('패스키를 등록하려면 먼저 로그인해주세요.');
-                                    navigate('/login', { replace: true, state: { from: PASSKEY_RETURN } });
-                                }} />}
+                            <IconTool label="QR로 로그인" icon={<QrcodeOutlined aria-hidden="true" />}
+                                disabled={loading} onClick={qrLoginAvailable ? () => setQrOpen(true) : undefined}
+                                unavailableReason={qrLoginAvailable ? undefined : '휴대폰 승인 QR 로그인은 준비 중이에요.'} />
                             <IconTool label="비밀번호 찾기" icon={<MailOutlined />} disabled={loading}
                                 onClick={() => navigate('/forgot-password')} />
                         </Flex>
                     </Flex>
                     <div className="reserve-login-actions">
                         <Button variant="primary" htmlType="submit" loading={pendingLogin === 'password'} disabled={enrollmentPending || (loading && pendingLogin !== 'password')} block icon={<LockOutlined />}>로그인</Button>
+                        {policyPending && <div className="reserve-login-choice-wait" aria-hidden="true">
+                            <Bone height={heights.buttonLg} borderRadius={radius.lg} pageLoading={false} />
+                        </div>}
                         {passkeyEntryAvailable && <Button variant="secondary" htmlType="button" loading={pendingLogin === 'passkey' && !passkeyPrompt} disabled={loading && pendingLogin !== 'passkey'} icon={<LockOutlined />}
                             onClick={passkeyPrompt ? () => passkeyPrompt.abort() : handlePasskeyLogin} block>{passkeyPrompt ? '패스키 인증 취소' : '패스키로 로그인'}</Button>}
                     </div>
                 </Form>
+                {qrLoginAvailable && <QrLoginDialog open={qrOpen} rememberMe={rememberMe} onClose={() => setQrOpen(false)}
+                    onOutcome={result => {
+                        setQrOpen(false);
+                        if (result.state === 'MFA') openMfa(result.mfa);
+                        else completeLogin(result.member);
+                    }} />}
 
                 <Divider plain style={{ margin: '32px 0' }}>
                     <Text type="secondary" style={{ fontSize: fontSize.xs }}>또는 소셜 로그인</Text>
@@ -391,22 +392,23 @@ const LoginForm = () => {
 
                 <Flex vertical gap={12} className="reserve-login-help" style={{ marginTop: 32 }} align="center">
                     <Text type="secondary" style={{ fontSize: fontSize.base }}>
-                        계정이 없으신가요? <TextLink to="/signup" className="reserve-auth-accent-link">회원가입</TextLink>
+                        계정이 없으신가요? <TextLink to="/signup" tone="accent">회원가입</TextLink>
                     </Text>
                     <Text type="secondary" style={{ fontSize: fontSize.base }}>
-                        계정이 <TextLink to="/account-recovery" className="reserve-auth-accent-link">잠기거나</TextLink>{' 혹은 '}
-                        <TextLink to="/account-recovery?type=withdrawn" className="reserve-auth-accent-link">복구</TextLink>가 필요하신가요?
+                        <TextLink to="/account-recovery" tone="accent">잠긴 계정 복구</TextLink>{' · '}
+                        <TextLink to="/account-recovery?type=withdrawn" tone="accent">탈퇴한 계정 안내</TextLink>
                     </Text>
                 </Flex>
                 </>}
             </div>
 
-            <Modal title={<Flex align="center" gap={8}><InfoCircleOutlined aria-hidden="true" />로그인 유지</Flex>}
-                open={rememberNotice} centered okText="로그인 유지하기" cancelText="취소"
+            <ResponsiveModal title={<Flex align="center" gap={8}><InfoCircleOutlined aria-hidden="true" />로그인 유지</Flex>}
+                open={rememberNotice} centered mobileSheet={false} keepPageLayout
+                okText="로그인 유지하기" cancelText="취소"
                 onOk={() => { setRememberMe(true); setRememberNotice(false); }} onCancel={() => setRememberNotice(false)}>
                 <Typography.Paragraph>개인 기기에서만 사용해주세요. 공용 PC에서는 사용 후 꼭 로그아웃해주세요.</Typography.Paragraph>
                 {policyError && <DataState compact state="error" title="로그인 유지 안내를 불러오지 못했어요."
-                    error={policyError} retrying={policyRetrying} onRetry={() => { setPolicyRetrying(true); setPolicyAttempt(value => value + 1); }} />}
+                    error={policyError} retrying={policyRetrying} onRetry={() => void retryPolicy()} />}
                 <Typography.Paragraph type="secondary">{loginPolicy?.idleSeconds && loginPolicy?.absoluteSeconds
                     ? '일반 회원은 ' + lifetimeLabel(loginPolicy.idleSeconds) + ' 동안 사용하지 않거나 로그인한 지 '
                         + lifetimeLabel(loginPolicy.absoluteSeconds) + '이 지나면 다시 로그인해요.'
@@ -414,7 +416,7 @@ const LoginForm = () => {
                 {loginPolicy?.browserIdleSeconds > 0 && <Typography.Paragraph type="secondary">
                     로그인 유지 없이 사용하면 {lifetimeLabel(loginPolicy.browserIdleSeconds)} 동안 세션이 갱신되지 않을 때 로그인이 만료돼요.
                 </Typography.Paragraph>}
-            </Modal>
+            </ResponsiveModal>
             <Modal
                 title={
                     <Flex align="center" gap={8}>

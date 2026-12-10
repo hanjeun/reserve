@@ -7,6 +7,8 @@ import { breakpoints, mq } from '../../styles/tokens';
 import { WorkspaceActivityContext } from '../layout/workspaceActivity';
 
 const MOBILE_QUERY = mq.below(breakpoints.card);
+const VIEWPORT_HEIGHT = '--reserve-modal-viewport-height';
+const VIEWPORT_TOP = '--reserve-modal-viewport-top';
 const mobileSnapshot = () => typeof window !== 'undefined'
     && typeof window.matchMedia === 'function' && window.matchMedia(MOBILE_QUERY).matches;
 const subscribeMobile = callback => {
@@ -16,10 +18,15 @@ const subscribeMobile = callback => {
     return () => media.removeEventListener('change', callback);
 };
 
+const clearViewport = surface => {
+    surface?.style.removeProperty(VIEWPORT_HEIGHT);
+    surface?.style.removeProperty(VIEWPORT_TOP);
+};
+
 /* 포털·포커스 제한·닫힘 수명은 AntD에 맡기고 모바일 표면만 조정한다. */
 export default function ResponsiveModal({
-    mobileSize = 'content', mobileSheet = true, open: requestedOpen, title, rootClassName,
-    panelRef: forwardedPanelRef, afterOpenChange, transitionName, maskTransitionName,
+    mobileSize = 'content', mobileSheet = true, keepPageLayout = false, open: requestedOpen, title, rootClassName,
+    panelRef: forwardedPanelRef, afterOpenChange, transitionName = 'reserve-modal-fade', maskTransitionName,
     ...modalProps
 }) {
     const workspaceActive = useContext(WorkspaceActivityContext);
@@ -76,7 +83,7 @@ export default function ResponsiveModal({
     }, []);
 
     useEffect(() => {
-        if (!open || !mobile || !mobileSheet) return undefined;
+        if (!open || !mobile || !(mobileSheet || keepPageLayout)) return undefined;
         const viewport = window.visualViewport;
         let frame;
         let surface;
@@ -84,8 +91,9 @@ export default function ResponsiveModal({
             surface = panelRef.current?.closest('.ant-modal-root');
             if (!surface || !viewport) return;
             // Safari 키보드 이동 중 폼 재렌더 없이 DOM 변수로 뷰포트를 맞춘다.
-            surface.style.setProperty('--reserve-modal-viewport-height', `${viewport.height}px`);
-            surface.style.setProperty('--reserve-modal-viewport-top', `${viewport.offsetTop}px`);
+            surface.style.setProperty(VIEWPORT_HEIGHT, `${viewport.height}px`);
+            surface.style.setProperty(VIEWPORT_TOP, `${viewport.offsetTop}px`);
+            if (!mobileSheet) return;
             const body = panelRef.current.querySelector('.ant-modal-body');
             const active = document.activeElement;
             if (!body?.contains(active) || !active.matches('input, textarea, [contenteditable="true"]')) return;
@@ -110,15 +118,14 @@ export default function ResponsiveModal({
             viewport?.removeEventListener('scroll', schedule);
             window.removeEventListener('resize', schedule);
             document.removeEventListener('focusin', schedule);
-            surface?.style.removeProperty('--reserve-modal-viewport-height');
-            surface?.style.removeProperty('--reserve-modal-viewport-top');
+            if (!keepPageLayout) clearViewport(surface);
             syncViewport.current = null;
         };
-    }, [open, mobile, mobileSheet]);
+    }, [open, mobile, mobileSheet, keepPageLayout]);
 
     const sheet = mobile && mobileSheet;
     const classes = [rootClassName, 'reserve-responsive-modal-root', mobileSheet && 'reserve-modal-sheet-root',
-        mobileSheet && `reserve-modal-sheet-${mobileSize}`].filter(Boolean).join(' ');
+        mobileSheet && `reserve-modal-sheet-${mobileSize}`, keepPageLayout && 'reserve-modal-keep-page-layout'].filter(Boolean).join(' ');
 
     return (
         <Modal
@@ -133,7 +140,7 @@ export default function ResponsiveModal({
                 if (visible) {
                     focusInitialContent();
                     syncViewport.current?.();
-                }
+                } else if (keepPageLayout) clearViewport(panelRef.current?.closest('.ant-modal-root'));
                 afterOpenChange?.(visible);
             }}
         />
@@ -143,6 +150,7 @@ export default function ResponsiveModal({
 ResponsiveModal.propTypes = {
     mobileSize: PropTypes.oneOf(['content', 'tall', 'form']),
     mobileSheet: PropTypes.bool,
+    keepPageLayout: PropTypes.bool,
     open: PropTypes.bool,
     title: PropTypes.node,
     rootClassName: PropTypes.string,

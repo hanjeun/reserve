@@ -11,7 +11,10 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "inquiry", uniqueConstraints = @UniqueConstraint(name = "uk_inquiry_resend_email_id", columnNames = "resend_email_id"))
+@Table(name = "inquiry", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_inquiry_resend_email_id", columnNames = "resend_email_id"),
+        @UniqueConstraint(name = "uk_inquiry_member_ai_request", columnNames = {"member_id", "ai_request_id"})
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -41,6 +44,9 @@ public class Inquiry {
 
     @Column(name = "inbound_message_id", length = 255, updatable = false)
     private String inboundMessageId;
+
+    @Column(name = "ai_request_id", length = 36, updatable = false)
+    private String aiRequestId;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

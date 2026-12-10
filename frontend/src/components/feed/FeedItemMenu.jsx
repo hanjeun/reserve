@@ -11,7 +11,9 @@ export default function FeedItemMenu({ label, actions }) {
     if (!available.length) return null;
     return <Dropdown trigger={['click']} placement="bottomRight" autoFocus open={open} onOpenChange={setOpen}
         menu={{ className: 'reserve-feed-item-menu', items: available.map(item => ({ key: item.key, label: item.label,
-            danger: item.danger, disabled: item.disabled, icon: <InterfaceIcon name={item.icon} /> })), onClick: ({ key }) => {
+            danger: item.danger, disabled: item.disabled, icon: <InterfaceIcon name={item.icon} /> })), onClick: ({ key, domEvent }) => {
+            // 메뉴를 선택한 Enter가 이어서 편집 폼을 제출하지 않게 한다.
+            domEvent.preventDefault();
             setOpen(false); trigger.current?.focus({ preventScroll: true }); available.find(item => item.key === key)?.onClick();
         } }}>
         <Tooltip title={label} disabled={open}><button ref={trigger} type="button" className="reserve-feed-more"

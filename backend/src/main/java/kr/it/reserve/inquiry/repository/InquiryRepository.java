@@ -18,6 +18,8 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
 
     boolean existsByResendEmailId(String resendEmailId);
 
+    Optional<Inquiry> findByMemberIdAndAiRequestId(Long memberId, String aiRequestId);
+
     // 회원별 문의 조회 (페이징) - member는 이미 memberId로 필터링되어 단일이지만 LAZY 초기화 방지
     @Query(value = "SELECT i FROM Inquiry i JOIN FETCH i.member WHERE i.member.id = :memberId AND i.deletedAt IS NULL ORDER BY i.createdAt DESC",
            countQuery = "SELECT COUNT(i) FROM Inquiry i WHERE i.member.id = :memberId AND i.deletedAt IS NULL")
@@ -37,6 +39,17 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
     @Query(value = "SELECT i FROM Inquiry i LEFT JOIN FETCH i.member m " + ADMIN_SEARCH + " ORDER BY i.createdAt DESC",
            countQuery = "SELECT COUNT(i) FROM Inquiry i LEFT JOIN i.member m " + ADMIN_SEARCH)
     Page<Inquiry> searchForAdmin(@Param("pattern") String pattern, Pageable pageable);
+
+    String AI_HANDOFF_SEARCH = """
+            WHERE i.deletedAt IS NULL AND i.aiRequestId IS NOT NULL
+              AND (:pattern IS NULL OR LOWER(i.title) LIKE :pattern ESCAPE '!'
+                   OR LOWER(i.content) LIKE :pattern ESCAPE '!'
+                   OR LOWER(m.name) LIKE :pattern ESCAPE '!')
+            """;
+
+    @Query(value = "SELECT i FROM Inquiry i JOIN FETCH i.member m " + AI_HANDOFF_SEARCH,
+           countQuery = "SELECT COUNT(i) FROM Inquiry i JOIN i.member m " + AI_HANDOFF_SEARCH)
+    Page<Inquiry> findAiHandoffs(@Param("pattern") String pattern, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM Inquiry i WHERE i.id = :id")

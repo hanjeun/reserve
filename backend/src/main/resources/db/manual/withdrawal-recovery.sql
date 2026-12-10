@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS withdrawal_recovery (
+    id CHAR(36) NOT NULL,
+    code_digest CHAR(64) NULL,
+    status VARCHAR(12) NOT NULL,
+    preparing_member_id BIGINT NULL,
+    preparing_auth_version INT NULL,
+    preparing_session_digest CHAR(64) NULL,
+    applicant_id BIGINT NULL,
+    reviewer_id BIGINT NULL,
+    requested_at DATETIME(6) NULL,
+    reviewed_at DATETIME(6) NULL,
+    expires_at DATETIME(6) NOT NULL,
+    snapshot_json MEDIUMTEXT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_withdrawal_recovery_digest (code_digest),
+    UNIQUE KEY uk_withdrawal_recovery_preparing_member (preparing_member_id),
+    KEY ix_withdrawal_recovery_expiry (expires_at, id),
+    KEY ix_withdrawal_recovery_applicant (applicant_id, requested_at, id),
+    KEY ix_withdrawal_recovery_queue (status, requested_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

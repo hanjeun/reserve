@@ -8,7 +8,18 @@ public record MemberWithdrawalReadiness(
         int unresolvedReservations,
         long unresolvedRefunds,
         long openPaymentIssues,
-        long unfinishedWebhooks) {
+        long unfinishedWebhooks,
+        boolean recoveryEnabled) {
+
+    public MemberWithdrawalReadiness(long openStores, int unresolvedReservations, long unresolvedRefunds,
+            long openPaymentIssues, long unfinishedWebhooks) {
+        this(openStores, unresolvedReservations, unresolvedRefunds, openPaymentIssues, unfinishedWebhooks, false);
+    }
+
+    public MemberWithdrawalReadiness withRecoveryEnabled(boolean enabled) {
+        return new MemberWithdrawalReadiness(openStores, unresolvedReservations, unresolvedRefunds,
+                openPaymentIssues, unfinishedWebhooks, enabled);
+    }
 
     /** 파생 접근자도 JSON에 포함되도록 {@link JsonProperty}를 명시한다. */
     @JsonProperty("canWithdraw")

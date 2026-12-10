@@ -182,45 +182,7 @@
     background-image: url('../../assets/state-illustrations/fallback/server-unavailable.webp?inline');
 }
 .reserve-state-illustration[role="button"] { cursor: pointer; border-radius: 12px; }
-.reserve-rolling-form-input { position: relative; }
-/* 원문은 즉시 갱신하고 공통 값 레이어만 애니메이션한다. */
-.reserve-rolling-form-input > .reserve-form-field,
-.reserve-rolling-form-input > .reserve-form-field input {
-    transition-property: background-color, border-color, box-shadow !important;
-}
-.reserve-rolling-form-input__text {
-    position: absolute;
-    inset-inline: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    overflow: hidden;
-    color: var(--c-text-primary);
-    font-size: 16px;
-    line-height: 1.5;
-    visibility: hidden;
-    pointer-events: none;
-}
-.reserve-rolling-form-input[data-rolling="true"] > .reserve-form-field,
-.reserve-rolling-form-input[data-rolling="true"] > .reserve-form-field input {
-    color: transparent !important;
-    -webkit-text-fill-color: transparent;
-    caret-color: transparent;
-    text-shadow: none;
-}
-.reserve-rolling-form-input[data-rolling="true"] > .reserve-rolling-form-input__text { visibility: visible; }
-.reserve-page-status__illustration { display: flex; justify-content: center; }
-.reserve-data-state--compact {
-    min-height: 0;
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    justify-content: start;
-    align-items: center;
-    gap: 12px;
-    padding: 16px 0;
-    text-align: left;
-}
-.reserve-data-state--compact .reserve-data-state__body { align-items: flex-start; gap: 8px; }
-.reserve-data-state--compact .reserve-data-state__actions { justify-content: flex-start; }
+
 
 /* PageStatus와 골격은 화면의 유일한 상태 안내로 같은 배치를 쓴다. */
 .reserve-page-status {
@@ -455,27 +417,36 @@
     z-index: 1;
 }
 /* 골격의 강조 위치는 뷰포트 기준으로 공유하고 테마별 바탕과 하이라이트를 분리한다. */
-@keyframes reserve-shimmer {
-    0%   { background-position: -70vw 0; }
-    100% { background-position: 170vw 0; }
+@property --reserve-skeleton-position {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: -10000px;
 }
+
 .reserve-skeleton-block {
     background-color: var(--c-gray-100, #f2f4f6);
-    /* 넓은 반투명 하이라이트로 바탕을 유지하고 작은 블록의 대비를 낮춘다. */
-    background-image: linear-gradient(
-        90deg,
-        transparent 0%,
-        transparent 20%,
-        var(--c-skeleton-shine, rgba(255, 255, 255, 0.55)) 50%,
-        transparent 80%,
-        transparent 100%
-    );
-    background-repeat: no-repeat;
-    background-size: 70vw 100%;
-    background-attachment: fixed;
-    /* 반복 경계에서 속도가 달라지지 않도록 선형 전환을 쓴다. */
-    animation: reserve-shimmer 1.8s linear infinite;
     border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    @keyframes reserve-shimmer {
+        from { --reserve-skeleton-position: calc(0px - max(80vw, 36vh)); }
+        to { --reserve-skeleton-position: 100vw; }
+    }
+
+    /* 화면 골격이 교체돼도 문서의 강조 위치를 이어서 사용한다. */
+    :root:has(.reserve-skeleton-block:not(.reserve-route-skeleton--auth *, .reserve-login-choice-wait *, [hidden] *)) {
+        animation: reserve-shimmer 1.8s linear infinite;
+    }
+
+    .reserve-skeleton-block {
+        background-image: linear-gradient(110deg, transparent 12%,
+            var(--c-skeleton-shine, rgba(255, 255, 255, 0.55)) 50%, transparent 88%);
+        background-repeat: no-repeat;
+        background-size: max(80vw, 36vh) 100vh;
+        background-position: var(--reserve-skeleton-position, -10000px) top;
+        background-attachment: fixed;
+    }
 }
 /* 텍스트 골격은 모바일 줄바꿈을 포함한 실제 글자 영역을 유지한다. */
 .reserve-skeleton-text {
@@ -488,18 +459,13 @@
 }
 .reserve-skeleton-text > * { visibility: hidden; }
 
-.reserve-login-choice-wait .reserve-skeleton-block { animation-play-state: paused; }
-/* 사진의 원래 비율·투명도·로딩 우선순위를 유지한다. */
+.reserve-route-skeleton--auth .reserve-skeleton-block,
+.reserve-login-choice-wait .reserve-skeleton-block {
+    background-image: none;
+}
 .reserve-loading-image {
     color: transparent;
     border-radius: inherit;
-}
-/* 모션 줄이기 설정에서는 골격을 정지된 블록으로 표시한다. */
-@media (prefers-reduced-motion: reduce) {
-    .reserve-skeleton-block {
-        animation: none;
-        background-image: none;
-    }
 }
 
 /* AntD 6 변수로 높이와 줄높이를 함께 지정한다. 색은 ConfigProvider에서 관리한다. */
@@ -1145,3 +1111,57 @@ input:disabled {
     border: 0;
     border-radius: 16px;
 }
+
+.reserve-qr-symbol {
+    --reserve-qr-paper: var(--c-bg-paper);
+    --reserve-qr-ink: #000;
+    display: grid;
+    justify-items: center;
+    max-width: 100%;
+}
+.reserve-qr-symbol svg { display: block; max-width: 100%; height: auto; }
+.reserve-qr-symbol-placeholder { display: flex; align-items: center; justify-content: center; max-width: 100%; aspect-ratio: 1; }
+.reserve-qr-symbol .reserve-qr-colors { display: none; }
+:where(html[data-theme="dark"]) .reserve-qr-symbol:not([data-qr-light]) { --reserve-qr-ink: #fff; }
+:where(html[data-theme="dark"]) .reserve-qr-symbol[data-qr-light] { --reserve-qr-paper: #fff; }
+:where(html[data-theme="dark"]) .reserve-qr-symbol .reserve-qr-colors { display: inline-flex; }
+.reserve-qr-symbol[data-qr-pending] .reserve-qr-colors { visibility: hidden; }
+.reserve-rolling-form-input { position: relative; }
+/* 원문은 즉시 갱신하고 공통 값 레이어만 애니메이션한다. */
+.reserve-rolling-form-input > .reserve-form-field,
+.reserve-rolling-form-input > .reserve-form-field input {
+    transition-property: background-color, border-color, box-shadow !important;
+}
+.reserve-rolling-form-input__text {
+    position: absolute;
+    inset-inline: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    overflow: hidden;
+    color: var(--c-text-primary);
+    font-size: 16px;
+    line-height: 1.5;
+    visibility: hidden;
+    pointer-events: none;
+}
+.reserve-rolling-form-input[data-rolling="true"] > .reserve-form-field,
+.reserve-rolling-form-input[data-rolling="true"] > .reserve-form-field input {
+    color: transparent !important;
+    -webkit-text-fill-color: transparent;
+    caret-color: transparent;
+    text-shadow: none;
+}
+.reserve-rolling-form-input[data-rolling="true"] > .reserve-rolling-form-input__text { visibility: visible; }
+.reserve-page-status__illustration { display: flex; justify-content: center; }
+.reserve-data-state--compact {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    justify-content: start;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 0;
+    text-align: left;
+}
+.reserve-data-state--compact .reserve-data-state__body { align-items: flex-start; gap: 8px; }
+.reserve-data-state--compact .reserve-data-state__actions { justify-content: flex-start; }

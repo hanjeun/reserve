@@ -43,10 +43,14 @@ ext['h2.version'] = '2.5.252'
 dependencies {
 
     implementation platform('software.amazon.awssdk:bom:2.56.0')
+    implementation platform('org.springframework.ai:spring-ai-bom:2.0.3')
 
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     // 결제·감사 JSON 계약을 유지하며 Jackson 3 전환을 분리한다.
     implementation 'org.springframework.boot:spring-boot-jackson2'
+    implementation 'io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.0'
+    implementation 'org.springframework.ai:spring-ai-openai'
+    implementation 'org.springframework.ai:spring-ai-qdrant-store'
     implementation 'io.sentry:sentry-spring-boot-4-starter:8.61.0'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
@@ -95,6 +99,8 @@ dependencies {
 // 공개 가게 HTML은 동일 릴리스의 프론트 빌드와 묶는다.
 tasks.named('processResources') {
     from('../frontend/dist/index.html') { into 'store-shell' }
+    from('../marketing/src/home/publicFaq.json') { into 'chat/ai' }
+    from('../frontend/src/pages/legal/guideSections.json') { into 'chat/ai' }
 }
 tasks.named('bootJar') {
     doFirst {

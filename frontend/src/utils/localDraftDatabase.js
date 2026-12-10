@@ -1,3 +1,4 @@
+export const AI_TURN_TIME_INDEX = 'by-member-time-id';
 export const LOCAL_DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function createTransactions(databaseName, version, upgrade) {
@@ -46,12 +47,37 @@ export function createTransactions(databaseName, version, upgrade) {
     };
 }
 
-export const runDraftTransaction = createTransactions('reserve-local-drafts', 2, request => {
+function createAiStores(request) {
+    const database = request.result;
+    if (!database.objectStoreNames.contains('ai-context')) database.createObjectStore('ai-context', { keyPath: 'key' });
+    const existing = database.objectStoreNames.contains('ai-turns');
+    const ai = existing ? request.transaction.objectStore('ai-turns') : database.createObjectStore('ai-turns', { keyPath: 'key' });
+    if (ai.indexNames.contains(AI_TURN_TIME_INDEX)) return;
+    ai.createIndex(AI_TURN_TIME_INDEX, ['memberId', 'turn.createdAt', 'turn.id']);
+    if (existing) {
+        // v3의 회원 번호는 기본 키에만 있어서 업그레이드 트랜잭션에서 인덱스에도 넣는다.
+        const migration = ai.openCursor();
+        migration.onsuccess = () => {
+            const cursor = migration.result;
+            if (!cursor) return;
+            cursor.update({ ...cursor.value, memberId: cursor.primaryKey[0] });
+            cursor.continue();
+        };
+    }
+}
+
+export const runDraftTransaction = createTransactions('reserve-local-drafts', import.meta.env.DEV ? 4 : 2, request => {
     const database = request.result;
     for (const name of ['store-forms', 'mail-forms']) {
         if (!database.objectStoreNames.contains(name)) database.createObjectStore(name, { keyPath: 'key' });
     }
+    if (import.meta.env.DEV) createAiStores(request);
 });
+
+// 로컬 기록을 이어 쓰고 운영에서는 기존 임시저장소의 버전을 유지한다.
+export const runAiTransaction = import.meta.env.DEV
+    ? runDraftTransaction
+    : createTransactions('reserve-ai-conversations', 1, createAiStores);
 
 export async function deleteDraftRecord(name, key, expectedSavedAt) {
     let matches = true;

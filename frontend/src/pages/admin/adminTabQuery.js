@@ -2,8 +2,14 @@ import { resolveAdminTab } from '../../constants/workspaces';
 import { normalizeQuerySelections } from '../../utils/querySelection';
 import { reportTabSearch } from '../../components/admin/managementReviewQuery';
 
+export const ADMIN_MAIL_QUERY_DEFAULTS = {
+    mailbox: { mailFolder: 'received', page: '1' },
+    inquiries: { page: '1' },
+};
+
 export const ADMIN_TAB_QUERY_KEYS = {
-    pending: ['page'], all: ['page'], mailbox: ['mailFolder', 'page'],
+    pending: ['page'], all: ['page'],
+    mailbox: Object.keys(ADMIN_MAIL_QUERY_DEFAULTS.mailbox), inquiries: Object.keys(ADMIN_MAIL_QUERY_DEFAULTS.inquiries), 'withdrawal-recovery': [],
     reports: ['queueType', 'queuePage', 'queueStatus', 'chatReportStatus', 'chatReportPage', 'reportMode', 'reportStatus',
         'reportPage', 'commentReportStatus', 'commentReportPage', 'reportAuditAction', 'reportAuditPage'],
     'benefit-applications': ['benefitState', 'benefitPage', 'view'],
@@ -27,6 +33,10 @@ export function adminTabSearch(search, requested, remembered) {
         owned.forEach(key => { if (saved.has(key)) params.set(key, saved.get(key)); });
     }
     params.set('tab', tab);
+    // 숨은 메일함과 문의 관리가 남아 있어도 주소 기본값은 현재 탭에서 한 번만 정한다.
+    Object.entries(ADMIN_MAIL_QUERY_DEFAULTS[tab] ?? {}).forEach(([key, value]) => {
+        if (!params.get(key)) params.set(key, value);
+    });
     if (!changed && originalTab === 'feed-reports') params.set('queueType', 'FEED');
     if (!changed && originalTab === 'chat') params.set('queueType', 'CHAT');
     if (!changed && originalTab === 'reports' && !params.has('queueType')

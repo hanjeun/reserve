@@ -1,8 +1,11 @@
 package kr.it.reserve.inquiry.controller;
 
-import kr.it.reserve.global.ratelimit.UploadRateLimit;
+import kr.it.reserve.chat.dto.ReplyDraftResponse;
+
 import jakarta.servlet.http.HttpServletRequest;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import jakarta.validation.Valid;
+import kr.it.reserve.chat.ai.SupportReplyDrafts;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.file.service.SupportMailPhotos;
 import kr.it.reserve.global.common.ApiResponse;
@@ -10,11 +13,13 @@ import kr.it.reserve.global.error.InquiryException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.inquiry.dto.InquiryDto;
+import kr.it.reserve.inquiry.entity.Inquiry.InquiryStatus;
 import kr.it.reserve.inquiry.service.InquiryService;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -41,6 +46,7 @@ public class InquiryApiController {
 
     private final InquiryService inquiryService;
     private final RateLimiter rateLimiter;
+    private final SupportReplyDrafts replyDrafts;
 
     // 관리자 권한 체크 공통 로직
     private Long validateAdmin() {
@@ -72,6 +78,15 @@ public class InquiryApiController {
         return ApiResponse.success(inquiries, "전체 문의 목록 조회 성공");
     }
 
+    @GetMapping("/admin/ai-handoffs")
+    public ApiResponse<Page<InquiryDto.InquiryResponse>> getAiHandoffs(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String search) {
+        validateAdmin();
+        return ApiResponse.success(inquiryService.getAiHandoffs(page, size, search), "AI 이관 문의를 확인했어요.");
+    }
+
     // 문의 상세 조회 (사용자 본인)
     @GetMapping("/{inquiryId}")
     public ApiResponse<InquiryDto.InquiryResponse> getInquiry(@PathVariable Long inquiryId) {
@@ -86,6 +101,16 @@ public class InquiryApiController {
         validateAdmin();
         InquiryDto.InquiryResponse inquiry = inquiryService.getInquiryForAdmin(inquiryId);
         return ApiResponse.success(inquiry, "관리자용 상세 조회 성공");
+    }
+
+    @GetMapping("/admin/{inquiryId}/reply-draft")
+    public ResponseEntity<ApiResponse<ReplyDraftResponse>> replyDraft(@PathVariable Long inquiryId) {
+        validateAdmin();
+        var inquiry = inquiryService.getInquiryForAdmin(inquiryId);
+        var draft = replyDrafts.fromInquiry(inquiry.getContent(), inquiry.getCategory(),
+                InquiryStatus.PENDING.name().equals(inquiry.getStatus()), inquiry.getMemberId(), inquiry.isInboundEmail());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(draft, "답변 초안을 확인했어요."));
     }
 
     @GetMapping("/admin/{inquiryId}/photos")

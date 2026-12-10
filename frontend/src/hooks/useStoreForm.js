@@ -135,7 +135,7 @@ export const useStoreForm = ({
     const [detailImages, setDetailImages] = useState([]);
     const [draftState, setDraftState] = useState({ status: 'idle', savedAt: null, error: null });
 
-    const draftKey = makeStoreDraftKey({ userId, mode, storeId });
+    const draftKey = makeStoreDraftKey({ userId, mode, storeId, recoveryDraftKey: resumeDraft?.key });
     const navigationKey = `${draftKey}:${sessionRevision}:${location.key}`;
     const navigationCompletedRef = useRef(false);
     const draftStateRef = useRef(draftState);

@@ -31,7 +31,7 @@ const reservationService = {
     restrictNoShowMember: (storeId, memberId, payload) => api.put(API_ENDPOINTS.RESERVATION.LIMIT_NO_SHOW_MEMBER(storeId, memberId), payload),
     releaseNoShowMember:  (storeId, id)  => api.delete(API_ENDPOINTS.RESERVATION.RELEASE_NO_SHOW_MEMBER(storeId, id)),
     getQrToken:          (id)           => api.get(API_ENDPOINTS.RESERVATION.QR_TOKEN(id)),
-    checkInByQr:         (token)        => api.post(API_ENDPOINTS.RESERVATION.QR_CHECKIN, { token }),
+    checkInByQr:         (token, signal) => api.post(API_ENDPOINTS.RESERVATION.QR_CHECKIN, { token }, { signal }),
 };
 
 export default reservationService;

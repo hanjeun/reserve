@@ -174,7 +174,7 @@ final class PublicHelp {
     }
 
     static TurnResult answer(String text, List<Article> evidence, boolean requiresVerification, boolean continuing) {
-        if (requiresVerification && evidence.isEmpty()) return TurnResult.note("이 조건은 RESERVE 공개 FAQ에서 확인할 수 없어요. 해당 가게의 안내를 확인해주세요.");
+        if (requiresVerification && evidence.isEmpty()) return TurnResult.note("이 내용은 RESERVE 공개 FAQ에서 확인할 수 없어요.");
         var marker = CITATION.matcher(text);
         var cited = new ArrayList<Article>();
         while (marker.find()) {

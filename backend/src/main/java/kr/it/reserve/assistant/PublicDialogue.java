@@ -87,9 +87,10 @@ final class PublicDialogue {
         // 빠진 조건은 사용자가 쓴 문구만 표시하고 출처와 본문은 서버가 보관한 원문에서만 만든다.
         String fragment = arguments.get("missingPart") instanceof String value && value.length() <= 80
                 ? PublicQuestionScope.quotedPart(question, value) : null;
-        String missing = fragment != null && !PublicQuestionScope.onlyCondition(fragment)
+        boolean knownQuestion = fragment != null && !PublicQuestionScope.onlyCondition(fragment);
+        if ("unknown".equals(kind)) return TurnResult.note(knownQuestion ? "공개 안내를 찾아봤지만 이 부분은 확인할 수 없어요." : UNKNOWN);
+        String missing = knownQuestion
                 ? "‘" + fragment + "’에 대해서는 공개 안내에서 확인할 수 없어요." : UNKNOWN;
-        if ("unknown".equals(kind)) return TurnResult.note(missing);
         boolean partial = "partial".equals(kind);
         String requested = partial && arguments.get("answeredPart") instanceof String part ? part : question;
         if (partial && (fragment == null || requested.length() > 120 || !PublicQuestionScope.requestsBoth(question, requested, fragment))) {

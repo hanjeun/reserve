@@ -4,6 +4,7 @@ import kr.it.reserve.favorite.service.FavoriteService;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import kr.it.reserve.chat.dto.ReplyDraftResponse.Action;
 import kr.it.reserve.chat.dto.ReplyDraftResponse.Topic;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -64,7 +65,8 @@ import static kr.it.reserve.global.error.ChatException.aiUnavailable;
 @RequestMapping("/api/ai")
 class LocalAiAssistantController {
     private static final int MAX_MESSAGE_LENGTH = 500;
-    private static final String NO_PUBLIC_FAQ_MATCH = "공개 FAQ에서 정확한 근거를 찾지 못했어요. 고객지원에서 확인해주세요.";
+    private static final String NO_PUBLIC_FAQ_MATCH = "공개 안내를 찾아봤지만 이 부분은 확인할 수 없어요.";
+    private static final String SUPPORT_DETAILS = "어떤 내용을 담당자에게 확인하면 될까요?";
     private static final Pattern MODEL_QUESTION = Pattern.compile(
             "(?:(?:너(?:는|가)?|넌|네가|이\\s*AI(?:\\s*도우미)?(?:는|가)?)\\s*)?"
             + "(?:(?:지금|현재)\\s*)?(?:(?:사용하는|쓰는)\\s*)?"
@@ -240,31 +242,45 @@ class LocalAiAssistantController {
     }
 
     private TurnResult supportAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
+        boolean explicitHandoff = SupportTriage.requestsStaff(turn.question());
+        var previous = turn.previous();
+        if (explicitHandoff || previous != null && SUPPORT_DETAILS.equals(previous.answer())
+                && SupportTriage.requestsStaff(previous.question())) {
+            limits.reserveLookup(request.member().getId(), turn.requestId());
+            String details = turn.question();
+            if (explicitHandoff && SupportTriage.needsDetails(details)) {
+                if (previous == null || SupportTriage.needsDetails(previous.question())) return TurnResult.note(SUPPORT_DETAILS);
+                details = previous.question();
+            }
+            return offerHandoff(details, request, active, SupportTriage.staffTopic(details));
+        }
         var article = turn.previous() == null ? mcp.help().exactArticle(turn.question()) : Optional.<PublicHelp.Article>empty();
         if (article.isPresent()) return localFaq(turn, request, active, "exact", article);
         var next = SupportTriage.forLiveChat(turn.question());
-        if (next == null) return null;
+        if (next == null || next.action() == Action.STAFF_REVIEW && turn.supportOfferId() != null) return null;
         limits.reserveLookup(request.member().getId(), turn.requestId());
         active.check();
         return switch (next.action()) {
             case OWN_LOOKUP -> lookup(turn, request, active, events, LocalAiMcp.MY_RESERVATIONS, Map.of());
             case DECLINE_LOOKUP -> TurnResult.note("다른 회원의 예약은 조회할 수 없어요. 로그인한 본인의 예약을 확인할 수 있어요.");
             case CLARIFY -> TurnResult.note("어느 화면에서 무엇을 하다가 문제가 생겼는지 알려주세요.");
-            case STAFF_REVIEW -> offerHandoff(turn, request, active, next.topic(), null);
+            case STAFF_REVIEW -> offerHandoff(turn.question(), request, active, next.topic());
         };
     }
 
-    private TurnResult offerHandoff(Turn turn, Request request, LocalAiActiveTurns.Active active, Topic topic, TurnResult answer) {
+    private TurnResult offerHandoff(String question, Request request, LocalAiActiveTurns.Active active, Topic topic) {
         active.check();
-        if (request.sessionId() == null) {
-            String notice = "문의 접수를 이어가려면 다시 로그인해주세요.";
-            return answer == null ? TurnResult.note(notice) : answer.withMessage(answer.message() + "\n\n" + notice);
-        }
-        boolean refund = topic == Topic.BILLING && PublicHelp.normalize(turn.question()).contains("환불");
-        var offer = supportOffers.issue(request.member(), request.sessionId(), topic, turn.question(), refund, Instant.now());
-        String prompt = "담당자에게 접수해 드릴까요? 하루 최대 " + AiSupportHandoffs.DAILY_LIMIT + "건까지 접수할 수 있어요.";
-        var proposed = answer == null ? TurnResult.note(prompt) : answer.withMessage(answer.message() + "\n\n" + prompt);
-        return proposed.withSupportOffer(new SupportOffer(offer.id(), offer.expiresAt().toEpochMilli()));
+        if (request.sessionId() == null) return TurnResult.note("문의 접수를 이어가려면 다시 로그인해주세요.");
+        boolean refund = topic == Topic.BILLING && PublicHelp.normalize(question).contains("환불");
+        var offer = supportOffers.issue(request.member(), request.sessionId(), topic, question, refund, Instant.now());
+        String prompt = switch (topic) {
+            case BILLING -> "결제 내역을 담당자가 확인할 수 있게 문의를 접수해 드릴까요?";
+            case REPORT -> "담당자가 신고 내용을 검토할 수 있도록 전달해 드릴까요?";
+            case ACCOUNT -> "담당자가 계정 상황을 확인하도록 이 내용을 접수해 드릴까요?";
+            default -> "이 내용을 담당자에게 전달해 드릴까요?";
+        };
+        return TurnResult.note(prompt + " 하루 최대 " + AiSupportHandoffs.DAILY_LIMIT + "건까지 접수할 수 있어요.")
+                .withSupportOffer(new SupportOffer(offer.id(), offer.expiresAt().toEpochMilli()));
     }
 
     private TurnResult supportConfirmation(Turn turn, Request request, LocalAiActiveTurns.Active active) {
@@ -274,7 +290,7 @@ class LocalAiAssistantController {
             if (offer == null) return TurnResult.note("접수 안내가 만료됐어요. 문의 내용을 다시 적어주세요.");
             active.check();
             var inquiry = inquiries.handOffFromAi(request.member().getId(), offer.id(), offer.topic(), offer.question(), offer.refund());
-            return TurnResult.note(inquiry.map(id -> "문의 접수되었습니다.")
+            return TurnResult.note(inquiry.map(id -> "문의가 접수되었어요.")
                     .orElse("오늘 AI 문의 접수 한도 " + AiSupportHandoffs.DAILY_LIMIT + "건을 모두 사용했어요. 한국 시간 자정 이후에 다시 접수해주세요."));
         }
         supportOffers.forget(request.member(), request.sessionId(), now);
@@ -371,21 +387,12 @@ class LocalAiAssistantController {
         }
         var call = answer.tool();
         if (call == null) {
-            var result = PublicHelp.answer(answer.text(), evidence, verifyFirst, turn.continuing());
-            return supportEnabled(turn) && verifyFirst && result.sources().isEmpty()
-                    ? offerHandoff(turn, request, active, SupportTriage.topic(turn.question()), result) : result;
+            return PublicHelp.answer(answer.text(), evidence, verifyFirst, turn.continuing());
         }
         var args = call.arguments();
         if (LocalAiCalculator.NAME.equals(call.name())) return LocalAiCalculator.answer(turn.question(), args);
         if (PublicDialogue.TOOL.equals(call.name())) {
-            Object reply = args.get("reply");
-            var result = mcp.dialogue.answer(turn.question(), reply);
-            if (supportEnabled(turn) && verifyFirst && reply instanceof Map<?, ?> decision
-                    && ("unknown".equals(decision.get("kind")) || "partial".equals(decision.get("kind"))
-                    || "supported".equals(decision.get("kind")) && result.sources().isEmpty())) {
-                return offerHandoff(turn, request, active, SupportTriage.topic(turn.question()), result);
-            }
-            return result;
+            return mcp.dialogue.answer(turn.question(), args.get("reply"));
         }
         if (LocalAiMcp.HELP.equals(call.name())) throw aiUnavailable();
         if (named != null && LocalAiMcp.AVAILABILITY.equals(call.name())) {
@@ -441,8 +448,8 @@ class LocalAiAssistantController {
         if (metrics != null) metrics.publicFaq(route, article.isPresent());
         if (article.isPresent()) return PublicHelp.excerpts(List.of(article.get()));
         if ("unavailable".equals(route)) return TurnResult.note("지금은 공개 FAQ를 검색할 수 없어요. 고객지원에서 확인해주세요.");
-        var result = TurnResult.note(supportEnabled(turn) ? "공개 FAQ에서 정확한 근거를 찾지 못했어요." : NO_PUBLIC_FAQ_MATCH);
-        return supportEnabled(turn) ? offerHandoff(turn, request, active, SupportTriage.topic(turn.question()), result) : result;
+        if ("scope".equals(route)) return TurnResult.note("공개 FAQ에서 확인하기 어려운 질문이에요. 개별 처리가 필요하면 고객지원에서 확인할 수 있어요.");
+        return TurnResult.note(NO_PUBLIC_FAQ_MATCH);
     }
 
     private TurnResult lookup(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events,

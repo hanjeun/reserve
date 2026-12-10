@@ -23,7 +23,6 @@ class UserCopyConventionTest {
     private static final Pattern THREAT = Pattern.compile("(?:고소|고발)(?:$|[^가-힣]|장|하|할|해|합|했|당|되|를)|처벌|법적\\s*(?:조치|대응)|(?:민사|형사)\\s*책임");
     private static final Pattern LOGGER = Pattern.compile("(?:log|logger)\\.(?:info|warn|error|debug|trace)");
     private static final Pattern KOREAN = Pattern.compile("[가-힣]");
-    private static final Path ASSISTANT = Path.of("kr", "it", "reserve", "assistant", "LocalAiAssistantController.java");
     private static final Path SUPPORT_REPLIES = Path.of("kr", "it", "reserve", "assistant", "AiSupportOffers.java");
 
     @Test
@@ -46,8 +45,7 @@ class UserCopyConventionTest {
                     @Override
                     public Void visitLiteral(LiteralTree node, Void unused) {
                         if (node.getValue() instanceof String text) {
-                            boolean inquiryReceipt = ASSISTANT.equals(file) && "문의 접수되었습니다.".equals(text);
-                            if (!inquiryReceipt && FORMAL.matcher(text).find()) violations.add(file + ": formal user message");
+                            if (FORMAL.matcher(text).find()) violations.add(file + ": formal user message");
                             if (THREAT.matcher(text).find()) violations.add(file + ": threatening user message");
                         }
                         return super.visitLiteral(node, unused);

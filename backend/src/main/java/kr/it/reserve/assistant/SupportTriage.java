@@ -15,6 +15,15 @@ final class SupportTriage {
     private static final Pattern OTHER_RESERVATION = Pattern.compile("(?:타인|다른(?:사람|이용자|회원)|친구|동료|상대방|가족)(?:.{0,12})예약");
     private static final Pattern RESERVATION_ACTION = Pattern.compile("(?:취소|변경|확정|결제|환불)(?:해주|해줘|시켜|처리해)");
     private static final Pattern PROCEDURE = Pattern.compile("방법|절차|어떻게|기준");
+    private static final Pattern INFORMATION = Pattern.compile("방법|절차|어떻게|기준|정책|규정|수수료|비용|요금|기간|뜻|의미|어떤경우");
+    private static final Pattern CONCRETE_ISSUE = Pattern.compile("두번(?:빠졌|나갔)|(?:이중|중복)(?:결제|청구)(?:됐|되었)|"
+            + "(?:정지|차단|제한|반려)(?:됐|되었)|(?:결제|신고)했는데|(?:환불|결제).{0,16}(?:안됐|안들어)");
+    private static final String STAFF = "(?:담당자|관리자|상담원|고객센터|고객지원)(?:에게|한테|에|로)?";
+    private static final String CONTACT_ACTION = "(?:물어봐|문의(?:해|로접수)|전달|넘겨|연결|연락|접수|확인요청)";
+    private static final Pattern CONTACT = Pattern.compile(STAFF + ".{0,24}" + CONTACT_ACTION
+            + "(?:해|줘|주세요|줄|주실)|문의로접수해");
+    private static final Pattern CONTACT_ONLY = Pattern.compile("(?:그럼|그러면|네|예)?(?:(?:이거|이내용|내용)(?:를|을)?)?"
+            + "(?:" + STAFF + "(?:좀)?" + CONTACT_ACTION + "|문의로접수)(?:해)?(?:줘요?|주세요|주시겠어요|줄수있어요|주실수있어요)");
 
     private SupportTriage() {}
 
@@ -38,15 +47,26 @@ final class SupportTriage {
 
     static NextStep forLiveChat(String question) {
         String text = PublicHelp.normalize(question);
-        var review = immediateReview(text);
+        var review = !INFORMATION.matcher(text).find() || CONCRETE_ISSUE.matcher(text).find() ? immediateReview(text) : null;
         if (review != null) return review;
         var next = suggest(text, null, true);
         if (next.action() == Action.OWN_LOOKUP && PROCEDURE.matcher(text).find()) return null;
         return next.action() == Action.STAFF_REVIEW || next.topic() == Topic.GENERAL ? null : next;
     }
 
-    static Topic topic(String question) {
-        return topic(PublicHelp.normalize(question), null);
+    static boolean requestsStaff(String question) {
+        String text = PublicHelp.normalize(question);
+        return !text.contains("하지마") && !text.contains("하지말고") && CONTACT.matcher(text).find();
+    }
+
+    static boolean needsDetails(String question) {
+        return CONTACT_ONLY.matcher(PublicHelp.normalize(question)).matches();
+    }
+
+    static Topic staffTopic(String question) {
+        String text = PublicHelp.normalize(question);
+        var review = immediateReview(text);
+        return review == null ? topic(text, null) : review.topic();
     }
 
     private static Topic topic(String text, String category) {

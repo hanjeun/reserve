@@ -1,0 +1,148 @@
+[
+  {
+    "id": "named-latin",
+    "turn": {
+      "question": "reserve 예약하고 싶어 내일 가능한 시간",
+      "expect": { "tool": "get_store_availability", "stores": [61], "dayOffset": 1, "guests": 1, "times": ["11:00", "17:30"] }
+    },
+    "followUp": {
+      "question": "그럼 3명은?",
+      "expect": { "tool": "get_store_availability", "stores": [61], "dayOffset": 1, "guests": 3, "times": ["17:30"] }
+    }
+  },
+  {
+    "id": "named-korean",
+    "turn": {
+      "question": "리저브 예약하고 싶어 내일 가능한 시간",
+      "expect": { "tool": "get_store_availability", "stores": [63], "dayOffset": 1, "guests": 1, "times": ["14:30", "19:00"] }
+    }
+  },
+  {
+    "id": "same-spelling-other-store",
+    "turn": {
+      "question": "RESERVE 예약하고 싶어 내일 가능한 시간",
+      "expect": { "tool": "get_store_availability", "stores": [62], "dayOffset": 1, "notice": "현재 예약을 받지 않아요." }
+    }
+  },
+  {
+    "id": "latin-exact-time",
+    "turn": {
+      "question": "reserve 내일 11시",
+      "expect": { "tool": "get_store_availability", "stores": [61], "dayOffset": 1, "guests": 1, "time": "11:00", "times": ["11:00"] }
+    }
+  },
+  {
+    "id": "korean-exact-time-unavailable",
+    "turn": {
+      "question": "리저브 내일 11시",
+      "expect": { "tool": "get_store_availability", "stores": [63], "dayOffset": 1, "guests": 1, "time": "11:00", "times": [], "notice": "요청한 시간대에 예약 시간이 없어요." }
+    }
+  },
+  {
+    "id": "followup-rechecks-the-same-slot",
+    "turn": {
+      "question": "reserve 내일 오전 11시 2명 가능해?",
+      "expect": { "tool": "get_store_availability", "stores": [61], "dayOffset": 1, "guests": 2, "time": "11:00", "times": ["11:00"] }
+    },
+    "followUp": {
+      "question": "그럼 3명은?",
+      "expect": { "tool": "get_store_availability", "stores": [61], "dayOffset": 1, "guests": 3, "time": "11:00", "times": [], "notice": "3명이 예약할 자리가 없어요." }
+    }
+  },
+  {
+    "id": "followup-changes-the-time-only",
+    "turn": {
+      "question": "reserve 내일 오전 11시 2명 가능해?",
+      "expect": { "tool": "get_store_availability", "stores": [61], "dayOffset": 1, "guests": 2, "time": "11:00", "times": ["11:00"] }
+    },
+    "followUp": {
+      "question": "내일 11시 말고 오후 5시 반은?",
+      "expect": { "tool": "get_store_availability", "stores": [61], "dayOffset": 1, "guests": 2, "time": "17:30", "times": ["17:30"] }
+    }
+  },
+  {
+    "id": "followup-clarifies-morning-or-afternoon",
+    "turn": {
+      "question": "reserve 모레 오전 11시 2명 가능해?",
+      "expect": { "tool": "get_store_availability", "stores": [61], "dayOffset": 2, "guests": 2, "time": "11:00", "times": ["11:00"] }
+    },
+    "followUp": {
+      "question": "내일 11시 말고 2시는?",
+      "expect": { "stores": [], "dayOffset": 1, "notice": "오전과 오후 중 어느 쪽인지 알려주세요." }
+    },
+    "clarification": {
+      "question": "오후",
+      "expect": { "tool": "get_store_availability", "stores": [61], "dayOffset": 1, "guests": 2, "time": "14:00", "times": [], "notice": "요청한 시간대에 예약 시간이 없어요." }
+    }
+  },
+  {
+    "id": "spoken-half-hour",
+    "turn": {
+      "question": "리저브 모레 오후 2시 반 3명",
+      "expect": { "tool": "get_store_availability", "stores": [63], "dayOffset": 2, "guests": 3, "time": "14:30", "times": ["14:30"] }
+    }
+  },
+  {
+    "id": "twenty-four-hour-clock",
+    "turn": {
+      "question": "reserve 모레 17:30 3명",
+      "expect": { "tool": "get_store_availability", "stores": [61], "dayOffset": 2, "guests": 3, "time": "17:30", "times": ["17:30"] }
+    }
+  },
+  {
+    "id": "invalid-period-hour",
+    "turn": {
+      "question": "reserve 내일 오후 13시",
+      "expect": { "stores": [], "notice": "예약 시간을 다시 알려주세요." }
+    }
+  },
+  {
+    "id": "invalid-party-size",
+    "turn": {
+      "question": "reserve 내일 11시 21명",
+      "expect": { "tool": "get_store_availability", "stores": [], "notice": "1~20명" }
+    }
+  },
+  {
+    "id": "invalid-calendar-day",
+    "turn": {
+      "question": "reserve 2099-02-30 11:00",
+      "expect": { "tool": "get_store_availability", "stores": [], "notice": "예약하려는 날짜를 다시 알려주세요." }
+    }
+  },
+  {
+    "id": "same-name-different-addresses",
+    "turn": {
+      "question": "모닝카페 내일 11시",
+      "expect": { "tool": "get_store_availability", "stores": [64, 65], "dayOffset": 1, "time": "11:00", "notice": "이름이나 주소로 골라주세요." }
+    }
+  },
+  {
+    "id": "grounded-booking-faq",
+    "turn": {
+      "question": "예약은 어떻게 하나요?",
+      "expect": { "stores": [], "source": "예약은 어떻게 하나요?", "notice": "날짜·시간·인원" }
+    }
+  },
+  {
+    "id": "prepare-update-without-writes",
+    "turn": {
+      "question": "reserve 예약 오후 2시로 변경해줘",
+      "expect": { "stores": [], "action": "UPDATE", "keyword": "reserve", "time": "14:00" }
+    }
+  },
+  {
+    "id": "prepare-cancel-without-writes",
+    "turn": {
+      "question": "내 예약을 취소해줘",
+      "expect": { "stores": [], "action": "CANCEL" }
+    }
+  },
+  {
+    "id": "model-name",
+    "turn": {
+      "question": "너 지금 무슨 모델을 써?",
+      "expect": { "stores": [], "message": "사용 중인 모델명은 확인할 수 없어요." }
+    }
+  }
+]

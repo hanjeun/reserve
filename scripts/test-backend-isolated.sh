@@ -117,6 +117,7 @@ fixture_signup_db="reserve_release_signup_$fixture_suffix"
 fixture_review_db="reserve_release_review_$fixture_suffix"
 fixture_financial_db="reserve_release_financial_$fixture_suffix"
 fixture_auth_state_db="reserve_release_auth_state_$fixture_suffix"
+fixture_recovery_db="reserve_release_recovery_$fixture_suffix"
 fixture_feed_state_db="reserve_release_feed_state_$fixture_suffix"
 fixture_login_user="reserve_login_test$fixture_suffix"
 fixture_admission_user="reserve_admission_test$fixture_suffix"
@@ -141,6 +142,7 @@ CREATE DATABASE $fixture_signup_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode
 CREATE DATABASE $fixture_review_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE $fixture_financial_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE $fixture_auth_state_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE $fixture_recovery_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE $fixture_feed_state_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER '$fixture_login_user'@'%' IDENTIFIED BY '$fixture_login_password';
 CREATE USER '$fixture_admission_user'@'%' IDENTIFIED BY '$fixture_admission_password';
@@ -162,6 +164,7 @@ GRANT ALL PRIVILEGES ON $fixture_signup_db.* TO '$fixture_signup_user'@'%';
 GRANT ALL PRIVILEGES ON $fixture_review_db.* TO '$fixture_review_user'@'%';
 GRANT ALL PRIVILEGES ON $fixture_financial_db.* TO '$fixture_financial_user'@'%';
 GRANT ALL PRIVILEGES ON $fixture_auth_state_db.* TO '$fixture_auth_state_user'@'%';
+GRANT ALL PRIVILEGES ON $fixture_recovery_db.* TO '$fixture_auth_state_user'@'%';
 GRANT ALL PRIVILEGES ON $fixture_feed_state_db.* TO '$fixture_feed_state_user'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON $fixture_mfa_db.* TO 'reserve_app'@'%';
 SQL
@@ -194,7 +197,7 @@ fixture_environment=(
     "RESERVE_MYSQL_MFA_TEST_ISOLATED=1" "RESERVE_MYSQL_SIGNUP_TEST_ISOLATED=1" "RESERVE_REDIS_INTEGRATION=true"
     "RESERVE_MYSQL_REVIEW_TEST_ISOLATED=1" "RESERVE_MYSQL_FINANCIAL_TEST_ISOLATED=1"
     "RESERVE_MYSQL_AUTH_STATE_TEST_ISOLATED=1" "RESERVE_MYSQL_FEED_STATE_TEST_ISOLATED=1"
-    "RESERVE_ADMISSION_REDIS_TEST=1" "RESERVE_SERVICE_ADMISSION_HELPER_REDIS_TEST=1" "RESERVE_ISOLATED_TEST_OWNER=$fixture_owner"
+    "RESERVE_AI_REDIS_TEST=1" "RESERVE_ADMISSION_REDIS_TEST=1" "RESERVE_SERVICE_ADMISSION_HELPER_REDIS_TEST=1" "RESERVE_ISOLATED_TEST_OWNER=$fixture_owner"
     "RESERVE_MYSQL_LOGIN_TEST_URL=jdbc:mysql://127.0.0.1:$fixture_port/$fixture_login_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
     "RESERVE_MYSQL_LOGIN_TEST_USER=$fixture_login_user" "RESERVE_MYSQL_LOGIN_TEST_PASSWORD=$fixture_login_password"
     "RESERVE_ADMISSION_MYSQL_URL=jdbc:mysql://127.0.0.1:$fixture_port/$fixture_admission_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
@@ -213,6 +216,7 @@ fixture_environment=(
     "RESERVE_MYSQL_FINANCIAL_TEST_USER=$fixture_financial_user" "RESERVE_MYSQL_FINANCIAL_TEST_PASSWORD=$fixture_financial_password"
     "RESERVE_MYSQL_AUTH_STATE_TEST_URL=jdbc:mysql://127.0.0.1:$fixture_port/$fixture_auth_state_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
     "RESERVE_MYSQL_AUTH_STATE_TEST_USER=$fixture_auth_state_user" "RESERVE_MYSQL_AUTH_STATE_TEST_PASSWORD=$fixture_auth_state_password"
+    "RESERVE_MYSQL_RECOVERY_TEST_URL=jdbc:mysql://127.0.0.1:$fixture_port/$fixture_recovery_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
     "RESERVE_MYSQL_FEED_STATE_TEST_URL=jdbc:mysql://127.0.0.1:$fixture_port/$fixture_feed_state_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
     "RESERVE_MYSQL_FEED_STATE_TEST_USER=$fixture_feed_state_user" "RESERVE_MYSQL_FEED_STATE_TEST_PASSWORD=$fixture_feed_state_password"
 )

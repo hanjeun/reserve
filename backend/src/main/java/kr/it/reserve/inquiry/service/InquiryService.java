@@ -1,6 +1,6 @@
 package kr.it.reserve.inquiry.service;
 
-import kr.it.reserve.chat.ai.AiSupportHandoffs;
+import kr.it.reserve.assistant.AiSupportHandoffs;
 import kr.it.reserve.chat.dto.ReplyDraftResponse.Topic;
 import kr.it.reserve.email.service.EmailService;
 import kr.it.reserve.file.service.SupportMailPhotos;

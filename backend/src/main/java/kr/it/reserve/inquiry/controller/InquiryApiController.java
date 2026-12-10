@@ -5,7 +5,7 @@ import kr.it.reserve.chat.dto.ReplyDraftResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import jakarta.validation.Valid;
-import kr.it.reserve.chat.ai.SupportReplyDrafts;
+import kr.it.reserve.assistant.SupportReplyDrafts;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.file.service.SupportMailPhotos;
 import kr.it.reserve.global.common.ApiResponse;

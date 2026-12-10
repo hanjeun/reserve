@@ -60,6 +60,17 @@ public final class StoreSearchSpecification {
             String region,
             DistanceCandidates distanceCandidates,
             LocalDate today) {
+        return publicSearch(keyword, sort, domain, region, null, distanceCandidates, today);
+    }
+
+    public static Specification<Store> publicSearch(
+            String keyword,
+            String sort,
+            ServiceDomain domain,
+            String region,
+            String addressTerm,
+            DistanceCandidates distanceCandidates,
+            LocalDate today) {
         Double latitude = distanceCandidates.latitude();
         Double longitude = distanceCandidates.longitude();
         double distanceCandidateRadiusKm = distanceCandidates.radiusKm();
@@ -71,6 +82,10 @@ public final class StoreSearchSpecification {
             addKeywordPredicate(predicates, root, builder, keyword);
             addDomainPredicate(predicates, root, builder, domain);
             addRegionPredicate(predicates, root, builder, region);
+            if (addressTerm != null && !addressTerm.isBlank()) {
+                String pattern = "%" + escapeLike(addressTerm.strip().toLowerCase(Locale.ROOT)) + "%";
+                predicates.add(likeLower(root, builder, ADDRESS_FIELD, pattern));
+            }
 
             boolean distanceSort = "distance".equals(sort) && latitude != null && longitude != null;
             if (distanceSort) {

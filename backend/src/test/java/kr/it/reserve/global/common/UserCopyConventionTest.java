@@ -23,6 +23,7 @@ class UserCopyConventionTest {
     private static final Pattern THREAT = Pattern.compile("(?:고소|고발)(?:$|[^가-힣]|장|하|할|해|합|했|당|되|를)|처벌|법적\\s*(?:조치|대응)|(?:민사|형사)\\s*책임");
     private static final Pattern LOGGER = Pattern.compile("(?:log|logger)\\.(?:info|warn|error|debug|trace)");
     private static final Pattern KOREAN = Pattern.compile("[가-힣]");
+    private static final Path SUPPORT_REPLIES = Path.of("kr", "it", "reserve", "assistant", "AiSupportOffers.java");
 
     @Test
     void userMessagesUseFriendlyCopyAndServerLogsUseEnglish() throws Exception {
@@ -39,7 +40,7 @@ class UserCopyConventionTest {
             var inputs = manager.getJavaFileObjectsFromPaths(sources);
             var parser = (JavacTask) compiler.getTask(null, manager, null, List.of("-proc:none"), null, inputs);
             for (var unit : parser.parse()) {
-                String file = sourceRoot.relativize(Path.of(unit.getSourceFile().toUri())).toString();
+                Path file = sourceRoot.relativize(Path.of(unit.getSourceFile().toUri()));
                 new TreeScanner<Void, Void>() {
                     @Override
                     public Void visitLiteral(LiteralTree node, Void unused) {
@@ -52,6 +53,10 @@ class UserCopyConventionTest {
 
                     @Override
                     public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+                        if (SUPPORT_REPLIES.equals(file) && node.getMethodSelect().toString().equals("Pattern.compile")) {
+                            // 접수 의사를 알아듣는 입력 패턴에는 사용자가 쓴 표현을 그대로 둔다.
+                            return null;
+                        }
                         if (LOGGER.matcher(node.getMethodSelect().toString()).matches() && !node.getArguments().isEmpty()) {
                             new TreeScanner<Void, Void>() {
                                 @Override

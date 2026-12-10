@@ -20,6 +20,15 @@
     font-variant-numeric: tabular-nums;
 }
 .reserve-booking-opening-dates { color: var(--c-text-secondary); }
+.reserve-booking-opening-compact, .reserve-booking-opening-button {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    white-space: nowrap;
+}
+.reserve-booking-opening-button { gap: 8px; }
+.reserve-booking-opening-compact .reserve-booking-opening-time,
+.reserve-booking-opening-button .reserve-booking-opening-time { font-size: inherit; }
 
 .reserve-time-slot-group:not(:has(.rsv-time-pill)) { display: none; }
 .reserve-time-slot-group:has(.rsv-time-pill) + .reserve-time-slot-group { margin-top: 14px; }

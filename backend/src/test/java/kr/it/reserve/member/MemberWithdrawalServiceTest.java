@@ -53,7 +53,8 @@ class MemberWithdrawalServiceTest {
         when(states.findByKeyForUpdate(any())).thenReturn(Optional.of(subject));
         OAuthSubjectSecurityService locks = new OAuthSubjectSecurityService(states, Clock.fixed(NOW, ZoneOffset.UTC));
         TokenProvider tokens = new TokenProvider(new JwtProperties(), members, mock(RefreshTokenRepository.class));
-        gate = new MemberWithdrawalService(core, members, locks, tokens);
+        gate = new MemberWithdrawalService(core, members, locks, tokens,
+                mock(kr.it.reserve.member.recovery.WithdrawalRecoveryService.class));
         current = member();
         principal = member();
         when(members.findActiveByIdForUpdate(7L)).thenReturn(Optional.of(current));

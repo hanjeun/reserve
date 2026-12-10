@@ -1325,10 +1325,7 @@ describe('MessengerContent', () => {
             'MEMBER',
             { reason: 'SPAM', details: '반복 광고 메시지' },
         ));
-        // jsdom의 모달 닫힘 클래스로 전환 시작을 확인한다.
-        // 신고가 자동 차단으로 이어지지 않는지도 확인한다.
-
-        await waitFor(() => expect(dialog.className).toContain('ant-zoom-leave'));
+        await waitFor(() => expect(dialog).toHaveClass('reserve-modal-fade-leave'));
         expect(chatService.setBlocked).not.toHaveBeenCalled();
     });
     it.each([

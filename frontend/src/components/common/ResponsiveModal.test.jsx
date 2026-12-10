@@ -105,4 +105,23 @@ describe('ResponsiveModal focus and viewport boundary', () => {
         expect(dialog.closest('.ant-modal-wrap')).toHaveClass('ant-modal-centered');
         await waitFor(() => expect(screen.getByText('신고 처리 확인')).toHaveFocus());
     });
+
+    it('tracks the visible mobile viewport for a centered notice until it closes', async () => {
+        const viewport = Object.assign(new EventTarget(), { height: 760, offsetTop: 0 });
+        vi.stubGlobal('visualViewport', viewport);
+        const props = { title: '로그인 유지', centered: true, mobileSheet: false, keepPageLayout: true,
+            footer: null, transitionName: '', maskTransitionName: '' };
+        const { rerender } = render(<ResponsiveModal {...props} open />);
+        const root = screen.getByRole('dialog').closest('.ant-modal-root');
+        expect(root).toHaveClass('reserve-modal-keep-page-layout');
+        expect(root.querySelector('.ant-modal-wrap')).toHaveClass('ant-modal-centered');
+        expect(root.querySelector('.ant-modal-mask')).toBeInTheDocument();
+        await waitFor(() => expect(root.style.getPropertyValue('--reserve-modal-viewport-height')).toBe('760px'));
+        Object.assign(viewport, { height: 690, offsetTop: 22 });
+        act(() => viewport.dispatchEvent(new Event('resize')));
+        await waitFor(() => expect(root.style.getPropertyValue('--reserve-modal-viewport-height')).toBe('690px'));
+        expect(root.style.getPropertyValue('--reserve-modal-viewport-top')).toBe('22px');
+        rerender(<ResponsiveModal {...props} open={false} />);
+        await waitFor(() => expect(root.style.getPropertyValue('--reserve-modal-viewport-height')).toBe(''));
+    });
 });

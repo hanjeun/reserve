@@ -48,13 +48,13 @@ it('서비스 분야를 오른쪽·왼쪽으로 바꾸면 업종 글자의 전�
         await waitFor(() => expect(currentQuestion().getByLabelText('업종')).toHaveValue('맛집 · 카페'));
         fireEvent.click(currentQuestion().getByRole('button', { name: '공연 · 클래스' }));
         await waitFor(() => expect(currentQuestion().getByLabelText('업종')).toHaveValue('공연 · 클래스'));
-        expect(motions).toHaveLength(2);
-        expect(motions[0].frames[0].transform).toBe('translateY(-70%) rotateX(25deg)');
+        expect(motions).toHaveLength(1);
+        expect(motions[0].frames.map(frame => frame.transform)).toEqual(['translateY(-100%)', 'translateY(0%)']);
         act(() => motions[0].motion.onfinish());
         fireEvent.click(currentQuestion().getByRole('button', { name: '뷰티 · 클리닉' }));
         await waitFor(() => expect(currentQuestion().getByLabelText('업종')).toHaveValue('뷰티 · 클리닉'));
-        expect(motions).toHaveLength(4);
-        expect(motions[2].frames[0].transform).toBe('translateY(70%) rotateX(-25deg)');
+        expect(motions).toHaveLength(2);
+        expect(motions[1].frames.map(frame => frame.transform)).toEqual(['translateY(0%)', 'translateY(-100%)']);
     } finally {
         if (descriptor) Object.defineProperty(HTMLElement.prototype, 'animate', descriptor);
         else delete HTMLElement.prototype.animate;

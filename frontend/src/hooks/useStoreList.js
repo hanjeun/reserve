@@ -46,6 +46,7 @@ const useStoreList = () => {
 
     const {
         data,
+        dataUpdatedAt,
         isLoading,
         isPending,
         isFetching,
@@ -129,6 +130,7 @@ const useStoreList = () => {
 
     return {
         stores,
+        openingObservedAt: dataUpdatedAt,
         totalElements,
         totalPages,
         page,

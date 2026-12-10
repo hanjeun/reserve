@@ -42,9 +42,13 @@ final class BrowserCsrfMatcher implements RequestMatcher {
         String fetchSite = request.getHeader("Sec-Fetch-Site");
         if (fetchSite != null) return !"same-origin".equals(fetchSite);
         Cookie[] cookies = request.getCookies();
+        boolean qrBrowserRequest = ApiPaths.matchesAlias(path, "/api/auth/qr-login/exchange")
+                || ApiPaths.matchesAlias(path, "/api/auth/qr-login/requests");
         // 쿠키가 없는 서버 간 호출은 주변 브라우저 자격 증명을 사용할 수 없다.
         return cookies != null && Arrays.stream(cookies)
-                .anyMatch(cookie -> CREDENTIAL_COOKIES.contains(cookie.getName()));
+                .anyMatch(cookie -> CREDENTIAL_COOKIES.contains(cookie.getName())
+                        || qrBrowserRequest
+                        && (cookie.getName().startsWith("reserve-qr-") || cookie.getName().startsWith("__Host-reserve-qr-")));
     }
 
     private boolean hasAllowedReferer(String referer) {

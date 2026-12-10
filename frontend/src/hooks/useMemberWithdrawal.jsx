@@ -1,9 +1,11 @@
 import { useState, useRef, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { ExclamationCircleOutlined } from '../components/common/icons';
 import useMessage from './useMessage';
 import useAuthStore from '../store/useAuthStore';
 import { memberService } from '../services';
+import { withdrawalLoginMethods } from '../services/withdrawalRecoveryService';
 import { canWithdrawMember } from '../utils/lifecycleReadiness';
 import { handleApiError } from '../utils/errorHandler';
 import { colors } from '../styles/tokens';
@@ -11,9 +13,12 @@ import { colors } from '../styles/tokens';
 /* 탈퇴 실행 시 계정·역할 세션과 미결 작업을 확인한다. */
 export default function useMemberWithdrawal() {
     const navigate = useNavigate();
+    const queryClient = useQueryClient();
     const { user, logout, sessionRevision } = useAuthStore();
     const { message, confirm } = useMessage();
     const [withdrawState, setWithdrawState] = useState({ scope: /** @type {string | null} */ (null), checking: false });
+    const [recoveryScope, setRecoveryScope] = useState(null);
+    const [recoveryMounted, setRecoveryMounted] = useState(false);
     const withdrawRequestRef = useRef(/** @type {{ scope: string } | null} */ (null));
     const withdrawalMountedRef = useRef(false);
     const withdrawScope = `${user?.id}:${user?.role}:${sessionRevision}`;
@@ -31,7 +36,7 @@ export default function useMemberWithdrawal() {
         const auth = useAuthStore.getState();
         if (!withdrawalMountedRef.current || !auth.isLoggedIn || user?.id == null || !user?.role
             || auth.sessionRevision !== sessionRevision || auth.user?.id !== user.id || auth.user?.role !== user.role
-            || withdrawRequestRef.current?.scope === withdrawScope) return;
+            || withdrawRequestRef.current?.scope === withdrawScope || recoveryScope === withdrawScope) return;
         const request = { scope: withdrawScope, sessionRevision, memberId: user.id, role: user.role, phase: 'confirm' };
         withdrawRequestRef.current = request;
         const isCurrent = () => {
@@ -49,6 +54,14 @@ export default function useMemberWithdrawal() {
             cancelText: '취소',
             okButtonProps: { danger: true },
             centered: true,
+            transitionName: 'reserve-modal-fade',
+            afterClose: () => {
+                if (!isCurrent() || request.phase !== 'recovery') return;
+                // 이전 확인 창이 닫혀야 다음 창이 실행 도구에 초점을 돌려줄 수 있다.
+                setRecoveryMounted(true);
+                setRecoveryScope(withdrawScope);
+                withdrawRequestRef.current = null;
+            },
             onCancel: () => {
                 if (isCurrent() && request.phase !== 'deleting') {
                     setWithdrawState({ scope: withdrawScope, checking: false });
@@ -75,19 +88,23 @@ export default function useMemberWithdrawal() {
                         );
                         return;
                     }
+                    if (readiness.recoveryEnabled) {
+                        await queryClient.prefetchQuery(withdrawalLoginMethods(request.memberId, request.sessionRevision));
+                        if (!isCurrent()) return;
+                        request.phase = 'recovery';
+                        setWithdrawState({ scope: withdrawScope, checking: false });
+                        return;
+                    }
                     request.phase = 'deleting';
                     await memberService.deleteMember();
                     if (!isCurrent()) return;
                     withdrawRequestRef.current = null;
-                    logout();
-                    // 탈퇴 → 홈: 로그아웃과 같은 방향(왼쪽에서)
-                    navigate('/', { replace: true, state: { reserveRouteMotion: 'from-left' } });
-                    message.success('탈퇴가 완료됐어요');
+                    finishWithdrawal();
                 } catch (err) {
                     if (isCurrent()) handleApiError(err, message, request.phase === 'deleting'
                         ? '탈퇴에 실패했어요' : '탈퇴 준비 상태를 확인하지 못했어요');
                 } finally {
-                    if (isCurrent()) {
+                    if (isCurrent() && request.phase !== 'recovery') {
                         setWithdrawState({ scope: withdrawScope, checking: false });
                         withdrawRequestRef.current = null;
                     }
@@ -96,5 +113,13 @@ export default function useMemberWithdrawal() {
         });
     };
 
-    return { handleDeleteAccount, withdrawChecking };
+    const finishWithdrawal = () => {
+        setRecoveryScope(null);
+        logout();
+        navigate('/', { replace: true, state: { reserveRouteMotion: 'from-left' } });
+        message.success('탈퇴가 완료됐어요');
+    };
+
+    return { handleDeleteAccount, withdrawChecking, recoveryMounted, recoveryOpen: recoveryScope === withdrawScope,
+        closeRecovery: () => setRecoveryScope(null), finishWithdrawal };
 }

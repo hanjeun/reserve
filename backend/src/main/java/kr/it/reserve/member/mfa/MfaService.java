@@ -101,15 +101,23 @@ public class MfaService {
     public Ticket beginLogin(Member authenticated, LocalDateTime oauthAt, Instant proofExpiresAt) { return beginLogin(authenticated, oauthAt, proofExpiresAt, true); }
     @Transactional
     public Ticket beginLogin(Member authenticated, LocalDateTime oauthAt, Instant proofExpiresAt, boolean persistent) {
+        return beginLogin(authenticated, oauthAt, proofExpiresAt, persistent, oauthAt == null ? "PASSWORD" : "OAUTH");
+    }
+
+    @Transactional
+    public Ticket beginQrLogin(Member authenticated, LocalDateTime oauthAt, boolean persistent) {
+        return beginLogin(authenticated, oauthAt, null, persistent, oauthAt == null ? "QR" : "OAUTH");
+    }
+
+    private Ticket beginLogin(Member authenticated, LocalDateTime oauthAt, Instant proofExpiresAt, boolean persistent, String primary) {
         if (proofExpiresAt != null && !proofExpiresAt.isAfter(clock.instant())) throw expired();
         int expectedVersion = authenticated.getAuthVersion();
         Member member = lock(authenticated.getId());
-        if (member.getAuthVersion() != expectedVersion || !tokens.isPrimaryLoginCurrent(member, oauthAt,
-                oauthAt == null ? "PASSWORD" : "OAUTH")) throw expired();
+        if (member.getAuthVersion() != expectedVersion || !tokens.isPrimaryLoginCurrent(member, oauthAt, primary)) throw expired();
         boolean mandatory = policy.requires(member);
         if (!mandatory && (ipProtection == null || !ipProtection.needsStepUp(member))) return null;
         var pending = ticket(member, MfaChallenge.Purpose.LOGIN,
-                (oauthAt == null ? "PASSWORD" : "OAUTH") + (mandatory ? "" : "_RISK"), oauthAt, null, proofExpiresAt, persistent);
+                primary + (mandatory ? "" : "_RISK"), oauthAt, null, proofExpiresAt, persistent);
         if (!mandatory) ipProtection.bind(pending.value(), member);
         return pending;
     }
@@ -366,7 +374,7 @@ public class MfaService {
         return AuthException.unauthorized("복구 링크가 만료됐어요. 최근에 받은 메일을 열거나 RESERVE에 문의해주세요.");
     }
 
-    public enum SensitiveAction { LINK, UNLINK, CHANGE, REMOVE, SET, DEVICES }
+    public enum SensitiveAction { LINK, UNLINK, CHANGE, REMOVE, SET, DEVICES, WITHDRAW }
     public boolean deviceFactorAvailable(Member member, String loginMethod) {
         if (loginMethod == null || !enabled(member)) return false;
         boolean strong = MfaPolicy.strong(loginMethod);
@@ -919,7 +927,7 @@ public class MfaService {
     }
     private static boolean sensitive(MfaChallenge challenge) {
         return challenge.getPurpose() == MfaChallenge.Purpose.MANAGE && challenge.getPrimaryMethod() != null
-                && challenge.getPrimaryMethod().matches("(?:PASSWORD|OAUTH|PASSKEY)_(?:LINK|UNLINK|CHANGE|REMOVE|SET|DEVICES|DEVKEY)(?:_MFA|_MAIL)?");
+                && challenge.getPrimaryMethod().matches("(?:PASSWORD|OAUTH|PASSKEY)_(?:LINK|UNLINK|CHANGE|REMOVE|SET|DEVICES|DEVKEY|WITHDRAW)(?:_MFA|_MAIL)?");
     }
     private static boolean deviceKeyOnly(MfaChallenge challenge) {
         return sensitive(challenge) && "DEVKEY".equals(challenge.getPrimaryMethod().split("_")[1]);
@@ -932,10 +940,11 @@ public class MfaService {
         return switch (challenge.getPrimaryMethod()) {
             case "PASSWORD_MANAGE", "PASSWORD_CHECK", "PASSWORD_RISK" -> "PASSWORD";
             case "OAUTH_MANAGE", "OAUTH_CHECK", "OAUTH_RISK" -> "OAUTH";
+            case "QR_RISK" -> "QR";
             default -> challenge.getPrimaryMethod();
         };
     }
-    private static boolean riskLogin(MfaChallenge challenge) { return "PASSWORD_RISK".equals(challenge.getPrimaryMethod()) || "OAUTH_RISK".equals(challenge.getPrimaryMethod()); }
+    private static boolean riskLogin(MfaChallenge challenge) { return "PASSWORD_RISK".equals(challenge.getPrimaryMethod()) || "OAUTH_RISK".equals(challenge.getPrimaryMethod()) || "QR_RISK".equals(challenge.getPrimaryMethod()); }
     private RejectedProof rejected(MfaChallenge challenge) { challenge.failed(); challenge.clearCeremony(); return new RejectedProof(); }
     private static AuthException expired() { return new AuthException("인증을 다시 시작해주세요."); }
 }

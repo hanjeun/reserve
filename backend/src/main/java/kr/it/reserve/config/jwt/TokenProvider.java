@@ -113,6 +113,11 @@ public class TokenProvider {
     public IssuedSession issueSession(Member member, LocalDateTime at, boolean persistent) {
         return issue(member, at, loginMethod(member, at), persistent, true);
     }
+
+    @Transactional
+    public IssuedSession issueQrSession(Member member, LocalDateTime at, boolean persistent) {
+        return issue(member, at, at == null ? "QR" : "OAUTH", persistent, true);
+    }
     @Transactional
     public IssuedSession issueVerifiedSession(Member member, LocalDateTime at, String method, boolean persistent) {
         if (!kr.it.reserve.member.mfa.MfaPolicy.strong(method)) throw expired();
@@ -412,6 +417,7 @@ public class TokenProvider {
         if (method == null) return isOAuthSessionCurrent(member, at);
         return switch (method) {
             case "PASSKEY" -> true;
+            case "QR", "QR_MFA" -> at == null;
             case "PASSWORD", "PASSWORD_MFA" -> !isOAuthMember(member) || member.getPassword() != null;
             case "OAUTH", "OAUTH_MFA" -> isOAuthMember(member) && at != null && isOAuthSessionCurrent(member, at);
             default -> false;
@@ -426,7 +432,7 @@ public class TokenProvider {
                 || !claims.getIssuedAt().before(claims.getExpiration())
                 || claims.getAudience() == null || !claims.getAudience().equals(Set.of(audience(purpose)))
                 || !(claims.get(AUTH_VERSION) instanceof Number) || readAuthVersion(claims) < 0
-                || !Set.of("PASSWORD", "OAUTH", "PASSWORD_MFA", "OAUTH_MFA", "PASSKEY").contains(claims.get(METHOD, String.class))
+                || !Set.of("PASSWORD", "OAUTH", "PASSWORD_MFA", "OAUTH_MFA", "PASSKEY", "QR", "QR_MFA").contains(claims.get(METHOD, String.class))
                 || claims.getExpiration().after(date(readAbsoluteExpiry(claims)))) {
             throw new JwtException("Invalid device-session claims");
         }

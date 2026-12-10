@@ -26,6 +26,16 @@ button.reserve-btn.reserve-text-link:enabled:not([aria-disabled="true"]):is(:hov
     opacity: 1;
 }
 
+a.reserve-text-link[data-tone="accent"] {
+    color: var(--c-primary);
+    font-weight: 600;
+}
+
+a.reserve-text-link[data-tone="accent"]:not([aria-disabled="true"]):is(:hover, :focus-visible, :active) {
+    color: var(--c-primary-solid-hover, var(--c-primary));
+    text-decoration: underline;
+}
+
 a.reserve-identity-link,
 a.reserve-identity-link:is(:visited, :hover, :focus-visible, :active) {
     color: var(--c-text-primary);

@@ -54,6 +54,7 @@ const FormModal = ({
     rootClassName,
     mobileSize = 'form',
     mobileSheet = true,
+    transitionName,
     scrollResetKey,
     navigationDirty = false,
     navigationAllowUnload = false,
@@ -84,6 +85,7 @@ const FormModal = ({
             rootClassName={rootClassName}
             mobileSize={mobileSize}
             mobileSheet={mobileSheet}
+            transitionName={transitionName}
             /*
              * 입력·파괴적 확인 모달은 바깥 클릭으로 입력을 잃지 않게 한다.
              */
@@ -126,6 +128,7 @@ FormModal.propTypes = {
     rootClassName: PropTypes.string,
     mobileSize: PropTypes.oneOf(['content', 'tall', 'form']),
     mobileSheet: PropTypes.bool,
+    transitionName: PropTypes.string,
     /** 값이 바뀌면 재사용 중인 모달 본문의 scrollTop을 0으로 되돌린다. */
     scrollResetKey: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     children: PropTypes.node,

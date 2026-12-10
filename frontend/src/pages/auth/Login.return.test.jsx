@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { App as AntApp } from 'antd';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PrivateRoute from '../../components/PrivateRoute';
 import Login from './Login';
@@ -21,13 +22,13 @@ function Destination() {
     return <output data-testid="destination">{location.pathname}{location.search}{location.hash}</output>;
 }
 function show(path, strict = false) {
-    const page = <MemoryRouter initialEntries={[path]}><AntApp><Routes>
+    const page = <QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={[path]}><AntApp><Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/my-page" element={<Destination />} />
         <Route element={<PrivateRoute allowedRoles={['ADMIN', 'BUSINESS']} />}>
             <Route path="/business" element={<Destination />} /><Route path="/admin" element={<Destination />} />
         </Route><Route path="/" element={<span>홈</span>} />
-    </Routes></AntApp></MemoryRouter>;
+    </Routes></AntApp></MemoryRouter></QueryClientProvider>;
     return render(strict ? <StrictMode>{page}</StrictMode> : page);
 }
 

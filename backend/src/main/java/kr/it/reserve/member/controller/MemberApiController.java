@@ -108,7 +108,7 @@ public class MemberApiController {
     public ApiResponse<MemberWithdrawalReadiness> getWithdrawalReadiness() {
         Member member = SecurityUtil.getCurrentMember("탈퇴 준비 상태를 확인할 권한이 없어요.");
         return ApiResponse.success(
-                memberService.getWithdrawalReadiness(member.getId()),
+                memberService.getWithdrawalReadiness(member.getId()).withRecoveryEnabled(memberWithdrawalService.recoveryEnabled()),
                 "탈퇴 준비 상태 조회 성공");
     }
 

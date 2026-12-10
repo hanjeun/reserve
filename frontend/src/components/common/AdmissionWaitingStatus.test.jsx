@@ -65,13 +65,12 @@ it('moves only changed rank digits down while keeping the label and unchanged pl
     const cells = [...view.container.querySelectorAll('.reserve-rolling-field-value')];
     view.rerender(content(122));
     const changed = animate.mock.contexts;
-    expect(changed).toEqual([cells[2].children[0], cells[2].children[1]]);
-    expect(animate.mock.calls[0][0][0].transform).toBe('translateY(-70%) rotateX(25deg)');
-    expect(animate.mock.calls[1][0][1].transform).toBe('translateY(70%) rotateX(-25deg)');
+    expect(changed).toEqual([cells[2].children[1]]);
+    expect(animate.mock.calls[0][0]).toEqual([{ transform: 'translateY(-100%)' }, { transform: 'translateY(0%)' }]);
     expect(screen.getByText('내 대기 순번')).toBe(caption);
     expect(screen.getByText('번째')).toBe(suffix);
     animate.mockClear();
     view.rerender(content(123));
-    expect(animate.mock.contexts).toEqual([cells[2].children[0], cells[2].children[1]]);
-    expect(animate.mock.calls[0][0][0].transform).toBe('translateY(-70%) rotateX(25deg)');
+    expect(animate.mock.contexts).toEqual([cells[2].children[1]]);
+    expect(animate.mock.calls[0][0]).toEqual([{ transform: 'translateY(-900%)' }, { transform: 'translateY(0%)' }]);
 });

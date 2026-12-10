@@ -12,3 +12,10 @@ export function bookingOpeningFromForm(values) {
 export function bookingOpeningTimestamp(opening) {
     return opening?.opensAt ? Date.parse(`${opening.opensAt}+09:00`) : NaN;
 }
+
+export function bookingOpeningDeadline(opening, observedAt) {
+    const opensAt = bookingOpeningTimestamp(opening);
+    if (!Number.isFinite(opensAt)) return null;
+    const offset = observedAt && Number.isFinite(opening.serverTime) ? opening.serverTime - observedAt : 0;
+    return opensAt - offset;
+}

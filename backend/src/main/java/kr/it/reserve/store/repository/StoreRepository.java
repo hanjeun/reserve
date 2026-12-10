@@ -20,6 +20,15 @@ import java.util.Optional;
 
 public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecificationExecutor<Store>, StoreCounts {
 
+    @Query("""
+            SELECT s FROM Store s WHERE s.deletedAt IS NULL
+              AND s.status = kr.it.reserve.store.entity.StoreStatus.ACTIVE
+              AND LOWER(s.name) = LOWER(:name)
+            ORDER BY s.id
+            """)
+    List<Store> findPublicByExactName(@Param("name") String name, Pageable pageable);
+
+
     Optional<Store> findByPublicId(String publicId);
 
     /**
@@ -100,5 +109,8 @@ public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecific
                AND s.status = kr.it.reserve.store.entity.StoreStatus.ACTIVE
             """)
     List<StoreSitemapEntry> findPublicSitemapEntries(Pageable pageable);
+
+    List<Store> findByOwnerIdAndDeletedAtIsNotNullOrderByCreatedAtDesc(Long ownerId);
+
 
 }

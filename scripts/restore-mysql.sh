@@ -157,7 +157,6 @@ RESTORED_TABLES="$(MYSQL_PWD="$DB_PASSWORD" docker exec -e MYSQL_PWD "$MYSQL_CON
     -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${TARGET_DB}';")"
 
 echo
-echo "restore complete."
 echo "  dump tables     : ${TABLE_COUNT}"
 echo "  restored tables : ${RESTORED_TABLES}"
 
@@ -166,5 +165,24 @@ if [[ "$RESTORED_TABLES" -ne "$TABLE_COUNT" ]]; then
     exit 1
 fi
 
+restored_query() {
+    MYSQL_PWD="$DB_PASSWORD" docker exec -e MYSQL_PWD "$MYSQL_CONTAINER" \
+        mysql --user="$DB_USER" -N -B "$TARGET_DB" -e "$1"
+}
+
+RECOVERY_TABLE="$(restored_query "SELECT COUNT(*) FROM information_schema.tables
+    WHERE table_schema=DATABASE() AND table_name='withdrawal_recovery';")"
+if [[ "$RECOVERY_TABLE" -eq 1 ]]; then
+    EXPIRED_RECOVERY="$(restored_query "SET @recovery_cutoff=UTC_TIMESTAMP(6);
+        DELETE FROM withdrawal_recovery WHERE expires_at <= @recovery_cutoff;
+        SELECT COUNT(*) FROM withdrawal_recovery WHERE expires_at <= @recovery_cutoff;")"
+    [[ "$EXPIRED_RECOVERY" -eq 0 ]] || die "expired withdrawal recovery records remain after restore"
+    RECOVERY_ROWS="$(restored_query "SELECT COUNT(*) FROM withdrawal_recovery;")"
+    if [[ "$RECOVERY_ROWS" -gt 0 ]]; then
+        echo "복구 자료 ${RECOVERY_ROWS}건이 있어요. 탈퇴 복구를 켜기 전에 백업 이후 처리 상태를 대조하세요."
+    fi
+fi
+
+echo "restore complete."
 echo
 echo "다음 단계: 앱 컨테이너를 다시 띄우고 /actuator/health 와 실제 화면을 확인하세요."

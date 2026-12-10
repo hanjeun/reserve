@@ -275,7 +275,7 @@ jobs:
   test-frontend-browser:
     needs: prepare-frontend-tests
     if: needs.prepare-frontend-tests.outputs.reused == 'false'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:

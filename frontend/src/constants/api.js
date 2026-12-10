@@ -224,6 +224,8 @@ export const API_ENDPOINTS = {
         ADMIN_ALL:     '/api/inquiries/admin/all',
         DETAIL:        (id) => `/api/inquiries/${id}`,
         ADMIN_DETAIL:  (id) => `/api/inquiries/admin/${id}`,
+        ADMIN_AI_HANDOFFS: '/api/inquiries/admin/ai-handoffs',
+        ADMIN_REPLY_DRAFT: (id) => `/api/inquiries/admin/${id}/reply-draft`,
         CREATE:        '/api/inquiries',
         DELETE:        (id) => `/api/inquiries/${id}`,
         ADMIN_ANSWER:  (id) => `/api/inquiries/${id}/answer`,

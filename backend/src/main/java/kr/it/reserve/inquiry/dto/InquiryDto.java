@@ -54,6 +54,7 @@ public class InquiryDto {
         private String status;
         private String statusDisplayName;
         private boolean inboundEmail;
+        private boolean aiHandoff;
         private String replySubject;
         private String answer;
         private String memberName;
@@ -75,6 +76,7 @@ public class InquiryDto {
                     .status(inquiry.getStatus().name())
                     .statusDisplayName(inquiry.getStatus().getDisplayName())
                     .inboundEmail(inquiry.isInboundEmail())
+                    .aiHandoff(inquiry.getAiRequestId() != null)
                     .replySubject(inquiry.replySubject())
                     .answer(inquiry.getAnswer())
                     .memberName(isGuest ? guestDisplayName(inquiry) : inquiry.getMember().getName())

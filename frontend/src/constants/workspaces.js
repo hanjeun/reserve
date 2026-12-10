@@ -18,6 +18,8 @@ export const ADMIN_WORKSPACE_GROUPS = [
         { key: 'pending', label: '인증 대기', icon: IdcardOutlined },
         { key: 'all', label: '인증 전체 목록', icon: SafetyCertificateOutlined },
         { key: 'mailbox', label: '메일함', icon: MailOutlined },
+        { key: 'inquiries', label: '문의 관리', icon: MessageOutlined },
+        { key: 'withdrawal-recovery', label: '복구 신청', icon: SafetyCertificateOutlined },
         { key: 'reports', label: '신고 관리', icon: FlagOutlined },
         { key: 'benefit-applications', label: '혜택 신청', icon: NotificationOutlined },
         { key: 'chat-intro', label: '채팅 관리', icon: MessageOutlined },

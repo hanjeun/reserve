@@ -1,9 +1,10 @@
 import PropTypes from 'prop-types';
-import { SendOutlined } from '../common/icons';
+import { SendOutlined, SparkleOutlined } from '../common/icons';
 import MessengerBrandCover from './MessengerBrandCover';
 import { SupportAvatar, SupportName } from './SupportIdentity';
+import Bone from '../common/Bone';
 
-export default function MessengerHome({ onChoose, coverImageSrc, headingLevel = 2, admin = false }) {
+export default function MessengerHome({ onChoose, coverImageSrc, headingLevel = 2, admin = false, onOpenAssistant, checkingAssistant = false, aiButtonRef }) {
     return (
         <section className="reserve-messenger-home" aria-labelledby="reserve-messenger-home-title">
             <MessengerBrandCover imageSrc={coverImageSrc} headingLevel={headingLevel} />
@@ -17,6 +18,11 @@ export default function MessengerHome({ onChoose, coverImageSrc, headingLevel = 
                     <button type="button" className="reserve-messenger-primary-action" onClick={() => onChoose({ kind: admin ? 'admin-inbox' : 'support' })}>
                         {admin ? '고객 문의 확인' : '고객지원에 문의'} <SendOutlined aria-hidden="true" />
                     </button>
+                    {checkingAssistant && <div role="status" aria-label="AI 도우미 확인 중"><Bone height={44} width="100%" borderRadius={12} pageLoading={false} /></div>}
+                    {onOpenAssistant && <button type="button" ref={aiButtonRef} onClick={onOpenAssistant}
+                        className="reserve-messenger-primary-action reserve-messenger-ai-button">
+                        AI 도우미 <SparkleOutlined className="reserve-messenger-ai-sparkle" aria-hidden="true" />
+                    </button>}
                 </section>
             </div>
         </section>
@@ -28,4 +34,7 @@ MessengerHome.propTypes = {
     onChoose: PropTypes.func.isRequired,
     headingLevel: PropTypes.oneOf([1, 2]),
     admin: PropTypes.bool,
+    onOpenAssistant: PropTypes.func,
+    checkingAssistant: PropTypes.bool,
+    aiButtonRef: PropTypes.shape({ current: PropTypes.any }),
 };

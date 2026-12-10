@@ -1,13 +1,59 @@
 import { useId } from 'react';
 import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
+import { useStore } from 'zustand';
+import { getLocalAiConversation } from '../../store/localAiConversation';
 import Avatar from '../common/Avatar';
+import FormSelect from '../common/FormSelect';
 import { getMessengerImageUrl } from './messengerImages';
 import ChatPreferences from './ChatPreferences';
 
-export default function MessengerSettings({ user, notificationControl, headingLevel = 2 }) {
+const CONTEXT_OPTIONS = [
+    { value: 'continue', label: '대화 이어가기' },
+    { value: 'single', label: '이번 질문만' },
+];
+
+function cacheLabel(cache) {
+    const format = value => value.toLocaleString('ko-KR');
+    const percent = cache.measuredInputTokens > 0
+        ? ` (${(cache.readTokens / cache.measuredInputTokens * 100).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}%)` : '';
+    const reads = cache.measuredResponses === 0 ? '읽기 수치 미보고'
+        : `읽기 ${format(cache.readTokens)}/${format(cache.measuredInputTokens)}토큰${percent}`;
+    const writes = cache.writtenTokens == null ? '쓰기 수치 미보고' : `보고된 쓰기 ${format(cache.writtenTokens)}토큰`;
+    return `${reads} · ${writes}`;
+}
+
+function AiContextPreference({ memberId, providerName, cacheUsage }) {
+    const id = useId();
+    const hintId = `${id}-hint`;
+    const conversation = getLocalAiConversation(memberId);
+    const enabled = useStore(conversation.state, state => state.contextEnabled);
+    const shared = enabled ? '직전 문답과 선택한 가게·조회 조건을' : '지금 질문만';
+    const destination = providerName ? ` ${providerName}로` : '';
+    const hasCacheUsage = cacheUsage && (cacheUsage.measuredResponses > 0 || cacheUsage.writtenTokens != null);
+    return <div className="reserve-chat-preferences">
+        <label htmlFor={id}>보낼 내용</label>
+        <FormSelect id={id} aria-label="AI 대화 문맥" aria-describedby={hintId} options={CONTEXT_OPTIONS} value={enabled ? 'continue' : 'single'}
+            onChange={value => conversation.setContextEnabled(value === 'continue')} />
+        <p id={hintId}>{shared}{destination} 보내요.</p>
+        {hasCacheUsage && <details className="reserve-messenger-cache-usage">
+            <summary>캐시 사용량</summary>
+            <p>{cacheLabel(cacheUsage)}</p>
+        </details>}
+    </div>;
+}
+const cacheUsageType = PropTypes.shape({
+    measuredResponses: PropTypes.number.isRequired, unreportedResponses: PropTypes.number.isRequired,
+    measuredInputTokens: PropTypes.number.isRequired, readTokens: PropTypes.number.isRequired, writtenTokens: PropTypes.number,
+});
+AiContextPreference.propTypes = {
+    memberId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired, providerName: PropTypes.string, cacheUsage: cacheUsageType,
+};
+
+export default function MessengerSettings({ user, notificationControl, showAiPreferences = false, aiProviderName, aiCacheUsage, headingLevel = 2 }) {
     const titleId = useId();
     const environmentId = useId();
+    const aiId = useId();
     const Heading = `h${headingLevel}`;
     const Subheading = `h${headingLevel + 1}`;
     const name = typeof user?.name === 'string' ? user.name.trim() : '';
@@ -39,6 +85,10 @@ export default function MessengerSettings({ user, notificationControl, headingLe
                         <ChatPreferences />
                         {notificationControl || null}
                 </section>
+                {showAiPreferences && user?.id != null && <section className="reserve-messenger-settings-environment" aria-labelledby={aiId}>
+                    <Subheading id={aiId}>AI 도우미</Subheading>
+                    <AiContextPreference memberId={user.id} providerName={aiProviderName} cacheUsage={aiCacheUsage} />
+                </section>}
             </div>
         </section>
     );
@@ -47,5 +97,8 @@ export default function MessengerSettings({ user, notificationControl, headingLe
 MessengerSettings.propTypes = {
     user: PropTypes.shape({ id: PropTypes.oneOfType([PropTypes.number, PropTypes.string]), role: PropTypes.string, name: PropTypes.string, email: PropTypes.string, profileImage: PropTypes.string, profileImageUrl: PropTypes.string }),
     notificationControl: PropTypes.node,
+    showAiPreferences: PropTypes.bool,
+    aiProviderName: PropTypes.string,
+    aiCacheUsage: cacheUsageType,
     headingLevel: PropTypes.oneOf([1, 2]),
 };

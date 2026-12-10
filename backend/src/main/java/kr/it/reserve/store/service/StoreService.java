@@ -211,6 +211,12 @@ public class StoreService {
         return directory().getStoreByPublicId(publicId.toString());
     }
 
+    @Transactional(readOnly = true)
+    public List<StoreResponse> findPublicByExactName(String name, int limit) {
+        return storeRepository.findPublicByExactName(name, org.springframework.data.domain.PageRequest.of(0, limit))
+                .stream().map(StoreResponse::fromPublicEntity).toList();
+    }
+
     @Transactional
     public StoreResponse updateStore(Long id, StoreUpdateRequest request, Member member) {
         log.info("Store update started: storeId={}", id);
@@ -764,10 +770,12 @@ public class StoreService {
     private Page<StoreResponse> searchStoresPage(
             String keyword, String sort, int page, int size, Double lat, Double lng, SearchScope scope) {
         Pageable pageable = PageRequests.bounded(page, size);
-        return sortedSearch(keyword, sort, pageable, lat, lng, scope.domain(), scope.region());
+        return directory().search(keyword, sort, pageable, lat, lng, scope);
     }
 
-    public record SearchScope(String domain, String region) {}
+    public record SearchScope(String domain, String region, String addressTerm) {
+        public SearchScope(String domain, String region) { this(domain, region, null); }
+    }
 
     private Page<StoreResponse> sortedSearch(
             String keyword, String sort, Pageable pageable, Double lat, Double lng, String domain, String region) {

@@ -11,11 +11,13 @@ import AnimatedContent from '../common/AnimatedContent';
 import CopyableText from '../common/CopyableText';
 import DetailInfoRows from '../common/DetailInfoRows';
 import IconTool from '../common/IconTool';
+import SupportReplyDraft from '../common/SupportReplyDraft';
 import { Bone } from '../common/Skeletons';
 import { useMessage, useWindowWidth, useQueryParamsState, useFormErrors } from '../../hooks';
 import useMailDrafts from '../../hooks/useMailDrafts';
 import { adminKeys } from '../../hooks/queryKeys';
 import { isBlockingListReadError } from '../../hooks/liveUpdateQueries';
+import { ADMIN_MAIL_QUERY_DEFAULTS } from '../../pages/admin/adminTabQuery';
 import api from '../../api/axios';
 import { versionedApiUrl } from '../../api/apiVersion';
 import { previewMailDraft, sendMailDraft } from '../../services/mailService';
@@ -29,7 +31,9 @@ const { Text, Title, Paragraph } = Typography;
 
 // 목록 패널이 좌측 360px 고정 높이라 20건이면 스크롤 한 번으로 닿는다. 더 늘리면 페이지 의미가 없어진다.
 const PAGE_SIZE = 20;
-const QUERY_DEFAULTS = { search: '', page: '1', mailFolder: 'received' };
+const QUERY_DEFAULTS = { search: '', ...ADMIN_MAIL_QUERY_DEFAULTS.mailbox };
+const INQUIRY_QUERY_DEFAULTS = { search: '', ...ADMIN_MAIL_QUERY_DEFAULTS.inquiries };
+const QUERY_OPTIONS = { privateKeys: ['search'], normalize: false };
 const FOLDERS = [{ value: 'received', label: '받은 문의' }, { value: 'sent', label: '보낸 메일' }];
 const MAIL_DATE = new Intl.DateTimeFormat('ko-KR', {
     timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric', day: 'numeric',
@@ -71,12 +75,13 @@ const EMPTY_MAILS = [];
 const mailErrorStatus = error => Number(error?.status ?? error?.response?.status);
 const MAIL_LIMIT_MESSAGE = '메일 발송 요청이 너무 많아요. 잠시 후 다시 시도해주세요.';
 
-const useMailData = (received, page, search) => {
+const useMailData = (received, page, search, aiHandoffs) => {
     const active = useContext(WorkspaceActivityContext);
     const key = received ? adminKeys.receivedInquiries() : adminKeys.sentMails();
-    const endpoint = received ? API_ENDPOINTS.INQUIRY.ADMIN_ALL : API_ENDPOINTS.MAIL.SENT;
+    const endpoint = aiHandoffs ? API_ENDPOINTS.INQUIRY.ADMIN_AI_HANDOFFS
+        : received ? API_ENDPOINTS.INQUIRY.ADMIN_ALL : API_ENDPOINTS.MAIL.SENT;
     const { data, isLoading: loading, isFetching, isPlaceholderData, error, refetch } = useQuery({
-        queryKey: [...key, page, search],
+        queryKey: aiHandoffs ? [...key, 'ai', page, search] : [...key, page, search],
         enabled: active,
         queryFn: async ({ signal }) => {
             const result = await api.get(endpoint, {
@@ -318,23 +323,24 @@ const MailPagination = ({ page, total, onChange, simple = false }) => {
     );
 };
 
-const MailboxTab = () => {
+const MailboxTab = ({ aiHandoffs = false }) => {
     const { message } = useMessage();
     const active = useContext(WorkspaceActivityContext);
     const location = useLocation();
     const navigate = useNavigate();
     const isMobile = useWindowWidth() < 768;
-    const [{ search, page: pageStr, mailFolder }, setQuery] = useQueryParamsState(QUERY_DEFAULTS, { privateKeys: ['search'] });
+    const [{ search, page: pageStr, mailFolder }, setQuery] = useQueryParamsState(
+        aiHandoffs ? INQUIRY_QUERY_DEFAULTS : QUERY_DEFAULTS, QUERY_OPTIONS);
     const page = Number(pageStr) || 1;
-    const folder = mailFolder === 'sent' ? 'sent' : 'received';
+    const folder = !aiHandoffs && mailFolder === 'sent' ? 'sent' : 'received';
     const received = folder === 'received';
-    const subject = received ? '받은 문의' : '보낸 메일';
+    const subject = aiHandoffs ? 'AI 이관 문의' : received ? '받은 문의' : '보낸 메일';
     const [selection, setSelection] = useState(null);
     const mailbox = useRef(null);
     const opener = useRef(null);
     const backButton = useRef(null);
 
-    const mail = useMailData(received, page, search);
+    const mail = useMailData(received, page, search, aiHandoffs);
     const { ownerId, queryKey: draftKey } = useMailDrafts(false);
     const send = useComposeMail({ message, ownerId, draftKey,
         onSendError: error => message.error(mailErrorStatus(error) === 429 ? MAIL_LIMIT_MESSAGE : '메일 발송에 실패했어요.') });
@@ -408,9 +414,11 @@ const MailboxTab = () => {
 
     return (
         <div ref={mailbox}>
-            <SearchBar folder={folder} onFolderChange={handleFolderChange} value={search} onSubmit={handleSearchChange}
+            {aiHandoffs ? <FilterToolbar search={{ value: search, onSubmit: handleSearchChange, placeholder: '문의 내용 검색' }}
+                onReload={mail.refetch} loading={mail.loading || mail.isFetching} initialLoading={showInitialSkeleton} />
+                : <SearchBar folder={folder} onFolderChange={handleFolderChange} value={search} onSubmit={handleSearchChange}
                 onReload={mail.refetch} loading={mail.loading || mail.isFetching}
-                initialLoading={showInitialSkeleton} onCompose={send.startCompose} />
+                initialLoading={showInitialSkeleton} onCompose={send.startCompose} />}
 
             {mail.error && !showError && <DataState compact state="error" subject={`${subject} 갱신`}
                 error={mail.error} onRetry={mail.refetch} retrying={mail.isFetching} />}
@@ -423,7 +431,7 @@ const MailboxTab = () => {
 
             {showEmpty && (
                 <div style={styles.emptyPanel}>
-                    <DataState state="empty" kind="mail" title={received ? '받은 문의가 없어요.' : '보낸 메일이 없어요.'}
+                    <DataState state="empty" kind="mail" title={aiHandoffs ? '이관된 문의가 없어요.' : received ? '받은 문의가 없어요.' : '보낸 메일이 없어요.'}
                         description={received ? undefined : '"새 메일" 버튼으로 메일을 보낼 수 있어요.'} />
                 </div>
             )}
@@ -477,6 +485,11 @@ const MailboxTab = () => {
                     { label: '제목', value: reply.target?.replySubject || reply.target?.title },
                 ]}>
                 <FormField label="받는 사람"><Text>{reply.target?.memberEmail}</Text></FormField>
+                {reply.target?.status === 'PENDING' && (
+                    <SupportReplyDraft key={reply.target.id} path={API_ENDPOINTS.INQUIRY.ADMIN_REPLY_DRAFT(reply.target.id)}
+                        canInsert={!reply.sending && !reply.answer.trim()}
+                        onInsert={answer => { reply.setAnswer(answer); reply.clearError('answer'); }} />
+                )}
                 <FormField label="답변" error={reply.errors.answer}>
                     <FormTextArea aria-label="답변" rows={8} value={reply.answer} maxLength={2000} showCount
                         onChange={event => { reply.setAnswer(event.target.value); reply.clearError('answer'); }} />

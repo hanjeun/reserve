@@ -22,10 +22,17 @@ const useMessengerStore = create((set, get) => ({
     storeSearch: null,
     sessionIdentity: messengerIdentityOf(useAuthStore.getState()),
     drafts: {},
+    mutedRoomIds: new Set(),
 
     syncIdentity: (identity) => {
         if (get().sessionIdentity === identity) return;
-        set({ open: false, storeOpenRevision: 0, view: 'home', activeThread: false, selection: memberSupport(), storeSearch: null, drafts: {}, sessionIdentity: identity });
+        set({ open: false, storeOpenRevision: 0, view: 'home', activeThread: false, selection: memberSupport(), storeSearch: null, drafts: {}, mutedRoomIds: new Set(), sessionIdentity: identity });
+    },
+    toggleRoomMute: (roomId, identity = get().sessionIdentity) => {
+        if (identity !== get().sessionIdentity || !Number.isSafeInteger(roomId) || roomId <= 0) return;
+        const mutedRoomIds = new Set(get().mutedRoomIds);
+        if (!mutedRoomIds.delete(roomId)) mutedRoomIds.add(roomId);
+        set({ mutedRoomIds });
     },
     openSupport: () => set({ open: true, view: 'conversations', activeThread: true, selection: memberSupport(), storeSearch: null }),
     openStore: (storeId) => set((state) => ({

@@ -2,11 +2,12 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { QRCodeSVG } from 'qrcode.react';
 import reservationService from '../../services/reservationService';
 import { reservationKeys } from '../../hooks/queryKeys';
 import { DataState, ModalLoading } from '../common';
 import ResponsiveModal from '../common/ResponsiveModal';
+import QrSymbol from '../common/QrSymbol';
+import { checkInQrUrl } from '../../utils/checkInQrLink';
 import { colors, fontSize } from '../../styles/tokens';
 
 const { Text } = Typography;
@@ -31,6 +32,7 @@ const QrCodeModal = ({ reservationId, open, onClose }) => {
     return (
         <ResponsiveModal
             title="방문 체크인 QR"
+            rootClassName="reserve-qr-modal"
             open={open}
             onCancel={onClose}
             footer={null}
@@ -42,20 +44,8 @@ const QrCodeModal = ({ reservationId, open, onClose }) => {
                 {isLoading && (
                     <div style={styles.spinnerBox}><ModalLoading text="QR 코드를 불러오는 중..." minHeight="0" /></div>
                 )}
-                {/*
-                 * QR의 4모듈 여백·고정된 밝은 배경과 어두운 코드를 유지해 다크 모드에서도 검출 경계를 보존한다.
-                 */}
                 {!isLoading && token && (
-                    <div style={styles.qrPlate}>
-                        <QRCodeSVG
-                            value={token}
-                            size={260}
-                            level="M"
-                            marginSize={4}
-                            bgColor="#FFFFFF"
-                            fgColor="#000000"
-                        />
-                    </div>
+                    <QrSymbol value={checkInQrUrl(token)} size={260} title="방문 체크인 QR" />
                 )}
                 {!isLoading && !token && (isError ? (
                     <DataState
@@ -82,8 +72,6 @@ const QrCodeModal = ({ reservationId, open, onClose }) => {
 
 const styles = {
     wrapper:    { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, padding: '12px 0 4px' },
-    // 다크 모드에서도 QR 뒤는 항상 흰색이어야 한다 — 토큰 색이 아니라 고정색이다.
-    qrPlate:    { background: '#FFFFFF', borderRadius: 12, lineHeight: 0, padding: 0 },
     spinnerBox: { width: 260, height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center' },
     errorState: { width: '100%', minHeight: 148, margin: 0 },
     hint:       { fontSize: fontSize.sm, color: colors.text.secondary, textAlign: 'center' },

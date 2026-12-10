@@ -18,9 +18,13 @@ const DATE_FIELDS = { bookingOpeningDate: 'YYYY-MM-DD', bookingOpeningTime: 'YYY
 const runTransaction = (mode, operation) => runDraftTransaction(OBJECT_STORE, mode, operation);
 
 const storeDraftPrefix = userId => `member:${String(userId)}:store:`;
+const recoveredTarget = /^create:recovered-[a-f0-9-]{36}-\d+$/i;
 
-export const makeStoreDraftKey = ({ userId, mode, storeId }) => {
+export const makeStoreDraftKey = ({ userId, mode, storeId, recoveryDraftKey }) => {
     if (userId == null) return null;
+    const prefix = storeDraftPrefix(userId);
+    if (mode === 'create' && typeof recoveryDraftKey === 'string' && recoveryDraftKey.startsWith(prefix)
+        && recoveredTarget.test(recoveryDraftKey.slice(prefix.length))) return recoveryDraftKey;
     const target = mode === 'edit' ? String(storeId ?? '') : 'new';
     if (mode === 'edit' && !target) return null;
     return `${storeDraftPrefix(userId)}${mode}:${target}`;
@@ -156,7 +160,7 @@ export const fingerprintStoreDraftBase = ({ values, mainImage = [], detailImages
     detailImages: serializeDraftImages(detailImages).map(item => item.existingUrl ?? item.name),
 }));
 
-export const saveStoreDraft = async ({ key, values, mainImage, detailImages, baseFingerprint }) => {
+export const saveStoreDraft = async ({ key, values, mainImage, detailImages, baseFingerprint, keepExisting = false }) => {
     if (!key) throw new Error('로그인 정보를 확인할 수 없어 임시저장하지 못했어요.');
     const savedAt = Date.now();
     const record = {
@@ -169,8 +173,26 @@ export const saveStoreDraft = async ({ key, values, mainImage, detailImages, bas
         mainImage: serializeDraftImages(mainImage),
         detailImages: serializeDraftImages(detailImages),
     };
-    await runTransaction('readwrite', store => store.put(record));
-    return record;
+    let saved = record;
+    await runTransaction('readwrite', store => {
+        if (!keepExisting) {
+            store.put(record);
+            return;
+        }
+        const request = store.get(key);
+        request.onsuccess = () => {
+            const existing = request.result;
+            if (existing?.schemaVersion === DRAFT_SCHEMA_VERSION && existing.expiresAt > savedAt) saved = existing;
+            else store.put(record);
+        };
+    });
+    return saved;
+};
+
+export const saveRecoveredStoreDraft = (userId, requestId, index, values) => {
+    const target = `create:recovered-${requestId}-${index}`;
+    if (userId == null || !recoveredTarget.test(target)) throw new Error('복구할 가게 설정을 확인해주세요.');
+    return saveStoreDraft({ key: storeDraftPrefix(userId) + target, values, keepExisting: true });
 };
 
 export const purgeExpiredStoreDrafts = async (now = Date.now()) => {
@@ -223,7 +245,7 @@ export const listStoreDrafts = async userId => {
             const record = cursor.value;
             const target = record.key.slice(prefix.length);
             const storeId = target.startsWith('edit:') ? target.slice('edit:'.length) : null;
-            if ((target === 'create:new' || isLegacyStoreId(storeId)) && record.schemaVersion === DRAFT_SCHEMA_VERSION
+            if ((target === 'create:new' || recoveredTarget.test(target) || isLegacyStoreId(storeId)) && record.schemaVersion === DRAFT_SCHEMA_VERSION
                 && record.expiresAt > now && Number.isFinite(record.savedAt)) {
                 const name = typeof record.values?.name === 'string' ? record.values.name.trim() : '';
                 drafts.push({ key: record.key, storeId, name, savedAt: record.savedAt });

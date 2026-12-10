@@ -79,7 +79,8 @@ test('three chat photos keep tools clear, animate after load and retry only the 
     // 부모 transform이 측정값에 섞이지 않도록 진입 애니메이션 뒤 기준값을 잰다.
     await expect.poll(() => page.locator('.reserve-chat-composer').evaluate(element => {
         for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
-            if (ancestor.getAnimations().some(animation => animation.playState === 'running')) return false;
+            if (ancestor.getAnimations().some(animation => animation.playState === 'running'
+                && animation.animationName !== 'reserve-shimmer')) return false;
         }
         return true;
     })).toBe(true);

@@ -107,10 +107,11 @@ public class SecurityConfig {
                         // /api/auth/**로 함께 열면 @AuthenticationPrincipal null 경로가 생긴다.
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 ApiPaths.withV1Aliases("/api/auth/login", "/api/auth/signup", "/api/auth/refresh",
-                                        "/api/auth/logout", "/api/auth/oauth-outcome"))
+                                        "/api/auth/logout", "/api/auth/oauth-outcome",
+                                        "/api/auth/qr-login/requests", "/api/auth/qr-login/exchange"))
                                 .permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
-                                ApiPaths.withV1Aliases("/api/auth/login-policy", "/api/auth/session")).permitAll()
+                                ApiPaths.withV1Aliases("/api/auth/login-policy", "/api/auth/session", "/api/auth/withdrawal-recovery-policy")).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, ApiPaths.withV1Aliases(
                                 "/api/auth/account-recovery/start", "/api/auth/account-recovery/passkey",
                                 "/api/auth/account-recovery/backup", "/api/auth/account-recovery/complete",

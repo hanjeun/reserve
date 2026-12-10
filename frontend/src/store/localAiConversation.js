@@ -62,6 +62,11 @@ function previousContext(turns) {
     return answer ? { question: last.question.slice(0, 500), answer, ...(availabilityLookup && { availabilityLookup: true }) } : undefined;
 }
 
+function readSupportOffer(value) {
+    if (!/^[0-9a-f-]{36}$/.test(value?.id ?? '') || !Number.isSafeInteger(value.expiresAt)) return null;
+    return { id: value.id, expiresAt: value.expiresAt };
+}
+
 function normalizeSearchContext(value) {
     if (!value || typeof value !== 'object') return null;
     const context = {};
@@ -157,7 +162,8 @@ function createConversation(memberId) {
         const changes = {};
         const merged = new Map(page.turns.map(turn => [turn.id, turn]));
         for (const turn of view.turns) {
-            if (merged.has(turn.id) && (turn.answer?.privateData || turn.answer?.bookingDraft || turn.answer?.reservationOutcome)) merged.set(turn.id, turn);
+            if (merged.has(turn.id) && (turn.answer?.privateData || turn.answer?.bookingDraft
+                || turn.answer?.reservationOutcome || turn.answer?.supportOffer)) merged.set(turn.id, turn);
         }
         const oldest = page.turns[0];
         const contiguous = newestSaved && oldest && chronological(oldest, newestSaved) <= 0;
@@ -323,12 +329,12 @@ function createConversation(memberId) {
         }
     }
 
-    async function send(currentStorePublicId, restarting = false) {
+    async function send(currentStorePublicId, restarting = false, confirmation = false) {
         const { draft, effort, clearing, turns } = state.getState();
         const last = turns.at(-1);
         if (restarting && (draft.trim() || !last?.stopped)) return;
         const resumed = restarting ? last : null;
-        const question = resumed?.question ?? draft.trim();
+        const question = confirmation ? '접수해줘' : resumed?.question ?? draft.trim();
         if (!active || !question || flight || clearing) return;
         const previous = !restarting && retry && turns.find(turn => turn.id === retry.id && turn.question === question);
         const original = resumed ?? (previous || null);
@@ -339,6 +345,11 @@ function createConversation(memberId) {
         const id = original?.id ?? requestId;
         const interrupted = resumed && stoppedAttempt?.request.turn.id === id ? stoppedAttempt : null;
         const originalScope = original ? original.requestScope ?? {} : null;
+        const offer = interrupted?.request.offer ?? (previous ? retry.offer : !restarting && last?.answer?.supportOffer);
+        if (confirmation && (!offer || offer.expiresAt <= Date.now())) {
+            state.setState({ error: '접수 안내가 만료됐어요. 문의 내용을 다시 적어주세요.' });
+            return;
+        }
         const prefix = resumed?.partialText ?? '';
         const resumeText = prefix.slice(-MAX_RESUME_CHARS).replace(/^[\uDC00-\uDFFF]/u, '');
         const standalone = !contextEnabled() || original?.standalone === true;
@@ -361,7 +372,7 @@ function createConversation(memberId) {
             ...(standalone ? { standalone: true } : {}) };
         const controller = new AbortController();
         const memoryOnly = previous && retry.memoryOnly;
-        const request = { requestId, turn: { ...turn, requestScope: scopeForQuestion(),
+        const request = { requestId, offer, turn: { ...turn, requestScope: scopeForQuestion(),
             ...(resumed ? { stopped: true } : {}), partialText: original?.partialText ?? '' },
             controller, stopPending: interrupted?.notification, awaitingResponse: false, partialText: prefix };
         const ready = state.getState().historyLoading ? restore() : null;
@@ -384,7 +395,7 @@ function createConversation(memberId) {
         });
         flight = request;
         if (!resumed) stoppedAttempt = null;
-        show(request.turn, { draft: '', pendingId: id, phase: null, sentId: original ? null : id, arrivedId: null, error: '' });
+        show(request.turn, { draft: confirmation ? draft : '', pendingId: id, phase: null, sentId: original ? null : id, arrivedId: null, error: '' });
         const stored = await request.initialSave;
         try {
             if (stored === 'removed') {
@@ -406,6 +417,7 @@ function createConversation(memberId) {
             request.awaitingResponse = true;
             const result = await streamLocalAiTurn(
                 { requestId, question, reasoningEffort: effort, shareWithAi: true, ...(context ? { previous: context } : {}),
+                    ...(offer ? { supportOfferId: offer.id } : {}),
                     ...(resumeText ? { resumeText } : {}),
                     ...(publicId ? { currentStorePublicId: publicId } : {}), ...(searchContext ? { searchContext } : {}) },
                 { signal: controller.signal,
@@ -431,6 +443,7 @@ function createConversation(memberId) {
             const { message, needsCondition, stores, posts, reservations, sources, privateData } = result;
             const bookingDraft = readAiBookingDraft(result.bookingDraft);
             const reservationAction = readAiReservationAction(result.reservationAction);
+            const supportOffer = readSupportOffer(result.supportOffer);
             const inlineAvailability = stores?.length === 1 && stores[0].availability
                 && result.searchContext?.storePublicId === stores[0].publicId;
             const answerContext = includeContext ? normalizeSearchContext(result.searchContext ?? searchContext) : null;
@@ -438,7 +451,7 @@ function createConversation(memberId) {
                 needsCondition, stores, posts, reservations, sources, searchContext: answerContext,
                 ...(inlineAvailability && { inlineAvailability: true }),
                 ...((privateData === true || reservationAction) && { privateData: true }), ...(bookingDraft && { bookingDraft }),
-                ...(reservationAction && { reservationAction }) } };
+                ...(reservationAction && { reservationAction }), ...(supportOffer && { supportOffer }) } };
             flight = null;
             if (includeContext && contextEnabled() && result.searchContext != null) {
                 void saveContext(id, result.searchContext, startingRevision, stored === 'memory');
@@ -450,7 +463,7 @@ function createConversation(memberId) {
             if (controller.signal.aborted) return;
             const status = failure.response?.status ?? failure.status;
             retry = resumed || status === 422 ? null : {
-                id, requestId: rejectedBeforeLookup.has(failure.data?.code) ? null : requestId, memoryOnly: stored === 'memory',
+                id, offer, requestId: rejectedBeforeLookup.has(failure.data?.code) ? null : requestId, memoryOnly: stored === 'memory',
             };
             const partialText = request.partialText || previous?.partialText || '';
             const knownLimit = limitReasons.has(failure.data?.code) && typeof failure.message === 'string';
@@ -472,6 +485,7 @@ function createConversation(memberId) {
 
     return {
         memberId, state, ask: currentStorePublicId => send(currentStorePublicId),
+        confirmSupport: currentStorePublicId => send(currentStorePublicId, false, true),
         restart: currentStorePublicId => send(currentStorePublicId, true), cancel, loadOlder, selectStore,
         open() {
             if (!active) return;

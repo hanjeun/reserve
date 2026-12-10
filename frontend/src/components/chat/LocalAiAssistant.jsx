@@ -210,7 +210,7 @@ function AiPendingStatus({ toolMessage }) {
 
 AiPendingStatus.propTypes = { toolMessage: PropTypes.string };
 
-function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, onOpenReservation, onCompleteReservation, canOpenBooking }) {
+function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, onOpenReservation, onCompleteReservation, canOpenBooking, onConfirmSupport }) {
     const { answer, partialText } = turn;
     const still = useSyncExternalStore(subscribeStillMedia, prefersStill, () => true);
     const [assembled, setAssembled] = useState(false);
@@ -266,12 +266,15 @@ function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, onOpenRe
             <Link to="/my-reservations" className="reserve-text-link" onClick={onNavigate}>내 예약에서 보기</Link>
         </>}
         {sources?.length > 0 && <AiHelpSources sources={sources} />}
+        {answer?.supportOffer && onConfirmSupport && <Button variant="outline" size="sm"
+            className="reserve-messenger-ai-booking-action" onClick={onConfirmSupport}>문의 접수하기</Button>}
         {turn.stopped && !pending && !turn.error && <div className="reserve-messenger-ai-stopped">답변을 중지했어요.</div>}
         {turn.error && <div role="alert">{turn.error}</div>}
     </div>;
 }
 
 AiReply.propTypes = {
+    onConfirmSupport: PropTypes.func,
     turn: PropTypes.object.isRequired, pending: PropTypes.bool.isRequired, phase: PropTypes.string, arrived: PropTypes.bool.isRequired,
     onNavigate: PropTypes.func.isRequired, onReveal: PropTypes.func.isRequired, onOpenReservation: PropTypes.func.isRequired,
     onCompleteReservation: PropTypes.func.isRequired, canOpenBooking: PropTypes.bool,
@@ -414,6 +417,8 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, prov
                         data-sent={turn.id === sentId || undefined}>{turn.question}</p>
                     <AiReply turn={turn} pending={turn.id === pendingId} phase={turn.id === pendingId ? phase : null}
                         arrived={turn.id === arrivedId} onNavigate={closeForLink} onReveal={scrollToLatest}
+                        onConfirmSupport={canSend && !clearing && !pendingId && turn.id === turns.at(-1)?.id
+                            ? () => submit(conversation.confirmSupport) : undefined}
                         onOpenReservation={openReservation} onCompleteReservation={conversation.completeReservationAction} canOpenBooking={canSend && !clearing} />
                 </div>)}
                 {error && <p role="alert">{error}</p>}

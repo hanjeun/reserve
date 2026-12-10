@@ -80,7 +80,7 @@ class LocalAiAssistantControllerTest {
     void exactFaqReturnsThePublishedAnswerWithoutProviderAccess() {
         admitAdmin();
         var result = controller.search(new LocalAiAssistantController.Turn(id, "예약은 어떻게 하나요?", true, "high", null, null)).getBody().getData();
-        assertThat(result.message()).contains("날짜·시간·인원");
+        assertThat(result.message()).contains("날짜만 받는 곳은 방문일", "시간 지정형", "회차형");
         assertThat(result.sources()).containsExactly(new LocalAiAssistantController.HelpSource("예약은 어떻게 하나요?", PublicHelp.SOURCE));
         verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any(UUID.class));
         responses.verify();
@@ -338,11 +338,12 @@ class LocalAiAssistantControllerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"low,none,512,한두 문장", "medium,medium,1024,다음 행동을 덧붙이세요", "high,high,2048,조건별 차이"})
-    void boundsSelectedEffortOnLunaAndNeverRetriesAnIncompleteCall(String effort, String modelEffort, int cap, String style) {
+    @CsvSource({"low,gpt-6-luna,none,512,한두 문장", "medium,gpt-6.1-terra,medium,1024,다음 행동을 덧붙이세요",
+            "high,gpt-6-luna,high,2048,조건별 차이"})
+    void boundsSelectedEffortAndNeverRetriesAnIncompleteCall(String effort, String model, String modelEffort, int cap, String style) {
         admitAdmin();
         responses.expect(requestTo("https://api.openai.com/v1/responses"))
-                .andExpect(jsonPath("$.model").value("gpt-6-luna"))
+                .andExpect(jsonPath("$.model").value(model))
                 .andExpect(jsonPath("$.service_tier").value("default"))
                 .andExpect(jsonPath("$.store").value(false))
                 .andExpect(jsonPath("$.reasoning.effort").value(modelEffort))
@@ -362,9 +363,9 @@ class LocalAiAssistantControllerTest {
     }
 
     @Test
-    void usesTerraOnlyForHighEffortInTheExplicitLocalConfiguration() {
+    void enablesDeepTerraInTheExplicitLocalConfiguration() {
         var enabled = new OpenAiStoreSearch(new ObjectMapper(), client, "sk-proj-local-test", true);
-        for (var entry : List.of(Map.entry("low", "gpt-6-luna"), Map.entry("medium", "gpt-6-luna"), Map.entry("high", "gpt-6.1-terra"))) {
+        for (var entry : List.of(Map.entry("low", "gpt-6-luna"), Map.entry("medium", "gpt-6.1-terra"), Map.entry("high", "gpt-6.1-terra"))) {
             var preset = OpenAiStoreSearch.Reasoning.forRequest(entry.getKey());
             boolean terra = "high".equals(entry.getKey());
             responses.expect(requestTo("https://api.openai.com/v1/responses"))
@@ -779,6 +780,15 @@ class LocalAiAssistantControllerTest {
                 Map.of("kind", "partial", "passages", List.of("business.qr.1"), "answeredPart", asked, "missingPart", unverified));
         assertThat(valid.sources()).extracting(LocalAiAssistantController.HelpSource::path).containsExactly("/guide/business#qr");
         assertThat(valid.message()).contains("웨이팅 화면", "용지 두께", "확인할 수 없어요");
+
+        String request = "어느 메뉴에서 접수하면 되고";
+        String missing = "신청 뒤에 인쇄 비용이 얼마인지";
+        var coordinated = mcp.dialogue.answer("점주는 " + request + ", QR을 안내할 때 " + missing + " 알고 싶어요.",
+                Map.of("kind", "partial", "passages", List.of("business.qr.1"), "answeredPart", request, "missingPart", missing));
+        assertThat(coordinated.sources()).extracting(LocalAiAssistantController.HelpSource::path).containsExactly("/guide/business#qr");
+        assertThat(coordinated.message()).contains("웨이팅 화면", "인쇄 비용", "확인할 수 없어요");
+        assertThat(PublicQuestionScope.requestsBoth("어느 화면인지 이미 알고 있고, 현장 용지 비용이 얼마인지 알고 싶어요.",
+                "어느 화면인지 이미 알고 있고", "현장 용지 비용이 얼마인지")).isFalse();
 
         var listed = mcp.dialogue.answer("두 가지를 각각 알려줘요. 점주가 현장 접수 QR을 어디서 여는지 알려주고, 용지 두께가 얼마인지도 알려줘요.",
                 Map.of("kind", "partial", "passages", List.of("business.qr.1", "business.waiting.1"),

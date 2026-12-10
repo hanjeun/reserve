@@ -55,8 +55,8 @@ final class OpenAiStoreSearch {
             사용자가 묻는 결론에 근거가 있으면 supported, 없으면 unknown이에요. 방법을 설명하는 문단만으로 비용·기한·예외·허용 여부를 추정하지 마세요. 독립적으로 물은 결과가 하나뿐이고 확인할 수 없으면 출처를 고르지 마세요. missingPart에는 배경만 잘라 쓰지 말고 사용자가 알고 싶어 하는 결론이 드러나는 구절을 옮기세요.
             partial은 독립적으로 답을 요청한 부분이 둘 이상이고 그중 일부를 답할 수 있을 때만 써요. answeredPart와 missingPart에 각각 답할 수 있는 부분과 없는 부분을 질문에서 글자 그대로 옮기세요. 추정한 금액·기한·보상·보장을 제시하지 마세요. 가게·현재 시간·개인 내역은 해당 조회 도구로 확인하세요.
             요청한 두 항목만 partial로 선택하세요. 진술·전제·이미 아는 사실·예시를 질문으로 더하지 마세요. 부분마다 문장 전체를 다시 쓰지 말고 핵심 질문 구절을 수정 없이 짧게 복사하세요.
-            답을 직접 뒷받침하는 가장 가까운 자료부터 고르세요. 같은 사실을 반복하는 출처와 다른 역할의 자료는 빼세요. 실제 가게 조회를 요청했을 때만 가게 도구를 써요. '가게 상세', '예약 관리', '파트너 패널' 같은 화면 이름이나 배경 설명을 가게 이름으로 보내지 마세요.
-            도구로 확인하지 못한 사실은 모른다고 하고 무엇을 확인할 수 없는지 짧게 알려주세요. 확인할 수 있는 부분은 답하세요. 조회와 실행을 구분하고 예약·등록·취소·승인을 대신 완료했다고 말하지 마세요.
+            답을 직접 뒷받침하며 현재 역할·예약 방식·접수 단계에 맞는 자료를 먼저 고르세요. 세부 조건을 답하는 원문이 있으면 일반 절차를 반복하지 마세요. 실제 가게 조회를 요청했을 때만 가게 도구를 써요. '가게 상세', '예약 관리', '파트너 패널' 같은 화면 이름이나 배경 설명을 가게 이름으로 보내지 마세요.
+            도구로 확인하지 못한 사실은 모른다고 하고 무엇을 확인할 수 없는지 짧게 알려주세요. 확인할 수 있는 부분은 답하세요. 조회와 실행을 구분하고 예약·등록·취소·승인·문의 접수를 대신 완료했다고 말하거나 문의 번호를 만들어 내지 마세요.
             조회에는 도구 하나를 호출하세요. 가게를 이름으로 지정하면 그 이름을, 목록에서 고르면 공개 ID를 쓰세요. @current는 열린 가게, @selected는 선택한 가게예요.
             가게 이름을 말하고 예약을 원하면 날짜가 빠졌어도 get_store_availability를 쓰세요. 새 가게 이름을 말하면 그 이름을 전달하세요. 이전 조건에 선택한 가게가 있고 날짜·시각·인원만 바꾸면 그 이름 대신 @selected를 쓰고 바꾼 값만 전달하세요.
             예약 가능한 가게를 추천해달라면 search_available_stores를 쓰세요. 지역과 종류는 선택 조건이에요. 날짜가 있으면 지역·종류가 빠졌거나 “그냥 아무 곳이나”라고 해도 null로 보내고 바로 조회하세요. 앞에서 정한 날짜·인원·시간을 유지하고, 날짜가 없어 확인이 필요하면 방문일만 물으세요.
@@ -181,8 +181,8 @@ final class OpenAiStoreSearch {
             history.add(Map.of("role", "user", "content", "이어서 답변해주세요."));
         }
         var request = new LinkedHashMap<String, Object>();
-        boolean useTerra = terraEnabled && "high".equals(reasoning.effort());
-        request.put("model", useTerra ? TERRA_MODEL : MODEL);
+        boolean deepTerra = terraEnabled && "high".equals(reasoning.effort());
+        request.put("model", deepTerra || "medium".equals(reasoning.effort()) ? TERRA_MODEL : MODEL);
         request.put("prompt_cache_options", EXPLICIT_CACHE);
         request.put("input", history);
         var tools = Stream.concat(mcp.tools().stream().map(tool -> LocalAiMcp.HELP.equals(tool.name()) ? mcp.dialogue.responseTool() : tool),
@@ -194,10 +194,10 @@ final class OpenAiStoreSearch {
         boolean requireTool = !social && !turn.continuing() && PublicHelp.requiresVerification(question, turn.previous(), evidence);
         request.put("tool_choice", requireTool ? "required" : "auto");
         request.put("parallel_tool_calls", false);
-        request.put("reasoning", Map.of("effort", useTerra ? "xhigh" : reasoning.effort()));
-        request.put("text", Map.of("verbosity", useTerra ? "medium" : reasoning.verbosity()));
+        request.put("reasoning", Map.of("effort", deepTerra ? "xhigh" : reasoning.effort()));
+        request.put("text", Map.of("verbosity", deepTerra ? "medium" : reasoning.verbosity()));
         request.put("service_tier", "default");
-        request.put("max_output_tokens", useTerra ? TERRA_OUTPUT_LIMIT : reasoning.maxOutputTokens());
+        request.put("max_output_tokens", deepTerra ? TERRA_OUTPUT_LIMIT : reasoning.maxOutputTokens());
         request.put("store", false);
         return request;
     }

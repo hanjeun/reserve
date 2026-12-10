@@ -6,6 +6,7 @@ import kr.it.reserve.email.service.EmailService;
 import kr.it.reserve.file.service.SupportMailPhotos;
 import kr.it.reserve.file.util.ImageFileValidator.ValidatedImage;
 import kr.it.reserve.global.common.PageRequests;
+import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.global.error.InquiryException;
 import kr.it.reserve.global.support.PaymentReceiptRequests;
 import kr.it.reserve.global.trash.ReceivedInquiryTrash;
@@ -25,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -89,12 +91,17 @@ public class InquiryService implements PaymentReceiptRequests, AiSupportHandoffs
 
     @Override
     @Transactional
-    public Long handOffFromAi(Long memberId, UUID requestId, Topic topic, String question, boolean refund) {
+    public Optional<Long> handOffFromAi(Long memberId, UUID requestId, Topic topic, String question, boolean refund) {
+        Member member = memberRepository.findActiveByIdForUpdate(memberId)
+                .filter(current -> !current.isSuspended())
+                .orElseThrow(() -> new InquiryException("문의를 접수할 수 없는 계정이에요.", HttpStatus.FORBIDDEN));
         String key = requestId.toString();
         var previous = inquiryRepository.findByMemberIdAndAiRequestId(memberId, key);
-        if (previous.isPresent()) return previous.get().getId();
-        Member member = memberRepository.findByIdAndDeletedAtIsNull(memberId)
-                .orElseThrow(() -> new InquiryException("문의를 접수할 수 없는 계정이에요.", HttpStatus.FORBIDDEN));
+        if (previous.isPresent()) return Optional.of(previous.get().getId());
+        var koreanStart = ServiceTime.today().atStartOfDay(ServiceTime.ZONE);
+        var auditZone = ZoneId.systemDefault();
+        if (inquiryRepository.countAiHandoffs(memberId, koreanStart.withZoneSameInstant(auditZone).toLocalDateTime(),
+                koreanStart.plusDays(1).withZoneSameInstant(auditZone).toLocalDateTime()) >= DAILY_LIMIT) return Optional.empty();
         var category = switch (topic) {
             case ADVERTISING -> Inquiry.InquiryCategory.AD;
             case REGISTRATION -> Inquiry.InquiryCategory.STORE;
@@ -105,8 +112,8 @@ public class InquiryService implements PaymentReceiptRequests, AiSupportHandoffs
         };
         String label = topic == Topic.REPORT ? "신고 검토" : category.getDisplayName();
         String content = SUPPORT_SECRET.matcher(question.strip()).replaceAll("$1[숨김]");
-        return inquiryRepository.saveAndFlush(Inquiry.builder().member(member).aiRequestId(key)
-                .category(category).title("AI 상담 · " + label).content(content).build()).getId();
+        return Optional.of(inquiryRepository.saveAndFlush(Inquiry.builder().member(member).aiRequestId(key)
+                .category(category).title("AI 상담 · " + label).content(content).build()).getId());
     }
 
     public InquiryDto.InquiryResponse getInquiry(Long inquiryId, Long memberId) {

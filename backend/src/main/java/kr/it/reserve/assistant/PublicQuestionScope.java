@@ -11,11 +11,12 @@ final class PublicQuestionScope {
     private static final Pattern REQUEST = QuestionPatterns.compile("request");
     private static final Pattern LIST_REQUEST = Pattern.compile("각각|둘\\s*다|두\\s*(?:가지|질문|항목|개)");
     private static final Pattern JOIN = Pattern.compile("^(?:와|과|랑|이랑|하고|및|[,，/]|그리고)(?=\\s|[,，/]|$)");
-    private static final Pattern CLAUSE_JOIN = Pattern.compile("(?:[,，]\\s*)?(?:(?:또|그리고|아울러)\\s*)?");
+    private static final Pattern CLAUSE_JOIN = Pattern.compile("(?:(?:와|과|하고|이?랑)\\s*)?(?:[,，]\\s*)?(?:(?:또|그리고|아울러)\\s*)?");
     private static final Pattern JOINED_QUESTION = Pattern.compile(
-            "(?:어디(?:서|에|로)?|누가|누구(?:에게|한테)?|언제|무엇을|뭘|어떻게|얼마(?:나)?|몇\\s*\\p{L}+)(?=\\s|$)"
+            "(?:어디(?:서|에|로)?|어느|어떤|누가|누구(?:에게|한테)?|언제|무엇을|뭘|어떻게|얼마(?:나)?|몇\\s*\\p{L}+)(?=\\s|$)"
                     + ".{0,80}(?:는지|인지|[가-힣](?:고|며))$");
-    private static final Pattern KNOWN_CLAUSE = Pattern.compile("(?:알고|아는지|들었고|들었으며|봤고|보았고|확인했고|확인했으며)$");
+    private static final Pattern KNOWN_CLAUSE = Pattern.compile(
+            "(?:알고(?:\\s*있(?:고|으며))?|아는지|(?:들었|봤|보았|확인했|이해했|알았)(?:고|으며))$");
     private static final Pattern PREMISE = QuestionPatterns.compile("premise");
     private static final Pattern CONDITIONAL = Pattern.compile("(?:면|아도|어도|여도|라도|해도|돼도)\\s*$");
     private static final Pattern QUANTITY = Pattern.compile(
@@ -55,17 +56,17 @@ final class PublicQuestionScope {
             second = swap;
         }
         if (first.end() > second.start()) return false;
-        var firstClause = clause(question, first);
-        var secondClause = clause(question, second);
+        var firstClause = questionClause(question, first);
+        var secondClause = questionClause(question, second);
         boolean sameClause = firstClause.equals(secondClause);
-        if (!sameClause && requestedClause(question, firstClause) && requestedClause(question, secondClause)) return true;
+        if (!sameClause && requestedClause(question, secondClause)
+                && (requestedClause(question, firstClause) || linkedQuestion(clauseText(question, firstClause)))) return true;
         // 한 문장에 나열된 병렬 항목에도 각각의 인용 범위가 있어야 한다.
         String between = question.substring(first.end(), second.start()).strip();
         String combined = question.substring(firstClause.start(), secondClause.end());
         String firstText = question.substring(first.start(), first.end());
         boolean attachedJoin = CLAUSE_JOIN.matcher(between).matches()
-                && (JOINED_QUESTION.matcher(firstText).find() || REQUEST.matcher(firstText).find())
-                && !KNOWN_CLAUSE.matcher(firstText).find()
+                && (linkedQuestion(firstText) || REQUEST.matcher(firstText).find())
                 && REQUEST.matcher(question.substring(second.start(), secondClause.end())).find();
         return (attachedJoin || JOIN.matcher(between).find() && !BOUNDARY.matcher(between).find())
                 && !premise(answered) && !premise(missing)
@@ -115,8 +116,16 @@ final class PublicQuestionScope {
     }
 
     private static boolean requestedClause(String question, Span clause) {
-        String text = TRAILING_SEPARATOR.matcher(question.substring(clause.start(), clause.end())).replaceFirst("").strip();
+        String text = clauseText(question, clause);
         return !premise(text) && REQUEST.matcher(text).find();
+    }
+
+    private static String clauseText(String question, Span clause) {
+        return TRAILING_SEPARATOR.matcher(question.substring(clause.start(), clause.end())).replaceFirst("").strip();
+    }
+
+    private static boolean linkedQuestion(String text) {
+        return !premise(text) && !KNOWN_CLAUSE.matcher(text).find() && JOINED_QUESTION.matcher(text).find();
     }
 
     private static Span clause(String question, Span part) {
@@ -127,6 +136,17 @@ final class PublicQuestionScope {
             if (cuts.start() >= part.end()) return new Span(start, cuts.end());
         }
         return new Span(start, question.length());
+    }
+
+    private static Span questionClause(String question, Span quoted) {
+        var inside = BOUNDARY.matcher(question).region(quoted.start(), quoted.end());
+        while (inside.find()) {
+            if ("?".equals(inside.group()) || "？".equals(inside.group())) {
+                var first = clause(question, new Span(quoted.start(), inside.start()));
+                if (requestedClause(question, first)) return first;
+            }
+        }
+        return clause(question, quoted);
     }
 
     private static boolean premise(String text) {

@@ -119,16 +119,36 @@ class LocalAiSupportFlowTest {
             var key = UUID.randomUUID();
             String refundQuestion = REFUND_QUESTION + " 인증번호: 999999";
             var refund = ask(assistant, refundQuestion, key);
-            assertThat(refund.message()).contains("접수했어요");
-            assertThat(ask(assistant, refundQuestion, key).message()).isEqualTo(refund.message());
+            assertThat(refund.message()).contains("접수해 드릴까요?", "최대 3건");
+            assertThat(inquiryRepository.count()).isEqualTo(total);
+            try {
+                SecurityContextHolder.getContext().setAuthentication(session(actor, "other-fixture-session"));
+                assertThat(confirm(assistant, refund, "해줘").message()).contains("만료");
+                assertThat(inquiryRepository.count()).isEqualTo(total);
+            } finally {
+                SecurityContextHolder.getContext().setAuthentication(session(actor));
+            }
+            var receipt = confirm(assistant, refund, "해줘");
+            assertThat(receipt.message()).contains("접수했어요", "문의 번호");
+            assertThat(confirm(assistant, refund, "네, 접수해 주세요").message()).isEqualTo(receipt.message());
             assertThat(inquiries.getAiHandoffs(0, 20, "제 예약 결제가").getContent()).singleElement()
                     .satisfies(inquiry -> assertThat(inquiry.getContent()).contains("인증번호: [숨김]").doesNotContain("999999"));
-            assertThat(ask(assistant, "게시물을 신고했어요. 내용 검토를 부탁해요.", UUID.randomUUID()).message()).contains("접수했어요");
-            assertThat(ask(assistant, "정지된 제 계정의 이용제한에 이의신청해요.", UUID.randomUUID()).message()).contains("접수했어요");
+            var report = ask(assistant, "게시물을 신고했어요. 내용 검토를 부탁해요.", UUID.randomUUID());
+            assertThat(confirm(assistant, report, "아니요").message()).contains("접수를 취소");
+            assertThat(confirm(assistant, report, "해줘").message()).contains("만료");
+            assertThat(inquiryRepository.count()).isEqualTo(total + 1);
+            var appeal = ask(assistant, "정지된 제 계정의 이용제한에 이의신청해요.", UUID.randomUUID());
+            assertThat(confirm(assistant, appeal, "네").message()).contains("문의 번호");
             var unknown = ask(assistant, UNKNOWN_QUESTION, UUID.randomUUID());
-            assertThat(unknown.message()).contains("확인할 수 없어요", "접수했어요");
+            assertThat(unknown.message()).contains("확인할 수 없어요", "접수해 드릴까요?");
             assertThat(unknown.sources()).isEmpty();
-            assertThat(inquiryRepository.count()).isEqualTo(total + 4);
+            assertThat(inquiryRepository.count()).isEqualTo(total + 2);
+            assertThat(confirm(assistant, unknown, "그럼 해줘").message()).contains("문의 번호");
+            assertThat(inquiryRepository.count()).isEqualTo(total + 3);
+            assertThat(confirm(assistant, unknown, "해줘").message()).contains("문의 번호");
+            var overLimit = ask(assistant, "게시물을 신고했어요. 내용 검토를 부탁해요.", UUID.randomUUID());
+            assertThat(confirm(assistant, overLimit, "접수해줘").message()).contains("한도 3건", "자정");
+            assertThat(inquiryRepository.count()).isEqualTo(total + 3);
             assertThat(inquiries.getAiHandoffs(0, 20, "광고 심사").getContent()).singleElement()
                     .satisfies(inquiry -> assertThat(inquiry.getContent()).isEqualTo(UNKNOWN_QUESTION));
             verifyNoInteractions(mail);
@@ -210,8 +230,23 @@ class LocalAiSupportFlowTest {
         return assistant.search(new LocalAiAssistantController.Turn(id, question, true, "medium", null, null)).getBody().getData();
     }
 
+    private static LocalAiAssistantController.TurnResult confirm(LocalAiAssistantController assistant,
+            LocalAiAssistantController.TurnResult offer, String question) {
+        assertThat(offer.supportOffer()).isNotNull();
+        return assistant.search(new LocalAiAssistantController.Turn(UUID.randomUUID(), question, true, "medium",
+                null, null, null, null, offer.supportOffer().id())).getBody().getData();
+    }
+
     private static UsernamePasswordAuthenticationToken session(Member member) {
-        return UsernamePasswordAuthenticationToken.authenticated(member, null, List.of(new SimpleGrantedAuthority("ROLE_" + member.getRole().name())));
+        return session(member, "fixture-session");
+    }
+
+    private static UsernamePasswordAuthenticationToken session(Member member, String sessionId) {
+        var authentication = UsernamePasswordAuthenticationToken.authenticated(member, null,
+                List.of(new SimpleGrantedAuthority("ROLE_" + member.getRole().name())));
+        authentication.setDetails(new kr.it.reserve.config.util.SecurityUtil.OAuthAuthenticationDetails(
+                java.time.LocalDateTime.now(), "EMAIL", sessionId, false));
+        return authentication;
     }
 
     private Member member(String name, Role role) {

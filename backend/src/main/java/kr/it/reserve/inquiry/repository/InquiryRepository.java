@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 @Repository
@@ -19,6 +20,12 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
     boolean existsByResendEmailId(String resendEmailId);
 
     Optional<Inquiry> findByMemberIdAndAiRequestId(Long memberId, String aiRequestId);
+
+    @Query("""
+            SELECT COUNT(i) FROM Inquiry i WHERE i.member.id = :memberId AND i.aiRequestId IS NOT NULL
+                AND i.createdAt >= :from AND i.createdAt < :to
+            """)
+    long countAiHandoffs(@Param("memberId") Long memberId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
     // 회원별 문의 조회 (페이징) - member는 이미 memberId로 필터링되어 단일이지만 LAZY 초기화 방지
     @Query(value = "SELECT i FROM Inquiry i JOIN FETCH i.member WHERE i.member.id = :memberId AND i.deletedAt IS NULL ORDER BY i.createdAt DESC",

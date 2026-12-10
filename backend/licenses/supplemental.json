@@ -341,6 +341,12 @@
         "apache-2.0"
       ]
     },
+    "com.google.errorprone:error_prone_annotations:2.52.0": {
+      "jarSha256": "24822b246a2da324006fc5a1c940b1d2cf9cd716e530155c39fea695d5ab01c4",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
     "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava": {
       "jarSha256": "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99",
       "documents": [

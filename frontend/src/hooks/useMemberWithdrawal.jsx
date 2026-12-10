@@ -18,6 +18,7 @@ export default function useMemberWithdrawal() {
     const { message, confirm } = useMessage();
     const [withdrawState, setWithdrawState] = useState({ scope: /** @type {string | null} */ (null), checking: false });
     const [recoveryScope, setRecoveryScope] = useState(null);
+    const [recoveryMounted, setRecoveryMounted] = useState(false);
     const withdrawRequestRef = useRef(/** @type {{ scope: string } | null} */ (null));
     const withdrawalMountedRef = useRef(false);
     const withdrawScope = `${user?.id}:${user?.role}:${sessionRevision}`;
@@ -53,9 +54,11 @@ export default function useMemberWithdrawal() {
             cancelText: '취소',
             okButtonProps: { danger: true },
             centered: true,
+            transitionName: 'reserve-modal-fade',
             afterClose: () => {
                 if (!isCurrent() || request.phase !== 'recovery') return;
                 // 이전 확인 창이 닫혀야 다음 창이 실행 도구에 초점을 돌려줄 수 있다.
+                setRecoveryMounted(true);
                 setRecoveryScope(withdrawScope);
                 withdrawRequestRef.current = null;
             },
@@ -117,6 +120,6 @@ export default function useMemberWithdrawal() {
         message.success('탈퇴가 완료됐어요');
     };
 
-    return { handleDeleteAccount, withdrawChecking, recoveryOpen: recoveryScope === withdrawScope,
+    return { handleDeleteAccount, withdrawChecking, recoveryMounted, recoveryOpen: recoveryScope === withdrawScope,
         closeRecovery: () => setRecoveryScope(null), finishWithdrawal };
 }

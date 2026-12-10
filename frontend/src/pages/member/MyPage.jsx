@@ -35,7 +35,7 @@ const MyPage = () => {
     const planSession = useAuthStore(state => state.sessionRevision);
     useDocumentTitle('마이페이지');
     const plan = useMemberPlan();
-    const { handleDeleteAccount, withdrawChecking, recoveryOpen, closeRecovery, finishWithdrawal } = useMemberWithdrawal();
+    const { handleDeleteAccount, withdrawChecking, recoveryMounted, recoveryOpen, closeRecovery, finishWithdrawal } = useMemberWithdrawal();
     const [params, setParams] = useSearchParams();
 
     // 마이페이지 진입 시 항상 최신 user 정보를 서버에서 재조회 (localStorage 캐시 신뢰하지 않음)
@@ -168,7 +168,7 @@ const MyPage = () => {
                 <div style={styles.pcLeft}>{leftColumn}</div>
                 <div style={styles.pcRight}>{rightColumn}</div>
             </div>
-            <WithdrawalRecoveryDialog open={recoveryOpen} onClose={closeRecovery} onWithdrawn={finishWithdrawal} />
+            {recoveryMounted && <WithdrawalRecoveryDialog open={recoveryOpen} onClose={closeRecovery} onWithdrawn={finishWithdrawal} />}
         </PageContainer>
     );
 };

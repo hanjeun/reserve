@@ -11,9 +11,11 @@ final class PublicQuestionScope {
     private static final Pattern REQUEST = QuestionPatterns.compile("request");
     private static final Pattern LIST_REQUEST = Pattern.compile("각각|둘\\s*다|두\\s*(?:가지|질문|항목|개)");
     private static final Pattern JOIN = Pattern.compile("^(?:와|과|랑|이랑|하고|및|[,，/]|그리고)(?=\\s|[,，/]|$)");
+    private static final Pattern CLAUSE_JOIN = Pattern.compile("(?:[,，]\\s*)?(?:(?:또|그리고|아울러)\\s*)?");
     private static final Pattern JOINED_QUESTION = Pattern.compile(
-            "(?:어디(?:서|에|로)?|누구(?:가|에게|한테)?|언제|무엇을|뭘|어떻게|얼마(?:나)?|몇\\s*\\p{L}+)(?=\\s|$)"
-                    + ".{0,80}(?:는지|인지|수\\s*있(?:고|으며)|(?:냐|까)고)$");
+            "(?:어디(?:서|에|로)?|누가|누구(?:에게|한테)?|언제|무엇을|뭘|어떻게|얼마(?:나)?|몇\\s*\\p{L}+)(?=\\s|$)"
+                    + ".{0,80}(?:는지|인지|[가-힣](?:고|며))$");
+    private static final Pattern KNOWN_CLAUSE = Pattern.compile("(?:알고|아는지|들었고|들었으며|봤고|보았고|확인했고|확인했으며)$");
     private static final Pattern PREMISE = QuestionPatterns.compile("premise");
     private static final Pattern CONDITIONAL = Pattern.compile("(?:면|아도|어도|여도|라도|해도|돼도)\\s*$");
     private static final Pattern QUANTITY = Pattern.compile(
@@ -61,8 +63,9 @@ final class PublicQuestionScope {
         String between = question.substring(first.end(), second.start()).strip();
         String combined = question.substring(firstClause.start(), secondClause.end());
         String firstText = question.substring(first.start(), first.end());
-        boolean attachedJoin = (between.isEmpty() || between.equals(",") || between.equals("，"))
-                && JOINED_QUESTION.matcher(firstText).find()
+        boolean attachedJoin = CLAUSE_JOIN.matcher(between).matches()
+                && (JOINED_QUESTION.matcher(firstText).find() || REQUEST.matcher(firstText).find())
+                && !KNOWN_CLAUSE.matcher(firstText).find()
                 && REQUEST.matcher(question.substring(second.start(), secondClause.end())).find();
         return (attachedJoin || JOIN.matcher(between).find() && !BOUNDARY.matcher(between).find())
                 && !premise(answered) && !premise(missing)

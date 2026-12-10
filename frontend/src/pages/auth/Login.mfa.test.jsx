@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp, ConfigProvider } from 'antd';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Login from './Login';
@@ -24,14 +25,15 @@ vi.mock('../../components/member/MfaFlow', () => ({ default: ({ onDone, onAuthen
 </> }));
 
 const DestinationPath = () => { const location = useLocation(); return <span aria-label="도착 주소" data-hash={location.hash} data-state={JSON.stringify(location.state)}>{location.pathname + location.search}</span>; };
-const show = path => render(<MemoryRouter initialEntries={[path]}><ConfigProvider theme={{ token: { motion: false } }}><AntApp><DestinationPath /><Routes>
+const show = path => render(<QueryClientProvider client={new QueryClient()}>
+    <MemoryRouter initialEntries={[path]}><ConfigProvider theme={{ token: { motion: false } }}><AntApp><DestinationPath /><Routes>
     <Route path="/login" element={<Login />} />
     <Route path="/oauth2/callback" element={<span>소셜 로그인 완료</span>} />
     <Route path="/forgot-password" element={<ForgotPassword />} />
     <Route element={<PrivateRoute />}>
         <Route path="/my-page" element={<span>보안 설정</span>} /></Route>
     <Route path="/" element={<span>홈 화면</span>} />
-</Routes></AntApp></ConfigProvider></MemoryRouter>);
+</Routes></AntApp></ConfigProvider></MemoryRouter></QueryClientProvider>);
 const submitPassword = () => {
     fireEvent.change(screen.getByPlaceholderText('이메일 주소'), { target: { value: 'fixture@example.test' } });
     fireEvent.change(screen.getByPlaceholderText('비밀번호'), { target: { value: 'fixture-password' } });
@@ -62,9 +64,8 @@ describe('로그인과 기본 인증 인계', () => {
     it('회원가입과 잠긴 계정·탈퇴한 계정 안내에 각각 연결해요', () => {
         show('/login');
         expect(screen.getByRole('link', { name: '회원가입', exact: true })).toHaveAttribute('href', '/signup');
-        expect(screen.getByRole('link', { name: '잠기거나', exact: true })).toHaveAttribute('href', '/account-recovery');
-        expect(screen.getByRole('link', { name: '복구', exact: true })).toHaveAttribute('href', '/account-recovery?type=withdrawn');
-        expect(screen.getByRole('link', { name: '복구', exact: true }).parentElement).toHaveTextContent('계정이 잠기거나 혹은 복구가 필요하신가요?');
+        expect(screen.getByRole('link', { name: '잠긴 계정 복구', exact: true })).toHaveAttribute('href', '/account-recovery');
+        expect(screen.getByRole('link', { name: '탈퇴한 계정 안내', exact: true })).toHaveAttribute('href', '/account-recovery?type=withdrawn');
         expect(fixture.post).not.toHaveBeenCalled();
     });
     it('기기 등록 선택 전에 완료한 인증 주소를 정리하고 보안 설정 복귀를 이어줘요', async () => {
@@ -262,6 +263,7 @@ describe('로그인과 기본 인증 인계', () => {
     it('로그인 유지 안내는 서버 만료 기간을 표시하고 취소하면 선택하지 않아요', async () => {
         show('/login');
         fireEvent.click(screen.getByRole('checkbox', { name: '로그인 유지' }));
+        expect(screen.getByRole('dialog', { name: '로그인 유지' }).closest('.ant-modal-root')).toHaveClass('reserve-modal-keep-page-layout');
         expect(await screen.findByText(/30일 동안 사용하지 않거나 로그인한 지 90일/)).toBeInTheDocument();
         expect(screen.getByText(/1시간 동안 세션이 갱신되지 않을 때/)).toBeInTheDocument();
         expect(screen.getByText(/공용 PC에서는 사용 후 꼭 로그아웃해주세요/)).toBeInTheDocument();
@@ -291,7 +293,7 @@ describe('로그인과 기본 인증 인계', () => {
         await waitFor(() => expect(fixture.get).toHaveBeenCalledTimes(1));
         await act(async () => resolve({ passkeyLoginEnabled: false, idleSeconds: 86400, absoluteSeconds: 172800 }));
         expect(screen.queryByRole('button', { name: '패스키로 로그인' })).toBeNull();
-        expect(screen.queryByRole('button', { name: '패스키 등록' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'QR로 로그인' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.getByRole('button', { name: 'Google로 로그인' })).toBeEnabled();
         for (let attempt = 0; attempt < 2; attempt++) {
             fireEvent.click(screen.getByRole('checkbox', { name: '로그인 유지' }));
@@ -307,7 +309,7 @@ describe('로그인과 기본 인증 인계', () => {
     it('서버에서 켠 기능과 구버전 정책 조회 실패는 패스키 진입을 유지해요', async () => {
         fixture.get.mockResolvedValueOnce({ passkeyLoginEnabled: true }).mockRejectedValueOnce(new Error('정책 응답 없음'));
         const first = show('/login');
-        expect(await screen.findByRole('button', { name: '패스키 등록' })).toBeEnabled();
+        expect(await screen.findByRole('button', { name: '패스키로 로그인' })).toBeEnabled();
         first.unmount();
         show('/login');
         expect(await screen.findByRole('button', { name: '패스키로 로그인' })).toBeEnabled();
@@ -334,6 +336,7 @@ describe('로그인과 기본 인증 인계', () => {
         expect(passkey).toHaveAttribute('type', 'button');
         fireEvent.click(passkey);
         expect(await screen.findByText('홈 화면')).toBeInTheDocument();
+        expect(screen.getByLabelText('도착 주소')).toHaveAttribute('data-state', 'null');
         expect(fixture.post).toHaveBeenCalledExactlyOnceWith('/api/auth/mfa/passkey/login', { rememberMe: true }, { skipAuthRefresh: true, signal: expect.any(AbortSignal) });
         expect(fixture.authenticate).toHaveBeenCalledExactlyOnceWith(false, expect.any(AbortSignal), expect.any(Object), expect.any(Function));
         expect(fixture.finish).toHaveBeenCalledTimes(1);
@@ -349,6 +352,7 @@ describe('로그인과 기본 인증 인계', () => {
         expect(await screen.findByText('보안 설정')).toBeInTheDocument();
         expect(screen.getByLabelText('도착 주소')).toHaveTextContent('/my-page?tab=photo');
         expect(screen.getByLabelText('도착 주소')).toHaveAttribute('data-hash', '#login-security');
+        expect(screen.getByLabelText('도착 주소')).toHaveAttribute('data-state', 'null');
         expect(fixture.authenticate).toHaveBeenCalledTimes(1);
     });
     it('미선택 패스키 로그인은 본인 확인 뒤 목적지를 보존하고 유지 선택으로 이어져요', async () => {
@@ -512,16 +516,15 @@ describe('로그인과 기본 인증 인계', () => {
         expect(fixture.post).toHaveBeenCalledTimes(1);
         await act(async () => resolve({ mfaRequired: true, enrollmentRequired: true }));
     });
-    it('등록 아이콘은 로그인 후 일반 계정의 보안 설정으로 이어져요', async () => {
-        fixture.state.isLoggingOut = true;
-        show('/login'); fireEvent.click(await screen.findByRole('button', { name: '패스키 등록' }));
-        await waitFor(() => expect(fixture.message.info).toHaveBeenCalledExactlyOnceWith('패스키를 등록하려면 먼저 로그인해주세요.'));
-        expect(screen.queryByText('패스키를 등록하려면 먼저 로그인해주세요.')).toBeNull();
-        expect(screen.queryByText('홈 화면')).toBeNull(); expect(fixture.post).not.toHaveBeenCalled();
-        fixture.post.mockResolvedValue({ id: 7, role: 'USER', name: '합성 회원', termsAgreed: true });
-        submitPassword();
-        expect(await screen.findByText('보안 설정')).toBeInTheDocument();
-        expect(screen.queryByText('홈 화면')).toBeNull(); expect(fixture.authenticate).not.toHaveBeenCalled();
+    it('QR 아이콘은 별도의 안내를 표시하고 기존 패스키 인증을 시작하지 않아요', async () => {
+        show('/login');
+        expect(await screen.findByRole('button', { name: '패스키로 로그인' })).toBeEnabled();
+        const qr = screen.getByRole('button', { name: 'QR로 로그인' });
+        expect(qr).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(qr);
+        expect(fixture.message.info).toHaveBeenCalledExactlyOnceWith('휴대폰 승인 QR 로그인은 준비 중이에요.');
+        expect(fixture.post).not.toHaveBeenCalled();
+        expect(fixture.authenticate).not.toHaveBeenCalled();
     });
     it('등록 의도는 로그인 경계에서 다시 마운트돼도 홈으로 바뀌지 않아요', async () => {
         fixture.state.isLoggedIn = true; fixture.state.user = { role: 'USER', termsAgreed: true };

@@ -93,7 +93,7 @@ export default function WithdrawalRecoveryDialog({ open, onClose, onWithdrawn })
         window.location.assign(oauthAuthorizationUrl(provider, result.authorizationUrl.slice(expected.length)));
     });
 
-    return <FormModal title="회원 탈퇴 전 확인" open={open} onClose={() => { if (!active.current) onClose(); }}
+    return <FormModal title="회원 탈퇴 전 확인" transitionName="reserve-modal-fade" open={open} onClose={() => { if (!active.current) onClose(); }}
         afterClose={reset} scrollResetKey={preparation ? 'code' : 'proof'} onSubmit={submit}
         submitText={preparation || !keep ? '탈퇴 확정' : '본인 확인 및 코드 받기'}
         submitting={busy && !sensitive.confirming} submitDisabled={preparation ? !saved : !methods.isSuccess}

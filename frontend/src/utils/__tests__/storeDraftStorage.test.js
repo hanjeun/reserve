@@ -22,7 +22,10 @@ beforeAll(() => {
     let installedVersion = 1;
     const database = {
         objectStoreNames: { contains: name => stores.has(name) },
-        createObjectStore: name => stores.set(name, mailRecords),
+        createObjectStore: name => {
+            stores.set(name, name === 'mail-forms' ? mailRecords : new Map());
+            return { indexNames: { contains: () => false }, createIndex: vi.fn() };
+        },
         close: () => undefined,
         transaction: name => {
             const entriesByKey = stores.get(name);
@@ -104,6 +107,46 @@ afterEach(() => {
     records.clear();
     mailRecords.clear();
     vi.useRealTimers();
+});
+
+it('keeps the production AI history out of the existing store and mail draft database', async () => {
+    vi.stubEnv('DEV', false);
+    vi.resetModules();
+    try {
+        const schemas = new Map();
+        const open = vi.fn((name, version) => {
+            const stores = [];
+            const request = {
+                result: {
+                    objectStoreNames: { contains: store => stores.includes(store) },
+                    createObjectStore: store => {
+                        stores.push(store);
+                        return { indexNames: { contains: () => false }, createIndex: vi.fn() };
+                    },
+                    transaction: () => {
+                        const transaction = { objectStore: store => store };
+                        queueMicrotask(() => transaction.oncomplete?.());
+                        return transaction;
+                    },
+                },
+            };
+            schemas.set(name, { version, stores });
+            queueMicrotask(() => { request.onupgradeneeded(); request.onsuccess(); });
+            return request;
+        });
+        vi.stubGlobal('indexedDB', { open });
+        const { runDraftTransaction, runAiTransaction } = await import('../localDraftDatabase');
+        await expect(runDraftTransaction('mail-forms', 'readonly', store => store)).resolves.toBe('mail-forms');
+        await expect(runAiTransaction(['ai-turns', 'ai-context'], 'readonly', (...stores) => stores)).resolves.toEqual(['ai-turns', 'ai-context']);
+        expect(schemas).toEqual(new Map([
+            ['reserve-local-drafts', { version: 2, stores: ['store-forms', 'mail-forms'] }],
+            ['reserve-ai-conversations', { version: 1, stores: ['ai-context', 'ai-turns'] }],
+        ]));
+    } finally {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+        vi.resetModules();
+    }
 });
 
 it('preserves the store forms and keeps local mail bodies and photos scoped by administrator', async () => {

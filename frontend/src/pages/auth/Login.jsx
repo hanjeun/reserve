@@ -403,7 +403,7 @@ const LoginForm = () => {
             </div>
 
             <ResponsiveModal title={<Flex align="center" gap={8}><InfoCircleOutlined aria-hidden="true" />로그인 유지</Flex>}
-                open={rememberNotice} centered mobileSheet={false} keepPageLayout
+                open={rememberNotice} centered mobileSheet={false} keepPageLayout transitionName="reserve-modal-fade"
                 okText="로그인 유지하기" cancelText="취소"
                 onOk={() => { setRememberMe(true); setRememberNotice(false); }} onCancel={() => setRememberNotice(false)}>
                 <Typography.Paragraph>개인 기기에서만 사용해주세요. 공용 PC에서는 사용 후 꼭 로그아웃해주세요.</Typography.Paragraph>

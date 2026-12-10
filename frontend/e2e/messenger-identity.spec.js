@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { canonicalApiPath } from '../src/api/apiVersion.js';
 
 test('chat uses compact thumbnails and opens the original after loading', async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
@@ -193,9 +194,40 @@ const ok = (route, data) => route.fulfill({ json: { success: true, data } });
 const supportConversation = page => page.getByRole('complementary', { name: '대화 목록' })
     .getByRole('button', { name: /^RESERVE 고객지원(?! 대화 메뉴)(?:\s|$)/ });
 
+test('assistant renders streamed replies and preserves a JSON rejection', async ({ page }, testInfo) => {
+    await mockApi(page, { ...account, role: 'ADMIN' }, []);
+    await page.route(/\/api\/(?:v1\/)?ai\/status$/, route => ok(route, { available: true, pilot: true }));
+    const reply = '공개 안내를 찾아봤지만 이 부분은 확인할 수 없어요.';
+    const denied = '같은 요청을 처리하고 있어요. 응답이 도착할 때까지 기다려주세요.';
+    await page.route(/\/api\/(?:v1\/)?ai\/turns\/stream$/, route => {
+        if (route.request().postDataJSON().question === '다른 문의도 확인해 주세요.') {
+            return route.fulfill({ status: 409, json: { success: false, message: denied, data: { code: 'TURN_RUNNING' } } });
+        }
+        return route.fulfill({ contentType: 'application/x-ndjson;charset=UTF-8',
+            body: JSON.stringify({ type: 'done', result: { message: reply } }) + '\n' });
+    });
+    if (testInfo.project.name === 'mobile-chromium') await page.goto('/messages');
+    else {
+        await page.goto('/');
+        await expect(page.getByRole('button', { name: '내 계정 메뉴 열기' })).toBeVisible();
+        await page.getByRole('button', { name: '메시지 열기' }).click();
+    }
+    await page.getByRole('button', { name: 'AI 도우미', exact: true }).click();
+    const input = page.getByRole('textbox', { name: 'AI 도우미에게 질문' });
+    const send = page.getByRole('button', { name: 'AI로 질문 보내기' });
+    const log = page.getByRole('log', { name: 'AI 도우미 대화' });
+    await input.fill('별도 검토 수수료가 있나요?');
+    await send.click();
+    await expect(log.getByText(reply, { exact: true })).toBeVisible();
+    await input.fill('다른 문의도 확인해 주세요.');
+    await send.click();
+    await expect(log.getByText(denied, { exact: true })).toBeVisible();
+});
+
 async function mockApi(page, user, memberRows, ownerRows = []) {
     await page.route('**/api/**', async route => {
-        const { pathname: path, searchParams } = new URL(route.request().url());
+        const { pathname, searchParams } = new URL(route.request().url());
+        const path = canonicalApiPath(pathname);
         if (!path.startsWith('/api/')) return route.continue();
         if (path === '/api/auth/session') { return route.fulfill({ json: { success: true, data: { member: user, refreshPossible: false } } }); }
         if (path === '/api/member/me') return ok(route, user);

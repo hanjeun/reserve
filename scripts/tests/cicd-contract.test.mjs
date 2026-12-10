@@ -23,6 +23,45 @@ const staging = cd.jobs['stage-release'];
 const detectionScript = read('scripts/detect-active-upstream.sh');
 const step = (job, id) => job.steps.find(entry => entry.id === id);
 
+test('the assistant pilot keeps its key in production secrets and validates its limits before launch', () => {
+    const launch = deployment.steps.find(entry => entry.name === 'Docker compose up (target)');
+    const flag = 'RESERVE_AI_PILOT_ENABLED';
+    const apiKey = 'RESERVE_AI_PILOT_API_KEY';
+    const members = 'RESERVE_AI_PILOT_MEMBER_IDS';
+    const requestLimit = 'RESERVE_AI_PILOT_MAX_REQUESTS';
+    const creditExpiry = 'RESERVE_AI_PILOT_FREE_CREDIT_UNTIL';
+    const verifiedExpiry = 'RESERVE_AI_PILOT_VERIFIED_UNTIL';
+    const names = [flag, apiKey, members, requestLimit, creditExpiry, verifiedExpiry];
+    assert.match(launch.env[flag], /vars\.RESERVE_AI_PILOT_ENABLED \|\| 'false'/);
+    assert.match(launch.env[apiKey], /vars\.RESERVE_AI_PILOT_ENABLED == 'true' && secrets\.RESERVE_AI_PILOT_API_KEY/);
+    for (const name of names) {
+        assert.ok(launch.with.envs.split(',').includes(name), name);
+        for (const color of ['blue', 'green']) {
+            const compose = read('infra/compose/docker-compose-' + color + '.yml');
+            assert.ok(compose.includes('- ' + name + '=$' + '{' + name + ':-'), name);
+        }
+    }
+    const script = launch.with.script;
+    const start = script.indexOf('case "$RESERVE_AI_PILOT_ENABLED" in');
+    const end = script.indexOf('\nesac', start);
+    assert.ok(start >= 0 && end > start && end < script.indexOf('sudo -E docker compose'));
+    const guard = script.slice(start, end + '\nesac'.length);
+    const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+    const disabled = { [flag]: 'false', [apiKey]: '', [members]: '', [requestLimit]: '', [creditExpiry]: '', [verifiedExpiry]: '' };
+    const enabled = { [flag]: 'true', [apiKey]: 'fixture-pilot-key', [members]: '7,8', [requestLimit]: '25',
+        [creditExpiry]: '2026-12-13T15:00:00Z', [verifiedExpiry]: '2026-12-13T14:59:00Z' };
+    const run = env => spawnSync(bash, ['-c', 'set -eu\n' + guard], {
+        encoding: 'utf8', timeout: 5000, env: { ...process.env, ...env },
+    });
+    assert.equal(run(disabled).status, 0);
+    assert.equal(run(enabled).status, 0);
+    for (const [name, value] of [[flag, 'unexpected'], [apiKey, ''], [members, '*'], [requestLimit, '301'], [verifiedExpiry, 'tomorrow']]) {
+        const failed = run({ ...enabled, [name]: value });
+        assert.equal(failed.status, 1);
+        assert.doesNotMatch(failed.stdout + failed.stderr, /fixture-pilot-key/);
+    }
+});
+
 test('candidate and recovery must be able to use the existing application log before startup', () => {
     const transfer = deployment.steps.find(entry => entry.name === 'Deploy deployment guards to EC2');
     assert.ok(transfer.with.source.split(',').includes('scripts/check-release-log-access.sh'));

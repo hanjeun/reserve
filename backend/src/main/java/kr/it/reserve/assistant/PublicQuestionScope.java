@@ -5,8 +5,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class PublicQuestionScope {
-    private static final Pattern BOUNDARY = Pattern.compile("[?？!！;；。\\r\\n]+|(?<!\\d)[.,，]|[.,，](?!\\d)|\\s*/\\s*");
-    private static final Pattern END_MARKS = Pattern.compile("[?？!！.。\\s]+$");
+    private static final Pattern BOUNDARY = Pattern.compile("[?？!！;；。…\\r\\n]+|(?<!\\d)[.,，]|[.,，](?!\\d)|\\s*/\\s*");
+    private static final Pattern END_MARKS = Pattern.compile("[?？!！.。…\\s]+$");
     private static final Pattern TRAILING_SEPARATOR = Pattern.compile("[,，/;；\\s]+$");
     private static final Pattern REQUEST = QuestionPatterns.compile("request");
     private static final Pattern LIST_REQUEST = Pattern.compile("각각|둘\\s*다|두\\s*(?:가지|질문|항목|개)");

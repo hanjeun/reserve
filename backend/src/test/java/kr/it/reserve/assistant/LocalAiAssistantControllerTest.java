@@ -789,6 +789,12 @@ class LocalAiAssistantControllerTest {
         assertThat(coordinated.message()).contains("웨이팅 화면", "인쇄 비용", "확인할 수 없어요");
         assertThat(PublicQuestionScope.requestsBoth("어느 화면인지 이미 알고 있고, 현장 용지 비용이 얼마인지 알고 싶어요.",
                 "어느 화면인지 이미 알고 있고", "현장 용지 비용이 얼마인지")).isFalse();
+        assertThat(PublicQuestionScope.requestsBoth("게시글을 고치는 화면이 어디인지 헷갈려요. 변경 가능 횟수는 얼마나 되는지도요.",
+                "게시글을 고치는 화면이 어디인지", "변경 가능 횟수는 얼마나 되는지도요.")).isTrue();
+        assertThat(PublicQuestionScope.requestsBoth("유효 기간이 있나요? 손님으로 방문할 때 체크인 QR 여는 방법도 다시 좀…",
+                "체크인 QR 여는 방법", "유효 기간이 있나요?")).isTrue();
+        assertThat(PublicQuestionScope.requestsBoth("예약을 확인하는 화면이 어디인지 알아요. 출력 수수료가 얼마인지도요.",
+                "예약을 확인하는 화면이 어디인지", "출력 수수료가 얼마인지도요.")).isFalse();
 
         var listed = mcp.dialogue.answer("두 가지를 각각 알려줘요. 점주가 현장 접수 QR을 어디서 여는지 알려주고, 용지 두께가 얼마인지도 알려줘요.",
                 Map.of("kind", "partial", "passages", List.of("business.qr.1", "business.waiting.1"),

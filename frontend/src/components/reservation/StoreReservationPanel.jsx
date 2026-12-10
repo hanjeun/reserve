@@ -2,9 +2,9 @@ import LoadingStatus from '../../components/common/LoadingStatus';
 import React from 'react';
 import { Form } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import BookingOpeningNotice from './BookingOpeningNotice';
+import BookingOpeningNotice, { BookingOpeningSubmit } from './BookingOpeningNotice';
 import { PlusOutlined, MinusOutlined, ClockCircleOutlined } from '../../components/common/icons';
-import { Button, DataState, FormTextArea, Bone } from '../../components/common';
+import { DataState, FormTextArea, Bone } from '../../components/common';
 import { BookingCalendar } from '../../components/store';
 import StoreActionPanel from '../../components/store/StoreActionPanel';
 import { formatTime } from '../../utils/date';
@@ -326,7 +326,7 @@ export const ReservationPanel = ({
             ) : (
                 <>
                     <FieldsContainer {...(isPC ? { className: 'reserve-booking-panel-fields', role: 'region', 'aria-label': '예약 입력 영역', tabIndex: 0 } : {})}>
-                    {store?.bookingOpening && <BookingOpeningNotice opening={store.bookingOpening} observedAt={openingObservedAt} onOpen={refreshOpening} />}
+                    {store?.bookingOpening && <BookingOpeningNotice opening={store.bookingOpening} observedAt={openingObservedAt} showCountdown={false} />}
                     <Form.Item label="예약 날짜" name="reservationDate"
                         rules={[{ required: true, message: '날짜를 선택해주세요.' }]}>
                         {/*
@@ -389,9 +389,11 @@ export const ReservationPanel = ({
                     </FieldsContainer>
                     <div className={isPC ? 'reserve-booking-panel-submit' : undefined} style={{ marginTop: isPC ? 0 : 24 }}>
                         {entry && <ReservationEntryNotice expiresAt={entry.expiresAt} />}
-                        <Button variant="primary" htmlType={preview ? 'button' : 'submit'} block loading={paying} disabled={preview}>
+                        <BookingOpeningSubmit variant="primary" htmlType={preview ? 'button' : 'submit'} block loading={paying} disabled={preview}
+                            opening={store?.bookingOpening} observedAt={openingObservedAt} onOpen={refreshOpening}
+                            visitDate={dateKey} editing={isEditMode}>
                             {submitLabel}
-                        </Button>
+                        </BookingOpeningSubmit>
                     </div>
                 </>
             )}

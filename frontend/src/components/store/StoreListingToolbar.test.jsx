@@ -68,15 +68,15 @@ describe('StoreListingToolbar', () => {
             fireEvent.click(await screen.findByRole('menuitemradio', { name: '전체 분야' }));
             expect(label.firstElementChild).toHaveTextContent('전체 분야');
             expect(trigger).toHaveFocus();
-            expect(animate).toHaveBeenCalledTimes(2);
-            expect(animate.mock.calls[0][0][0].transform).toBe('translateY(70%) rotateX(-25deg)');
+            expect(animate).toHaveBeenCalledTimes(1);
+            expect(animate.mock.calls[0][0]).toEqual([{ transform: 'translateY(0%)' }, { transform: 'translateY(-100%)' }]);
             animate.mock.results[0].value.onfinish();
 
             fireEvent.click(trigger);
             fireEvent.click(await screen.findByRole('menuitemradio', { name: '맛집 · 카페' }));
             expect(label.firstElementChild).toHaveTextContent('맛집 · 카페');
-            expect(animate).toHaveBeenCalledTimes(4);
-            expect(animate.mock.calls[2][0][0].transform).toBe('translateY(-70%) rotateX(25deg)');
+            expect(animate).toHaveBeenCalledTimes(2);
+            expect(animate.mock.calls[1][0]).toEqual([{ transform: 'translateY(-100%)' }, { transform: 'translateY(0%)' }]);
         } finally {
             if (descriptor) Object.defineProperty(HTMLElement.prototype, 'animate', descriptor);
             else delete HTMLElement.prototype.animate;

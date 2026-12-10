@@ -14,7 +14,8 @@ function Countdown({ state, className = '', style }) {
         <AnimatedContent as="span" className="reserve-payment-countdown-value" motionKey={phase === 'expired' ? 'expired' : 'remaining'} direction="down" aria-hidden="true">
             {seconds ? <span className="reserve-payment-countdown-digits">
                 {[...remaining].map((digit, index) => digit === ':' ? <span key="separator">:</span>
-                    : <RollingFieldValue key={remaining.length - index} value={digit} direction="down">{digit}</RollingFieldValue>)}
+                    : <RollingFieldValue key={remaining.length - index} value={digit} direction="down"
+                        digitCount={index === remaining.length - 2 ? 6 : 10}>{digit}</RollingFieldValue>)}
             </span> : '만료'}
         </AnimatedContent>
     </span>;

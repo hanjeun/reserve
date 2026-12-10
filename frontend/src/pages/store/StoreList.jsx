@@ -45,7 +45,7 @@ StoreListResult.propTypes = {
 
 const StoreList = () => {
     const {
-        stores, totalElements,
+        stores, totalElements, openingObservedAt,
         loading, initialLoading: coldLoading = loading, refetching, page, resultPage, resultOrder, sorting, pageSize, setPage, refetch,
         searchParams, setSearchParams,
         error, hasData = stores.length > 0 || !loading && !error,
@@ -193,7 +193,7 @@ const StoreList = () => {
                 {stores.map(store => (
                     <StoreListResult key={store.id} isAdvertised={adStoreMap.has(store.id)} adId={adStoreMap.get(store.id)}
                         onImpression={recordImpressionOnce}>
-                        <ResultItem store={store} userLocation={nearbyUserLocation} isAdvertised={adStoreMap.has(store.id)} />
+                        <ResultItem store={store} userLocation={nearbyUserLocation} isAdvertised={adStoreMap.has(store.id)} openingObservedAt={openingObservedAt} />
                     </StoreListResult>
                 ))}
             </div>

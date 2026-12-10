@@ -26,7 +26,7 @@ const clearViewport = surface => {
 /* 포털·포커스 제한·닫힘 수명은 AntD에 맡기고 모바일 표면만 조정한다. */
 export default function ResponsiveModal({
     mobileSize = 'content', mobileSheet = true, keepPageLayout = false, open: requestedOpen, title, rootClassName,
-    panelRef: forwardedPanelRef, afterOpenChange, transitionName, maskTransitionName,
+    panelRef: forwardedPanelRef, afterOpenChange, transitionName = 'reserve-modal-fade', maskTransitionName,
     ...modalProps
 }) {
     const workspaceActive = useContext(WorkspaceActivityContext);

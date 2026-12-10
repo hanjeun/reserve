@@ -34,6 +34,17 @@
 .reserve-draft-section-heading > .reserve-text-link { display: inline-flex; align-items: center; min-height: 44px; }
 .reserve-draft-skeleton-copy { display: grid; flex: 1; gap: 6px; }
 .reserve-draft-empty { margin: 12px 0 0; color: var(--c-text-secondary); }
+.reserve-store-draft-toggle {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
 
 .reserve-store-form-skeleton {
     --reserve-store-form-skeleton-radius: 14px;

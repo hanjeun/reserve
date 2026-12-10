@@ -1165,3 +1165,9 @@ input:disabled {
 }
 .reserve-data-state--compact .reserve-data-state__body { align-items: flex-start; gap: 8px; }
 .reserve-data-state--compact .reserve-data-state__actions { justify-content: flex-start; }
+
+.reserve-rolling-field-value[data-rolling="true"] {
+    mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+}
+.reserve-rolling-field-value[data-rolling="true"] > :first-child { opacity: 0; }
+.reserve-rolling-field-value > [aria-hidden="true"] > span { display: block; height: 100%; }

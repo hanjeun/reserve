@@ -28,12 +28,14 @@ it('서버 마감까지 계산하고 바뀌는 숫자 자리만 아래로 움직
     act(() => vi.advanceTimersByTime(1000));
     expect(timer).toHaveAccessibleName('결제 남은 시간 09:59');
     expect(view.container.querySelectorAll('.reserve-rolling-field-value')[0]).toBe(digit);
+    const secondsTens = view.container.querySelectorAll('.reserve-rolling-field-value')[2];
+    expect(secondsTens.lastElementChild.textContent).toBe('50');
     expect(colon.isConnected).toBe(true);
     animate.mockClear();
     act(() => vi.advanceTimersByTime(1000));
     expect(timer).toHaveAccessibleName('결제 남은 시간 09:58');
-    expect(animate).toHaveBeenCalledTimes(2);
-    expect(animate.mock.calls[0][0][0].transform).toContain('translateY(-70%)');
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.calls[0][0]).toEqual([{ transform: 'translateY(-100%)' }, { transform: 'translateY(0%)' }]);
 });
 it('숨겨진 탭에서 돌아오면 실제 경과 시간을 따라가며 기한을 늘리지 않아요', () => {
     render(<PaymentCountdown reservation={base} />);

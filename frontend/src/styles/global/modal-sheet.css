@@ -3,18 +3,19 @@
 
 @keyframes reserve-modal-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes reserve-modal-fade-out { from { opacity: 1; } to { opacity: 0; } }
-.reserve-modal-fade-appear, .reserve-modal-fade-enter { opacity: 0; }
-.reserve-modal-fade-appear-active, .reserve-modal-fade-enter-active {
-    animation: reserve-modal-fade-in 160ms ease-out both;
+.reserve-modal-fade-appear, .reserve-modal-fade-enter,
+.ant-modal-root .ant-modal:is(.ant-zoom-appear, .ant-zoom-enter) { opacity: 0; }
+.reserve-modal-fade-appear-active, .reserve-modal-fade-enter-active,
+.ant-modal-root .ant-modal:is(.ant-zoom-appear.ant-zoom-appear-active, .ant-zoom-enter.ant-zoom-enter-active) {
+    animation: reserve-modal-fade-in var(--reserve-dialog-duration, 160ms) ease-out both;
 }
-.reserve-modal-fade-leave-active {
-    animation: reserve-modal-fade-out 160ms ease-in both;
+.reserve-modal-fade-leave-active,
+.ant-modal-root .ant-modal.ant-zoom-leave.ant-zoom-leave-active {
+    animation: reserve-modal-fade-out var(--reserve-dialog-duration, 160ms) ease-in both;
     pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-    :is(.reserve-modal-fade-appear-active, .reserve-modal-fade-enter-active, .reserve-modal-fade-leave-active) {
-        animation-duration: 1ms;
-    }
+    .ant-modal-root { --reserve-dialog-duration: 1ms; }
 }
 
 @media (max-width: 575px) {

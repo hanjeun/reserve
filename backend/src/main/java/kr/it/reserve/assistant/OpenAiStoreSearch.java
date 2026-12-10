@@ -37,7 +37,7 @@ final class OpenAiStoreSearch {
     private static final String TERRA_MODEL = "gpt-6.1-terra";
     private static final int TERRA_OUTPUT_LIMIT = 3072;
     private static final int MAX_RESPONSE_BYTES = 32_768;
-    private static final Pattern SOCIAL = Pattern.compile("(?:안녕(?:하세요|하십니까)?|반가워(?:요)?|고마워(?:요)?|감사(?:합니다|해요))[\\s!?.~…]*");
+    private static final Pattern SOCIAL = QuestionPatterns.compile("greeting");
     private static final Map<String, String> EXPLICIT_CACHE = Map.of("mode", "explicit");
     private static final String PUBLIC_INSTRUCTIONS = """
             RESERVE AI 도우미예요. 한국어 해요체로 요청한 내용부터 간결하게 답하고 모호하면 조건 하나만 물어보세요. 인사는 자연스럽게, 도구·MCP 소개는 제공된 도구 목록에 따라 검색 없이 답하세요.

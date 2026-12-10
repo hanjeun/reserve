@@ -8,18 +8,13 @@ final class PublicQuestionScope {
     private static final Pattern BOUNDARY = Pattern.compile("[?？!！;；。\\r\\n]+|(?<!\\d)[.,，]|[.,，](?!\\d)|\\s*/\\s*");
     private static final Pattern END_MARKS = Pattern.compile("[?？!！.。\\s]+$");
     private static final Pattern TRAILING_SEPARATOR = Pattern.compile("[,，/;；\\s]+$");
-    private static final Pattern REQUEST = Pattern.compile(
-            "(?:[?？]|"
-                    + "(?:알려|말해|설명해|정리해|답해|찾아|확인해|보여)\\s*(?:줘요?|주세요|주시겠어요|주실래요|주면 돼요|주고|주며)|"
-                    + "(?:확인|답변)\\s*부탁해요|궁금(?:해|해요|합니다)|묻(?:고 싶어|고 싶어요|는 거야)|"
-                    + "(?:나|까|나요|까요|인가요|건가요|어요|예요)(?:\\s*[?？])|"
-                    + "(?:는지|인지|갈지|될지|을지|어딘지)|(?:얼마|어디|누구|뭐|무엇|어떻게|왜)(?:야|지|요|죠)?)\\s*[.。!！]*$");
+    private static final Pattern REQUEST = QuestionPatterns.compile("request");
     private static final Pattern LIST_REQUEST = Pattern.compile("각각|둘\\s*다|두\\s*(?:가지|질문|항목|개)");
     private static final Pattern JOIN = Pattern.compile("^(?:와|과|랑|이랑|하고|및|[,，/]|그리고)(?=\\s|[,，/]|$)");
     private static final Pattern JOINED_QUESTION = Pattern.compile(
             "(?:어디(?:서|에|로)?|누구(?:가|에게|한테)?|언제|무엇을|뭘|어떻게|얼마(?:나)?|몇\\s*\\p{L}+)(?=\\s|$)"
                     + ".{0,80}(?:는지|인지|수\\s*있(?:고|으며)|(?:냐|까)고)$");
-    private static final Pattern PREMISE = Pattern.compile("(?:는데|지만|으니|라고|하니까|은 다음|는 경우|는다는 건|다는 걸|는 것을)\\s*(?:[,，.。]?\\s*)$");
+    private static final Pattern PREMISE = QuestionPatterns.compile("premise");
     private static final Pattern CONDITIONAL = Pattern.compile("(?:면|아도|어도|여도|라도|해도|돼도)\\s*$");
     private static final Pattern QUANTITY = Pattern.compile(
             "며칠|몇\\s*(포인트|개월|시간|단계|기가|메가|MB|GB|초|분|일|주|달|번|회|팀|명|장|줄|건|개|점|위|원)", Pattern.CASE_INSENSITIVE);

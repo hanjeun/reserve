@@ -43,7 +43,7 @@ final class LocalAiAvailability {
                     + "(?:(?:예약\\h*)?가능(?:해요?|한가요|할까요|할까)?)?\\h*[?？!.]*");
     private static final Pattern NAMED_BOOKING = Pattern.compile("(?:(?:응|어|네|엉|혹시)\\h+)?(?:(" + BOOKING_DAY + ")\\h+)?(.{1,80}?)\\h+예약(?:을)?\\h*(.{0,120})");
     private static final Pattern BOOKING_DAY_IN_CLAUSE = Pattern.compile("(?<![\\p{L}\\p{N}])(" + BOOKING_DAY + ")(?:에|은)?(?![\\p{L}\\p{N}])");
-    private static final Pattern BOOKING_REQUEST = Pattern.compile("^(?:하고\\h*싶(?:어(?:요)?|은데(?:요)?|습니다)|해\\h*(?:줘|주세요)|하려고(?:요)?)[,!.?？！]*\\h*");
+    private static final Pattern BOOKING_REQUEST = QuestionPatterns.compile("booking-request");
     private static final Pattern BOOKING_AVAILABILITY = Pattern.compile("(?:가능(?:해요?|한가요|한?\\h*시간(?:대)?(?:\\h*알려\\h*(?:줘|주세요))?)?|시도)?\\h*[?？!.]*");
     private static final Pattern CHANGE_STORE = Pattern.compile("(?:아니(?:요)?[,.]?\\h+)?[^\\r\\n]{1,80}?\\h+말고\\h+(.{1,80}?)(?:으로|로)(?:요)?\\h*[?？!.]*");
     private static final Pattern OTHER_STORE = Pattern.compile("(.{1,80}?)(?:은|는)\\h*[?？]");

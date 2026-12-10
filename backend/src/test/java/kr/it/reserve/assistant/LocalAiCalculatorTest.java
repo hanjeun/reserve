@@ -26,6 +26,8 @@ class LocalAiCalculatorTest {
     void computesTheRemainderAfterFillingWholeGroups() {
         var recipe = Map.<String, Object>of("kind", "remainder", "quantity", "47", "capacity", "9");
         assertThat(calculate(recipe, 0, "nearest", "개")).isEqualTo("2개");
+        assertThat(calculate(Map.of("kind", "remainder", "quantity", "52 - 5", "capacity", "9"), 0, "nearest", "개"))
+                .isEqualTo("2개");
         assertThat(expression("(52 - 5) % 9", 0, "nearest", "개")).isEqualTo("2개");
     }
 

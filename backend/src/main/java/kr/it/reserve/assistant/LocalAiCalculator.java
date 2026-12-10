@@ -22,10 +22,7 @@ final class LocalAiCalculator {
     private static final int DEFAULT_PLACES = 10;
     private static final Pattern DECIMAL = Pattern.compile("[0-9]{1,18}(?:\\.[0-9]{1,12})?");
     private static final Pattern UNIT = Pattern.compile("[\\p{L}%°²³/]{0,12}");
-    private static final String MEASURE_NAMES = "킬로미터|센티미터|밀리미터|밀리리터|밀리그램|킬로그램|리터|미터|그램|시간|초|분|km|cm|mm|mL|mg|kg|m|L|g";
-    private static final Pattern REQUESTED_MEASURE = Pattern.compile("(?:몇\\s*(" + MEASURE_NAMES
-            + ")(?=$|\\s|[?？.!]|(?:인지|가요|인가요|예요|이에요|야|이야|나|입니까))|("
-            + MEASURE_NAMES + ")\\s*(?:로|으로)\\s*(?:구해|바꿔|답해|계산))");
+    private static final Pattern REQUESTED_MEASURE = QuestionPatterns.compile("requested-measure");
     private static final Pattern ROUND_AT = Pattern.compile("(?<![\\d,])(1(0{0,6}))\\s*[\\p{L}%]{1,5}\\s*단위(?:로|까지|에서)?\\s*(반올림|내림|올림|버림)");
     private static final Pattern PERIOD_RATE = Pattern.compile(
             "(하루|매일|일주일|한\\s*주|매주|주당|한\\s*달|매달|한\\s*시간)\\s*(?:에|당)?\\s*"
@@ -57,9 +54,9 @@ final class LocalAiCalculator {
     static final McpSchema.Tool TOOL = McpSchema.Tool.builder(NAME, object(Map.of(
             "calculation", Map.of("anyOf", List.of(
                     object(Map.of("kind", choice("expression"), "expression", Map.of("type", "string", "maxLength", MAX_EXPRESSION))),
-                    object(Map.of("kind", choice("capacity"), "quantity", Map.of("type", "string"), "capacity", Map.of("type", "string"),
+                    object(Map.of("kind", choice("capacity"), "quantity", Map.of("type", "string", "maxLength", MAX_EXPRESSION), "capacity", Map.of("type", "string"),
                             "repetitions", Map.of("type", List.of("string", "null")))),
-                    object(Map.of("kind", choice("remainder"), "quantity", Map.of("type", "string"),
+                    object(Map.of("kind", choice("remainder"), "quantity", Map.of("type", "string", "maxLength", MAX_EXPRESSION),
                             "capacity", Map.of("type", "string"))),
                     object(Map.of("kind", choice("shares"), "total", Map.of("type", "string"),
                             "weights", Map.of("type", "array", "minItems", 2, "maxItems", 20, "items", Map.of("type", "string")),
@@ -79,7 +76,7 @@ final class LocalAiCalculator {
                     여러 몫의 합을 묻는 경우 select=sum과 positions에 그 몫들의 순서를 넣어요. 순서는 1부터 세고 해당하지 않는 position·positions는 null이에요.
                     weights와 total은 쉼표 없이 십진수 문자열로 보내요.
                     전부 담거나 운반하는 데 필요한 최소 횟수는 capacity를 써요. 가득 찬 묶음을 빼고 남는 수량은 remainder를 써요.
-                    quantity는 먼저 빼거나 더할 양을 반영한 수량, capacity는 한 묶음의 양이에요. 예를 들어 31개에서 5개를 쓰고 4개씩 담을 때 남는 수량은 quantity=26, capacity=4예요.
+                    quantity에는 전체 수량 또는 그 수량을 계산하는 식, capacity에는 한 묶음의 양을 보내요. 예를 들어 31개에서 5개를 쓰고 4개씩 담을 때 quantity='31-5', capacity='4'예요.
                     며칠·몇 주처럼 필요한 기간 수를 묻고 하루·한 주에 정해진 횟수가 있으면 repetitions에 기간당 횟수를 써요. 한 번에 담는 양에 미리 곱하지 마세요. 기간 제한이 없거나 횟수만 묻는 경우 null이에요.
                     원, mL, %처럼 답에 표시할 단위를 보내요. 기간 수를 묻는 경우 최종 기간 단위를 써요. 단위가 없으면 빈 문자열이에요.
                     places는 최종 소수 자리수예요. 10원 단위는 -1, 정수는 0, 명시하지 않으면 null이에요. 몫을 10원 단위로 내릴 때는 원 단위 몫 식을 보내고 places=-1로 지정해요.
@@ -174,9 +171,7 @@ final class LocalAiCalculator {
 
     private static Calculation evaluate(Map<?, ?> calc, PeriodCapacity period, boolean countsLoads) {
         if ("expression".equals(calc.get("kind")) && calc.get("expression") instanceof String expression) {
-            if (expression.length() > MAX_EXPRESSION) throw new IllegalArgumentException();
-            String text = expression.replace('×', '*').replace('÷', '/').replace('−', '-');
-            return new Calculation(List.of(new Expression(text).parse()), "계산식은 " + text.strip() + "예요.");
+            return new Calculation(List.of(parseExpression(expression)), "계산식은 " + expression.strip() + "예요.");
         }
         if ("capacity".equals(calc.get("kind")) && calc.get("quantity") instanceof String quantity
                 && calc.get("capacity") instanceof String capacity) {
@@ -185,7 +180,7 @@ final class LocalAiCalculator {
             if (period != null) repetitions = period.repetitions();
             else if (!countsLoads && calc.get("repetitions") instanceof String count) repetitions = count;
             var limit = repetitions == null ? perTurn : perTurn.multiply(Fraction.decimal(repetitions));
-            var required = Fraction.decimal(quantity).divide(limit).round(RoundingMode.CEILING);
+            var required = quantity(quantity).divide(limit).round(RoundingMode.CEILING);
             String work = repetitions == null
                     ? "전체 양을 한 번에 담는 양으로 나누고 올림했어요."
                     : "한 번에 가능한 양에 기간당 횟수를 곱했어요. 전체 양을 그 값으로 나누고 올림했어요.";
@@ -193,7 +188,7 @@ final class LocalAiCalculator {
         }
         if ("remainder".equals(calc.get("kind")) && calc.get("quantity") instanceof String quantity
                 && calc.get("capacity") instanceof String capacity) {
-            var available = Fraction.decimal(quantity);
+            var available = quantity(quantity);
             var perGroup = Fraction.decimal(capacity);
             return new Calculation(List.of(available.remainder(perGroup)),
                     "전체 수량에서 가득 찬 묶음에 담은 수량을 뺐어요.");
@@ -226,6 +221,17 @@ final class LocalAiCalculator {
         String work = "총량에 각 비중을 곱하고 전체 비중의 합으로 나눴어요.";
         if ("sum".equals(select)) work += " 요청한 몫을 더했어요.";
         return new Calculation(values, work);
+    }
+
+    private static Fraction parseExpression(String expression) {
+        if (expression.length() > MAX_EXPRESSION) throw new IllegalArgumentException();
+        return new Expression(expression.replace('×', '*').replace('÷', '/').replace('−', '-')).parse();
+    }
+
+    private static Fraction quantity(String expression) {
+        var value = parseExpression(expression);
+        if (value.numerator().signum() < 0) throw new IllegalArgumentException();
+        return value;
     }
 
     private static Fraction shareAt(List<Fraction> shares, Object position) {

@@ -118,6 +118,11 @@ instance.interceptors.response.use(
         if (response.status === 204 || response.config.method?.toLowerCase() === 'head') return null;
         // 인증·세션 관문을 통과한 사진 다운로드만 binary 본문을 반환한다.
         if (response.config.responseType === 'blob' && response.data instanceof Blob) return response.data;
+        if (response.config.responseType === 'stream' && typeof response.data?.getReader === 'function') {
+            if (response.headers['content-type']?.split(';')[0].trim() === 'application/x-ndjson') return response.data;
+            void response.data.cancel().catch(() => {});
+            throw Object.assign(new Error('서버 응답 형식을 확인할 수 없어요.'), { isResponseUnconfirmed: true });
+        }
         const res = response.data;
         if (!res || typeof res !== 'object') {
             throw Object.assign(new Error('서버 응답 형식을 확인할 수 없어요.'), { isResponseUnconfirmed: true });
@@ -133,6 +138,12 @@ instance.interceptors.response.use(
         if (originalRequest?._sessionEpoch != null) assertCurrentSession(originalRequest._sessionEpoch);
         if (axios.isCancel(error)) throw error;
 
+        // 스트림을 열기 전 거절된 요청에도 같은 인증과 호출 한도를 적용한다.
+        if (originalRequest?.responseType === 'stream' && typeof error.response?.data?.getReader === 'function') {
+            try { error.response.data = await new Response(error.response.data).json(); }
+            catch { error.response.data = null; }
+            assertCurrentSession(originalRequest._sessionEpoch);
+        }
         const gate = error.response?.data?.data;
         if ([429, 503].includes(error.response?.status) && originalRequest
             && canonicalApiPath(originalRequest.url) !== '/api/service-admission'

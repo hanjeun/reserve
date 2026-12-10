@@ -101,7 +101,8 @@ class LocalAiAssistantControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"가게 등록비가 얼마예요?", "매장 등록 승인까지 며칠 걸려요?", "그럼 비용은요?", "그러면 얼마나 걸려요?"})
+    @ValueSource(strings = {"가게 등록비가 얼마예요?", "매장 등록 승인까지 며칠 걸려요?", "그럼 비용은요?", "그러면 얼마나 걸려요?",
+            "혹시 등록비는 얼마인가요?", "그러면 승인까지 기간이 얼마나 걸리나요?"})
     void unverifiedRegistrationCostsAndApprovalTimesStayUnanswered(String question) {
         admitAdmin();
         var prior = new LocalAiAssistantController.PreviousTurn("가게 등록하는 법", "사업자 인증 후 내 가게에서 등록할 수 있어요.");

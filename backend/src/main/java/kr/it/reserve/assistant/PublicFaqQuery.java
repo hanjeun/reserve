@@ -16,9 +16,10 @@ record PublicFaqQuery(String text, PublicHelp.Article direct, PublicHelp.Article
     private static final Pattern REGISTRATION = Pattern.compile("입점(?!한|된|해있)|사업자(?:인증|심사)|점주(?:등록|심사)|(?:가게|매장|업체)(?:를|을)?등록");
     private static final Pattern FEE = Pattern.compile("(?:가입|등록|입점)(?:비(?!교)|료)|연회비|비용|수수료|무료|유료|얼마(?:예요|에요|인가요|죠)");
     private static final Pattern DURATION = Pattern.compile("며칠|당일|소요|기한|기간|얼마나걸|언제승인|걸려|걸리|이내");
+    // 겹치는 어미는 기본 단위로 읽고 이미 읽은 구간을 다시 검사하지 않는다.
     private static final Pattern DETAIL_FOLLOWUP = Pattern.compile(
             "^(?:그럼|그러면|혹시)?(?:등록비|입점비|비용|수수료|무료|유료|심사|승인|기간|며칠|얼마)"
-            + "(?:까지|기간|며칠|얼마나|얼마|걸려|걸리|나요|인가요|예요|에요|이|가|은|는|나|요|죠)*$");
+            + "(?:까지|기간|며칠|얼마|걸[려리]|인가요|예요|에요|[이가은는나요죠])*+$");
     private static final Pattern SPECIFIC_TERMS = Pattern.compile(
             "위약금|수수료|전액|입금일|영수증|삭제|수정|지우|기프트카드|상품권|현금|할부|무이자|계좌이체|"
             + "동영상|첨부|사업자등록|서류|비밀번호|홈페이지|식사시간|대기명단|당일승인|"

@@ -36,9 +36,12 @@ function WithdrawnAccount() {
     return <PageContainer size="sm" paddingTop="60px" center>
         <PageTitle style={{ textAlign: 'center', marginBottom: 12 }}>탈퇴한 계정</PageTitle>
         <PageDescription style={{ textAlign: 'center', marginBottom: 32 }}>
-            탈퇴가 완료되면 로그인 정보와 이메일을 지워요. 다시 이용하려면 새로 가입해주세요.
+            탈퇴가 완료되면 로그인 정보와 이메일을 지워요. 다시 이용하려면 새로 가입해주세요. 새 계정으로 시작해요.
         </PageDescription>
-        <div className="reserve-auth-secondary-actions"><TextLink to="/signup" className="reserve-auth-accent-link">회원가입</TextLink></div>
+        <div className="reserve-auth-secondary-actions">
+            <TextLink to="/signup" tone="accent">회원가입</TextLink>
+            <TextLink to="/withdrawal-recovery">복구코드로 자료 복구 신청</TextLink>
+        </div>
         <RecoveryLoginLink />
     </PageContainer>;
 }

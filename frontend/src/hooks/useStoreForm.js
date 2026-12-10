@@ -6,7 +6,7 @@ import { storeService } from '../services';
 import useMessage from './useMessage';
 import useAuthStore from '../store/useAuthStore';
 import StateIllustration from '../components/common/StateIllustration';
-import useStoreDraftPreferences, { getStoreDraftAutoSaveEnabled } from './useStoreDraftPreferences';
+import useStoreDraftPreferences, { getStoreDraftAutoSaveEnabled, showStoreDraftAutoSaveNotice } from './useStoreDraftPreferences';
 import { buildStoreFormData } from '../utils/form';
 import { migrateOnboardingDraft, normalizeOnboardingSubmission } from '../utils/storeOnboarding';
 import { handleApiError } from '../utils/errorHandler';
@@ -129,13 +129,17 @@ export const useStoreForm = ({
     const user = useAuthStore(state => state.user);
     const sessionRevision = useAuthStore(state => state.sessionRevision);
     const userId = user?.id;
-    const { autoSaveEnabled } = useStoreDraftPreferences(user);
+    const { autoSaveEnabled, setAutoSaveEnabled } = useStoreDraftPreferences(user);
+    const toggleAutoSave = () => {
+        const enabled = !getStoreDraftAutoSaveEnabled(user);
+        if (setAutoSaveEnabled(enabled)) showStoreDraftAutoSaveNotice(message, enabled);
+    };
     const [loading, setLoading] = useState(false);
     const [mainImage, setMainImage] = useState([]);
     const [detailImages, setDetailImages] = useState([]);
     const [draftState, setDraftState] = useState({ status: 'idle', savedAt: null, error: null });
 
-    const draftKey = makeStoreDraftKey({ userId, mode, storeId });
+    const draftKey = makeStoreDraftKey({ userId, mode, storeId, recoveryDraftKey: resumeDraft?.key });
     const navigationKey = `${draftKey}:${sessionRevision}:${location.key}`;
     const navigationCompletedRef = useRef(false);
     const draftStateRef = useRef(draftState);
@@ -560,7 +564,7 @@ export const useStoreForm = ({
         loading,
         mainImage,
         detailImages,
-        draftState: { ...draftState, autoSaveEnabled },
+        draftState: { ...draftState, autoSaveEnabled, toggleAutoSave },
         handleSubmit,
         handleValuesChange,
         handleMainImageChange,

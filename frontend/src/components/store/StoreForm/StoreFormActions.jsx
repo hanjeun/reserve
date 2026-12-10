@@ -14,9 +14,6 @@ const savedTimeLabel = savedAt => {
 };
 
 const draftLabel = draftState => {
-    if (draftState?.autoSaveEnabled === false && !['saving', 'saved', 'error'].includes(draftState?.status)) {
-        return '자동 임시저장 꺼짐';
-    }
     if (draftState?.status === 'pending') return '변경 내용을 자동 저장할게요.';
     if (draftState?.status === 'saving') return '임시저장 중…';
     if (draftState?.status === 'saved') {
@@ -33,8 +30,13 @@ const StoreFormActions = ({ mode = 'create', loading = false, onSaveDraft, draft
     const savingDraft = draftState?.status === 'saving';
     const draftError = draftState?.status === 'error';
     const draftStatus = draftLabel(draftState);
+    const autoSaveEnabled = draftState?.autoSaveEnabled;
     return (
         <div className="reserve-store-form-actions" style={{ marginTop: 32 }}>
+            {draftState?.toggleAutoSave && <button type="button" className="reserve-text-link reserve-store-draft-toggle"
+                role="switch" aria-label="가게 자동 임시저장" aria-checked={autoSaveEnabled} onClick={draftState.toggleAutoSave}>
+                자동 임시저장 {autoSaveEnabled ? '켜짐' : '꺼짐'}
+            </button>}
             {draftStatus && <Text
                 role="status"
                 aria-live="polite"
@@ -81,6 +83,7 @@ StoreFormActions.propTypes = {
         savedAt: PropTypes.number,
         error: PropTypes.string,
         autoSaveEnabled: PropTypes.bool,
+        toggleAutoSave: PropTypes.func,
     }),
     onNext: PropTypes.func,
     nextLabel: PropTypes.string,

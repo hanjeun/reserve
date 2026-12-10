@@ -4,7 +4,7 @@ import { DesktopOutlined, SunOutlined, MoonOutlined } from '../../components/com
 import { SegmentedControl, FormSelect } from '../../components/common';
 import useSeasonEffectPreference from '../common/seasonal-preview/useSeasonEffectPreference';
 import useTheme, { FONT_OPTIONS, ACCENT_OPTIONS } from '../../hooks/useTheme';
-import useStoreDraftPreferences from '../../hooks/useStoreDraftPreferences';
+import useStoreDraftPreferences, { showStoreDraftAutoSaveNotice } from '../../hooks/useStoreDraftPreferences';
 import { useMessage } from '../../hooks';
 import { memberService } from '../../services';
 import { handleApiError } from '../../utils/errorHandler';
@@ -90,7 +90,7 @@ const StoreDraftSection = ({ user }) => {
     const { autoSaveEnabled, setAutoSaveEnabled } = useStoreDraftPreferences(user);
     const { message } = useMessage();
     const handleToggle = checked => {
-        if (setAutoSaveEnabled(checked)) showSaved(message, 'storeDraft', `가게 자동 임시저장을 ${toggleResult(checked)}`);
+        if (setAutoSaveEnabled(checked)) showStoreDraftAutoSaveNotice(message, checked);
     };
     return (
         <div style={styles.notificationSection}>

@@ -11,7 +11,7 @@ export default function AdmissionRank({ position }) {
         <span className="reserve-admission-rank-number" style={{ ...styles.number, width: `${number.length}ch`,
             transition: reduced ? 'none' : `width ${transitions.fast} ${transitions.easing}` }}>
             {[...number].map((digit, index) => /[0-9]/.test(digit)
-                ? <RollingFieldValue key={number.length - index - 1} value={digit} direction="down">{digit}</RollingFieldValue>
+                ? <RollingFieldValue key={number.length - index - 1} value={digit} direction="down" digitCount={10}>{digit}</RollingFieldValue>
                 : <span key={number.length - index - 1}>{digit}</span>)}
         </span><span className="reserve-admission-rank-suffix">번째</span>
     </span>;

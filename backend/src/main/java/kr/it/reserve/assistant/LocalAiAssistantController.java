@@ -1,0 +1,576 @@
+package kr.it.reserve.assistant;
+
+import kr.it.reserve.favorite.service.FavoriteService;
+
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import kr.it.reserve.chat.dto.ReplyDraftResponse.Action;
+import kr.it.reserve.chat.dto.ReplyDraftResponse.Topic;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import jakarta.annotation.PreDestroy;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import kr.it.reserve.config.util.SecurityUtil;
+import kr.it.reserve.global.common.PublicId;
+import kr.it.reserve.global.common.ServiceTime;
+import kr.it.reserve.global.common.ApiResponse;
+import kr.it.reserve.global.error.BusinessException;
+import kr.it.reserve.global.redis.RedisNamespace;
+import kr.it.reserve.member.entity.Member;
+import kr.it.reserve.reservation.dto.ReservationResponse;
+import kr.it.reserve.reservation.service.ReservationService;
+import kr.it.reserve.search.SearchService;
+import kr.it.reserve.store.dto.StoreResponse;
+import kr.it.reserve.store.service.StoreService;
+import kr.it.reserve.waiting.service.CustomerWaitingService;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.core.env.Environment;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+
+import static kr.it.reserve.global.error.ChatException.aiUnavailable;
+
+@RestController
+@Slf4j
+@Conditional(AiAssistantAccess.Enabled.class)
+@RequestMapping("/api/ai")
+class LocalAiAssistantController {
+    private static final int MAX_MESSAGE_LENGTH = 500;
+    private static final String NO_PUBLIC_FAQ_MATCH = "공개 안내를 찾아봤지만 이 부분은 확인할 수 없어요.";
+    private static final String SUPPORT_DETAILS = "어떤 내용을 담당자에게 확인하면 될까요?";
+    private static final Pattern MODEL_QUESTION = Pattern.compile(
+            "(?:(?:너(?:는|가)?|넌|네가|이\\s*AI(?:\\s*도우미)?(?:는|가)?)\\s*)?"
+            + "(?:(?:지금|현재)\\s*)?(?:(?:사용하는|쓰는)\\s*)?"
+            + "(?:(?:무슨|어떤|어느)\\s*모델(?:을)?\\s*(?:써(?:요)?|쓰니|쓰나요|사용해(?:요)?|사용하나요|이야|이에요|이니|인가요|인가)"
+            + "|(?:AI\\s*)?모델(?:명|\\s*이름)?(?:은|이|을)?\\s*(?:뭐(?:야|예요|에요)?|무엇(?:이야|인가요)?|알려(?:줘|주세요)))"
+            + "[\\s?!？!.。]*", Pattern.CASE_INSENSITIVE);
+    private final LocalAiMcp mcp;
+    private final LocalAiTurnLimits limits;
+    private final OpenAiStoreSearch model;
+    private final AiAssistantAccess access;
+    private final CustomerWaitingService waiting;
+    private final LocalAiActiveTurns activeTurns = new LocalAiActiveTurns();
+    private final AiSupportOffers supportOffers = new AiSupportOffers();
+    private LocalAiMetrics metrics;
+    private PublicFaqVectorIndex faqVectors;
+    private AiSupportHandoffs inquiries;
+
+    @Autowired
+    LocalAiAssistantController(StoreService stores, SearchService search, ReservationService reservations, FavoriteService favorites,
+            CustomerWaitingService waiting, ObjectMapper mapper,
+            Environment environment, ObjectProvider<StringRedisTemplate> redis, ObjectProvider<RedisNamespace> namespace) {
+        this(AiAssistantAccess.load(environment), environment, stores, search, reservations, favorites, waiting, mapper,
+                redis.getIfAvailable(), namespace.getIfAvailable());
+    }
+
+    private LocalAiAssistantController(AiAssistantAccess access, Environment environment, StoreService stores, SearchService search,
+            ReservationService reservations, FavoriteService favorites, CustomerWaitingService waiting,
+            ObjectMapper mapper, StringRedisTemplate redis, RedisNamespace namespace) {
+        this(new LocalAiMcp(stores, search, reservations, favorites, mapper), access.limits(redis, namespace, environment),
+                new OpenAiStoreSearch(mapper, access.apiKey(environment), access.terraEnabled(environment)), access, waiting);
+    }
+
+    LocalAiAssistantController(LocalAiMcp mcp, LocalAiTurnLimits limits, OpenAiStoreSearch model) {
+        this(mcp, limits, model, AiAssistantAccess.local(Instant.EPOCH));
+    }
+
+    LocalAiAssistantController(LocalAiMcp mcp, LocalAiTurnLimits limits, OpenAiStoreSearch model, AiAssistantAccess access) {
+        this(mcp, limits, model, access, null);
+    }
+
+    LocalAiAssistantController(LocalAiMcp mcp, LocalAiTurnLimits limits, OpenAiStoreSearch model,
+            AiAssistantAccess access, CustomerWaitingService waiting) {
+        this.mcp = mcp;
+        this.limits = limits;
+        this.model = model;
+        this.access = access;
+        this.waiting = waiting;
+    }
+
+    @Autowired
+    void bindMetrics(MeterRegistry registry) {
+        metrics = new LocalAiMetrics(registry);
+        model.bindMetrics(metrics);
+    }
+
+    @Autowired(required = false)
+    void bindPublicFaqVectors(PublicFaqVectorIndex vectors) {
+        faqVectors = vectors;
+    }
+
+    @Autowired
+    void bindInquiries(AiSupportHandoffs service) {
+        inquiries = service;
+    }
+
+    @PreDestroy
+    void close() { mcp.close(); }
+
+    @GetMapping("/status")
+    ResponseEntity<ApiResponse<Status>> status() {
+        currentAdmin();
+        boolean available = model.configured() && limits.configured();
+        boolean providerAvailable = available && limits.providerAvailable();
+        var cache = metrics != null ? metrics.cacheUsage() : null;
+        return reply(new Status(available, providerAvailable ? OpenAiStoreSearch.PROVIDER_NAME : null, cache, access.pilot()), "AI 도우미 상태를 확인했어요.");
+    }
+
+    @PostMapping("/turns")
+    ResponseEntity<ApiResponse<TurnResult>> search(@Valid @RequestBody Turn turn) {
+        return admitted(turn, (request, active) -> reply(answer(turn, request, active, null), "질문을 확인했어요."));
+    }
+
+    @PostMapping("/turns/stream")
+    void stream(@Valid @RequestBody Turn turn, HttpServletResponse response) {
+        admitted(turn, (request, active) -> {
+            try {
+                var events = new LocalAiNdjson(response, metrics);
+                TurnResult result;
+                try {
+                    result = answer(turn, request, active, events);
+                } catch (UncheckedIOException disconnected) {
+                    throw disconnected;
+                } catch (LocalAiFailure rejected) {
+                    recordRejection(rejected);
+                    events.error(rejected);
+                    return null;
+                } catch (BusinessException failure) {
+                    events.event("error", "status", failure.getStatus().value());
+                    return null;
+                } catch (RuntimeException unavailable) {
+                    events.event("error", "status", HttpStatus.SERVICE_UNAVAILABLE.value());
+                    return null;
+                }
+                events.event("done", "result", result);
+            } catch (IOException | UncheckedIOException disconnected) {
+                // 끊긴 응답에는 오류 이벤트를 다시 쓰지 않는다.
+            }
+            return null;
+        });
+    }
+
+    @ExceptionHandler(LocalAiFailure.class)
+    ResponseEntity<ApiResponse<Map<String, Object>>> reject(LocalAiFailure failure) {
+        recordRejection(failure);
+        var response = ResponseEntity.status(failure.getStatus()).cacheControl(CacheControl.noStore());
+        if (failure.retryAfterSeconds() > 0) response.header("Retry-After", String.valueOf(failure.retryAfterSeconds()));
+        return response.body(ApiResponse.error(failure.getMessage(),
+                Map.of("code", failure.reason().name(), "retryAfterSeconds", failure.retryAfterSeconds())));
+    }
+
+    private void recordRejection(LocalAiFailure failure) {
+        log.info("AI request rejected: reason={}, status={}", failure.reason(), failure.getStatus().value());
+    }
+
+    private record Request(Member member, OpenAiStoreSearch.Reasoning reasoning, String currentStore, String sessionId) {}
+
+    private <T> T admitted(Turn turn, BiFunction<Request, LocalAiActiveTurns.Active, T> operation) {
+        Member member = currentAdmin();
+        if (!turn.shareWithAi()) {
+            throw new BusinessException("AI 도우미로 질문을 보내려면 전송에 동의해주세요.", HttpStatus.BAD_REQUEST);
+        }
+        var reasoning = OpenAiStoreSearch.Reasoning.forRequest(turn.reasoningEffort());
+        String currentStore = PublicId.path("", turn.currentStorePublicId());
+        if (turn.currentStorePublicId() != null && currentStore == null) {
+            throw new BusinessException("가게 화면을 다시 열어주세요.", HttpStatus.BAD_REQUEST);
+        }
+        if (!model.configured()) throw aiUnavailable();
+        try (var active = activeTurns.open(member.getId(), turn.requestId())) {
+            Runnable release = limits.acquire(member.getId(), turn.requestId());
+            try {
+                if (!limits.configured()) throw aiUnavailable();
+                active.check();
+                return operation.apply(new Request(member, reasoning, currentStore, SecurityUtil.getSessionId()), active);
+            } finally {
+                release.run();
+            }
+        }
+    }
+
+    private TurnResult answer(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
+        if (supportEnabled(turn)) {
+            var confirmation = supportConfirmation(turn, request, active);
+            if (confirmation != null) return confirmation;
+            var response = supportAnswer(turn, request, active, events);
+            if (response != null) return response;
+        }
+        if (faqVectors != null) {
+            var faq = PublicFaqQuery.parse(turn.question(), mcp.help());
+            if (faq.isPresent()) return vectorFaqAnswer(turn, request, active, events, faq.get());
+        }
+        var named = turn.continuing() ? null : LocalAiAvailability.namedBooking(turn.question());
+        Supplier<TurnResult> local = localAnswer(turn, request, active, events, named);
+        if (local != null) {
+            limits.reserveLookup(request.member().getId(), turn.requestId());
+            active.check();
+            return local.get();
+        }
+        return providerAnswer(turn, request, active, events, named);
+    }
+
+    private boolean supportEnabled(Turn turn) {
+        return inquiries != null && !turn.continuing();
+    }
+
+    private TurnResult supportAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
+        boolean explicitHandoff = SupportTriage.requestsStaff(turn.question());
+        var previous = turn.previous();
+        if (explicitHandoff || previous != null && SUPPORT_DETAILS.equals(previous.answer())
+                && SupportTriage.requestsStaff(previous.question())) {
+            limits.reserveLookup(request.member().getId(), turn.requestId());
+            String details = turn.question();
+            if (explicitHandoff && SupportTriage.needsDetails(details)) {
+                if (previous == null || SupportTriage.needsDetails(previous.question())) return TurnResult.note(SUPPORT_DETAILS);
+                details = previous.question();
+            }
+            return offerHandoff(details, request, active, SupportTriage.staffTopic(details));
+        }
+        var article = turn.previous() == null ? mcp.help().exactArticle(turn.question()) : Optional.<PublicHelp.Article>empty();
+        if (article.isPresent()) return localFaq(turn, request, active, "exact", article);
+        var next = SupportTriage.forLiveChat(turn.question());
+        if (next == null || next.action() == Action.STAFF_REVIEW && turn.supportOfferId() != null) return null;
+        limits.reserveLookup(request.member().getId(), turn.requestId());
+        active.check();
+        return switch (next.action()) {
+            case OWN_LOOKUP -> lookup(turn, request, active, events, LocalAiMcp.MY_RESERVATIONS, Map.of());
+            case DECLINE_LOOKUP -> TurnResult.note("다른 회원의 예약은 조회할 수 없어요. 로그인한 본인의 예약을 확인할 수 있어요.");
+            case CLARIFY -> TurnResult.note("어느 화면에서 무엇을 하다가 문제가 생겼는지 알려주세요.");
+            case STAFF_REVIEW -> offerHandoff(turn.question(), request, active, next.topic());
+        };
+    }
+
+    private TurnResult offerHandoff(String question, Request request, LocalAiActiveTurns.Active active, Topic topic) {
+        active.check();
+        if (request.sessionId() == null) return TurnResult.note("문의 접수를 이어가려면 다시 로그인해주세요.");
+        boolean refund = topic == Topic.BILLING && PublicHelp.normalize(question).contains("환불");
+        var offer = supportOffers.issue(request.member(), request.sessionId(), topic, question, refund, Instant.now());
+        String prompt = switch (topic) {
+            case BILLING -> "결제 내역을 담당자가 확인할 수 있게 문의를 접수해 드릴까요?";
+            case REPORT -> "담당자가 신고 내용을 검토할 수 있도록 전달해 드릴까요?";
+            case ACCOUNT -> "담당자가 계정 상황을 확인하도록 이 내용을 접수해 드릴까요?";
+            default -> "이 내용을 담당자에게 전달해 드릴까요?";
+        };
+        return TurnResult.note(prompt + " 하루 최대 " + AiSupportHandoffs.DAILY_LIMIT + "건까지 접수할 수 있어요.")
+                .withSupportOffer(new SupportOffer(offer.id(), offer.expiresAt().toEpochMilli()));
+    }
+
+    private TurnResult supportConfirmation(Turn turn, Request request, LocalAiActiveTurns.Active active) {
+        var now = Instant.now();
+        if (turn.supportOfferId() != null && AiSupportOffers.accepts(turn.question())) {
+            var offer = supportOffers.find(request.member(), request.sessionId(), turn.supportOfferId(), now);
+            if (offer == null) return TurnResult.note("접수 안내가 만료됐어요. 문의 내용을 다시 적어주세요.");
+            active.check();
+            var inquiry = inquiries.handOffFromAi(request.member().getId(), offer.id(), offer.topic(), offer.question(), offer.refund());
+            return TurnResult.note(inquiry.map(id -> "문의가 접수되었어요.")
+                    .orElse("오늘 AI 문의 접수 한도 " + AiSupportHandoffs.DAILY_LIMIT + "건을 모두 사용했어요. 한국 시간 자정 이후에 다시 접수해주세요."));
+        }
+        supportOffers.forget(request.member(), request.sessionId(), now);
+        return turn.supportOfferId() != null && AiSupportOffers.declines(turn.question())
+                ? TurnResult.note("문의 접수를 취소했어요.") : null;
+    }
+
+    private Supplier<TurnResult> localAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active,
+                                            LocalAiNdjson events, LocalAiAvailability.NamedBooking named) {
+        if (turn.continuing()) return null;
+        if (MODEL_QUESTION.matcher(turn.question().strip()).matches()) {
+            return () -> TurnResult.note("사용 중인 모델명은 확인할 수 없어요.");
+        }
+        if (LocalAiWaiting.isPersonalQuestion(turn.question())) return () -> {
+            active.check();
+            if (waiting == null) throw aiUnavailable();
+            if (events != null) events.event("phase", "phase", "list_my_waiting");
+            var result = LocalAiWaiting.mine(waiting, request.member());
+            active.check();
+            return result;
+        };
+        var management = LocalAiBooking.manage(turn.question());
+        if (management != null) {
+            String action = "CANCEL".equals(management.kind()) ? "취소" : "변경";
+            return () -> TurnResult.note(action + "할 예약이 몇 번인가요?").withReservationAction(management);
+        }
+        var booking = LocalAiBooking.namedRequest(turn.question(), ServiceTime.today());
+        if (booking != null) return () -> {
+            if (booking.date() == null) return TurnResult.note("예약할 날짜를 다시 알려주세요.");
+            if (booking.time() == null) return TurnResult.note("예약할 시각을 다시 알려주세요.");
+            if (booking.guests() == null) return TurnResult.note("몇 명이 예약하시나요? 가게와 날짜·시간에 인원도 함께 알려주세요.");
+            String store = mcp.directStoreKey(booking.store());
+            if (store == null) return TurnResult.note("해당 이름의 가게를 찾지 못했어요. 가게 이름을 다시 알려주세요.");
+            var result = lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY,
+                    LocalAiAvailability.availabilityArgs(store, booking.date(), booking.guests(), booking.time(), false));
+            return LocalAiBooking.prepare(result, result.searchContext(), booking.time());
+        };
+        var requestedTime = LocalAiBooking.requestedTime(turn.question());
+        if (requestedTime != null) return () -> {
+            if (requestedTime.value() == null) return TurnResult.note("예약할 시각을 다시 알려주세요.");
+            if (!LocalAiAvailability.hasAvailabilitySelection(turn)) return TurnResult.note("예약할 가게와 날짜, 인원을 알려주세요.");
+            var context = turn.searchContext();
+            var result = lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY,
+                    LocalAiBooking.arguments(context, requestedTime.value()));
+            return LocalAiBooking.prepare(result, context, requestedTime.value());
+        };
+        var changedParty = LocalAiAvailability.selectedPartyChange(turn);
+        if (changedParty != null) return () -> lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY, changedParty);
+        var changedTime = LocalAiAvailability.selectedTimeChange(turn);
+        if (changedTime != null) return () -> {
+            if (changedTime.time() == null) return TurnResult.note("예약 시간을 다시 알려주세요.");
+            if (changedTime.needsPeriod()) return LocalAiAvailability.clarifyPeriod(turn.searchContext(), changedTime.date());
+            return lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY,
+                    LocalAiAvailability.availabilityArgs("@selected", changedTime.date(), null, changedTime.time(), true));
+        };
+        String namedResult = LocalAiAvailability.namedPreviousResult(turn);
+        if (namedResult != null) return () -> lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY,
+                LocalAiAvailability.availabilityArgs(namedResult, null, null, true));
+        var exactHelp = mcp.help().exactAnswer(turn.question(), turn.previous());
+        if (exactHelp.isPresent()) return exactHelp::get;
+        var timed = LocalAiAvailability.timedLookup(turn.question());
+        String timedStore = timed == null ? null : mcp.directStoreKey(timed.store());
+        if (timedStore != null) return () -> {
+            if (timed.time() == null) return TurnResult.note("예약 시간을 다시 알려주세요.");
+            return lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY,
+                    LocalAiAvailability.availabilityArgs(timedStore, timed.date(), timed.guests(), timed.time(), false));
+        };
+        var direct = LocalAiAvailability.directLookup(turn, named);
+        String store = direct == null ? null : mcp.directStoreKey(direct.store());
+        if (store == null) return null;
+        return () -> {
+            var result = lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY,
+                    LocalAiAvailability.availabilityArgs(store, direct.date(), null, direct.reuseConditions()));
+            return direct.completion() ? result.withMessage("예약은 가게 페이지에서 신청해주세요.\n" + result.message()) : result;
+        };
+    }
+
+    private TurnResult providerAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active,
+                                      LocalAiNdjson events, LocalAiAvailability.NamedBooking named) {
+        var evidence = mcp.help().forQuestion(turn.question(), turn.previous());
+        boolean verifyFirst = PublicHelp.requiresVerification(turn.question(), turn.previous(), evidence);
+        OpenAiStoreSearch.Answer answer;
+        try {
+            answer = active.callModel(() -> {
+                limits.reserveProvider(request.member().getId(), turn.requestId());
+                return events == null
+                        ? model.respond(turn, request.currentStore() != null, evidence, mcp, request.reasoning())
+                        : model.stream(turn, request.currentStore() != null, evidence, mcp, request.reasoning(),
+                                verifyFirst, active::watchBody, text -> { active.check(); events.event("delta", "text", text); });
+            }, () -> { if (events != null) events.heartbeat(); });
+        } catch (LocalAiFailure rejected) {
+            if (rejected.stopsProvider()) limits.stopForCredits();
+            throw rejected;
+        }
+        var call = answer.tool();
+        if (call == null) {
+            return PublicHelp.answer(answer.text(), evidence, verifyFirst, turn.continuing());
+        }
+        var args = call.arguments();
+        if (LocalAiCalculator.NAME.equals(call.name())) return LocalAiCalculator.answer(turn.question(), args);
+        if (PublicDialogue.TOOL.equals(call.name())) {
+            return mcp.dialogue.answer(turn.question(), args.get("reply"));
+        }
+        if (LocalAiMcp.HELP.equals(call.name())) throw aiUnavailable();
+        if (named != null && LocalAiMcp.AVAILABILITY.equals(call.name())) {
+            String exact = mcp.directStoreKey(named.store());
+            if (exact != null) {
+                // 모델이 해석한 조건보다 사용자가 직접 적은 가게와 날짜를 우선한다.
+                args = new LinkedHashMap<>(args);
+                args.put("store", exact);
+                if (named.date() != null) args.put("date", named.date());
+            }
+        }
+        if (LocalAiMcp.AVAILABILITY.equals(call.name()) || LocalAiMcp.AVAILABLE_STORES.equals(call.name())) {
+            args = LocalAiAvailability.preserveExactTime(turn.question(), args);
+        }
+        var result = lookup(turn, request, active, events, call.name(), args);
+        if (events == null && !verifyFirst && !answer.text().isEmpty() && (LocalAiMcp.STORES.equals(call.name()) || LocalAiMcp.POSTS.equals(call.name()))) {
+            result = result.withMessage(PublicHelp.withoutCitations(answer.text()) + "\n\n" + result.message());
+        }
+        return result;
+    }
+
+    private TurnResult vectorFaqAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active,
+                                       LocalAiNdjson events, PublicFaqQuery question) {
+        if (!question.searchable()) return localFaq(turn, request, active, "scope", Optional.empty());
+        if (question.direct() != null) return localFaq(turn, request, active, "exact", Optional.of(question.direct()));
+        var cached = faqVectors.cached(question.text());
+        if (cached.isPresent()) return localFaq(turn, request, active, "cache", cached);
+        Runnable heartbeat = () -> { if (events != null) events.heartbeat(); };
+        if (!faqVectors.ready() && !active.callModel(faqVectors::recoverReadiness, heartbeat)) {
+            return localFaq(turn, request, active, "unavailable", Optional.empty());
+        }
+        var found = active.callModel(() -> {
+            limits.reserveProvider(request.member().getId(), turn.requestId());
+            try {
+                return faqVectors.find(question);
+            } catch (RuntimeException failure) {
+                log.warn("Public FAQ vector search failed: type={}", failure.getClass().getSimpleName());
+                return null;
+            }
+        }, heartbeat);
+        return faqResult(turn, request, active, found == null ? "unavailable" : "retrieval", found == null ? Optional.empty() : found);
+    }
+
+    private TurnResult localFaq(Turn turn, Request request, LocalAiActiveTurns.Active active,
+                                String route, Optional<PublicHelp.Article> article) {
+        limits.reserveLookup(request.member().getId(), turn.requestId());
+        active.check();
+        return faqResult(turn, request, active, route, article);
+    }
+
+    private TurnResult faqResult(Turn turn, Request request, LocalAiActiveTurns.Active active, String route,
+                                 Optional<PublicHelp.Article> article) {
+        if (metrics != null) metrics.publicFaq(route, article.isPresent());
+        if (article.isPresent()) return PublicHelp.excerpts(List.of(article.get()));
+        if ("unavailable".equals(route)) return TurnResult.note("지금은 공개 FAQ를 검색할 수 없어요. 고객지원에서 확인해주세요.");
+        if ("scope".equals(route)) return TurnResult.note("공개 FAQ에서 확인하기 어려운 질문이에요. 개별 처리가 필요하면 고객지원에서 확인할 수 있어요.");
+        return TurnResult.note(NO_PUBLIC_FAQ_MATCH);
+    }
+
+    private TurnResult lookup(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events,
+            String tool, Map<String, Object> arguments) {
+        active.check();
+        var result = mcp.call(request.member(), request.currentStore(), turn.searchContext(), tool, arguments,
+                name -> { if (events != null) events.event("phase", "phase", name); }, active::check);
+        active.check();
+        return result;
+    }
+
+    @PostMapping("/turns/{requestId}/stop")
+    ResponseEntity<Void> stop(@PathVariable UUID requestId) {
+        activeTurns.stop(currentAdmin().getId(), requestId);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    private Member currentAdmin() {
+        Member member = SecurityUtil.getCurrentMember();
+        if (!access.allows(member)) throw new BusinessException("AI 도우미를 사용할 권한이 없어요.", HttpStatus.FORBIDDEN);
+        return member;
+    }
+
+    private static <T> ResponseEntity<ApiResponse<T>> reply(T value, String message) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(value, message));
+    }
+
+    record Turn(@NotNull UUID requestId, @NotBlank @Size(max = MAX_MESSAGE_LENGTH) String question,
+                @JsonAlias("shareWithOpenAi") boolean shareWithAi, String reasoningEffort, @Valid PreviousTurn previous, @Size(max = 36) String currentStorePublicId,
+                @Valid LocalAiSearchContext searchContext, @Size(max = 2_000) String resumeText, UUID supportOfferId) {
+        Turn(UUID requestId, String question, boolean shareWithAi, String reasoningEffort, PreviousTurn previous, String currentStorePublicId) {
+            this(requestId, question, shareWithAi, reasoningEffort, previous, currentStorePublicId, null);
+        }
+
+        Turn(UUID requestId, String question, boolean shareWithAi, String reasoningEffort, PreviousTurn previous, String currentStorePublicId,
+                LocalAiSearchContext searchContext) {
+            this(requestId, question, shareWithAi, reasoningEffort, previous, currentStorePublicId, searchContext, null);
+        }
+
+        Turn(UUID requestId, String question, boolean shareWithAi, String reasoningEffort, PreviousTurn previous, String currentStorePublicId,
+                LocalAiSearchContext searchContext, String resumeText) {
+            this(requestId, question, shareWithAi, reasoningEffort, previous, currentStorePublicId, searchContext, resumeText, null);
+        }
+
+        boolean continuing() { return resumeText != null && !resumeText.isEmpty(); }
+    }
+
+    record PreviousTurn(@NotBlank @Size(max = MAX_MESSAGE_LENGTH) String question, @NotBlank @Size(max = 800) String answer,
+                        Boolean availabilityLookup) {
+        PreviousTurn {
+            availabilityLookup = Boolean.TRUE.equals(availabilityLookup);
+        }
+        PreviousTurn(String question, String answer) { this(question, answer, false); }
+    }
+
+    record Status(boolean available, String providerName, LocalAiMetrics.CacheUsage cache, boolean pilot) {
+        Status(boolean available, String providerName, LocalAiMetrics.CacheUsage cache) {
+            this(available, providerName, cache, false);
+        }
+    }
+
+    record TurnResult(boolean needsCondition, List<StoreMatch> stores, List<PostMatch> posts, String message,
+                      List<ReservationSummary> reservations, List<HelpSource> sources, LocalAiSearchContext searchContext,
+                      boolean privateData, @JsonInclude(JsonInclude.Include.NON_NULL) BookingDraft bookingDraft,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) ReservationAction reservationAction,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) SupportOffer supportOffer) {
+        TurnResult(boolean needsCondition, List<StoreMatch> stores, List<PostMatch> posts, String message,
+                   List<ReservationSummary> reservations, List<HelpSource> sources, LocalAiSearchContext searchContext) {
+            this(needsCondition, stores, posts, message, reservations, sources, searchContext, false, null, null, null);
+        }
+        TurnResult(boolean needsCondition, List<StoreMatch> stores, List<PostMatch> posts, String message, List<ReservationSummary> reservations, List<HelpSource> sources) {
+            this(needsCondition, stores, posts, message, reservations, sources, null);
+        }
+        TurnResult(boolean needsCondition, List<StoreMatch> stores, List<PostMatch> posts, String message) {
+            this(needsCondition, stores, posts, message, List.of(), List.of());
+        }
+        TurnResult withMessage(String text) { return new TurnResult(needsCondition, stores, posts, text, reservations, sources, searchContext, privateData, bookingDraft, reservationAction, supportOffer); }
+        TurnResult withSearchContext(LocalAiSearchContext context) { return new TurnResult(needsCondition, stores, posts, message, reservations, sources, context, privateData, bookingDraft, reservationAction, supportOffer); }
+        TurnResult forMember() { return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, true, bookingDraft, reservationAction, supportOffer); }
+        TurnResult withBookingDraft(BookingDraft draft) {
+            return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, privateData, draft, reservationAction, supportOffer);
+        }
+        TurnResult withReservationAction(ReservationAction action) {
+            return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, true, bookingDraft, action, supportOffer);
+        }
+        TurnResult withSupportOffer(SupportOffer offer) {
+            return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, privateData, bookingDraft, reservationAction, offer);
+        }
+        static TurnResult note(String message) { return new TurnResult(true, List.of(), List.of(), message); }
+    }
+
+    record BookingDraft(String storePublicId, String date, String time, int guests, long expiresAt) {}
+
+    record ReservationAction(String kind, String keyword, String time, Integer guests, long expiresAt) {}
+    record SupportOffer(UUID id, long expiresAt) {}
+
+    record HelpSource(String title, String path) {}
+
+    record ReservationSummary(String storeName, String date, String time, String status) {
+        private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
+
+        static ReservationSummary from(ReservationResponse booking) {
+            return new ReservationSummary(booking.getStoreName(), booking.getReservationDate().toString(),
+                    booking.getReservationTime().format(TIME), booking.getStatus());
+        }
+    }
+
+    record PostMatch(String type, String publicId, String title, String description) {}
+
+    record StoreAvailability(String date, int guests, String fromTime, String untilTime, boolean dayBooking,
+                             boolean available, List<String> times, int totalTimes, String notice) {}
+
+    record StoreMatch(String publicId, String name, String address, String mainImageUrl, StoreAvailability availability, boolean verifiedBusiness) {
+        StoreMatch(String publicId, String name, String address, String mainImageUrl) {
+            this(publicId, name, address, mainImageUrl, null, false);
+        }
+        static StoreMatch from(StoreResponse store) {
+            return from(store, null);
+        }
+        static StoreMatch from(StoreResponse store, StoreAvailability availability) {
+            return new StoreMatch(store.getPublicId(), store.getName(), store.getAddress(), store.getMainImageUrl(), availability, store.isVerifiedBusiness());
+        }
+    }
+}

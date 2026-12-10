@@ -23,6 +23,11 @@ const readPreference = key => {
 // 초안과 같은 계정·브라우저 범위의 설정이다. 다른 계정이나 기기로 동기화하지 않는다.
 export const getStoreDraftAutoSaveEnabled = user => readPreference(preferenceKey(user));
 
+export const showStoreDraftAutoSaveNotice = (message, enabled) => message.success({
+    key: 'account-preference:storeDraft',
+    content: enabled ? '가게 자동 임시저장을 켰어요.' : '가게 자동 임시저장을 껐어요.',
+});
+
 if (typeof window !== 'undefined') {
     window.addEventListener('storage', event => {
         if (event.key !== null && !event.key?.startsWith(STORAGE_PREFIX)) return;

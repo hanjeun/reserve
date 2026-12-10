@@ -53,7 +53,7 @@ StoreCardLayout.propTypes = {
 /*
  * 카드는 위치 권한을 요청하지 않고 전달받은 위치만 사용한다. 미리보기는 표시를 공유하되 이동·즐겨찾기·노출 집계는 실행하지 않는다.
  */
-const StoreCard = React.memo(({ store, userLocation, isAdvertised = false, adId, preview = false, actions, showFavorite = true, metadata, extraTools }) => {
+const StoreCard = React.memo(({ store, userLocation, isAdvertised = false, adId, preview = false, actions, showFavorite = true, metadata, extraTools, openingObservedAt }) => {
     const detailPath = storeDetailPath(store);
     const { id, name, category, mainImageUrl, mainImageWidth, mainImageHeight, latitude, longitude, nearbyRadiusKm } = store;
     const { rating, reviewCount } = normalizeStoreRating(store.rating, store.reviewCount);
@@ -70,7 +70,8 @@ const StoreCard = React.memo(({ store, userLocation, isAdvertised = false, adId,
         detailPath={detailPath} detailLabel={`${name} 상세 보기`}
         cover={<Card.Cover src={getThumbnailUrl(mainImageUrl)} alt={name} width={mainImageWidth} height={mainImageHeight} />}
         titleTools={<>{showFavorite && <FavoriteButton storeId={id} appearance="plain" preview={preview} />}{extraTools}</>}>
-        <StoreIdentityText category={category} isAdvertised={isAdvertised} nearby={nearby} verifiedBusiness={store.verifiedBusiness} />
+        <StoreIdentityText category={category} isAdvertised={isAdvertised} nearby={nearby} verifiedBusiness={store.verifiedBusiness}
+            opening={store.reservationEnabled !== false ? store.bookingOpening : null} observedAt={openingObservedAt} />
         <Flex align="center" gap={4} className="reserve-store-card-rating">
             <StarFilled aria-hidden="true" style={{ color: colors.warning.main, fontSize: 14 }} />
             <Text strong style={{ fontSize: fontSize.sm }}>{rating.toFixed(1)}</Text>
@@ -106,6 +107,7 @@ StoreCard.propTypes = {
     showFavorite: PropTypes.bool,
     metadata: PropTypes.node,
     extraTools: PropTypes.node,
+    openingObservedAt: PropTypes.number,
 };
 
 export default StoreCard;

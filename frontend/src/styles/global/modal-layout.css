@@ -189,3 +189,11 @@ html[data-reserve-modal-open="true"] { overscroll-behavior: none; }
     overflow-y: auto;
     overscroll-behavior: contain;
 }
+
+@media (max-width: 575px) {
+    .reserve-modal-keep-page-layout:not(.reserve-modal-sheet-root) :is(.ant-modal-wrap, .ant-modal-mask) {
+        top: var(--reserve-modal-viewport-top, 0px);
+        bottom: auto;
+        height: var(--reserve-modal-viewport-height, 100%);
+    }
+}

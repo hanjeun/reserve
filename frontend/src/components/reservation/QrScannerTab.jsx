@@ -14,6 +14,7 @@ import waitingService from '../../services/waitingService';
 import { useMessage } from '../../hooks';
 import useQrCameraLifecycle from '../../hooks/useQrCameraLifecycle';
 import { invalidateReservationData } from '../../hooks/invalidateAfterWrite';
+import { readCheckInQr } from '../../utils/checkInQrLink';
 import { colors, radius, shadows, fontSize } from '../../styles/tokens';
 
 const { Text } = Typography;
@@ -145,7 +146,8 @@ const QrScannerTab = ({ sheet = false, onClose }) => {
         lastDecodedRef.current = decodedText;
         processingRef.current = true;
         setProcessing(true);
-        const isWaiting = decodedText.startsWith('rw1.e.');
+        const token = readCheckInQr(decodedText);
+        const isWaiting = token?.startsWith('rw1.e.');
         const kind = isWaiting ? 'waiting' : 'reservation';
         setScanResult({ kind, state: 'checking' });
 
@@ -155,11 +157,12 @@ const QrScannerTab = ({ sheet = false, onClose }) => {
 
         try {
             // 체크인은 승인 상태와 독립된 멱등 출석 기록이다.
-            if (decodedText.startsWith('rw1.j.')) {
+            if (!token) throw new Error('RESERVE 체크인 QR을 비춰주세요.');
+            if (token.startsWith('rw1.j.')) {
                 throw new Error('현장 접수용 QR이에요. 호출 후 받은 입장 QR을 비춰주세요.');
             }
-            const result = isWaiting ? await waitingService.checkInByQr(decodedText)
-                : await reservationService.checkInByQr(decodedText);
+            const result = isWaiting ? await waitingService.checkInByQr(token)
+                : await reservationService.checkInByQr(token);
             if (html5QrRef.current !== scanner) return;
             const { alreadyCheckedIn } = result;
             setScanResult({ kind, state: alreadyCheckedIn ? 'duplicate' : 'success', data: isWaiting ? result.entry : result.reservation });

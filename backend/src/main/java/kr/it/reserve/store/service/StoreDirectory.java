@@ -79,12 +79,17 @@ final class StoreDirectory {
 
     Page<StoreResponse> search(
             String keyword, String sort, Pageable pageable, Double lat, Double lng, String domain, String region) {
+        return search(keyword, sort, pageable, lat, lng, new StoreService.SearchScope(domain, region));
+    }
+
+    Page<StoreResponse> search(
+            String keyword, String sort, Pageable pageable, Double lat, Double lng, StoreService.SearchScope scope) {
         String normalizedSort = normalizeSort(sort);
         if (DISTANCE_SORT.equals(normalizedSort) && !validCoordinates(lat, lng)) {
             normalizedSort = "rating";
         }
-        ServiceDomain domainFilter = ServiceDomain.parseOrNull(domain);
-        String regionFilter = region == null ? "" : region.trim();
+        ServiceDomain domainFilter = ServiceDomain.parseOrNull(scope.domain());
+        String regionFilter = scope.region() == null ? "" : scope.region().trim();
         String normalized = keyword == null ? "" : keyword.trim();
         // 공개 상태·검색·분야(legacy null 추론)·지역·노출형 우선순위·거리 후보를 같은 DB 쿼리/count에 적용한다.
         // Pageable은 그대로 전달하되 정렬은 Specification이 허용 목록으로만 구성한다.
@@ -93,6 +98,7 @@ final class StoreDirectory {
                         normalizedSort,
                         domainFilter,
                         regionFilter,
+                        scope.addressTerm(),
                         new StoreSearchSpecification.DistanceCandidates(lat, lng, DISTANCE_CANDIDATE_RADIUS_KM),
                         ServiceTime.today());
         if (fulltextEnabled) {

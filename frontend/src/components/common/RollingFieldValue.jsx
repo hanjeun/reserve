@@ -5,11 +5,49 @@ import { transitions } from '../../styles/tokens';
 
 const hasMotionValue = value => value != null && value !== ''
     && (typeof value !== 'number' || Number.isFinite(value));
+const rollingDuration = 560;
+const springTiming = 'linear(0, .076 5%, .228 10%, .391 15%, .538 20%, .752 30%, .875 40%, .94 50%, .972 60%, .992 75%, 1)';
+const rollingEasing = globalThis.CSS?.supports?.('animation-timing-function', springTiming)
+    ? springTiming : 'cubic-bezier(.22,.75,.28,1)';
+const translate = row => ({ transform: `translateY(${-row * 100}%)` });
+const modulo = (value, length) => ((value % length) + length) % length;
+
+function currentRow(motion) {
+    if (!motion) return 0;
+    const { animation, from, to } = motion;
+    const progress = animation.effect?.getComputedTiming().progress ?? Number(animation.playState === 'finished');
+    return from + (to - from) * progress;
+}
+
+function textRows(before, next, direction, motion, position) {
+    const first = Math.floor(position);
+    const rows = motion ? motion.rows.slice(first, Math.ceil(position) + 1) : [before];
+    const from = position - first;
+    const existing = rows.indexOf(next);
+    if (existing !== -1) return { rows, from, to: existing };
+    if (direction > 0) return { rows: [...rows, next], from, to: rows.length };
+    return { rows: [next, ...rows], from: from + 1, to: 0 };
+}
+
+function digitRows(before, next, direction, trend, length, motion, position) {
+    if (!length || !/^[0-9]$/.test(before) || !/^[0-9]$/.test(next)) return null;
+    const orientation = trend * direction;
+    const continuing = motion?.length === length && motion.orientation === orientation;
+    const from = continuing ? motion.offset + position : Number(before) * orientation;
+    const anchor = direction > 0 ? Math.ceil(from) : Math.floor(from);
+    const to = anchor + direction * modulo((Number(next) * orientation - anchor) * direction, length);
+    const offset = Math.floor(Math.min(from, to));
+    const count = Math.ceil(Math.max(from, to)) - offset + 1;
+    return {
+        rows: Array.from({ length: count }, (_, index) => String(modulo((offset + index) * orientation, length))),
+        from: from - offset, to: to - offset, offset, orientation, length,
+    };
+}
 
 /* 표시값만 전환하고 폼 상태와 접근성 이름은 즉시 갱신한다. */
-const RollingFieldValue = ({ value, children, modalOpen = false, motionKey, order, direction: forcedDirection, onMotionChange }) => {
+const RollingFieldValue = ({ value, children, modalOpen = false, motionKey, order, direction: forcedDirection,
+    digitCount, digitTrend, onMotionChange }) => {
     const surfaceRef = useRef(null);
-    const currentRef = useRef(null);
     const previousRef = useRef(null);
     const snapshotRef = useRef({ value, text: children, modalOpen, motionKey, order });
     const motionRef = useRef(null);
@@ -20,19 +58,13 @@ const RollingFieldValue = ({ value, children, modalOpen = false, motionKey, orde
         const motion = motionRef.current;
         motionRef.current = null;
         if (motion) {
-            motion.incoming.onfinish = null;
-            motion.outgoing.onfinish = null;
-            motion.incoming.cancel();
-            motion.outgoing.cancel();
+            motion.animation.onfinish = null;
+            motion.animation.cancel();
         }
         const previous = previousRef.current;
-        if (previous) {
-            previous.textContent = '';
-            previous.style.visibility = 'hidden';
-            previous.style.removeProperty('backface-visibility');
-        }
-        currentRef.current?.style.removeProperty('backface-visibility');
-        surfaceRef.current?.style.removeProperty('perspective');
+        if (previous) previous.textContent = '';
+        const surface = surfaceRef.current;
+        if (surface) delete surface.dataset.rolling;
         motionChangeRef.current?.(false);
     }, []);
     useLayoutEffect(() => stopMotion, [stopMotion]);
@@ -41,16 +73,15 @@ const RollingFieldValue = ({ value, children, modalOpen = false, motionKey, orde
         const before = snapshotRef.current;
         snapshotRef.current = { value, text: children, modalOpen, motionKey, order };
         motionChangeRef.current = onMotionChange;
-        const current = currentRef.current;
         const previous = previousRef.current;
         // 첫 선택은 자리표시자를 즉시 대체하고 기존 값만 전환한다.
-        if (reducedMotion || typeof current.animate !== 'function'
+        if (reducedMotion || typeof previous.animate !== 'function'
             || !hasMotionValue(value) || !hasMotionValue(before.value)) {
             stopMotion();
             return;
         }
         if (value === before.value) {
-            if (modalOpen !== before.modalOpen) stopMotion();
+            if (modalOpen !== before.modalOpen || children !== before.text) stopMotion();
             return;
         }
         // 직접 입력은 값 전환을 중단하고 커서 위치를 즉시 유지한다.
@@ -58,49 +89,42 @@ const RollingFieldValue = ({ value, children, modalOpen = false, motionKey, orde
             stopMotion();
             return;
         }
-        // 빠른 연속 선택은 현재 프레임의 텍스트만 갱신한다.
-        const active = motionRef.current?.incoming;
-        if (active && (active.playState === 'running' || active.pending)) {
-            if (value === motionRef.current.fromValue) stopMotion();
-            return;
-        }
-        stopMotion();
-
         const numeric = Number.isFinite(value) && Number.isFinite(before.value);
         const ordered = Number.isFinite(order) && Number.isFinite(before.order) && order !== before.order;
         // 메뉴에서 위 항목은 위로, 아래 항목은 아래로 들어온다. 숫자·날짜의 기존 방향은 유지한다.
         let direction = forcedDirection === 'down' ? -1 : forcedDirection === 'up' ? 1 : numeric ? Math.sign(value - before.value) : 1;
         if (!forcedDirection && ordered) direction = Math.sign(before.order - order);
-        previous.textContent = String(before.text);
-        previous.style.visibility = 'visible';
-        surfaceRef.current.style.perspective = '300px';
-        current.style.backfaceVisibility = 'hidden';
-        previous.style.backfaceVisibility = 'hidden';
-        const duration = Number.parseFloat(transitions.fast) * 1000;
-        const timing = { duration, easing: transitions.easing, delay: before.modalOpen && !modalOpen ? duration : 0, fill: 'backwards' };
-        const centered = { transform: 'translateY(0) rotateX(0deg)', opacity: 1 };
-        const incoming = current.animate([
-            { transform: `translateY(${direction * 70}%) rotateX(${-direction * 25}deg)`, opacity: 0 },
-            centered,
-        ], timing);
-        const outgoing = previous.animate([
-            centered,
-            { transform: `translateY(${-direction * 70}%) rotateX(${direction * 25}deg)`, opacity: 0 },
-        ], { ...timing, fill: 'both' });
-        motionRef.current = { incoming, outgoing, fromValue: before.value };
-        // 늦은 완료 이벤트에도 이전 레이어는 정리 전까지 투명하게 둔다.
-        outgoing.onfinish = () => {
-            if (motionRef.current?.outgoing === outgoing) previous.style.visibility = 'hidden';
-        };
-        incoming.onfinish = () => {
-            if (motionRef.current?.incoming === incoming) stopMotion();
+        const trend = digitTrend === 'down' ? -1 : digitTrend === 'up' ? 1 : direction;
+        const active = motionRef.current;
+        const position = currentRow(active);
+        const beforeText = String(before.text);
+        const nextText = String(children);
+        // 연속 변경은 이미 보이는 줄과 위치에서 이어진다.
+        const roll = digitRows(beforeText, nextText, direction, trend, digitCount, active, position)
+            ?? textRows(beforeText, nextText, direction, active, position);
+        stopMotion();
+        if (roll.from === roll.to) return;
+
+        previous.replaceChildren(...roll.rows.map(label => {
+            const row = document.createElement('span');
+            row.textContent = label;
+            return row;
+        }));
+        surfaceRef.current.dataset.rolling = 'true';
+        const delay = before.modalOpen && !modalOpen ? Number.parseFloat(transitions.fast) * 1000 : 0;
+        const animation = previous.animate([translate(roll.from), translate(roll.to)], {
+            duration: rollingDuration, easing: rollingEasing, delay, fill: 'both',
+        });
+        motionRef.current = { ...roll, animation };
+        animation.onfinish = () => {
+            if (motionRef.current?.animation === animation) stopMotion();
         };
         motionChangeRef.current?.(true);
-    }, [value, children, reducedMotion, modalOpen, motionKey, order, onMotionChange, forcedDirection, stopMotion]);
+    }, [value, children, reducedMotion, modalOpen, motionKey, order, onMotionChange, forcedDirection, digitCount, digitTrend, stopMotion]);
 
     return (
         <span ref={surfaceRef} className="reserve-rolling-field-value" style={styles.surface}>
-            <span ref={currentRef} style={styles.layer}>{children}</span>
+            <span style={styles.layer}>{children}</span>
             <span ref={previousRef} aria-hidden="true" style={styles.previous} />
         </span>
     );
@@ -108,10 +132,9 @@ const RollingFieldValue = ({ value, children, modalOpen = false, motionKey, orde
 
 const layer = { gridArea: '1 / 1' };
 const styles = {
-    // 정지한 글자에는 3D 합성 레이어를 남기지 않아요.
     surface: { position: 'relative', display: 'inline-grid', contain: 'layout paint', overflow: 'hidden', maxWidth: '100%', verticalAlign: 'bottom', fontVariantNumeric: 'tabular-nums' },
     layer,
-    previous: { ...layer, position: 'absolute', inset: 0, whiteSpace: 'nowrap', visibility: 'hidden', pointerEvents: 'none' },
+    previous: { ...layer, position: 'absolute', inset: 0, whiteSpace: 'nowrap', pointerEvents: 'none' },
 };
 
 RollingFieldValue.propTypes = {
@@ -121,6 +144,8 @@ RollingFieldValue.propTypes = {
     motionKey: PropTypes.number,
     order: PropTypes.number,
     direction: PropTypes.oneOf(['up', 'down']),
+    digitCount: PropTypes.number,
+    digitTrend: PropTypes.oneOf(['up', 'down']),
     onMotionChange: PropTypes.func,
 };
 

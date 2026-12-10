@@ -12,6 +12,7 @@ import kr.it.reserve.store.repository.StoreRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -81,6 +82,10 @@ public class FavoriteService {
                 .stream()
                 .map(FavoriteDto.Response::fromEntity)
                 .toList();
+    }
+
+    public List<Store> getRecentPublicStores(Member member, int limit) {
+        return favoriteRepository.findPublicStoresByMember(member, PageRequest.of(0, limit));
     }
 
     private FavoriteDto.ToggleResponse createToggleResponse(boolean isFavorite, Store store) {

@@ -1,9 +1,12 @@
 package kr.it.reserve.inquiry.service;
 
+import kr.it.reserve.assistant.AiSupportHandoffs;
+import kr.it.reserve.chat.dto.ReplyDraftResponse.Topic;
 import kr.it.reserve.email.service.EmailService;
 import kr.it.reserve.file.service.SupportMailPhotos;
 import kr.it.reserve.file.util.ImageFileValidator.ValidatedImage;
 import kr.it.reserve.global.common.PageRequests;
+import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.global.error.InquiryException;
 import kr.it.reserve.global.support.PaymentReceiptRequests;
 import kr.it.reserve.global.trash.ReceivedInquiryTrash;
@@ -23,15 +26,19 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
-public class InquiryService implements PaymentReceiptRequests {
+public class InquiryService implements PaymentReceiptRequests, AiSupportHandoffs {
+    private static final Pattern SUPPORT_SECRET = Pattern.compile(
+            "(?i)((?:비밀번호|인증번호|인증코드|카드번호|otp|api[ _-]?(?:키|key))\\s*[:=]\\s*)[^\\s,;]+|sk-(?:proj-)?[A-Za-z0-9_-]{12,}");
 
     private final InquiryRepository inquiryRepository;
     private final MemberRepository memberRepository;
@@ -63,15 +70,50 @@ public class InquiryService implements PaymentReceiptRequests {
 
     public Page<InquiryDto.InquiryResponse> getAllInquiries(int page, int size, String search) {
         Pageable pageable = getPageable(page, size);
+        String pattern = adminSearchPattern(search);
+        if (pattern == null) return inquiryRepository.findAllByOrderByCreatedAtDesc(pageable).map(InquiryDto.InquiryResponse::fromEntity);
+        return inquiryRepository.searchForAdmin(pattern, pageable).map(InquiryDto.InquiryResponse::fromEntity);
+    }
+
+    public Page<InquiryDto.InquiryResponse> getAiHandoffs(int page, int size, String search) {
+        var pageable = PageRequests.bounded(page, size).withSort(Sort.by(Sort.Direction.DESC, "createdAt", "id"));
+        return inquiryRepository.findAiHandoffs(adminSearchPattern(search), pageable).map(InquiryDto.InquiryResponse::fromEntity);
+    }
+
+    private static String adminSearchPattern(String search) {
         String keyword = search == null ? "" : search.strip().toLowerCase(Locale.ROOT);
-        if (keyword.isEmpty()) {
-            return inquiryRepository.findAllByOrderByCreatedAtDesc(pageable).map(InquiryDto.InquiryResponse::fromEntity);
-        }
+        if (keyword.isEmpty()) return null;
         if (keyword.length() > 100) {
             throw new InquiryException("검색어는 100자까지 입력해주세요.", HttpStatus.BAD_REQUEST);
         }
-        String pattern = "%" + keyword.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
-        return inquiryRepository.searchForAdmin(pattern, pageable).map(InquiryDto.InquiryResponse::fromEntity);
+        return "%" + keyword.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    }
+
+    @Override
+    @Transactional
+    public Optional<Long> handOffFromAi(Long memberId, UUID requestId, Topic topic, String question, boolean refund) {
+        Member member = memberRepository.findActiveByIdForUpdate(memberId)
+                .filter(current -> !current.isSuspended())
+                .orElseThrow(() -> new InquiryException("문의를 접수할 수 없는 계정이에요.", HttpStatus.FORBIDDEN));
+        String key = requestId.toString();
+        var previous = inquiryRepository.findByMemberIdAndAiRequestId(memberId, key);
+        if (previous.isPresent()) return Optional.of(previous.get().getId());
+        var koreanStart = ServiceTime.today().atStartOfDay(ServiceTime.ZONE);
+        var auditZone = ZoneId.systemDefault();
+        if (inquiryRepository.countAiHandoffs(memberId, koreanStart.withZoneSameInstant(auditZone).toLocalDateTime(),
+                koreanStart.plusDays(1).withZoneSameInstant(auditZone).toLocalDateTime()) >= DAILY_LIMIT) return Optional.empty();
+        var category = switch (topic) {
+            case ADVERTISING -> Inquiry.InquiryCategory.AD;
+            case REGISTRATION -> Inquiry.InquiryCategory.STORE;
+            case RESERVATION -> Inquiry.InquiryCategory.RESERVATION;
+            case ACCOUNT -> Inquiry.InquiryCategory.ACCOUNT;
+            case BILLING -> refund ? Inquiry.InquiryCategory.REFUND : Inquiry.InquiryCategory.PAYMENT;
+            case REPORT, GENERAL -> Inquiry.InquiryCategory.ETC;
+        };
+        String label = topic == Topic.REPORT ? "신고 검토" : category.getDisplayName();
+        String content = SUPPORT_SECRET.matcher(question.strip()).replaceAll("$1[숨김]");
+        return Optional.of(inquiryRepository.saveAndFlush(Inquiry.builder().member(member).aiRequestId(key)
+                .category(category).title("AI 상담 · " + label).content(content).build()).getId());
     }
 
     public InquiryDto.InquiryResponse getInquiry(Long inquiryId, Long memberId) {

@@ -21,6 +21,7 @@ import { AdminTableSkeleton } from '../../components/common';
 import { BenefitApplicationsSkeleton } from '../../components/admin/ManagementReviewSkeletons';
 import StoreNewsSkeleton from '../../components/store-news/StoreNewsSkeleton';
 
+const WithdrawalRecoveryTab = lazy(() => import('../../components/admin/WithdrawalRecoveryTab'));
 const ReportQueuePanel = lazy(() => import('../../components/admin/ReportQueuePanel'));
 const BenefitApplicationsPanel = lazy(() => import('../../components/admin/BenefitApplicationsPanel'));
 const StoreNewsTab = lazy(() => import('../../components/business/StoreNewsTab'));
@@ -43,6 +44,8 @@ export default function AdminPanel() {
         { key: 'pending', label: '인증 대기', children: <BusinessVerificationTab mode="pending" /> },
         { key: 'all', label: '인증 전체 목록', children: <BusinessVerificationTab mode="all" /> },
         { key: 'mailbox', label: '메일함', children: <MailboxTab /> },
+        { key: 'inquiries', label: '문의 관리', children: <MailboxTab key="ai-handoffs" aiHandoffs /> },
+        { key: 'withdrawal-recovery', label: '복구 신청', children: <Suspense fallback={<AdminTableSkeleton />}><WithdrawalRecoveryTab /></Suspense> },
         { key: 'reports', label: '신고 관리', children: <Suspense fallback={<AdminTableSkeleton />}><ReportQueuePanel /></Suspense> },
         { key: 'benefit-applications', label: '혜택 신청', children: <Suspense fallback={<BenefitApplicationsSkeleton view={params.get('view') === 'cards' ? 'cards' : 'list'} />}><BenefitApplicationsPanel /></Suspense> },
         { key: 'chat-intro', label: '채팅 관리', children: <SupportIntroTab /> },

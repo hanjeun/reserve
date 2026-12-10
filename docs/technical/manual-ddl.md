@@ -43,6 +43,8 @@
 | [chat-conversation-leave.sql](../../backend/src/main/resources/db/manual/chat-conversation-leave.sql) | 채팅 나가기의 참가자별 목록 상태 |
 | [inquiry-inbound-email.sql](../../backend/src/main/resources/db/manual/inquiry-inbound-email.sql) | 지원 이메일 발신 주소 길이와 Resend의 수신 식별자 고유 제약 |
 | [inquiry-trash.sql](../../backend/src/main/resources/db/manual/inquiry-trash.sql) | 받은 문의 휴지통 이동 시각 |
+| [inquiry-ai-handoff.sql](../../backend/src/main/resources/db/manual/inquiry-ai-handoff.sql) | 동의한 AI 문의 접수의 요청 ID와 회원별 중복 차단 |
+| [withdrawal-recovery.sql](../../backend/src/main/resources/db/manual/withdrawal-recovery.sql) | 탈퇴 자료 복구 신청과 만료 파기. 사용 전 제한 계정과 파기 작업을 검증해요. |
 | [support-mail-photos.sql](../../backend/src/main/resources/db/manual/support-mail-photos.sql) | 받은 문의·보낸 메일의 비공개 사진과 영구 삭제 연동 |
 | [account-protection.sql](../../backend/src/main/resources/db/manual/account-protection.sql) | 계정 보호·검증된 연락처·대상별 관리자 MFA 요청 |
 | [mfa-completion-settlement.sql](../../backend/src/main/resources/db/manual/mfa-completion-settlement.sql) | MFA·예약 종료 기준·방문 보증금·TEST 가상 정산 |

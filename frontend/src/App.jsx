@@ -38,6 +38,9 @@ const FeedNotifications = lazy(() => import('./pages/discovery/FeedNotifications
 const Benefits = lazyPublicPage('/benefits', () => import('./pages/discovery/Benefits'));
 const BenefitDetail = lazyPublicPage('/benefits/:id', () => import('./pages/discovery/BenefitDetail'));
 const Login = lazyPublicPage('/login', () => import('./pages/auth/Login'));
+const ApproveQrLogin = lazy(() => import('./pages/auth/ApproveQrLogin'));
+const CheckInQr = lazy(() => import('./pages/reservation/CheckInQr'));
+const WithdrawalRecovery = lazy(() => import('./pages/auth/WithdrawalRecovery'));
 const Signup = lazyPublicPage('/signup', () => import('./pages/auth/Signup'));
 const SignupLegalLayout = lazy(() => import('./components/layout/SignupLegalLayout'));
 const RecoveryPage = lazyPublicPage('/forgot-password', () => import('./pages/auth/RecoveryPage'));
@@ -308,6 +311,9 @@ function AppRoutes() {
                         <Route path="/drafts" element={<Drafts />} />
                         <Route path="/payment/result" element={<PaymentResult />} />
                         <Route path="/my-page" element={<MyPage />} />
+                        <Route path="/qr/approve" element={<ApproveQrLogin />} />
+                        <Route path="/qr/check-in" element={<CheckInQr />} />
+                        <Route path="/withdrawal-recovery" element={<WithdrawalRecovery />} />
                         <Route path="/messages" element={<MessagesPage />} />
                     </Route>
 

@@ -18,6 +18,7 @@ import kr.it.reserve.config.oauth2.events.OAuthSecurityEventTransaction;
 import kr.it.reserve.config.oauth2.events.VerifiedOAuthSecurityEvent;
 import kr.it.reserve.member.entity.AuthProvider;
 import kr.it.reserve.member.entity.Member;
+import kr.it.reserve.member.recovery.WithdrawalRecoveryService;
 import kr.it.reserve.member.repository.MemberRepository;
 import kr.it.reserve.member.service.LoginMethodService;
 import kr.it.reserve.member.service.MemberService;
@@ -112,6 +113,7 @@ class OAuthSubjectSecurityMySqlReleaseTest {
     @Autowired OAuthUnlinkTaskRepository unlinkTasks;
     @Autowired FileDeletionTaskRepository fileTasks;
     @MockitoSpyBean MemberService core;
+    @MockitoBean WithdrawalRecoveryService withdrawalRecovery;
     @MockitoSpyBean MemberRepository members;
     @MockitoBean BCryptPasswordEncoder passwordEncoder;
     @MockitoBean EmailService email;

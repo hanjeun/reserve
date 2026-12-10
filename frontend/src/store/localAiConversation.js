@@ -1,0 +1,579 @@
+import { createStore } from 'zustand/vanilla';
+import api from '../api/axios';
+import { streamLocalAiTurn } from '../api/localAiStream';
+import { newClientMessageId } from '../hooks/useChatThread';
+import { deleteAiHistory, readAiHistory, writeAiSearchContext, writeAiTurn } from '../utils/localAiHistory';
+import { normalizeStorePublicId } from '../utils/storePublicAddress';
+import { readAiBookingDraft, readAiReservationAction } from '../utils/aiBookingDraft';
+import useAuthStore from './useAuthStore';
+
+const empty = {
+    turns: [], draft: '', effort: 'medium', historyLoading: true, hasOlder: false, loadingOlder: false,
+    pendingId: null, phase: null, sentId: null, arrivedId: null, searchContext: null,
+    error: '', storageWarning: false, clearing: false,
+};
+const efforts = ['low', 'medium', 'high'];
+const MAX_PARTIAL_CHARS = 32_768;
+const MAX_RESUME_CHARS = 2_000;
+const SEARCH_CONTEXT_MS = 30 * 60_000;
+const errorCopy = {
+    409: '같은 요청을 이미 받았어요. 새로운 질문을 입력해주세요.',
+    422: '답변 길이 한도에 도달했어요. 질문을 나눠서 보내주세요.',
+    429: '사용 한도에 도달했어요. 잠시 후 다시 시도해주세요.',
+};
+const rejectedBeforeLookup = new Set([
+    'LOCAL_BUSY', 'TURN_RATE', 'LOCAL_MINUTE', 'LOCAL_DAY', 'LOCAL_MONTH', 'PROVIDER_MINUTE', 'PROVIDER_DAY', 'PROVIDER_MONTH',
+]);
+const limitReasons = new Set([
+    ...rejectedBeforeLookup, 'TURN_RUNNING', 'TURN_DUPLICATE', 'TURN_STOPPED',
+    'PROVIDER_RATE', 'PROVIDER_CREDITS', 'PROVIDER_QUOTA', 'CREDIT_PAUSED',
+    'CREDIT_WINDOW_CLOSED', 'CREDIT_GRANT_LIMIT', 'CREDIT_GRANT_UNAVAILABLE',
+]);
+function chronological(left, right) {
+    if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
+    if (left.id === right.id) return 0;
+    return left.id < right.id ? -1 : 1;
+}
+let current;
+
+function readEffort(key) {
+    try {
+        const value = localStorage.getItem(key);
+        return efforts.includes(value) ? value : empty.effort;
+    } catch { return empty.effort; }
+}
+
+function previousContext(turns) {
+    const last = turns.findLast(turn => turn.answer && !turn.standalone && !turn.stopped && !turn.error);
+    if (!last || last.answer.privateData) return undefined;
+    // 모델에 돌려줄 수 있는 공개 목록만 골라서 개인 예약 행과 이미지를 제외한다.
+    const stores = last.answer.stores ?? [];
+    const entries = [
+        ...stores.map(store => [store.name, store.publicId].filter(Boolean).join(' · ')),
+        ...(last.answer.posts ?? []).map(post => post.title),
+        ...(last.answer.sources ?? []).map(source => source.title),
+    ].filter(Boolean).slice(0, 5);
+    // 조회 당시의 잔여 시간은 다음 답변의 근거로 재사용하지 않아요.
+    const availabilityLookup = stores.some(store => store.availability);
+    if (availabilityLookup && Date.now() - last.createdAt >= SEARCH_CONTEXT_MS) return undefined;
+    const message = availabilityLookup
+        ? '예약 가능 시간을 조회했어요.' : (last.answer.message ?? '').slice(0, entries.length ? 280 : 800);
+    const answer = [message, ...entries].filter(Boolean).join('\n').slice(0, 800).trim();
+    return answer ? { question: last.question.slice(0, 500), answer, ...(availabilityLookup && { availabilityLookup: true }) } : undefined;
+}
+
+function readSupportOffer(value) {
+    if (!/^[0-9a-f-]{36}$/.test(value?.id ?? '') || !Number.isSafeInteger(value.expiresAt)) return null;
+    return { id: value.id, expiresAt: value.expiresAt };
+}
+
+function normalizeSearchContext(value) {
+    if (!value || typeof value !== 'object') return null;
+    const context = {};
+    const publicId = normalizeStorePublicId(value.storePublicId);
+    if (publicId) context.storePublicId = publicId;
+    for (const key of ['keyword', 'region']) {
+        const text = typeof value[key] === 'string' ? value[key].trim().slice(0, 80) : '';
+        if (text) context[key] = text;
+    }
+    if (typeof value.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.date)) {
+        const date = new Date(value.date + 'T00:00:00Z');
+        if (Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value.date) context.date = value.date;
+    }
+    for (const key of ['fromTime', 'untilTime']) {
+        if (typeof value[key] === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value[key])) context[key] = value[key];
+    }
+    if (Number.isInteger(value.guests) && value.guests > 0 && value.guests <= 2_147_483_647) context.guests = value.guests;
+    return Object.keys(context).length ? context : null;
+}
+
+function createConversation(memberId) {
+    const effortKey = `reserve:local-ai-effort:${memberId}`;
+    const contextKey = `reserve:local-ai-context:${memberId}`;
+    let sessionContextPreference;
+    function contextEnabled() {
+        if (sessionContextPreference !== undefined) return sessionContextPreference;
+        try { return localStorage.getItem(contextKey) !== 'false'; }
+        catch { return false; }
+    }
+    const state = createStore(() => ({ ...empty, effort: readEffort(effortKey), contextEnabled: contextEnabled() }));
+    const unsaved = new Map();
+    let active = true;
+    let readVersion = 0;
+    let editsDuringRead;
+    let firstRead;
+    let finishFirstRead;
+    let deletedElsewhere;
+    let olderCursor;
+    let newestSaved;
+    let extended = false;
+    let pageGeneration = 0;
+    let contextRevision = null;
+    let contextExpiresAt = 0;
+    let localContext = false;
+    let flight;
+    let stoppedAttempt;
+    let retry;
+    let channel;
+
+    function syncContextPreference(event) {
+        if (event.key !== null && event.key !== contextKey) return;
+        try { if (event.storageArea !== localStorage) return; } catch { return; }
+        sessionContextPreference = undefined;
+        state.setState({ contextEnabled: contextEnabled() });
+    }
+    window.addEventListener('storage', syncContextPreference);
+
+    function stopRequest(notifyServer = false) {
+        const request = flight;
+        flight = null;
+        retry = null;
+        globalThis.clearTimeout(request?.paintTimer);
+        request?.controller.abort();
+        if (notifyServer && request?.awaitingResponse) {
+            return api.post(`/api/ai/turns/${request.requestId}/stop`, {}).catch(() => {});
+        }
+    }
+
+    async function refresh(cleared = false) {
+        const version = ++readVersion;
+        const edits = new Map();
+        editsDuringRead = edits;
+        if (cleared) {
+            deletedElsewhere = new Set(state.getState().turns.map(turn => turn.id));
+            ++pageGeneration;
+            extended = false;
+            localContext = false;
+        }
+        const startingRevision = contextRevision;
+        const checkedRequest = flight?.saved ? flight : null;
+        let page;
+        let readFailed = false;
+        try {
+            page = await readAiHistory(memberId, undefined, checkedRequest?.turn.id);
+        } catch {
+            if (!active || version !== readVersion) return;
+            readFailed = true;
+            const { turns, hasOlder } = state.getState();
+            page = { turns: turns.filter(turn => !deletedElsewhere?.has(turn.id)), hasOlder: !deletedElsewhere && hasOlder };
+        }
+        if (!active || version !== readVersion) return;
+        const view = state.getState();
+        const changes = {};
+        const merged = new Map(page.turns.map(turn => [turn.id, turn]));
+        for (const turn of view.turns) {
+            if (merged.has(turn.id) && (turn.answer?.privateData || turn.answer?.bookingDraft
+                || turn.answer?.reservationOutcome || turn.answer?.supportOffer)) merged.set(turn.id, turn);
+        }
+        const oldest = page.turns[0];
+        const contiguous = newestSaved && oldest && chronological(oldest, newestSaved) <= 0;
+        if (!readFailed && !deletedElsewhere && (extended || view.loadingOlder) && page.hasOlder && contiguous) {
+            for (const row of view.turns) if (chronological(row, oldest) < 0) merged.set(row.id, row);
+        } else if (!readFailed || deletedElsewhere) {
+            // 완전히 바뀐 최신 페이지와 이전 페이지 사이에 읽지 않은 기록이 끼면 새 커서부터 다시 잇는다.
+            if ((extended || view.loadingOlder) && !contiguous) ++pageGeneration;
+            extended = false;
+            olderCursor = oldest;
+            changes.hasOlder = page.hasOlder;
+            if (deletedElsewhere || !contiguous) changes.loadingOlder = false;
+        }
+        if (!readFailed) newestSaved = page.turns.at(-1);
+        const sameRequest = checkedRequest && flight === checkedRequest;
+        if (sameRequest && page.activeExists === true) merged.set(flight.turn.id, flight.turn);
+        const missingSavedRequest = !readFailed && sameRequest && page.activeExists === false;
+        if (missingSavedRequest) merged.delete(flight.turn.id);
+        if (deletedElsewhere) {
+            for (const id of deletedElsewhere) {
+                if (!merged.has(id)) unsaved.delete(id);
+            }
+        } else if (missingSavedRequest) {
+            unsaved.delete(flight.turn.id);
+        } else if (flight) {
+            merged.set(flight.turn.id, flight.turn);
+        }
+        // 읽기 시작 뒤 이미 저장한 중지·완료 표시를 이전 스냅샷으로 되돌리지 않는다.
+        for (const [id, turn] of edits) {
+            if (!(deletedElsewhere?.has(id) && !merged.has(id)) && !(missingSavedRequest && flight.turn.id === id)) merged.set(id, turn);
+        }
+        editsDuringRead = null;
+        for (const [id, turn] of unsaved) merged.set(id, turn);
+        const { pendingId, storageWarning } = view;
+        const pendingRemoved = pendingId && !merged.has(pendingId);
+        if (pendingRemoved) stopRequest(Boolean(deletedElsewhere || missingSavedRequest));
+        if (retry && !merged.has(retry.id)) retry = null;
+        if ((!readFailed || deletedElsewhere) && !localContext && contextRevision === startingRevision) {
+            contextRevision = page.context?.revision ?? null;
+            contextExpiresAt = page.context?.expiresAt ?? 0;
+            changes.searchContext = contextExpiresAt > Date.now() ? normalizeSearchContext(page.context?.value) : null;
+        }
+        deletedElsewhere = null;
+        state.setState({
+            ...changes, turns: [...merged.values()].sort(chronological), historyLoading: false,
+            ...(pendingRemoved ? { phase: null } : {}),
+            pendingId: pendingRemoved ? null : pendingId, storageWarning: readFailed || (storageWarning && (unsaved.size > 0 || localContext)),
+        });
+        finishFirstRead?.();
+    }
+
+    async function loadOlder() {
+        const { hasOlder, loadingOlder, clearing } = state.getState();
+        if (!active || !hasOlder || loadingOlder || clearing || !olderCursor) return;
+        const generation = pageGeneration;
+        const before = olderCursor;
+        state.setState({ loadingOlder: true });
+        try {
+            const page = await readAiHistory(memberId, { createdAt: before.createdAt, id: before.id });
+            if (!active || generation !== pageGeneration) return;
+            extended = true;
+            olderCursor = page.turns[0] ?? before;
+            const merged = new Map([...page.turns, ...state.getState().turns].map(turn => [turn.id, turn]));
+            state.setState({ turns: [...merged.values()].sort(chronological), hasOlder: page.hasOlder });
+        } catch {
+            if (active && generation === pageGeneration) state.setState({ storageWarning: true });
+        } finally {
+            if (active && generation === pageGeneration) state.setState({ loadingOlder: false });
+        }
+    }
+
+    async function saveContext(turnId, value, expectedRevision, memoryOnly) {
+        if (!active || (expectedRevision !== undefined && contextRevision !== expectedRevision)) return;
+        const revision = newClientMessageId();
+        const normalized = normalizeSearchContext(value);
+        const expiresAt = normalized ? Date.now() + SEARCH_CONTEXT_MS : 0;
+        contextRevision = revision;
+        contextExpiresAt = expiresAt;
+        localContext = true;
+        state.setState({ searchContext: normalized });
+        if (memoryOnly) return;
+        try {
+            const saved = await writeAiSearchContext(memberId, turnId, { value: normalized, revision, expiresAt }, expectedRevision);
+            if (!active || contextRevision !== revision) return;
+            if (!saved && unsaved.has(turnId) && expectedRevision === undefined) {
+                state.setState({ storageWarning: true });
+                return;
+            }
+            localContext = false;
+            if (saved) channel?.postMessage('changed');
+            else void refresh();
+        } catch {
+            if (active && contextRevision === revision) state.setState({ storageWarning: true });
+        }
+    }
+
+    function selectStore(store) {
+        if (!active || state.getState().clearing || !contextEnabled()) return;
+        const publicId = normalizeStorePublicId(store?.publicId);
+        if (!publicId) return;
+        const { turns, searchContext } = state.getState();
+        const source = turns.findLast(turn => turn.answer?.stores?.includes(store))
+            ?? turns.findLast(turn => turn.answer?.stores?.some(item => normalizeStorePublicId(item.publicId) === publicId));
+        if (!source || source.standalone) return;
+        const conditions = Object.hasOwn(source.answer, 'searchContext') ? source.answer.searchContext : searchContext;
+        return saveContext(source.id, { ...conditions, storePublicId: publicId });
+    }
+
+    function restore() {
+        if (!firstRead) {
+            firstRead = new Promise(resolve => { finishFirstRead = resolve; });
+            void refresh();
+        }
+        return firstRead;
+    }
+
+    function show(turn, changes) {
+        unsaved.set(turn.id, turn);
+        editsDuringRead?.set(turn.id, turn);
+        state.setState(({ turns }) => {
+            const index = turns.findIndex(item => item.id === turn.id);
+            if (index < 0) return { ...changes, turns: [...turns, turn].sort(chronological) };
+            const updated = [...turns];
+            updated[index] = turn;
+            return { ...changes, turns: updated };
+        });
+    }
+
+    async function persist(turn, create, memoryOnly) {
+        if (memoryOnly) return 'memory';
+        try {
+            const saved = await writeAiTurn(memberId, turn, create);
+            if (active && unsaved.get(turn.id) === turn) {
+                unsaved.delete(turn.id);
+                if (saved) {
+                    editsDuringRead?.set(turn.id, turn);
+                    channel?.postMessage('changed');
+                }
+                else void refresh();
+            }
+            return saved ? 'saved' : 'removed';
+        } catch {
+            if (active && unsaved.has(turn.id)) state.setState({ storageWarning: true });
+            return 'memory';
+        }
+    }
+
+    async function cancel() {
+        if (!active || !flight) return;
+        const request = flight;
+        const notification = stopRequest(true) ?? request.stopPending;
+        request.stoppedTurn = { ...request.turn, stopped: true, partialText: request.partialText || request.turn.partialText || '' };
+        stoppedAttempt = { request, notification };
+        show(request.stoppedTurn, { pendingId: null, phase: null, arrivedId: null });
+        // 생성 쓰기가 끝난 뒤 표시를 갱신해야 다른 탭이 지운 질문을 되살리지 않는다.
+        const stored = await request.initialSave;
+        const stopped = request.stoppedTurn;
+        if (!active || unsaved.get(stopped.id) !== stopped) return;
+        if (stored === 'saved') await persist(stopped, false, false);
+        else if (stored === 'removed') {
+            unsaved.delete(stopped.id);
+            void refresh();
+        }
+    }
+
+    async function send(currentStorePublicId, restarting = false) {
+        const { draft, effort, clearing, turns } = state.getState();
+        const last = turns.at(-1);
+        if (restarting && (draft.trim() || !last?.stopped)) return;
+        const resumed = restarting ? last : null;
+        const question = resumed?.question ?? draft.trim();
+        if (!active || !question || flight || clearing) return;
+        const previous = !restarting && retry && turns.find(turn => turn.id === retry.id && turn.question === question);
+        const original = resumed ?? (previous || null);
+        // 거절이 확인된 요청만 새 실행 ID로 재시도하고 응답을 잃은 요청은 같은 ID로 보호한다.
+        const requestId = (previous && retry.requestId) || newClientMessageId()?.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
+        if (!requestId) { state.setState({ error: '이 브라우저에서는 질문을 보낼 수 없어요.' }); return; }
+        // 같은 질문을 이어도 중지한 서버 요청의 ID는 재사용하지 않는다.
+        const id = original?.id ?? requestId;
+        const interrupted = resumed && stoppedAttempt?.request.turn.id === id ? stoppedAttempt : null;
+        const originalScope = original ? original.requestScope ?? {} : null;
+        const offer = interrupted?.request.offer ?? (previous ? retry.offer : !restarting && last?.answer?.supportOffer);
+        const prefix = resumed?.partialText ?? '';
+        const resumeText = prefix.slice(-MAX_RESUME_CHARS).replace(/^[\uDC00-\uDFFF]/u, '');
+        const standalone = !contextEnabled() || original?.standalone === true;
+        const scopeForQuestion = () => {
+            if (standalone) return {};
+            const expiresAt = originalScope ? (originalScope.expiresAt ?? 0) : contextExpiresAt;
+            const fresh = expiresAt > Date.now();
+            return {
+                currentStorePublicId: normalizeStorePublicId(originalScope ? originalScope.currentStorePublicId : currentStorePublicId),
+                searchContext: fresh
+                    ? normalizeSearchContext(originalScope ? originalScope.searchContext : state.getState().searchContext) : null,
+                expiresAt,
+                revision: originalScope ? (originalScope.revision ?? null) : contextRevision,
+                ...(originalScope && Object.hasOwn(originalScope, 'previous') ? {
+                    previous: !fresh && originalScope.previous?.availabilityLookup ? undefined : originalScope.previous,
+                } : {}),
+            };
+        };
+        const turn = { id, question, createdAt: original?.createdAt ?? Math.max(Date.now(), (last?.createdAt ?? 0) + 1),
+            ...(standalone ? { standalone: true } : {}) };
+        const controller = new AbortController();
+        const memoryOnly = previous && retry.memoryOnly;
+        const request = { requestId, offer, turn: { ...turn, requestScope: scopeForQuestion(),
+            ...(resumed ? { stopped: true } : {}), partialText: original?.partialText ?? '' },
+            controller, stopPending: interrupted?.notification, awaitingResponse: false, partialText: prefix };
+        const ready = state.getState().historyLoading ? restore() : null;
+        request.initialSave = Promise.resolve(ready).then(async () => {
+            const interruptedStorage = interrupted ? await interrupted.request.initialSave : null;
+            const entry = request.stoppedTurn ?? request.turn;
+            if (!active || !unsaved.has(id) || (!request.stoppedTurn && flight !== request) || interruptedStorage === 'removed') return 'removed';
+            if (state.getState().clearing) return 'memory';
+            if (!standalone) {
+                const scope = interrupted?.request.turn.requestScope ?? (ready && !originalScope ? scopeForQuestion() : request.turn.requestScope);
+                const prior = Object.hasOwn(scope, 'previous') ? scope.previous : previousContext(
+                    state.getState().turns.filter(item => chronological(item, turn) < 0),
+                ) ?? null;
+                const requestScope = { ...scope, previous: prior };
+                request.turn = { ...request.turn, requestScope };
+                if (request.stoppedTurn) request.stoppedTurn = { ...request.stoppedTurn, requestScope };
+                if (unsaved.get(id) === entry) show(request.stoppedTurn ?? request.turn);
+            }
+            return persist(request.stoppedTurn ?? request.turn, !original, memoryOnly || interruptedStorage === 'memory');
+        });
+        flight = request;
+        if (!resumed) stoppedAttempt = null;
+        show(request.turn, { draft: '', pendingId: id, phase: null, sentId: original ? null : id, arrivedId: null, error: '' });
+        const stored = await request.initialSave;
+        try {
+            if (stored === 'removed') {
+                if (flight === request && unsaved.get(id) === request.turn) {
+                    unsaved.delete(id);
+                    void refresh();
+                }
+                return;
+            }
+            request.saved = stored === 'saved';
+            if (request.stopPending) await request.stopPending;
+            if (controller.signal.aborted || !state.getState().turns.some(item => item.id === id)) return;
+            // 다른 탭에서 전송 준비 도중 문맥을 꺼도 이전 문답과 가게가 전달되지 않게 한다.
+            const includeContext = !standalone && contextEnabled();
+            if (!includeContext && !standalone) {
+                request.turn = { ...request.turn, standalone: true, requestScope: {} };
+            }
+            const { currentStorePublicId: publicId, searchContext, revision: startingRevision, previous: context } = request.turn.requestScope;
+            request.awaitingResponse = true;
+            const result = await streamLocalAiTurn(
+                { requestId, question, reasoningEffort: effort, shareWithAi: true, ...(context ? { previous: context } : {}),
+                    ...(offer ? { supportOfferId: offer.id } : {}),
+                    ...(resumeText ? { resumeText } : {}),
+                    ...(publicId ? { currentStorePublicId: publicId } : {}), ...(searchContext ? { searchContext } : {}) },
+                { signal: controller.signal,
+                    onPhase(name) {
+                        if (flight === request) state.setState({ phase: name });
+                    },
+                    onDelta(delta) {
+                        if (flight !== request || typeof delta !== 'string' || !delta) return;
+                        request.partialText = (request.partialText + delta).slice(0, MAX_PARTIAL_CHARS);
+                        if (request.paintTimer !== undefined) return;
+                        const paint = () => {
+                            if (flight !== request || request.turn.partialText === request.partialText) return;
+                            request.turn = { ...request.turn, partialText: request.partialText };
+                            show(request.turn);
+                        };
+                        paint();
+                        request.paintTimer = window.setTimeout(() => { request.paintTimer = undefined; paint(); }, 32);
+                    } });
+            request.awaitingResponse = false;
+            if (controller.signal.aborted) return;
+            retry = null;
+            stoppedAttempt = null;
+            const { message, needsCondition, stores, posts, reservations, sources, privateData } = result;
+            const bookingDraft = readAiBookingDraft(result.bookingDraft);
+            const reservationAction = readAiReservationAction(result.reservationAction);
+            const supportOffer = readSupportOffer(result.supportOffer);
+            const inlineAvailability = stores?.length === 1 && stores[0].availability
+                && result.searchContext?.storePublicId === stores[0].publicId;
+            const answerContext = includeContext ? normalizeSearchContext(result.searchContext ?? searchContext) : null;
+            const completed = { ...turn, ...(!includeContext && { standalone: true }), answer: { message: (prefix + message).slice(0, MAX_PARTIAL_CHARS),
+                needsCondition, stores, posts, reservations, sources, searchContext: answerContext,
+                ...(inlineAvailability && { inlineAvailability: true }),
+                ...((privateData === true || reservationAction) && { privateData: true }), ...(bookingDraft && { bookingDraft }),
+                ...(reservationAction && { reservationAction }), ...(supportOffer && { supportOffer }) } };
+            flight = null;
+            if (includeContext && contextEnabled() && result.searchContext != null) {
+                void saveContext(id, result.searchContext, startingRevision, stored === 'memory');
+            }
+            show(completed, { pendingId: null, phase: null, arrivedId: id });
+            await persist(completed, false, stored === 'memory');
+        } catch (failure) {
+            request.awaitingResponse = false;
+            if (controller.signal.aborted) return;
+            const status = failure.response?.status ?? failure.status;
+            retry = resumed || status === 422 ? null : {
+                id, offer, requestId: rejectedBeforeLookup.has(failure.data?.code) ? null : requestId, memoryOnly: stored === 'memory',
+            };
+            const partialText = request.partialText || previous?.partialText || '';
+            const knownLimit = limitReasons.has(failure.data?.code) && typeof failure.message === 'string';
+            const error = failure.isResponseUnconfirmed ? '연결이 끊겨 답변을 끝까지 받지 못했어요.'
+                : knownLimit ? failure.message : errorCopy[status] || '지금은 AI에 연결할 수 없어요.';
+            const failed = { ...request.turn, partialText, error, ...(resumed ? { stopped: true } : {}) };
+            if (resumed) stoppedAttempt = { request };
+            flight = null;
+            show(failed, { pendingId: null, phase: null, ...(!resumed && { draft: state.getState().draft || question }) });
+            await persist(failed, false, stored === 'memory');
+        } finally {
+            window.clearTimeout(request.paintTimer);
+            if (flight === request) {
+                flight = null;
+                state.setState({ pendingId: null, phase: null });
+            }
+        }
+    }
+
+    return {
+        memberId, state, ask: currentStorePublicId => send(currentStorePublicId),
+        restart: currentStorePublicId => send(currentStorePublicId, true), cancel, loadOlder, selectStore,
+        open() {
+            if (!active) return;
+            if (!channel && typeof window.BroadcastChannel === 'function') {
+                channel = new window.BroadcastChannel(`reserve-local-ai:${memberId}`);
+                channel.onmessage = event => { void refresh(event.data === 'cleared'); };
+            }
+            state.setState({ sentId: null, arrivedId: null });
+            if (state.getState().historyLoading) void restore();
+            else void refresh();
+        },
+        setDraft(draft) { if (active) state.setState({ draft }); },
+        setEffort(effort) {
+            if (!active || !efforts.includes(effort)) return;
+            state.setState({ effort });
+            try { localStorage.setItem(effortKey, effort); } catch { /* 저장이 차단된 기기에서는 현재 대화에서만 기억한다. */ }
+        },
+        completeReservationAction(turnId, text) {
+            if (!active) return;
+            state.setState(({ turns }) => ({ turns: turns.map(turn => turn.id === turnId && turn.answer
+                ? { ...turn, answer: { ...turn.answer, bookingDraft: undefined, reservationAction: undefined, reservationOutcome: text } } : turn) }));
+        },
+        recordReservationReply(turnId, question) {
+            if (!active) return;
+            state.setState(({ turns, draft }) => ({
+                turns: turns.map(turn => turn.id === turnId && turn.answer
+                    ? { ...turn, answer: { ...turn.answer, reservationReplies: [...(turn.answer.reservationReplies ?? []).slice(-9), question] } }
+                    : turn),
+                draft: draft.trim() === question ? '' : draft,
+            }));
+        },
+        setContextEnabled(enabled) {
+            if (!active || typeof enabled !== 'boolean') return;
+            try {
+                localStorage.setItem(contextKey, String(enabled));
+                sessionContextPreference = undefined;
+            } catch { sessionContextPreference = enabled; }
+            state.setState({ contextEnabled: enabled });
+        },
+        async clear() {
+            if (!active || state.getState().clearing) return;
+            void cancel();
+            state.setState({ clearing: true, pendingId: null });
+            try {
+                if (typeof indexedDB !== 'undefined') await deleteAiHistory(memberId);
+                if (!active) return;
+                ++readVersion;
+                editsDuringRead = null;
+                ++pageGeneration;
+                unsaved.clear();
+                deletedElsewhere = null;
+                extended = false;
+                olderCursor = null;
+                newestSaved = null;
+                contextRevision = null;
+                contextExpiresAt = 0;
+                localContext = false;
+                stoppedAttempt = null;
+                retry = null;
+                state.setState(({ draft, effort }) => ({ ...empty, draft, effort, historyLoading: false, contextEnabled: contextEnabled() }));
+                finishFirstRead?.();
+                channel?.postMessage('cleared');
+            } finally {
+                if (active) state.setState({ clearing: false });
+            }
+        },
+        dispose() {
+            active = false;
+            window.removeEventListener('storage', syncContextPreference);
+            editsDuringRead = null;
+            stopRequest();
+            stoppedAttempt = null;
+            channel?.close();
+            unsaved.clear();
+            state.setState(empty);
+            finishFirstRead?.();
+        },
+    };
+}
+
+// 화면을 닫아도 이미 보낸 질문은 끝까지 받되 계정·로그인 세션을 넘겨 이어받지 않는다.
+useAuthStore.subscribe((next, before) => {
+    if (next.sessionRevision !== before.sessionRevision || next.user?.id !== before.user?.id
+        || next.user?.role !== before.user?.role || next.isLoggingOut) {
+        current?.dispose();
+        current = undefined;
+    }
+});
+
+export function getLocalAiConversation(memberId) {
+    if (current?.memberId !== memberId) {
+        current?.dispose();
+        current = createConversation(memberId);
+    }
+    return current;
+}

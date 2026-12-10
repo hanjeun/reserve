@@ -1,5 +1,10 @@
+import localAiStatusQuery from './localAiStatusQuery';
+import { hasAiHistory } from '../../utils/localAiHistory';
+import useAuthStore from '../../store/useAuthStore';
+import LocalAiAssistant from './LocalAiAssistant';
+import { useQuery } from '@tanstack/react-query';
 import SupportReplyDraft from '../common/SupportReplyDraft';
-import React, { useId, useLayoutEffect, useState } from 'react';
+import React, { useId, useLayoutEffect, useState, useEffect, useRef } from 'react';
 import { ArrowLeftOutlined, CloseOutlined, DownOutlined, MessageOutlined } from '../common/icons';
 import { Bone, Button, DataState, Tooltip } from '../common';
 import { Link } from 'react-router-dom';
@@ -43,16 +48,64 @@ export function MessengerHomeView({
     surface, isSettings, user, notificationControl, coverImageSrc, admin, onChoose, closeAction, navigation,
 }) {
     const headingLevel = surface === 'page' ? 1 : 2;
+    const memberId = user?.id;
+    const sessionRevision = useAuthStore(state => state.sessionRevision);
+    const settled = useAuthStore(state => state.isLoggedIn && !state.authRestoring && !state.isLoggingOut);
+    const canCheckAssistant = settled && memberId != null && user?.role === 'ADMIN';
+    const { data: status, error: statusError, isFetching: checkingStatus, refetch: refreshStatus } = useQuery({
+        ...localAiStatusQuery(memberId, sessionRevision),
+        enabled: canCheckAssistant,
+    });
+    useEffect(() => {
+        if (isSettings && canCheckAssistant) void refreshStatus({ cancelRefetch: false });
+    }, [isSettings, canCheckAssistant, refreshStatus]);
+    const [assistantSession, setAssistantSession] = useState(null);
+    const aiButton = useRef(null);
+    const restoreAiFocus = useRef(false);
+    const statusCode = statusError?.response?.status ?? statusError?.status;
+    const denied = [401, 403, 404].includes(statusCode);
+    const allowed = canCheckAssistant && !denied && (status?.pilot === true
+        || (import.meta.env.DEV && (typeof status?.available === 'boolean' || Boolean(statusError))));
+    const canSend = allowed && status?.available === true && !statusError;
+    const localReadOnly = import.meta.env.DEV && canCheckAssistant && (statusCode === 404 || (allowed && status?.available === false));
+    const showAssistant = !isSettings && (allowed || localReadOnly) && assistantSession === sessionRevision;
+    const { data: hasHistory } = useQuery({
+        queryKey: ['local-ai-history-exists', memberId, sessionRevision],
+        queryFn: () => hasAiHistory(memberId),
+        enabled: allowed && !showAssistant && (status?.available === false || Boolean(statusError)),
+        retry: false,
+    });
+    const assistantAvailable = Boolean(canSend || localReadOnly || (allowed && hasHistory));
+
+    useLayoutEffect(() => {
+        if (!showAssistant && restoreAiFocus.current) {
+            restoreAiFocus.current = false;
+            aiButton.current?.focus({ preventScroll: true });
+        }
+    }, [showAssistant]);
+
     return (
-        <div className={`reserve-messenger reserve-messenger--${surface} is-home`}>
-            {closeAction}
-            {isSettings ? <MessengerSettings user={user} notificationControl={notificationControl} headingLevel={headingLevel} /> : <MessengerHome
-                headingLevel={headingLevel}
-                coverImageSrc={coverImageSrc}
-                admin={admin}
-                onChoose={onChoose}
-            />}
-            {navigation}
+        <div className={`reserve-messenger reserve-messenger--${surface} is-home${showAssistant ? ' is-ai-thread' : ''}`}>
+            {showAssistant ? <LocalAiAssistant key={`${memberId}:${sessionRevision}`} memberId={memberId} canSend={canSend}
+                providerName={canSend && status.pilot ? status.providerName : undefined}
+                headingLevel={headingLevel} onBack={() => {
+                restoreAiFocus.current = true;
+                setAssistantSession(null);
+            }} /> : <>
+                {closeAction}
+                {isSettings ? <MessengerSettings user={user} notificationControl={notificationControl} headingLevel={headingLevel}
+                    showAiPreferences={assistantAvailable} aiProviderName={canSend ? status.providerName : undefined}
+                    aiCacheUsage={allowed && !statusError ? status?.cache : undefined} /> : <MessengerHome
+                    headingLevel={headingLevel}
+                    coverImageSrc={coverImageSrc}
+                    admin={admin}
+                    onChoose={onChoose}
+                    onOpenAssistant={assistantAvailable ? () => setAssistantSession(sessionRevision) : undefined}
+                    checkingAssistant={canCheckAssistant && checkingStatus && !status && !statusError}
+                    aiButtonRef={aiButton}
+                />}
+                {navigation}
+            </>}
         </div>
     );
 }

@@ -121,7 +121,7 @@
     "id": "grounded-booking-faq",
     "turn": {
       "question": "예약은 어떻게 하나요?",
-      "expect": { "stores": [], "source": "예약은 어떻게 하나요?", "notice": "날짜·시간·인원" }
+      "expect": { "stores": [], "source": "예약은 어떻게 하나요?", "notice": "날짜만 받는 곳은 방문일을, 시간 지정형은 날짜와 시간을, 회차형은 가능한 회차를 고르세요." }
     }
   },
   {

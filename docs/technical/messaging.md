@@ -48,7 +48,7 @@
 
 공개 안내에서 직접 답할 수 있는 부분에 출처를 붙여요. 본인 예약은 로그인한 회원의 예약만 조회해요. 담당자 검토가 필요한 문의는 같은 로그인 세션에서 사용자가 접수에 동의한 뒤 하루 3건까지 기록해요. 한국 시간 자정에 한도가 갱신돼요.
 
-운영 파일럿은 기본 비활성이에요. 파일럿 전용 키는 production 환경의 `RESERVE_AI_PILOT_API_KEY` 비밀값으로 관리해요. `RESERVE_AI_PILOT_MEMBER_IDS`, `RESERVE_AI_PILOT_FREE_CREDIT_UNTIL`, `RESERVE_AI_PILOT_VERIFIED_UNTIL`, `RESERVE_AI_PILOT_MAX_REQUESTS`를 설정한 뒤 `RESERVE_AI_PILOT_ENABLED`로 켜요. Redis의 제한된 앱 계정을 사용하고, 허용한 관리자에게만 열려요. 검증 기한과 크레딧 만료 1분 전 중 빠른 시각에 요청을 차단해요.
+운영 파일럿은 기본 비활성이에요. OpenAI 프로젝트 키는 production 환경의 `RESERVE_AI_PILOT_API_KEY` 비밀값으로 관리해요. `RESERVE_AI_PILOT_MEMBER_IDS`, `RESERVE_AI_PILOT_FREE_CREDIT_UNTIL`, `RESERVE_AI_PILOT_VERIFIED_UNTIL`, `RESERVE_AI_PILOT_MAX_REQUESTS`를 설정한 뒤 `RESERVE_AI_PILOT_ENABLED`로 켜요. Redis의 제한된 앱 계정을 사용하고, 허용한 관리자에게만 열려요. 검증 기한과 크레딧 만료 1분 전 중 빠른 시각에 요청을 차단해요.
 
 ## 첨부 저장과 조회
 

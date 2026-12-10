@@ -8,7 +8,7 @@ import useAuthStore from '../../store/useAuthStore';
 import { getLocalAiConversation } from '../../store/localAiConversation';
 import { currentAiStorePublicId, storeDetailPath } from '../../utils/storePublicAddress';
 import { benefitPath, publicPath } from '../../utils/publicAddress';
-import { readAiReservationAction } from '../../utils/aiBookingDraft';
+import { readAiReservationReply } from '../../utils/aiBookingDraft';
 import { RESERVATION_STATUS_LABELS } from '../../constants/status';
 import useMessage from '../../hooks/useMessage';
 import useTheme from '../../hooks/useTheme';
@@ -29,7 +29,7 @@ const SPARKLE_ASSEMBLY_MS = 380;
 const ThinkingOrb = lazy(() => import('thinking-orbs')
     .then(module => ({ default: module.ThinkingOrb }))
     .catch(() => ({ default: StillSparkleDots })));
-const AssistantReservationDialog = lazy(() => import('./AssistantReservationDialog'));
+const AssistantReservationConversation = lazy(() => import('./AssistantReservationDialog'));
 const AssistantBookingConfirmation = lazy(() => import('./AssistantBookingConfirmation'));
 const stillMedia = () => window.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)');
 const prefersStill = () => stillMedia()?.matches ?? true;
@@ -86,22 +86,6 @@ function StoreResults({ stores, onNavigate }) {
 StoreResults.propTypes = {
     stores: PropTypes.array.isRequired, onNavigate: PropTypes.func.isRequired,
 };
-
-function ReservationProposal({ action, onOpen }) {
-    const [expired, setExpired] = useState(() => action.expiresAt <= Date.now());
-    useEffect(() => {
-        const timer = window.setTimeout(() => setExpired(true), Math.max(0, action.expiresAt - Date.now()));
-        return () => window.clearTimeout(timer);
-    }, [action.expiresAt]);
-    if (expired) return null;
-    return <Button variant="outline" size="sm" className="reserve-messenger-ai-booking-action" onClick={() => {
-        const current = readAiReservationAction(action);
-        if (current) onOpen(current);
-        else setExpired(true);
-    }}>{action.kind === 'UPDATE' ? '변경할 예약 선택' : '취소할 예약 선택'}</Button>;
-}
-
-ReservationProposal.propTypes = { action: PropTypes.object.isRequired, onOpen: PropTypes.func.isRequired };
 
 function PostResults({ posts, onNavigate }) {
     return posts.map(post => {
@@ -210,7 +194,7 @@ function AiPendingStatus({ toolMessage }) {
 
 AiPendingStatus.propTypes = { toolMessage: PropTypes.string };
 
-function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, onOpenReservation, onCompleteReservation, canOpenBooking, onConfirmSupport }) {
+function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, actionRef, onCompleteReservation, onReservationBusy }) {
     const { answer, partialText } = turn;
     const still = useSyncExternalStore(subscribeStillMedia, prefersStill, () => true);
     const [assembled, setAssembled] = useState(false);
@@ -238,22 +222,30 @@ function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, onOpenRe
         <p className="reserve-chat-message-bubble reserve-chat-text-bubble">{turn.error || '아직 받은 답변이 없어요.'}</p>
     </div>;
 
-    const { stores, posts, reservations, sources, bookingDraft, reservationAction, reservationOutcome, searchContext } = answer ?? {};
+    const { stores, posts, reservations, sources, bookingDraft, reservationAction, reservationOutcome, reservationReplies, searchContext } = answer ?? {};
     const onlyStore = stores?.length === 1 ? stores[0] : null;
     const timesInMessage = answer?.inlineAvailability || onlyStore?.availability && searchContext?.storePublicId === onlyStore.publicId;
-    const showBooking = canOpenBooking && bookingDraft;
-    const message = reservationOutcome || (!showBooking && (answer?.message || partialText));
+    const showBooking = actionRef && bookingDraft;
+    const message = !showBooking && (answer?.message || partialText);
     return <div className="reserve-messenger-ai-answer" role="group" aria-label="AI 도우미 답변"
         data-arrived={arrived || undefined}>
         <AiReplyMark animated={animated} interrupted={turn.stopped || Boolean(turn.error)} />
-        {message && <p role={reservationOutcome ? 'status' : undefined} className="reserve-chat-message-bubble reserve-chat-text-bubble">{message}</p>}
-        {!showBooking && !message && !stores?.length && !posts?.length && !reservations?.length && !sources?.length && <small>저장된 답변 내용이 없어요.</small>}
+        {message && <p className="reserve-chat-message-bubble reserve-chat-text-bubble">{message}</p>}
+        {!showBooking && !message && !reservationOutcome && !stores?.length && !posts?.length && !reservations?.length && !sources?.length && <small>저장된 답변 내용이 없어요.</small>}
         {!timesInMessage && !bookingDraft && <StoreResults stores={stores ?? []} onNavigate={onNavigate} />}
+        {reservationReplies?.length > 0 && <div>
+            {reservationReplies.map((reply, index) => <p key={index}
+                className="reserve-chat-message-bubble reserve-chat-text-bubble reserve-messenger-ai-question">{reply}</p>)}
+        </div>}
         {showBooking && <Suspense fallback={<LoadingStatus aria-label="예약 조건을 불러오는 중" />}>
-            <AssistantBookingConfirmation key={bookingDraft.expiresAt} draft={bookingDraft} completed={text => onCompleteReservation(turn.id, text)} />
+            <AssistantBookingConfirmation ref={actionRef} draft={bookingDraft} onBusy={onReservationBusy}
+                completed={text => onCompleteReservation(turn.id, text)} />
         </Suspense>}
-        {canOpenBooking && reservationAction && <ReservationProposal key={reservationAction.expiresAt}
-            action={reservationAction} onOpen={proposal => onOpenReservation(turn.id, proposal)} />}
+        {actionRef && reservationAction && <Suspense fallback={<LoadingStatus aria-label="예약 정보를 불러오는 중" />}>
+            <AssistantReservationConversation ref={actionRef} proposal={reservationAction} onBusy={onReservationBusy}
+                completed={text => onCompleteReservation(turn.id, text)} />
+        </Suspense>}
+        {reservationOutcome && <p className="reserve-chat-message-bubble reserve-chat-text-bubble" role="status">{reservationOutcome}</p>}
         {reservationOutcome && <Link to="/my-reservations" className="reserve-text-link" onClick={onNavigate}>내 예약에서 보기</Link>}
         <PostResults posts={posts ?? []} onNavigate={onNavigate} />
         {reservations?.length > 0 && <>
@@ -266,18 +258,15 @@ function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, onOpenRe
             <Link to="/my-reservations" className="reserve-text-link" onClick={onNavigate}>내 예약에서 보기</Link>
         </>}
         {sources?.length > 0 && <AiHelpSources sources={sources} />}
-        {answer?.supportOffer && onConfirmSupport && <Button variant="outline" size="sm"
-            className="reserve-messenger-ai-booking-action" onClick={onConfirmSupport}>문의 접수하기</Button>}
         {turn.stopped && !pending && !turn.error && <div className="reserve-messenger-ai-stopped">답변을 중지했어요.</div>}
         {turn.error && <div role="alert">{turn.error}</div>}
     </div>;
 }
 
 AiReply.propTypes = {
-    onConfirmSupport: PropTypes.func,
     turn: PropTypes.object.isRequired, pending: PropTypes.bool.isRequired, phase: PropTypes.string, arrived: PropTypes.bool.isRequired,
-    onNavigate: PropTypes.func.isRequired, onReveal: PropTypes.func.isRequired, onOpenReservation: PropTypes.func.isRequired,
-    onCompleteReservation: PropTypes.func.isRequired, canOpenBooking: PropTypes.bool,
+    onNavigate: PropTypes.func.isRequired, onReveal: PropTypes.func.isRequired, actionRef: PropTypes.object,
+    onCompleteReservation: PropTypes.func.isRequired, onReservationBusy: PropTypes.func.isRequired,
 };
 
 export default function LocalAiAssistant({ headingLevel, memberId, canSend, providerName, onBack }) {
@@ -290,14 +279,21 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, prov
     const confirmation = useRef(null);
     const menuButton = useRef(null);
     const [menuOpen, setMenuOpen] = useState(false);
-    const [reservationDialog, setReservationDialog] = useState(null);
+    const actionRef = useRef(null);
+    const [busyRevision, setBusyRevision] = useState(null);
     const sessionRevision = useAuthStore(state => state.sessionRevision);
+    const reservationBusy = busyRevision === sessionRevision;
+    const setReservationBusy = useCallback(busy => setBusyRevision(current =>
+        busy ? sessionRevision : current === sessionRevision ? null : current), [sessionRevision]);
     const closePanel = useMessengerStore(state => state.closePanel);
     const [conversation] = useState(() => getLocalAiConversation(memberId));
     const { turns, draft, effort, pendingId, phase, sentId, arrivedId, error, storageWarning, clearing,
         historyLoading, hasOlder, loadingOlder } = useStore(conversation.state);
     const { pathname } = useLocation();
     const { confirm, message } = useMessage();
+    const lastTurn = turns.at(-1);
+    const actionKind = lastTurn?.answer?.bookingDraft ? 'CREATE' : lastTurn?.answer?.reservationAction?.kind;
+    const activeAction = canSend && !clearing && !pendingId && actionKind ? lastTurn.id : null;
     const Heading = headingLevel === 1 ? 'h1' : 'h2';
     const scrollToLatest = useCallback(() => {
         const feed = feedRef.current;
@@ -346,6 +342,27 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, prov
         followLatest.current = true;
         void method(currentAiStorePublicId(pathname));
     };
+    const send = () => {
+        const question = draft.trim();
+        if (reservationBusy || !question) return;
+        if (activeAction) {
+            if (actionRef.current?.reply(question)) {
+                olderAnchor.current = null;
+                followLatest.current = true;
+                conversation.recordReservationReply(activeAction, question);
+                return;
+            }
+            if (!actionRef.current && readAiReservationReply(question, actionKind)) {
+                message.info('예약 정보를 불러오는 중이에요.');
+                return;
+            }
+        }
+        submit(conversation.ask);
+    };
+    const completeReservation = (turnId, text) => {
+        setReservationBusy(false);
+        conversation.completeReservationAction(turnId, text);
+    };
 
     const manage = ({ key }) => {
         setMenuOpen(false);
@@ -368,25 +385,14 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, prov
         if (store) conversation.selectStore(store);
         closePanel();
     };
-    const closeReservation = () => setReservationDialog(current => current && { ...current, open: false });
-    const openReservation = (turnId, proposal) => setReservationDialog(current => current
-        ?? { turnId, proposal, open: true, sessionRevision });
-    const currentDialog = reservationDialog?.sessionRevision === sessionRevision ? reservationDialog : null;
     return <section className="reserve-messenger-ai sentry-block" aria-labelledby={titleId}>
-        {currentDialog && <Suspense fallback={null}>
-            <AssistantReservationDialog proposal={currentDialog.proposal} open={currentDialog.open} onClose={closeReservation}
-                afterClose={() => setReservationDialog(null)} completed={text => {
-                    conversation.completeReservationAction(currentDialog.turnId, text);
-                    closeReservation();
-                }} />
-        </Suspense>}
         <header className="reserve-messenger-thread-heading">
             <button ref={backButton} type="button" className="reserve-messenger-mobile-back" aria-label="메시지 홈으로 돌아가기" onClick={onBack}>
                 <ArrowLeftOutlined aria-hidden="true" />
             </button>
             <Heading id={titleId} className="reserve-messenger-ai-heading"><SparkleOutlined className="reserve-messenger-ai-sparkle" aria-hidden="true" /> AI 도우미</Heading>
             <Dropdown trigger={['click']} open={menuOpen} onOpenChange={setMenuOpen} autoFocus menu={{ onClick: manage, items: [
-                { key: 'clear', label: '대화 내용 삭제', icon: <DeleteOutlined aria-hidden="true" />, disabled: !turns.length || clearing, danger: true },
+                { key: 'clear', label: '대화 내용 삭제', icon: <DeleteOutlined aria-hidden="true" />, disabled: !turns.length || clearing || reservationBusy, danger: true },
                 { key: 'leave', label: '채팅방 나가기', icon: <LogoutOutlined aria-hidden="true" /> },
             ] }}>
                 <Tooltip title="대화 관리" disabled={menuOpen}><button ref={menuButton} type="button" className="reserve-chat-icon-button"
@@ -411,15 +417,14 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, prov
                 <Button variant="ghost-sm" size="sm" loading={loadingOlder} disabled={clearing}
                     onClick={loadOlder}>이전 대화 더 보기</Button>
             </div>}
-            <div role="log" aria-label="AI 도우미 대화" aria-live={sentId || pendingId || arrivedId ? 'polite' : 'off'}>
+            <div role="log" aria-label="AI 도우미 대화" aria-live={sentId || pendingId || arrivedId || activeAction ? 'polite' : 'off'}>
                 {turns.map(turn => <div key={turn.id} className="reserve-messenger-ai-turn" tabIndex={-1}>
                     <p className="reserve-chat-message-bubble reserve-chat-text-bubble reserve-messenger-ai-question"
                         data-sent={turn.id === sentId || undefined}>{turn.question}</p>
-                    <AiReply turn={turn} pending={turn.id === pendingId} phase={turn.id === pendingId ? phase : null}
+                    <AiReply key={sessionRevision} turn={turn} pending={turn.id === pendingId} phase={turn.id === pendingId ? phase : null}
                         arrived={turn.id === arrivedId} onNavigate={closeForLink} onReveal={scrollToLatest}
-                        onConfirmSupport={canSend && !clearing && !pendingId && turn.id === turns.at(-1)?.id
-                            ? () => submit(conversation.confirmSupport) : undefined}
-                        onOpenReservation={openReservation} onCompleteReservation={conversation.completeReservationAction} canOpenBooking={canSend && !clearing} />
+                        actionRef={turn.id === activeAction ? actionRef : undefined} onCompleteReservation={completeReservation}
+                        onReservationBusy={setReservationBusy} />
                 </div>)}
                 {error && <p role="alert">{error}</p>}
                 {storageWarning && <p role="alert">브라우저 저장소를 사용할 수 없어 새로고침하면 일부 대화가 사라질 수 있어요.</p>}
@@ -427,10 +432,10 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, prov
         </div>
         <div className="reserve-messenger-composer-wrap">
             {providerName && <p className="reserve-messenger-ai-provider">질문은 {providerName}에서 처리해요.</p>}
-            <ChatComposer value={draft} onChange={conversation.setDraft} onSend={() => submit(conversation.ask)}
+            <ChatComposer value={draft} onChange={conversation.setDraft} onSend={send}
                 onRestart={turns.at(-1)?.stopped ? () => submit(conversation.restart) : undefined}
                 onCancel={conversation.cancel} cancelText="답변 중지"
-                sending={Boolean(pendingId)} disabled={!canSend || clearing} maxLength={MAX_LENGTH}
+                sending={Boolean(pendingId)} disabled={!canSend || clearing || reservationBusy} maxLength={MAX_LENGTH}
                 inputLabel="AI 도우미에게 질문" placeholder={canSend ? 'AI에 물어보기' : '지금은 이전 대화만 볼 수 있어요'} sendText="AI로 질문 보내기"
                 modeControl={<FilterMenu value={effort} options={EFFORT_OPTIONS} onChange={conversation.setEffort}
                     placement="topRight" className="reserve-chat-effort" disabled={!canSend || clearing || Boolean(pendingId)}

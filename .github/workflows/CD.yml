@@ -467,7 +467,7 @@ jobs:
             : "${RESERVE_REDIS_PASSWORD:?A dedicated Redis password is required for automatic payment checks}"
             case "$RESERVE_AI_PILOT_ENABLED" in
               true)
-                : "${RESERVE_AI_PILOT_API_KEY:?A dedicated key is required for the AI assistant pilot}"
+                : "${RESERVE_AI_PILOT_API_KEY:?An OpenAI project key is required for the AI assistant pilot}"
                 [[ "$RESERVE_AI_PILOT_MEMBER_IDS" =~ ^[1-9][0-9]*(,[1-9][0-9]*)*$ ]] || { echo 'Invalid AI assistant pilot membership'; exit 1; }
                 [[ "$RESERVE_AI_PILOT_MAX_REQUESTS" =~ ^[1-9][0-9]{0,2}$ ]] &&
                   [ "$RESERVE_AI_PILOT_MAX_REQUESTS" -le 300 ] || { echo 'Invalid AI assistant pilot request limit'; exit 1; }

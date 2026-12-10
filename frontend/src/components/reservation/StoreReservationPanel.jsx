@@ -282,7 +282,7 @@ const timeSlotStyles = {
 export const ReservationPanel = ({
     store, form, onFinish, paying, isPC, isEditMode, editingReservation,
     reservationEntry = null,
-    editLoadError = null, editRetrying = false, onRetryEditLoad, preview = false, bookingSectionRef, openingObservedAt,
+    editLoadError = null, editRetrying = false, onRetryEditLoad, preview = false, bookingSectionRef, openingObservedAt, submitInChat = false,
 }) => {
     const labelPrefix = React.useId();
     const queryClient = useQueryClient();
@@ -311,10 +311,7 @@ export const ReservationPanel = ({
     let submitLabel = isEditMode ? '예약 변경하기' : '예약 신청하기';
     if (paying) submitLabel = '처리 중...';
     const FieldsContainer = isPC ? 'div' : React.Fragment;
-    return (
-    <StoreActionPanel sectionRef={bookingSectionRef} title={isEditMode ? '예약 변경하기' : '예약하기'} isPC={isPC}
-        className={isPC ? 'reserve-booking-panel--desktop' : undefined}>
-        <Form form={form} component={preview ? false : 'form'} layout="vertical" onFinish={preview ? undefined : onFinish}
+    const fields = <Form form={form} component={preview || submitInChat ? false : 'form'} layout="vertical" onFinish={preview ? undefined : onFinish}
             initialValues={{ guestCount: 1 }} requiredMark={false}
             className={isPC ? 'reserve-booking-panel-form' : undefined} scrollToFirstError={isPC ? { block: 'nearest', focus: true } : undefined}
             style={{ fontWeight: fontWeight.medium }}>
@@ -389,15 +386,20 @@ export const ReservationPanel = ({
                     </FieldsContainer>
                     <div className={isPC ? 'reserve-booking-panel-submit' : undefined} style={{ marginTop: isPC ? 0 : 24 }}>
                         {entry && <ReservationEntryNotice expiresAt={entry.expiresAt} />}
-                        <BookingOpeningSubmit variant="primary" htmlType={preview ? 'button' : 'submit'} block loading={paying} disabled={preview}
+                        {!submitInChat && <BookingOpeningSubmit variant="primary" htmlType={preview ? 'button' : 'submit'} block loading={paying} disabled={preview}
                             opening={store?.bookingOpening} observedAt={openingObservedAt} onOpen={refreshOpening}
                             visitDate={dateKey} editing={isEditMode}>
                             {submitLabel}
-                        </BookingOpeningSubmit>
+                        </BookingOpeningSubmit>}
                     </div>
                 </>
             )}
-        </Form>
+        </Form>;
+    if (submitInChat) return fields;
+    return (
+    <StoreActionPanel sectionRef={bookingSectionRef} title={isEditMode ? '예약 변경하기' : '예약하기'} isPC={isPC}
+        className={isPC ? 'reserve-booking-panel--desktop' : undefined}>
+        {fields}
     </StoreActionPanel>
     );
 };

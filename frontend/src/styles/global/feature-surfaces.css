@@ -3598,7 +3598,6 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 }
 .reserve-messenger-ai-result:focus-visible { outline: var(--reserve-focus-ring); outline-offset: -2px; }
 .reserve-messenger-ai-answer > .reserve-messenger-ai-result:focus-visible { background-color: var(--c-gray-50, #f9fafb); }
-.reserve-messenger-ai-booking-action { min-height: 44px; }
 .reserve-messenger-ai-booking { display: grid; gap: 8px; }
 .reserve-messenger-ai-booking > p { margin: 0; }
 .reserve-messenger-ai-times { display: block; margin-top: 4px; color: var(--c-text-primary); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -3607,7 +3606,6 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-messenger-ai-reservations { display: grid; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }
 .reserve-messenger-ai-reservations li { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .reserve-messenger-ai-reservations li span { color: var(--c-text-secondary); font-size: 13px; }
-.reserve-ai-reservation-picker button { justify-content: space-between; gap: 12px; height: auto; min-height: 44px; padding-block: 8px; flex-wrap: wrap; }
 .reserve-messenger-ai-pending, .reserve-messenger-ai-stopped { margin: 0; color: var(--c-text-secondary); font-size: 13px; line-height: 24px; }
 @media (forced-colors: active) {
     .reserve-messenger-ai-question { border-color: CanvasText; background: Canvas; color: CanvasText; box-shadow: none; }

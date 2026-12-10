@@ -9,13 +9,14 @@ import java.util.LinkedHashMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** 로컬 상담에서 접수 전 원문을 현재 로그인 세션에만 잠시 둔다. */
+/** 접수 동의 전 원문을 현재 로그인 세션에만 잠시 둔다. */
 final class AiSupportOffers {
     private static final Duration LIFETIME = Duration.ofMinutes(10);
     private static final int MAX_PENDING = 128;
     private static final Pattern YES = Pattern.compile(
-            "(?:(?:네|예|응|그럼|그래)[,，\\s]*)?(?:(?:담당자에게\\s*)?(?:문의(?:를)?\\s*)?접수\\s*)?(?:해\\s*(?:줘요?|주세요|주십시오)|부탁(?:해요|드려요))|네|예|응");
-    private static final Pattern NO = Pattern.compile("아니(?:요)?|괜찮아요|됐어요|(?:문의\\s*)?접수하지\\s*마(?:세요)?");
+            "(?:(?:네|예|응|그럼|그래)[,，\\s]*)?(?:(?:담당자에게\\s*)?(?:문의(?:를)?\\s*)?접수\\s*)?"
+                    + "(?:해\\s*(?:줘요?|주세요|주시겠어요|주십시오)|부탁(?:해요|드려요|드립니다))|네|예|응|좋아요");
+    private static final Pattern NO = Pattern.compile("아니(?:요)?|괜찮아요|됐어요|(?:문의\\s*)?접수(?:는)?\\s*(?:하지\\s*마(?:세요)?|안\\s*할게요)");
     private final LinkedHashMap<Session, Offer> pending = new LinkedHashMap<>();
 
     record Offer(UUID id, Topic topic, String question, boolean refund, Instant expiresAt) {}

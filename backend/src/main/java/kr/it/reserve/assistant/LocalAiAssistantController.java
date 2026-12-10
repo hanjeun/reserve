@@ -236,7 +236,7 @@ class LocalAiAssistantController {
     }
 
     private boolean supportEnabled(Turn turn) {
-        return inquiries != null && access.mode() == AiAssistantAccess.Mode.LOCAL && !turn.continuing();
+        return inquiries != null && !turn.continuing();
     }
 
     private TurnResult supportAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
@@ -274,7 +274,7 @@ class LocalAiAssistantController {
             if (offer == null) return TurnResult.note("접수 안내가 만료됐어요. 문의 내용을 다시 적어주세요.");
             active.check();
             var inquiry = inquiries.handOffFromAi(request.member().getId(), offer.id(), offer.topic(), offer.question(), offer.refund());
-            return TurnResult.note(inquiry.map(id -> "담당자가 확인할 수 있도록 문의를 접수했어요. 문의 번호 " + id + "번이에요.")
+            return TurnResult.note(inquiry.map(id -> "문의 접수되었습니다.")
                     .orElse("오늘 AI 문의 접수 한도 " + AiSupportHandoffs.DAILY_LIMIT + "건을 모두 사용했어요. 한국 시간 자정 이후에 다시 접수해주세요."));
         }
         supportOffers.forget(request.member(), request.sessionId(), now);
@@ -299,7 +299,7 @@ class LocalAiAssistantController {
         var management = LocalAiBooking.manage(turn.question());
         if (management != null) {
             String action = "CANCEL".equals(management.kind()) ? "취소" : "변경";
-            return () -> TurnResult.note(action + "할 예약을 선택하고 내용을 확인해주세요.").withReservationAction(management);
+            return () -> TurnResult.note(action + "할 예약이 몇 번인가요?").withReservationAction(management);
         }
         var booking = LocalAiBooking.namedRequest(turn.question(), ServiceTime.today());
         if (booking != null) return () -> {

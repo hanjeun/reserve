@@ -103,7 +103,7 @@ final class LocalAiBooking {
         var draft = new BookingDraft(store.publicId(), slot.date(), time, slot.guests(),
                 Instant.now().plus(DRAFT_LIFETIME).toEpochMilli());
         return result.withSearchContext(context).withBookingDraft(draft)
-                .withMessage("%s · %s %s · %d명\n예약 조건을 확인하고 신청할 수 있어요."
+                .withMessage("%s · %s %s · %d명\n예약 조건을 확인한 뒤 신청할까요?"
                         .formatted(store.name(), slot.date(), time, slot.guests()));
     }
 }

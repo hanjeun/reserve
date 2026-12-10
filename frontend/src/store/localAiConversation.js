@@ -329,12 +329,12 @@ function createConversation(memberId) {
         }
     }
 
-    async function send(currentStorePublicId, restarting = false, confirmation = false) {
+    async function send(currentStorePublicId, restarting = false) {
         const { draft, effort, clearing, turns } = state.getState();
         const last = turns.at(-1);
         if (restarting && (draft.trim() || !last?.stopped)) return;
         const resumed = restarting ? last : null;
-        const question = confirmation ? '접수해줘' : resumed?.question ?? draft.trim();
+        const question = resumed?.question ?? draft.trim();
         if (!active || !question || flight || clearing) return;
         const previous = !restarting && retry && turns.find(turn => turn.id === retry.id && turn.question === question);
         const original = resumed ?? (previous || null);
@@ -346,10 +346,6 @@ function createConversation(memberId) {
         const interrupted = resumed && stoppedAttempt?.request.turn.id === id ? stoppedAttempt : null;
         const originalScope = original ? original.requestScope ?? {} : null;
         const offer = interrupted?.request.offer ?? (previous ? retry.offer : !restarting && last?.answer?.supportOffer);
-        if (confirmation && (!offer || offer.expiresAt <= Date.now())) {
-            state.setState({ error: '접수 안내가 만료됐어요. 문의 내용을 다시 적어주세요.' });
-            return;
-        }
         const prefix = resumed?.partialText ?? '';
         const resumeText = prefix.slice(-MAX_RESUME_CHARS).replace(/^[\uDC00-\uDFFF]/u, '');
         const standalone = !contextEnabled() || original?.standalone === true;
@@ -395,7 +391,7 @@ function createConversation(memberId) {
         });
         flight = request;
         if (!resumed) stoppedAttempt = null;
-        show(request.turn, { draft: confirmation ? draft : '', pendingId: id, phase: null, sentId: original ? null : id, arrivedId: null, error: '' });
+        show(request.turn, { draft: '', pendingId: id, phase: null, sentId: original ? null : id, arrivedId: null, error: '' });
         const stored = await request.initialSave;
         try {
             if (stored === 'removed') {
@@ -485,7 +481,6 @@ function createConversation(memberId) {
 
     return {
         memberId, state, ask: currentStorePublicId => send(currentStorePublicId),
-        confirmSupport: currentStorePublicId => send(currentStorePublicId, false, true),
         restart: currentStorePublicId => send(currentStorePublicId, true), cancel, loadOlder, selectStore,
         open() {
             if (!active) return;
@@ -507,6 +502,15 @@ function createConversation(memberId) {
             if (!active) return;
             state.setState(({ turns }) => ({ turns: turns.map(turn => turn.id === turnId && turn.answer
                 ? { ...turn, answer: { ...turn.answer, bookingDraft: undefined, reservationAction: undefined, reservationOutcome: text } } : turn) }));
+        },
+        recordReservationReply(turnId, question) {
+            if (!active) return;
+            state.setState(({ turns, draft }) => ({
+                turns: turns.map(turn => turn.id === turnId && turn.answer
+                    ? { ...turn, answer: { ...turn.answer, reservationReplies: [...(turn.answer.reservationReplies ?? []).slice(-9), question] } }
+                    : turn),
+                draft: draft.trim() === question ? '' : draft,
+            }));
         },
         setContextEnabled(enabled) {
             if (!active || typeof enabled !== 'boolean') return;

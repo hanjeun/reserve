@@ -129,7 +129,7 @@ class LocalAiSupportFlowTest {
                 SecurityContextHolder.getContext().setAuthentication(session(actor));
             }
             var receipt = confirm(assistant, refund, "해줘");
-            assertThat(receipt.message()).contains("접수했어요", "문의 번호");
+            assertThat(receipt.message()).isEqualTo("문의 접수되었습니다.");
             assertThat(confirm(assistant, refund, "네, 접수해 주세요").message()).isEqualTo(receipt.message());
             assertThat(inquiries.getAiHandoffs(0, 20, "제 예약 결제가").getContent()).singleElement()
                     .satisfies(inquiry -> assertThat(inquiry.getContent()).contains("인증번호: [숨김]").doesNotContain("999999"));
@@ -138,14 +138,14 @@ class LocalAiSupportFlowTest {
             assertThat(confirm(assistant, report, "해줘").message()).contains("만료");
             assertThat(inquiryRepository.count()).isEqualTo(total + 1);
             var appeal = ask(assistant, "정지된 제 계정의 이용제한에 이의신청해요.", UUID.randomUUID());
-            assertThat(confirm(assistant, appeal, "네").message()).contains("문의 번호");
+            assertThat(confirm(assistant, appeal, "네").message()).isEqualTo("문의 접수되었습니다.");
             var unknown = ask(assistant, UNKNOWN_QUESTION, UUID.randomUUID());
             assertThat(unknown.message()).contains("확인할 수 없어요", "접수해 드릴까요?");
             assertThat(unknown.sources()).isEmpty();
             assertThat(inquiryRepository.count()).isEqualTo(total + 2);
-            assertThat(confirm(assistant, unknown, "그럼 해줘").message()).contains("문의 번호");
+            assertThat(confirm(assistant, unknown, "그럼 해줘").message()).isEqualTo("문의 접수되었습니다.");
             assertThat(inquiryRepository.count()).isEqualTo(total + 3);
-            assertThat(confirm(assistant, unknown, "해줘").message()).contains("문의 번호");
+            assertThat(confirm(assistant, unknown, "해줘").message()).isEqualTo("문의 접수되었습니다.");
             var overLimit = ask(assistant, "게시물을 신고했어요. 내용 검토를 부탁해요.", UUID.randomUUID());
             assertThat(confirm(assistant, overLimit, "접수해줘").message()).contains("한도 3건", "자정");
             assertThat(inquiryRepository.count()).isEqualTo(total + 3);
@@ -215,13 +215,38 @@ class LocalAiSupportFlowTest {
         }
     }
 
+    @Test
+    void pilotRequiresConsentForAnInternalInquiry() throws Exception {
+        var access = new AiAssistantAccess(AiAssistantAccess.Mode.PILOT, java.util.Set.of(actor.getId()), Instant.MAX, Instant.MAX, 25);
+        var assistant = assistant(RestClient.builder().requestInterceptor((request, body, execution) -> {
+            throw new IOException("This support flow must not call an external provider.");
+        }), access);
+        SecurityContextHolder.getContext().setAuthentication(session(actor));
+        try {
+            long total = inquiryRepository.count();
+            var offer = ask(assistant, REFUND_QUESTION, UUID.randomUUID());
+            assertThat(offer.message()).contains("담당자에게 접수해 드릴까요?", "하루 최대 3건");
+            assertThat(inquiryRepository.count()).isEqualTo(total);
+            assertThat(confirm(assistant, offer, "네, 담당자에게 문의 접수 부탁드립니다.").message())
+                    .isEqualTo("문의 접수되었습니다.");
+            assertThat(inquiryRepository.count()).isEqualTo(total + 1);
+            verifyNoInteractions(mail);
+        } finally {
+            SecurityContextHolder.clearContext();
+            assistant.close();
+        }
+    }
+
     private LocalAiAssistantController assistant(RestClient.Builder provider) {
+        return assistant(provider, AiAssistantAccess.local(Instant.MAX));
+    }
+
+    private LocalAiAssistantController assistant(RestClient.Builder provider, AiAssistantAccess access) {
         var limits = mock(LocalAiTurnLimits.class);
         when(limits.configured()).thenReturn(true);
         when(limits.acquire(eq(actor.getId()), any())).thenReturn(() -> {});
         var mcp = new LocalAiMcp(storeService, search, reservationService, favorites, json);
-        var controller = new LocalAiAssistantController(mcp, limits, new OpenAiStoreSearch(json, provider, "sk-proj-synthetic"),
-                AiAssistantAccess.local(Instant.MAX));
+        var controller = new LocalAiAssistantController(mcp, limits, new OpenAiStoreSearch(json, provider, "sk-proj-synthetic"), access);
         controller.bindInquiries(inquiries);
         return controller;
     }

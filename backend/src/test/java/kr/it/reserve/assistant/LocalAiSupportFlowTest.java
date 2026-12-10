@@ -224,7 +224,7 @@ class LocalAiSupportFlowTest {
         SecurityContextHolder.getContext().setAuthentication(session(actor));
         try {
             long total = inquiryRepository.count();
-            var offer = ask(assistant, REFUND_QUESTION, UUID.randomUUID());
+            var offer = ask(assistant, "운영 파일럿 확인 중 예약 결제가 두 번 빠졌어요. 환불해 주세요.", UUID.randomUUID());
             assertThat(offer.message()).contains("담당자에게 접수해 드릴까요?", "하루 최대 3건");
             assertThat(inquiryRepository.count()).isEqualTo(total);
             assertThat(confirm(assistant, offer, "네, 담당자에게 문의 접수 부탁드립니다.").message())

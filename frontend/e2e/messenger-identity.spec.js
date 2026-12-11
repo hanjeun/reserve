@@ -220,7 +220,8 @@ test('assistant renders streamed replies and preserves a JSON rejection', { tag:
     }
     const entry = page.getByRole('button', { name: 'AI 도우미', exact: true });
     await expect(entry).toBeVisible();
-    expect(await movesAssistantGradient(entry)).toBe(true);
+    await expect(entry).toHaveCSS('overflow', 'hidden');
+    await expectMovingAssistantGradient(entry);
     const outgoing = await entry.evaluate(button => {
         const home = button.closest('.reserve-messenger-home');
         button.click();
@@ -229,12 +230,14 @@ test('assistant renders streamed replies and preserves a JSON rejection', { tag:
     expect(outgoing).toBe(true);
     const assistant = page.getByRole('region', { name: 'AI 도우미' });
     await expect(assistant).toBeVisible();
-    expect(await movesAssistantGradient(assistant)).toBe(true);
-    await expect(assistant.getByText('질문은 OpenAI에서 처리해요.')).toBeVisible();
+    await expectMovingAssistantGradient(assistant);
+    await expect(assistant.getByText('질문은 OpenAI에서 처리해요.')).toHaveCount(0);
+    await expect(assistant.locator('.reserve-messenger-composer-wrap')).toHaveCSS('border-top-width', '0px');
     const input = page.getByRole('textbox', { name: 'AI 도우미에게 질문' });
     const send = page.getByRole('button', { name: 'AI로 질문 보내기' });
     const log = page.getByRole('log', { name: 'AI 도우미 대화' });
-    const composer = page.getByRole('region', { name: 'AI 도우미' }).locator('.reserve-chat-composer');
+    await expect(log).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const composer = assistant.locator('.reserve-chat-composer');
     await expect(composer).toHaveCSS('height', '54px');
     await expect(composer.getByRole('button', { name: /답변 방식/ })).toBeVisible();
     await input.fill('첫 줄\n둘째 줄');
@@ -260,19 +263,28 @@ test('assistant renders streamed replies and preserves a JSON rejection', { tag:
     expect(reduced).toBe('none');
 });
 
-async function movesAssistantGradient(locator) {
-    return locator.evaluate(element => {
+async function expectMovingAssistantGradient(locator) {
+    await expect(locator).toHaveCSS('position', 'relative');
+    await expect(locator).toHaveCSS('isolation', 'isolate');
+    const gradient = await locator.evaluate(element => {
         const pseudo = () => getComputedStyle(element, '::before');
+        const style = pseudo();
+        const widthDifference = Math.abs(Number.parseFloat(style.width) - element.clientWidth);
+        const heightDifference = Math.abs(Number.parseFloat(style.height) - element.clientHeight);
+        const hasGradient = style.backgroundImage.includes('radial-gradient(');
         const animation = element.getAnimations({ subtree: true }).find(item => item.animationName === 'reserve-ai-mist');
-        if (!animation || !pseudo().backgroundImage.includes('radial-gradient(')) return false;
+        if (!animation) return { widthDifference, heightDifference, hasGradient, moves: false };
         const originalTime = animation.currentTime;
         animation.currentTime = 0;
         const start = pseudo().backgroundPosition;
         animation.currentTime = animation.effect.getTiming().duration / 2;
         const middle = pseudo().backgroundPosition;
         animation.currentTime = originalTime;
-        return start !== middle;
+        return { widthDifference, heightDifference, hasGradient, moves: start !== middle };
     });
+    expect(gradient).toMatchObject({ hasGradient: true, moves: true });
+    expect(gradient.widthDifference).toBeLessThanOrEqual(1);
+    expect(gradient.heightDifference).toBeLessThanOrEqual(1);
 }
 
 async function mockApi(page, user, memberRows, ownerRows = []) {

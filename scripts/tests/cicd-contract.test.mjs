@@ -633,6 +633,69 @@ test('CodeQL skips duplicate dev pushes without removing PR, main or scheduled s
     assert.equal(init.env.CODEQL_OVERLAY_DATABASE_MODE, "${{ github.event_name == 'pull_request' && matrix.language == 'javascript-typescript' && 'none' || '' }}");
 });
 
+test('Cache Cleanup previews and deletes only verified closed PR merge caches', async () => {
+    const cleanup = require('js-yaml').load(read('.github/workflows/cache-cleanup.yml'));
+    assert.deepEqual(Object.keys(cleanup.on).sort(), ['schedule', 'workflow_dispatch']);
+    assert.equal(cleanup.on.workflow_dispatch.inputs.apply.default, false);
+    assert.deepEqual(cleanup.permissions, {});
+    assert.match(cleanup.jobs.cleanup.if, /github\.event\.repository\.default_branch/);
+    assert.deepEqual(cleanup.jobs.cleanup.permissions, { actions: 'write', 'pull-requests': 'read' });
+    const [step] = cleanup.jobs.cleanup.steps;
+    assert.match(step.uses, /^actions\/github-script@[a-f0-9]{40}$/);
+
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    const run = new AsyncFunction('github', 'context', 'core', step.with.script);
+    const caches = [
+        { id: 10, ref: 'refs/heads/dev', size_in_bytes: 700 },
+        { id: 11, ref: 'refs/pull/101/merge', size_in_bytes: 100 },
+        { id: 12, ref: 'refs/pull/101/merge', size_in_bytes: 200 },
+        { id: 13, ref: 'refs/pull/102/merge', size_in_bytes: 300 },
+        { id: 14, ref: 'refs/pull/103/head', size_in_bytes: 400 },
+        { id: 15, ref: 'refs/pull/104/merge', size_in_bytes: 500 },
+        { id: 16, ref: 'refs/tags/v2.21.4', size_in_bytes: 600 },
+    ];
+    const repo = { owner: 'example', repo: 'reserve' };
+
+    async function exercise(eventName, inputs) {
+        const lookedUp = [];
+        const deleted = [];
+        const logs = [];
+        const github = {
+            paginate: async (route, options) => {
+                assert.equal(route, 'GET /repos/{owner}/{repo}/actions/caches');
+                assert.deepEqual(options, { ...repo, per_page: 100 });
+                return caches;
+            },
+            rest: {
+                pulls: {
+                    get: async ({ pull_number }) => {
+                        lookedUp.push(pull_number);
+                        if (pull_number === 104) throw Object.assign(new Error('Missing PR'), { status: 404 });
+                        return { data: { state: pull_number === 101 ? 'closed' : 'open' } };
+                    },
+                },
+                actions: {
+                    deleteActionsCacheById: async ({ cache_id }) => {
+                        deleted.push(cache_id);
+                        if (cache_id === 11) throw Object.assign(new Error('Evicted cache'), { status: 404 });
+                    },
+                },
+            },
+        };
+        await run(github, { repo, eventName, payload: { inputs } }, {
+            info: message => logs.push(message),
+            warning: message => logs.push(message),
+        });
+        assert.deepEqual(lookedUp, [101, 102, 104]);
+        assert.ok(logs.includes('Eligible caches: 2 (300 bytes)'));
+        return deleted;
+    }
+
+    assert.deepEqual(await exercise('workflow_dispatch', { apply: 'false' }), []);
+    assert.deepEqual(await exercise('workflow_dispatch', { apply: 'true' }), [11, 12]);
+    assert.deepEqual(await exercise('schedule'), [11, 12]);
+});
+
 test('PR labels share existing CI events without metadata-only runs or weaker build checks', () => {
     assert.equal(fs.existsSync(new URL('../../.github/workflows/pr-labels.yml', import.meta.url)), false);
     assert.deepEqual(workflow.on.pull_request.types, ['opened', 'synchronize', 'reopened']);

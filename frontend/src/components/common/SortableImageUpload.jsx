@@ -3,19 +3,20 @@ import PropTypes from 'prop-types';
 import { ConfigProvider } from 'antd';
 import { arrayMove } from '@dnd-kit/sortable';
 import LoadingUpload from './LoadingUpload';
+import PhotoUploadThumbnail from './PhotoUploadThumbnail';
 import SortablePhotoList, { SortablePhotoItem } from './SortablePhotoList';
 
-const SortableImageUpload = ({ fileList = [], onReorder, children, itemRender, disabled: disabledProp, ...uploadProps }) => {
+const SortableImageUpload = ({ fileList = [], onReorder, onDiscard, className, children, itemRender, disabled: disabledProp, ...uploadProps }) => {
     const { componentDisabled } = ConfigProvider.useConfig();
     // 기존 가게 Form의 disabled도 그대로 상속한다. 업로드와 드래그가 같은 잠금을 쓴다.
     const disabled = disabledProp ?? componentDisabled;
     const renderSortableItem = useCallback((originNode, file, files, actions) => {
         const item = itemRender ? itemRender(originNode, file, files, actions) : originNode;
-        const sortable = !disabled && files.length > 1 && files.some(current => current.uid === file.uid);
-        return <SortablePhotoItem id={file.uid} disabled={!sortable}>
+        const sortable = !disabled && (files.length > 1 || Boolean(onDiscard)) && files.some(current => current.uid === file.uid);
+        return <SortablePhotoItem id={file.uid} grid disabled={!sortable}>
             {dragging => file.status === 'error' && dragging ? item.props.children : item}
         </SortablePhotoItem>;
-    }, [disabled, itemRender]);
+    }, [disabled, itemRender, onDiscard]);
 
     const movePhoto = (source, destination) => {
         const from = fileList.findIndex(file => file.uid === source);
@@ -23,8 +24,18 @@ const SortableImageUpload = ({ fileList = [], onReorder, children, itemRender, d
         onReorder?.(arrayMove(fileList, from, to));
     };
 
-    return <SortablePhotoList ids={fileList.map(file => file.uid)} disabled={disabled} onMove={movePhoto}>
-        <LoadingUpload {...uploadProps} disabled={disabled} fileList={fileList} itemRender={renderSortableItem}>
+    const previewPhoto = id => {
+        const file = fileList.find(candidate => candidate.uid === id);
+        if (!file) return null;
+        const local = !file.url && file.originFileObj instanceof Blob ? file.originFileObj : undefined;
+        return <PhotoUploadThumbnail alt="" src={local ? undefined : file.thumbUrl || file.url} file={local} />;
+    };
+
+    // 사진 전체를 터치 미리보기로 쓸 때는 끌어서 삭제하는 경로도 있어야 한다.
+    return <SortablePhotoList ids={fileList.map(file => file.uid)} disabled={disabled} onMove={movePhoto} grid
+        onDiscard={onDiscard} renderPreview={previewPhoto}>
+        <LoadingUpload {...uploadProps} disabled={disabled} fileList={fileList} itemRender={renderSortableItem}
+            className={['reserve-picture-upload--grid', className].filter(Boolean).join(' ')} touchPreview={Boolean(onDiscard)}>
             {children}
         </LoadingUpload>
     </SortablePhotoList>;
@@ -34,6 +45,8 @@ SortableImageUpload.propTypes = {
     itemRender: PropTypes.func,
     fileList: PropTypes.arrayOf(PropTypes.object),
     onReorder: PropTypes.func,
+    onDiscard: PropTypes.func,
+    className: PropTypes.string,
     children: PropTypes.node,
     disabled: PropTypes.bool,
 };

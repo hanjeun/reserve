@@ -169,7 +169,8 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
-    runs-on: ubuntu-latest
+    # 테스트 증거의 실행기 키가 일치하도록 프런트 검사 잡에 같은 Ubuntu 버전을 사용한다.
+    runs-on: ubuntu-24.04
     outputs:
       key: ${{ steps.evidence.outputs.key }}
       reused: ${{ steps.evidence.outputs.reused }}
@@ -208,7 +209,7 @@ jobs:
     needs: prepare-frontend-tests
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       key: ${{ steps.identity.outputs.key }}
     steps:
@@ -320,7 +321,7 @@ jobs:
   test-frontend:
     needs: [prepare-frontend-tests, test-frontend-core, test-frontend-browser]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Require frontend test results
         env:

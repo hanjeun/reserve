@@ -299,7 +299,7 @@ function FeedCommentsSession({ postId, postPublicId }) {
                 attachmentControl={renderPicker => <ChatImagePicker enabled={photosEnabled} disabled={save.isPending || preparing || images.length >= maxImages}
                     accept="image/jpeg,image/png,image/webp" maxBytes={maxBytes} onChange={file => file && selectPhotos([file])} onFilesChange={selectPhotos}
                     renderContent={renderPicker} />}
-                attachments={<CommentAttachments images={images} busy={save.isPending || preparing}
+                attachments={images.length > 0 && <CommentAttachments images={images} busy={save.isPending || preparing}
                     onReorder={order => setImages(current => reorderFeedPhotos(current, order))}
                     onRemove={uid => { setPhotoError(''); setImages(current => current.filter(image => { if (image.uid !== uid) return true;
                         if (objectUrls.current.has(image.url)) { URL.revokeObjectURL(image.url); objectUrls.current.delete(image.url); } return false; })); }} />} />

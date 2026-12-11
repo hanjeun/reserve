@@ -43,7 +43,8 @@ final class LocalResourceRateLimiter {
         }
         subject.history.removeIf(entry -> entry.time() <= now - HISTORY_MILLIS);
         subject.uploads.values().removeIf(expiresAt -> expiresAt <= now);
-        long retry = subject.uploads.size() >= MAX_ACTIVE_UPLOADS ? UPLOAD_RETRY_MILLIS : 0;
+        boolean holdsUploadLease = usage.files() > 0;
+        long retry = holdsUploadLease && subject.uploads.size() >= MAX_ACTIVE_UPLOADS ? UPLOAD_RETRY_MILLIS : 0;
         for (Window window : windows) {
             retry = Math.max(retry, waitForWindow(subject.history, category, usage, now, window));
         }
@@ -51,7 +52,7 @@ final class LocalResourceRateLimiter {
 
         subject.history.addLast(new Entry(now, category, usage));
         subject.expiresAt = now + HISTORY_MILLIS;
-        subject.uploads.put(receipt, now + UPLOAD_LEASE_MILLIS);
+        if (holdsUploadLease) subject.uploads.put(receipt, now + UPLOAD_LEASE_MILLIS);
         subjects.put(key, subject);
         return 0;
     }

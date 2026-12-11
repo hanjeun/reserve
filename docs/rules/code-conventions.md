@@ -7,10 +7,13 @@
 | Java 클래스·React 컴포넌트 | PascalCase |
 | 변수·함수·메서드 | camelCase |
 | 상수 | UPPER_SNAKE_CASE |
+| GitHub Actions Secrets·Variables와 서버 환경변수 | UPPER_SNAKE_CASE |
 | React hook | use로 시작 |
 | CSS 클래스 | 기존 reserve- 이름과 해당 화면 범위 유지 |
 
 서버는 controller·service·repository의 역할을 나눠요. 업무 규칙과 접근 권한은 서버의 공통 관문에서 확인해요.
+
+기존 로컬 `local.properties`의 환경변수 입력도 같은 이름을 사용해요. Spring 내부 설정은 `reserve.business-registry.nts-key`처럼 소문자 점·하이픈 형식으로 매핑해요.
 
 ## 요청과 데이터
 

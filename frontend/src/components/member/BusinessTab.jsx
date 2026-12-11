@@ -12,6 +12,7 @@ import { SCROLL_TO_FIRST_ERROR } from '../../utils/form';
 import useAuthStore from '../../store/useAuthStore';
 import useImagePreview from '../../hooks/useImagePreview';
 import AnimatedContent from '../common/AnimatedContent';
+import BusinessRegistryFields from './BusinessRegistryFields';
 import { colors, radius, fontSize } from '../../styles/tokens';
 const { Text } = Typography;
 const PROFILE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
@@ -373,8 +374,12 @@ const BusinessForm = ({ form, setForm, fileList, onFileListChange, onPreview, on
                 <FormInput placeholder="상호명 *" />
             </Form.Item>
             <Form.Item name="businessNumber" style={{ marginBottom: 12 }}>
-                <FormInput placeholder="사업자 등록번호 (선택)" />
+                <FormInput placeholder="사업자 등록번호 (선택)" aria-label="사업자 등록번호 (선택)" />
             </Form.Item>
+            <BusinessRegistryFields form={antdForm} onSelect={({ businessName, businessNumber }) => {
+                antdForm.setFieldsValue({ businessName, businessNumber });
+                setForm(previous => ({ ...previous, businessName, businessNumber }));
+            }} />
             <Form.Item name="memo" style={{ marginBottom: 12 }}>
                 <FormInput placeholder="추가 메모 (선택)" />
             </Form.Item>

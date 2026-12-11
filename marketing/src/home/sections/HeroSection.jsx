@@ -22,12 +22,7 @@ export default function HeroSection({ heroVideo, isMobile }) {
                 </span>
             </h1>
             <div className="marketing-hero-actions slide-up">
-                <a data-app-path="/stores" className="marketing-hero-arrow" aria-label="가게 둘러보기">
-                    <svg width="76" height="48" viewBox="0 0 76 48" fill="none" stroke="currentColor" strokeWidth="2"
-                        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                        <path d="M 6 24 H 69 M 62 17 L 69 24 L 62 31" />
-                    </svg>
-                </a>
+                <a data-app-path="/stores" className="marketing-hero-link reserve-text-link">서비스 바로가기</a>
             </div>
         </div>
         {video && <div className="marketing-hero-handoff" data-hero-handoff inert aria-hidden="true"><FeatureSection sec={BOOKING_HANDOFF} index={1} embedded /></div>}

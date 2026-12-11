@@ -97,7 +97,7 @@ public final class ResourceRateLimiter {
                                 boolean enabled, boolean requireShared) {
         this.shared = shared;
         this.enabled = enabled;
-        local = enabled && shared == null && !requireShared ? new LocalResourceRateLimiter(clock) : null;
+        local = shared == null && !requireShared ? new LocalResourceRateLimiter(clock) : null;
         // 비회원 IP는 원문이나 공개 해시로 보관하지 않아요.
         guestKey = hmac(serverKey, "reserve:resource-limits:recipient:v1");
     }
@@ -113,7 +113,7 @@ public final class ResourceRateLimiter {
     }
 
     public void businessRegistry(BusinessRegistry action, long memberId) {
-        if (!enabled) return;
+        // 사업자 조회는 업로드 제한 설정과 별개로 외부 API 한도를 지켜야 한다.
         admit("business-registry:" + memberId, action.name(), new Usage(0, 0), action.windows, action.label);
     }
 

@@ -92,6 +92,21 @@ class ResourceRateLimiterTest {
     }
 
     @Test
+    void businessRegistryRequiresSharedProductionLimitsWhenUploadLimitsAreDisabled() {
+        RedisResourceRateLimiter shared = mock(RedisResourceRateLimiter.class);
+        var checked = applicationLimits(false, shared);
+        checked.upload(1, Upload.FEED, 1, 1).run();
+        checked.businessRegistry(BusinessRegistry.CHECK, 1);
+        verify(shared).acquire(eq("business-registry:1"), eq("CHECK"), anyString(),
+                eq(new ResourceRateLimiter.Usage(0, 0)), anyList());
+        verifyNoMoreInteractions(shared);
+
+        assertThatThrownBy(() -> applicationLimits(false, null).businessRegistry(BusinessRegistry.SEARCH, 1))
+                .isInstanceOfSatisfying(ResourceLimitException.class,
+                        failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    }
+
+    @Test
     void globalFileCountIncludesMultipleRoutesAndIgnoresRejectedRequests() {
         for (int batch = 0; batch < 7; batch++) upload(1, Upload.OTHER, 6, 6);
         upload(1, Upload.FEED, 6, 6);

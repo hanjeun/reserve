@@ -6,6 +6,7 @@ test('draft links and reloads preserve both list and card views', { tag: '@relea
     const draft = { id: 7, content: '릴리스 확인용 초안', state: 'DRAFT', revision: 0, updatedAt: '2026-12-01T12:00:00Z' };
     await page.route('**/api/**', route => {
         const path = canonicalApiPath(new URL(route.request().url()).pathname);
+        if (!path.startsWith('/api/')) return route.continue();
         let data = null;
         if (path === '/api/auth/session') data = { member, refreshPossible: false };
         if (path === '/api/member/me') data = member;

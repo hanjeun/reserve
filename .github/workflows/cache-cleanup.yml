@@ -1,24 +1,79 @@
 name: Cache Cleanup
 
-# 닫힌 PR 전용 캐시를 정리해 공유 캐시 공간을 확보한다.
-# 쓰기 권한은 pull_request_target으로 얻되 PR 코드는 체크아웃하지 않는다.
+# 기본 브랜치에서 종료 상태를 확인한 PR의 캐시만 정리한다.
 on:
-  pull_request_target:
-    types: [closed]
+  schedule:
+    - cron: '37 19 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Delete caches for closed pull requests'
+        type: boolean
+        default: false
 
-permissions:
-  actions: write
+permissions: {}
+
+concurrency:
+  group: closed-pr-cache-cleanup
+  cancel-in-progress: false
 
 jobs:
   cleanup:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      pull-requests: read
     steps:
-      - name: Delete caches of the closed PR
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          REF: refs/pull/${{ github.event.pull_request.number }}/merge
-        run: |
-          gh cache list --ref "$REF" --limit 100 --json id --jq '.[].id' | while read -r id; do
-            gh cache delete "$id"
-          done
+      - name: Clean closed pull request caches
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const apply = context.eventName === 'schedule' || context.payload.inputs?.apply === 'true';
+            const caches = await github.paginate('GET /repos/{owner}/{repo}/actions/caches', {
+              owner, repo, per_page: 100,
+            });
+            const cachesByPull = new Map();
+
+            for (const cache of caches) {
+              const match = /^refs\/pull\/([1-9]\d*)\/merge$/.exec(cache.ref);
+              if (!match) continue;
+
+              const pullNumber = Number(match[1]);
+              const entries = cachesByPull.get(pullNumber) ?? [];
+              entries.push(cache);
+              cachesByPull.set(pullNumber, entries);
+            }
+
+            let eligible = 0;
+            let eligibleBytes = 0;
+            let removed = 0;
+            for (const [pullNumber, entries] of cachesByPull) {
+              let pull;
+              try {
+                ({ data: pull } = await github.rest.pulls.get({ owner, repo, pull_number: pullNumber }));
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                core.warning('A pull request could not be verified. Its caches were retained.');
+                continue;
+              }
+              if (pull.state !== 'closed') continue;
+
+              for (const { id, size_in_bytes } of entries) {
+                eligible++;
+                eligibleBytes += size_in_bytes;
+                if (!apply) continue;
+
+                try {
+                  await github.rest.actions.deleteActionsCacheById({ owner, repo, cache_id: id });
+                  removed++;
+                } catch (error) {
+                  if (error.status !== 404) throw error;
+                }
+              }
+            }
+            core.info('Mode: ' + (apply ? 'apply' : 'preview'));
+            core.info('Eligible caches: ' + eligible + ' (' + eligibleBytes + ' bytes)');
+            core.info('Deleted caches: ' + removed);

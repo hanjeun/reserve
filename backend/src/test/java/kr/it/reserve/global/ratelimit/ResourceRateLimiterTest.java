@@ -1,5 +1,6 @@
 package kr.it.reserve.global.ratelimit;
 
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter.BusinessRegistry;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.redis.RedisFailureBackoff;
 import kr.it.reserve.global.redis.RedisNamespace;
@@ -77,6 +78,32 @@ class ResourceRateLimiterTest {
                 });
         assertThatThrownBy(() -> checked.upload(2, Upload.OTHER, 1, 1)).isInstanceOfSatisfying(ResourceLimitException.class,
                 failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    }
+
+    @Test
+    void businessRegistryUsesSeparateRequestWindowsWithoutHoldingAnUploadLease() {
+        for (int lookup = 0; lookup < 6; lookup++) limits.businessRegistry(BusinessRegistry.SEARCH, 1);
+        reject(60, () -> limits.businessRegistry(BusinessRegistry.SEARCH, 1));
+        for (int check = 0; check < 3; check++) limits.businessRegistry(BusinessRegistry.CHECK, 1);
+        reject(60, () -> limits.businessRegistry(BusinessRegistry.CHECK, 1));
+        limits.businessRegistry(BusinessRegistry.SEARCH, 2);
+        clock.at(60);
+        limits.businessRegistry(BusinessRegistry.SEARCH, 1);
+    }
+
+    @Test
+    void businessRegistryRequiresSharedProductionLimitsWhenUploadLimitsAreDisabled() {
+        RedisResourceRateLimiter shared = mock(RedisResourceRateLimiter.class);
+        var checked = applicationLimits(false, shared);
+        checked.upload(1, Upload.FEED, 1, 1).run();
+        checked.businessRegistry(BusinessRegistry.CHECK, 1);
+        verify(shared).acquire(eq("business-registry:1"), eq("CHECK"), anyString(),
+                eq(new ResourceRateLimiter.Usage(0, 0)), anyList());
+        verifyNoMoreInteractions(shared);
+
+        assertThatThrownBy(() -> applicationLimits(false, null).businessRegistry(BusinessRegistry.SEARCH, 1))
+                .isInstanceOfSatisfying(ResourceLimitException.class,
+                        failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
     }
 
     @Test

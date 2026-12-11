@@ -49,3 +49,9 @@ a.reserve-text-link.reserve-auth-accent-link:is(:hover, :focus-visible, :active)
 .reserve-mfa-recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px; margin: 24px 0; list-style: none; border: 1px solid var(--c-border-default); border-radius: 12px; }
 .reserve-mfa-recovery-codes code { display: block; font-family: inherit; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 @media (max-width: 360px) { .reserve-login-actions { gap: 8px; } .reserve-login-actions > button { font-size: 14px; } .reserve-mfa-recovery-codes { grid-template-columns: minmax(0, 1fr); } }
+.reserve-business-registry { margin-bottom: 12px; }
+.reserve-business-registry-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.reserve-business-registry-panel { display: grid; gap: 8px; margin-top: 8px; }
+.reserve-business-registry-panel > p,
+.reserve-business-registry-panel > .ant-form-item { margin: 0; }
+.reserve-business-registry-results { display: grid; gap: 4px; margin: 0; padding-inline-start: 18px; }

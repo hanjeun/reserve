@@ -34,7 +34,7 @@ public final class RedisResourceRateLimiter {
         arguments.add(String.valueOf(usage.files()));
         arguments.add(String.valueOf(usage.bytes()));
         arguments.add(String.valueOf(HISTORY_MILLIS));
-        arguments.add(String.valueOf(UPLOAD_LEASE_MILLIS));
+        arguments.add(String.valueOf(usage.files() > 0 ? UPLOAD_LEASE_MILLIS : 0));
         arguments.add(String.valueOf(MAX_ACTIVE_UPLOADS));
         arguments.add(String.valueOf(UPLOAD_RETRY_MILLIS));
         for (Window window : windows) {

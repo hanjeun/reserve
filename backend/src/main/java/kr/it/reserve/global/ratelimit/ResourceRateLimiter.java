@@ -62,6 +62,19 @@ public final class ResourceRateLimiter {
         }
     }
 
+    public enum BusinessRegistry {
+        SEARCH("상호 조회", 6, 40),
+        CHECK("사업자 등록정보 확인", 3, 15);
+
+        private final String label;
+        private final List<Window> windows;
+
+        BusinessRegistry(String label, int perMinute, int perDay) {
+            this.label = label;
+            windows = List.of(requests(perMinute, Duration.ofMinutes(1)), requests(perDay, Duration.ofDays(1)));
+        }
+    }
+
     private final RedisResourceRateLimiter shared;
     private final LocalResourceRateLimiter local;
     private final byte[] guestKey;
@@ -84,7 +97,7 @@ public final class ResourceRateLimiter {
                                 boolean enabled, boolean requireShared) {
         this.shared = shared;
         this.enabled = enabled;
-        local = enabled && shared == null && !requireShared ? new LocalResourceRateLimiter(clock) : null;
+        local = shared == null && !requireShared ? new LocalResourceRateLimiter(clock) : null;
         // 비회원 IP는 원문이나 공개 해시로 보관하지 않아요.
         guestKey = hmac(serverKey, "reserve:resource-limits:recipient:v1");
     }
@@ -99,17 +112,26 @@ public final class ResourceRateLimiter {
         return upload("uploads:guest:" + fingerprint("ip:" + clientIp), category, fileCount, bytes);
     }
 
+    public void businessRegistry(BusinessRegistry action, long memberId) {
+        // 사업자 조회는 업로드 제한 설정과 별개로 외부 API 한도를 지켜야 한다.
+        admit("business-registry:" + memberId, action.name(), new Usage(0, 0), action.windows, action.label);
+    }
+
     private Runnable upload(String subject, Upload category, int fileCount, long bytes) {
         if (fileCount <= 0 || bytes <= 0) throw new IllegalArgumentException("Upload limits require at least one file");
         if (!enabled) return () -> {};
+        String receipt = admit(subject, category.name(), new Usage(fileCount, bytes), category.windows, "파일 업로드");
+        return shared == null ? () -> local.release(subject, receipt) : () -> shared.release(subject, receipt);
+    }
+
+    private String admit(String subject, String category, Usage usage, List<Window> windows, String label) {
         if (shared == null && local == null) throw ResourceLimitException.unavailable();
         String receipt = UUID.randomUUID().toString();
-        Usage usage = new Usage(fileCount, bytes);
         long retryAfter = shared == null
-                ? local.acquire(subject, category.name(), receipt, usage, category.windows)
-                : shared.acquire(subject, category.name(), receipt, usage, category.windows);
-        if (retryAfter > 0) throw ResourceLimitException.exceeded("파일 업로드", retryAfter);
-        return shared == null ? () -> local.release(subject, receipt) : () -> shared.release(subject, receipt);
+                ? local.acquire(subject, category, receipt, usage, windows)
+                : shared.acquire(subject, category, receipt, usage, windows);
+        if (retryAfter > 0) throw ResourceLimitException.exceeded(label, retryAfter);
+        return receipt;
     }
 
     private static Window requests(long count, Duration duration) {

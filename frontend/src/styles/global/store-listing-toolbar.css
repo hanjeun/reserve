@@ -287,7 +287,8 @@
     max-width: min(42vw, 150px);
     justify-self: end;
 }
-.reserve-reservation-summary-card-party > span:first-child {
+.reserve-reservation-summary-card-party > span:first-child,
+.reserve-reservation-summary-card-member {
     overflow: hidden;
     min-width: 0;
     text-overflow: ellipsis;

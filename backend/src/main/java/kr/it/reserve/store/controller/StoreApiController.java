@@ -151,6 +151,13 @@ public class StoreApiController {
     }
 
     // 사업자 "통계 · 분석" 탭 — 기간(range=7d|30d|90d, 기본 30d) 통계 조회
+    @GetMapping("/my/statistics")
+    public ApiResponse<List<StoreStatisticsResponse.ComparisonRow>> getMyStoreComparison(@RequestParam(defaultValue = "30d") String range) {
+        Member member = SecurityUtil.getCurrentMember("통계 조회를 위해 로그인이 필요해요.");
+        validateBusinessAuth(member);
+        return ApiResponse.success(storeService.getMyStoreComparison(member, range), "가게 비교 통계를 조회했어요.");
+    }
+
     @GetMapping("/{id}/statistics")
     public ApiResponse<StoreStatisticsResponse> getStoreStatistics(
             @PathVariable Long id,

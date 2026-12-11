@@ -77,6 +77,7 @@
 .reserve-store-form-skeleton-control--textarea { height: 121px; }
 .reserve-store-form-skeleton-control--upload { height: 102px; }
 .reserve-store-form-skeleton-control--switch { width: 44px; height: 22px; --reserve-store-form-skeleton-radius: 999px; }
+.reserve-store-form .reserve-store-photo-field .ant-form-item-extra { margin-block-start: 4px; }
 .reserve-store-form .reserve-store-photo-autoplay .ant-form-item-control-input { min-height: 22px; }
 .reserve-store-form-skeleton-control--check {
     height: 40px;

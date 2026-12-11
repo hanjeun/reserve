@@ -74,11 +74,11 @@ public class ReviewApiController {
 
     @GetMapping(value = "/store/{storeId}", params = "limit")
     public ResponseEntity<ApiResponse<ReviewService.StoreReviewPage>> getStoreReviewPage(@PathVariable Long storeId,
-            @RequestParam int limit, @RequestParam(required = false) Long beforeId,
+            @RequestParam int limit, @RequestParam(defaultValue = "0") int page, @RequestParam(required = false) Long beforeId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime beforeDate,
             @RequestParam(required = false) Long focusId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(ApiResponse.success(reviewService.getStoreReviewPage(storeId, limit, beforeId, beforeDate, focusId, viewer()),
+                .body(ApiResponse.success(reviewService.getStoreReviewPage(storeId, limit, page, beforeId, beforeDate, focusId, viewer()),
                         "가게 리뷰 목록 조회 성공"));
     }
 

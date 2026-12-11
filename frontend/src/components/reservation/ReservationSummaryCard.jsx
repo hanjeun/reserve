@@ -2,6 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { FileTextOutlined, ClockCircleOutlined } from '../common/icons';
 import { Card } from '../common';
+import FittedTitle from '../common/FittedTitle';
 import IdentityBadges from '../common/IdentityBadges';
 import ReservationStatusBadge from './ReservationStatusBadge';
 import PaymentCountdown from './PaymentCountdown';
@@ -28,7 +29,7 @@ export function ReservationSummaryCardLayout({
                 <div className="reserve-reservation-summary-card-heading">
                     <button type="button" className="reserve-tap-card__trigger reserve-reservation-summary-card-trigger"
                         onClick={onOpenDetail} aria-label={detailLabel}>
-                        <strong>{storeName}<IdentityBadges verifiedStore={verifiedBusiness} /></strong>{titleAccessory}
+                        <strong><FittedTitle badge={verifiedBusiness ? <IdentityBadges verifiedStore /> : null}>{storeName}</FittedTitle></strong>{titleAccessory}
                     </button>
                     {statusLabel}
                 </div>
@@ -65,7 +66,10 @@ export default function ReservationSummaryCard({ reservation, onOpenDetail, acti
         actions={availableActions} extraNote={extraNote} actionNotice={paymentState.expired ? null : actionNotice}>
         <div className="reserve-reservation-summary-card-meta reserve-reservation-summary-card-party">
             {showMemberInfo && (memberName || reservation.personalInfoHidden) && <>
-                <span>{reservation.personalInfoHidden ? '조회 기간 만료' : memberName}</span>{!reservation.personalInfoHidden && <IdentityBadges badges={reservation.memberBadges} />}<span aria-hidden="true">·</span>
+                <span className="reserve-identity-name">
+                    <span className="reserve-reservation-summary-card-member">{reservation.personalInfoHidden ? '조회 기간 만료' : memberName}</span>
+                    {!reservation.personalInfoHidden && <IdentityBadges badges={reservation.memberBadges} />}
+                </span><span aria-hidden="true">·</span>
             </>}
             <span>{guestCount}명</span>
         </div>

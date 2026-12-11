@@ -75,6 +75,9 @@ class ReviewPhotoQueryTest {
         var older = reviews.findPublishedStoreReviews(store.getId(), now, written, second.getId(), size);
         assertThat(older.getContent()).extracting(Review::getId).containsExactly(first.getId());
         assertThat(older.hasNext()).isFalse();
+        var numbered = reviews.findPublishedStoreReviews(store.getId(), now, null, null, size.next());
+        assertThat(numbered.getContent()).extracting(Review::getId).containsExactly(first.getId());
+        assertThat(numbered.hasNext()).isFalse();
     }
 
     private Review storeReview(Store store, Member owner, String title, boolean hidden) {

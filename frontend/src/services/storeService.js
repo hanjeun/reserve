@@ -12,6 +12,7 @@ const storeService = {
     getStoreById:             (storeId)           => api.get(API_ENDPOINTS.STORE.DETAIL(storeId)),
     getStoreForEdit:          (storeId)           => api.get(API_ENDPOINTS.STORE.EDIT(storeId)),
     getMyStores:              ()                  => api.get(API_ENDPOINTS.STORE.MY_STORES),
+    getMyStoreComparison: (range, signal) => api.get(API_ENDPOINTS.STORE.MY_STATISTICS, { params: { range }, signal }),
     toggleAutoApproval:       (storeId, enabled)  => api.patch(API_ENDPOINTS.STORE.AUTO_APPROVAL(storeId), null, { params: { enabled } }),
     getStatistics:            (storeId, range = '30d') => api.get(API_ENDPOINTS.STORE.STATISTICS(storeId), { params: { range } }),
 };

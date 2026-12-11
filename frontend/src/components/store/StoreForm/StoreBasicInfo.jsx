@@ -291,6 +291,7 @@ const SettingsSection = ({ bookingType = 'SLOT' }) => (
          * 요일별 영업시간·휴무를 예약 가능 날짜에 반영한다.
          */}
         <Form.Item
+            htmlFor={null}
             label="정기 휴무" name="closedDays"
             extra={<Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>
                 선택한 요일은 예약을 받지 않아요. 안 고르면 연중무휴예요
@@ -300,7 +301,7 @@ const SettingsSection = ({ bookingType = 'SLOT' }) => (
                 0=일요일인 JS getDay()와 다르니 섞지 말 것. */}
             {/* className 은 index.css 의 7칸 그리드 규칙과 짝이다 —
                 기본 줄바꿈에 맡기면 모바일에서 '일' 하나만 다음 줄로 떨어진다. */}
-            <Checkbox.Group className="reserve-weekday-group" options={[
+            <Checkbox.Group role="group" aria-label="정기 휴무" className="reserve-weekday-group" options={[
                 { label: '월', value: 1 }, { label: '화', value: 2 }, { label: '수', value: 3 },
                 { label: '목', value: 4 }, { label: '금', value: 5 }, { label: '토', value: 6 },
                 { label: '일', value: 7 },

@@ -28,9 +28,9 @@ export function DepositQuestion({ change, onEdit }) {
                         formatter={value => value == null || value === '' ? '' : String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
                         parser={value => value?.replaceAll(',', '')} />
                 </Form.Item>
-                <Form.Item label="언제 결제할 수 있나요?" name="allowLatePayment"
+                <Form.Item htmlFor={null} label="언제 결제할 수 있나요?" name="allowLatePayment"
                     getValueProps={value => ({ value: Number(Boolean(value)) })} getValueFromEvent={value => value === 1}>
-                    <SegmentedControl options={PAYMENT_OPTIONS} />
+                    <SegmentedControl aria-label="언제 결제할 수 있나요?" options={PAYMENT_OPTIONS} />
                 </Form.Item>
                 <p className="reserve-onboarding-help">{values.allowLatePayment
                     ? '먼저 예약을 신청하고 내 예약에서 결제할 수 있어요. 미결제만을 이유로 자동 취소하지 않아요.'

@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Rate } from 'antd';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { DataState, ReviewCardSkeleton } from '../common';
 import { StarFilled } from '../common/icons';
 import LoadingStatus from '../common/LoadingStatus';
-import UnderlinedTextButton from '../common/UnderlinedTextButton';
+import Pagination from '../common/Pagination';
 import ReviewEditor from './ReviewEditor';
 import ReviewRows from './ReviewRows';
 import { updateStoreReviewPages } from './reviewPageUpdates';
@@ -26,6 +26,7 @@ import { savedReviewPosition } from '../../utils/storeReviewNavigation';
 
 const ServiceReportForm = lazy(() => import('../report/ServiceReportForm'));
 const NO_REVIEWS = [];
+const REVIEW_PAGE_SIZE = 10;
 
 const ReviewList = ({
     storeId,
@@ -51,20 +52,26 @@ const ReviewList = ({
     const [dismissed, setDismissed] = useState(null);
     const [createdId, setCreatedId] = useState(null);
     const [report, setReport] = useState(null);
+    const [pageSelection, setPageSelection] = useState(null);
     const editor = useRef(null);
     const unavailable = useRef(null);
     const missingReview = useRef(null);
     const cards = useRef(new Map());
     const scrolled = useRef(null);
+    const section = useRef(null);
 
     const targetReviewId = focusReviewId ?? (autoOpenWrite ? completedReservation?.reviewId : null);
     const storeQueryKey = reviewKeys.byStore(storeId);
+    const pageScope = `${storeId}:${targetReviewId ?? ''}:${reviewNavigationKey ?? ''}`;
+    const page = pageSelection?.scope === pageScope ? pageSelection.page : 1;
+    const firstQueryKey = targetReviewId == null ? storeQueryKey : [...storeQueryKey, 'focused', targetReviewId];
     const { data: loadedReviews, isLoading: loading, isError, error, isFetching, refetch,
-        hasNextPage, isFetchNextPageError, fetchNextPage } = useInfiniteQuery({
-        queryKey: targetReviewId == null ? storeQueryKey : [...storeQueryKey, 'focused', targetReviewId],
+        hasNextPage } = useInfiniteQuery({
+        // 리뷰 작성·편집·반응이 갱신하는 가게별 pages 캐시를 공유한다.
+        queryKey: page === 1 ? firstQueryKey : [...reviewKeys.storePages(storeId), page],
         queryFn: async ({ signal, pageParam }) => {
             const data = await reviewService.getReviewsByStore(storeId, signal, {
-                limit: 10, ...(pageParam ?? { focusId: targetReviewId }),
+                limit: REVIEW_PAGE_SIZE, ...(pageParam ?? (page === 1 ? { focusId: targetReviewId } : { page: page - 1 })),
             });
             return Array.isArray(data) ? { content: data, next: null } : data ?? { content: NO_REVIEWS, next: null };
         },
@@ -72,16 +79,13 @@ const ReviewList = ({
         getNextPageParam: page => page.next ?? undefined,
         enabled: !!storeId,
     });
-    const reviews = useMemo(() => {
-        if (!loadedReviews) return NO_REVIEWS;
-        const distinct = new Map();
-        for (const page of loadedReviews.pages) {
-            for (const review of page.content) if (!distinct.has(review.id)) distinct.set(review.id, review);
-        }
-        return [...distinct.values()];
-    }, [loadedReviews]);
+    const reviews = loadedReviews?.pages[0]?.content ?? NO_REVIEWS;
 
     const reviewCount = ratingSummary?.reviewCount || reviews.length;
+    const pageExtent = hasNextPage ? page * REVIEW_PAGE_SIZE + 1
+        : (page - 1) * REVIEW_PAGE_SIZE + Math.max(page > 1 ? 1 : 0, reviews.length);
+    const paginationTotal = Math.max(reviewCount, pageExtent);
+    if (page > 1 && loadedReviews && !isFetching && !isError && !reviews.length) setPageSelection(null);
     const rating = ratingSummary?.reviewCount ? ratingSummary.rating
         : reviews.length ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length : null;
     const averageRating = rating?.toFixed(1);
@@ -96,12 +100,12 @@ const ReviewList = ({
     const reviewProfile = !isReadAccessDenied(profileError) && ['PUBLIC', 'MEMBERS'].includes(profile?.visibility) ? profile : null;
     const unavailableWrite = autoOpenWrite && !completedReservationRetrying && !completedReservationError
         && (!completedReservation || completedReservation.reviewWritten) && targetReviewId == null && writtenReservation !== draftKey;
-    const missingTarget = targetReviewId != null && loadedReviews != null && !isFetching && !isError
+    const missingTarget = page === 1 && targetReviewId != null && loadedReviews != null && !isFetching && !isError
         && !reviews.some(review => review.id === targetReviewId);
     const targetKey = targetReviewId != null ? `${storeId}:review:${targetReviewId}` : `${storeId}:${reviewNavigationKey}:write:${reservationId}`;
     useEffect(() => {
         if (targetReviewId == null && !autoOpenWrite) { scrolled.current = null; return undefined; }
-        if (loading || isError || scrolled.current === targetKey) return undefined;
+        if (page !== 1 || loading || isError || scrolled.current === targetKey) return undefined;
         if (targetReviewId != null && navigationType === 'POP' && savedReviewPosition(location)) {
             scrolled.current = targetKey;
             return undefined;
@@ -117,14 +121,16 @@ const ReviewList = ({
             target.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
         });
         return () => view.cancelAnimationFrame(frame);
-    }, [autoOpenWrite, isError, loading, location, missingTarget, navigationType, profileLoading, reducedMotion, reviews, showEditor, targetKey, targetReviewId, unavailableWrite]);
+    }, [autoOpenWrite, isError, loading, location, missingTarget, navigationType, page, profileLoading, reducedMotion, reviews, showEditor, targetKey, targetReviewId, unavailableWrite]);
     const createMutation = useMutation({
         mutationFn: ({ payload, files }) => files.length ? reviewService.createReview(payload, files) : reviewService.createReview(payload),
         onSuccess: async (created, { epoch, key, targetStore }) => {
             if (!await updateStoreReviewPages(queryClient, targetStore, epoch, (old, index) => {
                 const otherReviews = old.filter(row => row.id !== created.id);
-                return index === 0 ? [created, ...otherReviews] : otherReviews;
+                return index === 0 ? [created, ...otherReviews].slice(0, REVIEW_PAGE_SIZE) : otherReviews;
             })) return;
+            void queryClient.invalidateQueries({ queryKey: reviewKeys.storePages(targetStore), refetchType: 'none' });
+            setPageSelection(null);
             setCreatedId(created.id);
             setWrittenReservation(key);
             void invalidateReviewData(queryClient);
@@ -146,16 +152,17 @@ const ReviewList = ({
         navigate('/login', { state: { from: location } });
     };
 
-    if (loading) return <LoadingStatus aria-label="리뷰를 불러오는 중" aria-busy="true"><ReviewCardSkeleton count={isPC ? 4 : 3} isPC={isPC} /></LoadingStatus>;
-    if (isError && (loadedReviews == null || isReadAccessDenied(error))) {
+    const listLoading = <LoadingStatus aria-label="리뷰를 불러오는 중" aria-busy="true"><ReviewCardSkeleton count={isPC ? 4 : 3} isPC={isPC} /></LoadingStatus>;
+    if (page === 1 && loading) return listLoading;
+    if (isError && (page === 1 && loadedReviews == null || isReadAccessDenied(error))) {
         return <DataState state="error" kind="review" subject="리뷰" error={error} onRetry={refetch} retrying={isFetching} />;
     }
 
     const photos = reviews.flatMap(review => review.photos ?? []).slice(0, 10);
     const activeReport = report && isCurrentSession(report.epoch) ? report : null;
     return (
-        <div className="reserve-reviews">
-            {isError && !isFetchNextPageError && <DataState compact state="error" kind="review" title="리뷰를 갱신하지 못했어요."
+        <div className="reserve-reviews reserve-review-scroll-target" ref={section}>
+            {isError && <DataState compact state="error" kind="review" title={loadedReviews ? '리뷰를 갱신하지 못했어요.' : '리뷰를 불러오지 못했어요.'}
                 error={error} onRetry={refetch} retrying={isFetching} />}
             {completedReservationError && <DataState state="error" kind="review" requestType="detail" subject="리뷰 작성 가능 예약"
                 title="리뷰 작성 가능 예약을 확인하지 못했어요." error={completedReservationError} onRetry={onCompletedReservationRetry}
@@ -182,14 +189,16 @@ const ReviewList = ({
                 </div>
             </div>}
             {photos.length > 0 && <ReviewPhotoOverview key={storeId} photos={photos} isPC={isPC} />}
-            <ReviewRows key={'reviews:' + storeId} reviews={reviews} storeId={storeId} memberId={user?.id} createdId={createdId}
-                cardRefs={cards} onLogin={requireLogin} onReport={id => setReport({ id, open: true, epoch: currentSession().epoch })} />
-            {hasNextPage && <div className="reserve-review-load-more">
-                {isFetchNextPageError && <p className="reserve-review-muted" role="status">다음 리뷰를 불러오지 못했어요.</p>}
-                <UnderlinedTextButton disabled={isFetching} onClick={() => fetchNextPage()}>
-                    {isFetching ? '리뷰 불러오는 중…' : '리뷰 더 보기'}
-                </UnderlinedTextButton>
-            </div>}
+            {loading ? listLoading : (loadedReviews || !isError) && <ReviewRows key={'reviews:' + storeId}
+                reviews={reviews} storeId={storeId} memberId={user?.id} createdId={createdId}
+                cardRefs={cards} onLogin={requireLogin} onReport={id => setReport({ id, open: true, epoch: currentSession().epoch })} />}
+            {paginationTotal > REVIEW_PAGE_SIZE && <nav className="reserve-feed-pagination" aria-label="리뷰 페이지">
+                <Pagination current={page} pageSize={REVIEW_PAGE_SIZE} total={paginationTotal} showSizeChanger={false}
+                    size={isPC ? 'default' : 'small'} showLessItems={!isPC} onChange={next => {
+                        setPageSelection({ scope: pageScope, page: next });
+                        section.current?.scrollIntoView?.({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
+                    }} />
+            </nav>}
             {activeReport && <Suspense fallback={null}>
                 <ServiceReportForm target={{ type: 'REVIEW', id: activeReport.id }} open={activeReport.open}
                     onClose={() => setReport(current => ({ ...current, open: false }))} afterClose={() => setReport(null)} />

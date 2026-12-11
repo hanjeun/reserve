@@ -17,6 +17,7 @@ import java.util.Map;
 @NoArgsConstructor
 @AllArgsConstructor
 public class StoreStatisticsResponse {
+    public record ComparisonRow(String storePublicId, String storeName, long reservations, long completed) {}
 
     private List<DailyValue> reservationTrend;   // 일별 예약 건수 추이
     private Map<String, Long> statusBreakdown;   // 상태별 건수 (PENDING/CONFIRMED/COMPLETED/...)

@@ -23,6 +23,7 @@ export const API_ENDPOINTS = {
         DETAIL:          (id) => `/api/stores/${id}`,
         EDIT:            (id) => `/api/stores/${id}/edit`,
         MY_STORES:       '/api/stores/my',
+        MY_STATISTICS:   '/api/stores/my/statistics',
         CREATE:          '/api/stores',
         UPDATE:          (id) => `/api/stores/${id}`,
         DELETE:          (id) => `/api/stores/${id}`,

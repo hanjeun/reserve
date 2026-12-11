@@ -310,6 +310,8 @@ async function mockApi(page, user, memberRows, ownerRows = []) {
 test.beforeEach(async ({ page, context }) => {
     await context.clearCookies();
     await page.addInitScript(() => {
+        // 같은 출처의 하위 프레임에서도 지우면 열린 페이지의 세션 변경 신호가 된다.
+        if (window !== window.top) return;
         window.localStorage.clear();
         window.sessionStorage.clear();
     });

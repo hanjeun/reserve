@@ -3541,6 +3541,8 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 }
 
 .reserve-messenger-primary-action.reserve-messenger-ai-button {
+    position: relative;
+    isolation: isolate;
     margin-top: 10px;
     overflow: hidden;
     border: 0;
@@ -3592,11 +3594,18 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 }
 .reserve-messenger.is-ai-thread { grid-template-rows: minmax(0, 1fr); }
 .reserve-messenger-panel-shell:has(.reserve-messenger.is-ai-thread) > .reserve-messenger-shell-close { display: none; }
-.reserve-messenger-ai { --reserve-messenger-ai-reply-indent: 28px; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--c-bg-paper); }
-.reserve-messenger-ai .reserve-messenger-thread-body,
-.reserve-messenger-ai .reserve-messenger-composer-wrap { background: transparent; }
-.reserve-messenger-ai-provider { margin: 0 6px 5px; color: var(--c-text-secondary); font-size: 12px; line-height: 1.5; }
-.reserve-messenger-ai .reserve-messenger-thread-body { overflow-anchor: none; }
+.reserve-messenger-ai {
+    --reserve-messenger-ai-reply-indent: 28px;
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--c-bg-paper);
+}
+.reserve-messenger-ai .reserve-messenger-thread-body { background: transparent; overflow-anchor: none; }
+.reserve-messenger-ai .reserve-messenger-composer-wrap { background: transparent; border-top: 0; }
 .reserve-messenger-ai .reserve-messenger-thread-heading { padding-inline-end: 14px; }
 .reserve-messenger-ai .reserve-messenger-mobile-back { flex: none; }
 .reserve-messenger-ai-heading { display: inline-flex; align-items: center; gap: 7px; margin: 0 auto 0 0; font-size: 15px; }

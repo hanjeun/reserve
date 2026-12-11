@@ -154,7 +154,7 @@ it('passes the saved store selection to the existing edit route', async () => {
 it('keeps the same actions in cards and deletes only the confirmed draft version', async () => {
     const { container } = show('USER', '/drafts?tab=posts');
     const resume = await screen.findByRole('button', { name: '피드 초안 1 이어서 작성' });
-    expect(resume.closest('.reserve-list-row-actions')).toContainElement(screen.getByRole('button', { name: '피드 초안 1 삭제' }));
+    expect(within(resume.closest('li')).getByRole('button', { name: '피드 초안 1 삭제' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '카드형 보기로 전환' }));
     expect(container.querySelector('.rsv-mystore-grid .reserve-card')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '피드 초안 1 이어서 작성' })).toBeInTheDocument();

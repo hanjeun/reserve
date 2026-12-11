@@ -261,7 +261,7 @@ AiReply.propTypes = {
     onCompleteReservation: PropTypes.func.isRequired, onReservationBusy: PropTypes.func.isRequired,
 };
 
-export default function LocalAiAssistant({ headingLevel, memberId, canSend, providerName, onBack }) {
+export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBack }) {
     const titleId = useId();
     const backButton = useRef(null);
     const feedRef = useRef(null);
@@ -423,7 +423,6 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, prov
             </div>
         </div>
         <div className="reserve-messenger-composer-wrap">
-            {providerName && <p className="reserve-messenger-ai-provider">질문은 {providerName}에서 처리해요.</p>}
             <ChatComposer value={draft} onChange={conversation.setDraft} onSend={send}
                 onRestart={turns.at(-1)?.stopped ? () => submit(conversation.restart) : undefined}
                 onCancel={conversation.cancel} cancelText="답변 중지"
@@ -440,6 +439,5 @@ LocalAiAssistant.propTypes = {
     headingLevel: PropTypes.oneOf([1, 2]).isRequired,
     memberId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired,
     canSend: PropTypes.bool.isRequired,
-    providerName: PropTypes.string,
     onBack: PropTypes.func.isRequired,
 };

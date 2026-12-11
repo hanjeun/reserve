@@ -90,7 +90,6 @@ export function MessengerHomeView({
     return (
         <div ref={screenRef} className={`reserve-messenger reserve-messenger--${surface} is-home${showAssistant ? ' is-ai-thread' : ''}`}>
             {showAssistant ? <LocalAiAssistant key={`${memberId}:${sessionRevision}`} memberId={memberId} canSend={canSend}
-                providerName={canSend && status.pilot ? status.providerName : undefined}
                 headingLevel={headingLevel} onBack={() => motion.navigate('back', () => {
                 restoreAiFocus.current = true;
                 setAssistantSession(null);

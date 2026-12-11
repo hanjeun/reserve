@@ -373,6 +373,7 @@ button.reserve-date-part-label:focus-visible { outline: none; }
 .reserve-chat-send:focus { outline: none; }
 .reserve-chat-send:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 2px; }
 .reserve-chat-send:disabled { opacity: 0.3; cursor: not-allowed; }
+.reserve-chat-stop-glyph { display: block; width: 12px; height: 12px; border-radius: 3px; background: currentColor; }
 
 /* 고객지원·가게 문의·사업자 받은 문의는 같은 메신저 틀을 쓴다. */
 .reserve-messenger,
@@ -1276,9 +1277,65 @@ button.reserve-date-part-label:focus-visible { outline: none; }
     justify-content: center;
     font-size: var(--reserve-icon-glyph-size);
 }
-.reserve-chat-composer-toolbar, .reserve-chat-composer-tools { display: flex; align-items: center; gap: 4px; }
-.reserve-chat-composer-toolbar { justify-content: space-between; }
-.reserve-chat-composer-tools { flex: 1; min-width: 0; flex-wrap: wrap; }
+.reserve-chat-composer--compact {
+    min-height: 54px;
+    height: var(--reserve-chat-compose-height, auto);
+    padding: 0;
+    justify-content: flex-end;
+    overflow: hidden;
+    border-radius: 28px;
+    background: var(--c-bg-paper, #fff);
+    transition: height 190ms cubic-bezier(0.2, 0.7, 0.3, 1), border-color 150ms ease, border-radius 190ms ease;
+}
+.reserve-chat-composer--compact[data-expanded] { border-radius: 22px; }
+.reserve-chat-composer--compact:not([data-expanded]) { justify-content: center; }
+.reserve-chat-compose-layout {
+    position: relative;
+    flex: none;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    grid-template-areas: 'start entry end';
+    align-items: center;
+    column-gap: 3px;
+    padding: 4px 7px;
+    font-size: 16px;
+    line-height: 24px;
+}
+.reserve-chat-composer--compact[data-expanded] .reserve-chat-compose-layout {
+    grid-template-areas: 'above above above' 'entry entry entry' 'start . end';
+}
+.reserve-chat-compose-above { grid-area: above; min-width: 0; padding: 4px 6px 0; }
+.reserve-chat-composer--compact .reserve-chat-composer-attachments { grid-template-rows: 1fr; transition: none; }
+.reserve-chat-compose-entry { grid-area: entry; position: relative; min-width: 0; }
+.reserve-chat-composer--compact[data-expanded] .reserve-chat-compose-entry { margin: 4px 8px 6px; }
+.reserve-chat-compose-start { grid-area: start; justify-self: start; display: flex; }
+.reserve-chat-compose-end { grid-area: end; justify-self: end; display: flex; align-items: center; gap: 4px; }
+.reserve-chat-compose-size, .reserve-chat-compose-probe {
+    visibility: hidden;
+    pointer-events: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.reserve-chat-compose-size { display: block; max-height: 120px; overflow: hidden; }
+.reserve-chat-compose-probe { position: absolute; top: 0; inset-inline-start: 0; }
+.reserve-chat-composer--compact .reserve-chat-compose-entry textarea {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    max-height: none;
+    padding: 0;
+    font: inherit;
+    overflow-wrap: anywhere;
+}
+.reserve-chat-composer--compact textarea::placeholder { color: var(--c-text-secondary); opacity: 1; font-size: 14px; }
+@media (pointer: fine) {
+    .reserve-chat-compose-layout { font-size: 14px; }
+}
+.reserve-chat-effort .reserve-filter-menu-surface { padding-inline: 8px; gap: 4px; border-radius: 999px; font-size: 12px; }
+.reserve-chat-effort .reserve-filter-menu-chevron { color: currentColor; }
+.reserve-chat-effort:not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']) .reserve-filter-menu-surface {
+    border-color: transparent; background: var(--c-gray-100, #f2f4f6); color: var(--c-text-primary);
+}
 .reserve-chat-tool {
     width: var(--reserve-icon-target-size); height: var(--reserve-icon-target-size); flex-shrink: 0; padding: 0; border: 0; border-radius: var(--reserve-icon-tool-radius);
     background: transparent; color: var(--c-text-secondary, #4e5968); font-size: 20px;
@@ -3546,6 +3603,7 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-messenger-ai .reserve-messenger-mobile-back { flex: none; }
 .reserve-messenger-ai-heading { display: inline-flex; align-items: center; gap: 7px; margin: 0 auto 0 0; font-size: 15px; }
 .reserve-messenger-ai-turn { margin-bottom: 24px; }
+.reserve-chat-text-bubble { padding: 9px 13px; border-radius: 14px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .reserve-messenger-ai-question {
     width: fit-content;
     max-width: 78%;

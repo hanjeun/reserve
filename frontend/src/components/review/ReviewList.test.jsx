@@ -160,7 +160,7 @@ describe('review read states', () => {
         await waitFor(() => expect(within(updated).getByRole('button', { name: '리뷰 메뉴' })).toHaveFocus());
     });
 
-    it('reorders saved photos after a touch hold and sends the new order on save', async () => {
+    it('moves a saved photo across rows after a touch hold and sends the new order on save', async () => {
         auth.user = { id: 7 };
         auth.isLoggedIn = true;
         const photos = [31, 32].map(id => {
@@ -191,7 +191,8 @@ describe('review read states', () => {
             const index = items().indexOf(this);
             if (index < 0) return measure.call(this);
             const x = index * 110;
-            return { x, y: 0, left: x, top: 0, width: 100, height: 100, right: x + 100, bottom: 100 };
+            const y = index * 120;
+            return { x, y, left: x, top: y, width: 100, height: 100, right: x + 100, bottom: y + 100 };
         });
         const preview = within(first).getByRole('button', { name: '사진 1 미리보기' });
         const touch = (clientX, clientY = 40) => [{ identifier: 1, clientX, clientY, target: preview }];
@@ -199,12 +200,11 @@ describe('review read states', () => {
             fireEvent.touchStart(preview, { touches: touch(40), changedTouches: touch(40) });
             expect(first).not.toHaveClass('is-dragging');
             await waitFor(() => expect(first).toHaveClass('is-dragging'));
-            fireEvent.touchMove(preview, { touches: touch(40, 160), changedTouches: touch(40, 160) });
-            expect(first.style.transform).toBe('translate3d(0px, 0px, 0)');
-            expect(items()[0]).toBe(first);
+            const dragOverlay = document.querySelector('.reserve-photo-drag-preview').parentElement;
             fireEvent.touchMove(preview, { touches: touch(150, 160), changedTouches: touch(150, 160) });
-            await waitFor(() => expect(second.style.transform).toMatch(/translate3d\(-110px,/));
-            expect(first.style.transform).toBe('translate3d(110px, 0px, 0)');
+            await waitFor(() => expect(second.style.transform).toBe('translate3d(-110px, -120px, 0)'));
+            expect(dragOverlay.style.transform).toMatch(/translate3d\(110px, 120px,/);
+            expect(items()[0]).toBe(first);
             fireEvent.touchEnd(preview, { touches: [], changedTouches: touch(150, 160) });
             fireEvent.click(preview, { detail: 1 });
             await waitFor(() => expect(items()[0]).toBe(second));

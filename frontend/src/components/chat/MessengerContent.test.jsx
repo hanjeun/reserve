@@ -840,7 +840,7 @@ describe('MessengerContent', () => {
     it('does not repeat draft and keyboard guidance below the compact input', async () => {
         const { container } = renderMessenger();
         await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
-        expect(screen.getByPlaceholderText('메시지를 입력하세요')).toHaveAttribute('rows', '2');
+        expect(screen.getByPlaceholderText('메시지를 입력하세요')).toHaveAttribute('rows', '1');
         expect(screen.getByRole('textbox')).toHaveAttribute('maxLength', '2000');
         expect(container.querySelector('.reserve-messenger-composer-hint')).toBeNull();
         expect(screen.queryByText(/대화별 초안은 이번 세션/)).not.toBeInTheDocument();

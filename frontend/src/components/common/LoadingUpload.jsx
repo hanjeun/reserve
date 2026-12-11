@@ -19,7 +19,7 @@ function withLoadingPictures(node) {
 }
 
 export default function LoadingUpload({ itemRender, className, showUploadList: listOptions, disabled: disabledProp,
-    listType, previewFile, onPreview, isImageUrl: checkImageUrl = isImageUrl, showTrigger, children, ...props }) {
+    listType, previewFile, onPreview, isImageUrl: checkImageUrl = isImageUrl, showTrigger, touchPreview = false, children, ...props }) {
     const { componentDisabled } = ConfigProvider.useConfig();
     const disabled = disabledProp ?? componentDisabled;
     const pictureCard = listType === 'picture-card';
@@ -42,10 +42,10 @@ export default function LoadingUpload({ itemRender, className, showUploadList: l
             };
             item = <PhotoUploadThumbnail src={src} file={localFile} alt={file.name || '사진'} crossOrigin={file.crossOrigin}
                 active={files.some(current => current.uid === file.uid)} onPreview={showPreview ? preview : undefined}
-                onRemove={showRemove ? actions.remove : undefined} removeDisabled={disabled} />;
+                onRemove={showRemove ? actions.remove : undefined} removeDisabled={disabled} touchPreview={touchPreview} />;
         } else item = withLoadingPictures(originNode);
         return itemRender ? itemRender(item, file, files, actions) : item;
-    }, [checkImageUrl, disabled, itemRender, onPreview, options, usePhotoThumbnail]);
+    }, [checkImageUrl, disabled, itemRender, onPreview, options, touchPreview, usePhotoThumbnail]);
     const showUploadList = listOptions === false ? false : {
         previewIcon: <EyeOutlined aria-hidden="true" />,
         removeIcon: <DeleteOutlined aria-hidden="true" />,
@@ -68,4 +68,5 @@ LoadingUpload.propTypes = {
     itemRender: PropTypes.func, className: PropTypes.string, listType: PropTypes.string, disabled: PropTypes.bool,
     previewFile: PropTypes.func, onPreview: PropTypes.func, isImageUrl: PropTypes.func, showTrigger: PropTypes.bool, children: PropTypes.node,
     showUploadList: PropTypes.oneOfType([PropTypes.bool, PropTypes.object]),
+    touchPreview: PropTypes.bool,
 };

@@ -83,7 +83,8 @@ it.each([
         fireEvent.click(action, { detail: 1 });
         await waitFor(() => expect(items()).toEqual(order.map(index => nodes[index])));
         expect(document.querySelector('.reserve-image-preview')).not.toBeInTheDocument();
-        expect(displacement).toContain(`translate3d(${(rect.width + gap) * Math.sign(from - to)}px,`);
+        const nextTargetRect = photoRects[order.indexOf(to)];
+        expect(displacement).toBe(`translate3d(${nextTargetRect.left - targetRect.left}px, 0px, 0)`);
         // 드래그 직후의 클릭 차단이 풀려야 다음 입력이 미리보기 버튼에 전달된다.
         document.body.addEventListener('click', bodyClick);
         await waitFor(() => {

@@ -1,4 +1,5 @@
 import { FileTextOutlined, FolderOutlined, MailOutlined, NotificationOutlined, ShopOutlined } from '../../components/common/icons';
+import { VIEW_MODES } from '../../utils/viewMode';
 
 export const DRAFTS_TITLE = '임시보관함';
 
@@ -24,10 +25,12 @@ export function draftWorkspace(tab, canManageStores, canManageMail) {
     return { groups: visibleGroups, items, activeKey: items.some(item => item.key === tab) ? tab : 'all' };
 }
 
+export const draftView = view => VIEW_MODES.has(view) ? view : 'list';
+
 export function draftPath(tab, page = 1, view = 'list') {
     const params = new URLSearchParams();
     if (tab !== 'all') params.set('tab', tab);
     if (tab !== 'all' && page > 1) params.set('page', String(page));
-    if (view === 'cards') params.set('view', view);
-    return params.size ? `/drafts?${params}` : '/drafts';
+    params.set('view', draftView(view));
+    return `/drafts?${params}`;
 }

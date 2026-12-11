@@ -69,6 +69,35 @@ class LocalAiPilotAccessTest {
     }
 
     @Test
+    void enablesFaqVectorsOnlyForAnExplicitProductionPilot() {
+        var configured = context.withUserConfiguration(ProductionPublicFaqVectorConfiguration.class)
+                .withPropertyValues("reserve.ai.pilot.faq-qdrant-host=qdrant.internal.test",
+                        "reserve.ai.pilot.faq-qdrant-read-key=fixture-read-key",
+                        "reserve.ai.pilot.api-key=fixture-project-key");
+        for (String profile : List.of("blue", "green")) {
+            var environment = configured.withPropertyValues("spring.profiles.active=" + profile);
+            environment.withPropertyValues("reserve.ai.pilot.enabled=true")
+                    .run(app -> assertThat(app).doesNotHaveBean(PublicFaqVectorIndex.class));
+            environment.withPropertyValues("reserve.ai.pilot.faq-vector-enabled=true")
+                    .run(app -> assertThat(app).doesNotHaveBean(PublicFaqVectorIndex.class));
+            environment.withPropertyValues("reserve.ai.pilot.enabled=true", "reserve.ai.pilot.faq-vector-enabled=true")
+                    .run(app -> assertThat(app).hasSingleBean(PublicFaqVectorIndex.class));
+        }
+        configured.withPropertyValues("spring.profiles.active=local", "reserve.ai.enabled=true",
+                        "reserve.ai.pilot.enabled=true", "reserve.ai.pilot.faq-vector-enabled=true")
+                .run(app -> assertThat(app).doesNotHaveBean(PublicFaqVectorIndex.class));
+    }
+
+    @Test
+    void productionReadinessDoesNotWriteOrRebuildFaqVectors() throws Exception {
+        var index = mock(PublicFaqVectorIndex.class);
+        when(index.prepare(false)).thenThrow(new IllegalStateException("synthetic outage"));
+        new ProductionPublicFaqVectorConfiguration().checkProductionPublicFaqVectorIndex(index).run(null);
+        verify(index).prepare(false);
+        verifyNoMoreInteractions(index);
+    }
+
+    @Test
     void highEffortCanUseTerraOnlyWithTheLocalSwitch() {
         var local = new MockEnvironment().withProperty("reserve.ai.enabled", "true");
         local.setActiveProfiles("local");

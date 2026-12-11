@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "types": ["vite/client"]
+  },
+  "include": ["src/api/**/*.ts", "src/components/chat/**/*.tsx", "src/types/**/*.d.ts"]
+}

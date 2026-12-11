@@ -1209,3 +1209,41 @@ test('backend, frontend, lockfile, and latest release notes stay version-aligned
     assert.equal(lock.packages[''].version, frontendPackage.version);
     assert.equal(read('docs/CHANGELOG.md').match(/^## v(\d+\.\d+\.\d+)/m)?.[1], frontendPackage.version);
 });
+
+test('production FAQ gRPC is optional and forwards its read key only for the enabled pilot', () => {
+    const launch = deployment.steps.find(entry => entry.name === 'Docker compose up (target)');
+    const flag = 'RESERVE_AI_PILOT_FAQ_VECTOR_ENABLED';
+    const host = 'RESERVE_AI_PILOT_FAQ_QDRANT_HOST';
+    const key = 'RESERVE_AI_PILOT_FAQ_QDRANT_READ_KEY';
+    assert.equal(launch.env[flag], "${{ vars.RESERVE_AI_PILOT_FAQ_VECTOR_ENABLED || 'false' }}");
+    assert.match(launch.env[key], /vars\.RESERVE_AI_PILOT_ENABLED == 'true' && vars\.RESERVE_AI_PILOT_FAQ_VECTOR_ENABLED == 'true' && secrets\.RESERVE_AI_PILOT_FAQ_QDRANT_READ_KEY/);
+    const script = launch.with.script;
+    const guard = script.indexOf('case "$RESERVE_AI_PILOT_FAQ_VECTOR_ENABLED"');
+    const start = script.indexOf(' up -d');
+    assert.ok(guard >= 0 && guard < start);
+    for (const slot of ['blue', 'green']) {
+        const compose = read(`infra/compose/docker-compose-${slot}.yml`);
+        for (const name of [flag, host, key]) {
+            assert.ok(launch.with.envs.split(',').includes(name), name);
+            assert.ok(compose.includes(`- ${name}=`), name);
+        }
+    }
+});
+
+test('frontend release smoke uses the built artifact before publication even when earlier tests are reused', () => {
+    const names = frontend.steps.map(entry => entry.name);
+    const build = names.indexOf('Build React app');
+    const stamp = names.indexOf('Stamp frontend release');
+    const install = names.indexOf('Install release smoke browser');
+    const smoke = frontend.steps.find(entry => entry.name === 'Test built frontend');
+    const check = frontend.steps.indexOf(smoke);
+    const upload = names.indexOf('Upload built frontend');
+    assert.equal(frontend['runs-on'], frontendBrowserTests['runs-on']);
+    assert.ok(build >= 0 && build < stamp && stamp < install && install < check && check < upload);
+    assert.equal(smoke.if, undefined);
+    assert.notEqual(smoke['continue-on-error'], true);
+    assert.equal(smoke.env.RESERVE_E2E_DIST, 'true');
+    assert.match(smoke.run, /--project=chromium --grep @release-smoke/);
+    assert.equal(smoke['working-directory'], 'frontend');
+    assert.match(read('frontend/playwright.config.js'), /npm run preview -- --host 127\.0\.0\.1 --port 4173 --strictPort/);
+});

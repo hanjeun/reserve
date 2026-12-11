@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
 import TextLink from '../../components/common/TextLink';
 import { PageDescription } from '../../components/common/PageTypography';
 import WorkspaceLayout from '../../components/layout/WorkspaceLayout';
@@ -15,6 +14,7 @@ import { isReadAccessDenied } from '../../hooks/liveUpdateQueries';
 import { invalidateStoreNews, storeNewsKeys, useStoreNewsConfig } from '../../hooks/storeNewsQueries';
 import useWorkspaceNavigate from '../../hooks/useWorkspaceNavigate';
 import useMailDrafts from '../../hooks/useMailDrafts';
+import useQueryParamsState from '../../hooks/useQueryParamState';
 import feedService from '../../services/feedService';
 import storeNewsService from '../../services/storeNewsService';
 import useAuthStore from '../../store/useAuthStore';
@@ -23,7 +23,7 @@ import { LOCAL_DRAFT_TTL_MS } from '../../utils/localDraftDatabase';
 import { deleteMailDraft } from '../../utils/mailDraftStorage';
 import StoreDrafts from '../store/StoreDrafts';
 import DraftList from './DraftList';
-import { DRAFTS_TITLE, draftPath, draftWorkspace } from './draftWorkspace';
+import { DRAFTS_TITLE, draftPath, draftView, draftWorkspace } from './draftWorkspace';
 
 const remoteSources = {
     posts: { queryKey: feedKeys.mine, read: feedService.myPosts, remove: feedService.remove, refresh: invalidateFeed,
@@ -109,11 +109,11 @@ MailDrafts.propTypes = panelProps;
 const panels = { posts: FeedDrafts, stores: StoreDrafts, news: NewsDrafts, mail: MailDrafts };
 
 export default function Drafts() {
-    const [params] = useSearchParams();
+    const [{ tab, page: pageParam, view: viewParam }] = useQueryParamsState({ tab: '', page: '', view: 'list' });
     const role = useAuthStore(state => state.user?.role);
-    const { groups, items, activeKey } = draftWorkspace(params.get('tab'), hasOwnerAccess(role), hasAdminAccess(role));
-    const page = feedPage(params.get('page'));
-    const view = params.get('view') === 'cards' ? 'cards' : 'list';
+    const { groups, items, activeKey } = draftWorkspace(tab, hasOwnerAccess(role), hasAdminAccess(role));
+    const page = feedPage(pageParam);
+    const view = draftView(viewParam);
     const navigate = useWorkspaceNavigate();
     const hrefFor = key => draftPath(key, 1, view);
     const onPageChange = (value, options) => navigate(draftPath(activeKey, value, view), options);

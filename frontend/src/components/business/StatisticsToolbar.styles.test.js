@@ -23,7 +23,8 @@ function styleAtWidth(selector, width) {
 
 describe('business statistics toolbar source contract', () => {
     it('keeps the refresh slot mounted during the first store-list fetch', () => {
-        expect(statisticsTabSource).toContain('const handleReload = storeId ? refetch : refetchStores;');
+        expect(statisticsTabSource).toContain('const reloadStoreStatistics = storeId ? refetch : refetchStores;');
+        expect(statisticsTabSource).toContain('const handleReload = comparing ? reloadComparison : reloadStoreStatistics;');
         expect(statisticsTabSource).toContain('onReload={handleReload}');
         expect(statisticsTabSource).not.toContain('onReload={storeId ? refetch : undefined}');
     });

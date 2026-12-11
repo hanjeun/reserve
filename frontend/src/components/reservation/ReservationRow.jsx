@@ -11,6 +11,7 @@ import { formatCurrency, formatTime, getThumbnailUrl } from '../../utils';
 import { colors, fontSize, fontWeight } from '../../styles/tokens';
 import { useWindowWidth } from '../../hooks';
 import LoadingImage from '../common/LoadingImage';
+import FittedTitle from '../common/FittedTitle';
 
 const { Text } = Typography;
 
@@ -30,7 +31,9 @@ export function ReservationRowLayout({
                         </span>
                         <span className="reserve-reservation-row-copy">
                             <span style={isWide ? styles.line1Wide : styles.line1}>
-                                <Text strong style={isWide ? styles.storeNameWide : styles.storeName}>{storeName}<IdentityBadges verifiedStore={verifiedBusiness} /></Text>
+                                <Text strong style={isWide ? styles.storeNameWide : styles.storeName}>
+                                    <FittedTitle badge={verifiedBusiness ? <IdentityBadges verifiedStore /> : null}>{storeName}</FittedTitle>
+                                </Text>
                                 {titleAccessory}
                             </span>
                             <span style={styles.metaLine}>
@@ -75,8 +78,10 @@ const ReservationRow = ({ reservation, onOpenDetail, renderActions, extraNote, s
         metadata={<>
             {showMemberInfo && isWide && <>
                 <UserOutlined style={styles.metaIcon} />
-                <span style={styles.ellipsis}>{reservation.personalInfoHidden ? '조회 기간 만료' : memberName}</span>
-                {memberName && !reservation.personalInfoHidden && <IdentityBadges badges={reservation.memberBadges} />}
+                <span className="reserve-identity-name">
+                    <span style={styles.ellipsis}>{reservation.personalInfoHidden ? '조회 기간 만료' : memberName}</span>
+                    {memberName && !reservation.personalInfoHidden && <IdentityBadges badges={reservation.memberBadges} />}
+                </span>
                 <span style={styles.dot}>·</span>
                 <TeamOutlined style={styles.metaIcon} />
                 <span style={styles.fixedText}>{guestCount}명</span>

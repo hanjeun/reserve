@@ -1,16 +1,20 @@
 package kr.it.reserve.store;
 
 import jakarta.persistence.EntityManager;
+import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.global.error.BusinessException;
 import kr.it.reserve.member.dto.MemberBadges;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.PublicBadgePreference;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.service.MemberPlanService;
+import kr.it.reserve.reservation.entity.Reservation;
+import kr.it.reserve.reservation.entity.Reservation.ReservationStatus;
 import kr.it.reserve.search.SearchFilter;
 import kr.it.reserve.search.SearchService;
 import kr.it.reserve.store.dto.StoreCreateRequest;
 import kr.it.reserve.store.dto.StoreResponse;
+import kr.it.reserve.store.dto.StoreStatisticsResponse;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.service.StoreService;
 import org.junit.jupiter.api.Test;
@@ -22,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.function.Consumer;
 import java.util.concurrent.CountDownLatch;
@@ -132,6 +137,25 @@ class BusinessPlanIntegrationTest {
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
 
+    @Test @Transactional
+    void comparisonOnlyCountsActiveProOwnersStoresAndMatchingDates() {
+        var pro = owner("comparison", true);
+        var free = owner("foreign", false);
+        var first = seedStore(pro, "첫 지점");
+        var second = seedStore(pro, "둘째 지점");
+        var foreign = seedStore(free, "다른 사업자 지점");
+        seedReservation(free, first, ReservationStatus.COMPLETED, 0);
+        seedReservation(free, first, ReservationStatus.PENDING, 0);
+        seedReservation(free, second, ReservationStatus.COMPLETED, 15);
+        seedReservation(free, foreign, ReservationStatus.COMPLETED, 0);
+        entities.flush();
+        assertThat(stores.getMyStoreComparison(pro, "7d")).containsExactlyInAnyOrder(
+                new StoreStatisticsResponse.ComparisonRow(first.getPublicId(), "첫 지점", 2, 1),
+                new StoreStatisticsResponse.ComparisonRow(second.getPublicId(), "둘째 지점", 0, 0));
+        assertThatThrownBy(() -> stores.getMyStoreComparison(free, "7d"))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
     @Test
     void publicSearchUsesTheSameVerificationAsStoreDetails() {
         var fixture = new TransactionTemplate(transactions).execute(status -> {
@@ -205,6 +229,11 @@ class BusinessPlanIntegrationTest {
         var store = Store.builder().owner(owner).name(name).build();
         entities.persist(store);
         return store;
+    }
+
+    private void seedReservation(Member member, Store store, ReservationStatus status, int daysAgo) {
+        entities.persist(Reservation.builder().member(member).store(store).status(status)
+                .reservationDate(ServiceTime.today().minusDays(daysAgo)).reservationTime(LocalTime.NOON).guestCount(1).build());
     }
 
     private static StoreCreateRequest request(String name) {

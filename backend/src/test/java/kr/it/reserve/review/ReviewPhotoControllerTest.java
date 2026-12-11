@@ -59,6 +59,22 @@ class ReviewPhotoControllerTest {
         SecurityContextHolder.clearContext();
     }
 
+    @Test
+    void storeReviewPageUsesZeroByDefaultAndAcceptsAnExplicitPage() throws Exception {
+        String url = "/api/reviews/store/19?limit=10";
+        var empty = new ReviewService.StoreReviewPage(List.of(), null);
+        when(service.getStoreReviewPage(19L, 10, 0, null, null, null, member)).thenReturn(empty);
+        when(service.getStoreReviewPage(19L, 10, 2, null, null, null, member)).thenReturn(empty);
+
+        mvc.perform(get(url)).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+        mvc.perform(get(url + "&page=2")).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+
+        verify(service).getStoreReviewPage(19L, 10, 0, null, null, null, member);
+        verify(service).getStoreReviewPage(19L, 10, 2, null, null, null, member);
+    }
+
     @ParameterizedTest
     @CsvSource({"thumbnail,THUMBNAIL", "display,DISPLAY"})
     void browserCanRevalidateAPhotoWithoutDownloadingItsBytesAgain(String size, ReviewPhotos.Size expectedSize) throws Exception {

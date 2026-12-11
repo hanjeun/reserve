@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { cloneElement, createElement } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import api from '../../api/axios';
 import { fetchDashboardStats } from './dashboardStats';
 import DashboardTab from './DashboardTab';
@@ -76,7 +76,8 @@ describe('admin dashboard aggregation', () => {
 
         for (const { Component, title, data } of charts) {
             useQuery.mockReturnValue({ data, isLoading: false, isFetching: false, refetch: vi.fn() });
-            const view = render(createElement(Component));
+            const client = new QueryClient();
+            const view = render(createElement(QueryClientProvider, { client }, createElement(Component)));
             const chart = screen.getByRole('region', { name: title });
             const sectors = chart.querySelectorAll('.recharts-pie-sector path');
             expect(sectors).toHaveLength(2);

@@ -27,6 +27,7 @@ vi.mock('@tanstack/react-query', () => ({
         state.queryOptions = options;
         return state.query;
     },
+    useIsFetching: () => 0,
     useQueryClient: () => ({ invalidateQueries: vi.fn(), setQueriesData: vi.fn(), setQueryData: vi.fn() }),
     useMutation: () => ({ isPending: false, mutate: vi.fn(), mutateAsync: vi.fn() }),
     keepPreviousData: (value) => value,

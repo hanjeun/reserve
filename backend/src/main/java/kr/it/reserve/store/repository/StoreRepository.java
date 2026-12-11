@@ -60,6 +60,7 @@ public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecific
     List<Store> findByOwnerId(Long ownerId);
     @Override
     long countByOwnerIdAndDeletedAtIsNull(Long ownerId);
+    List<Store> findByOwnerIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(Long ownerId, Pageable pageable);
     Page<Store> findByOwnerIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(Long ownerId, StoreStatus status, Pageable pageable);
 
     @Override

@@ -72,7 +72,9 @@ const StoreImages = ({
 
             {/* 대표 이미지 */}
             <Form.Item
+                className="reserve-store-photo-field"
                 label="대표 이미지"
+                htmlFor={mainImage.length ? null : undefined}
                 name="mainImage"
                 getValueFromEvent={normFileList}
                 extra={<span>대표 이미지는 가게 카드와 고객의 가게 문의 채팅 사진에 표시돼요. 변경하면 채팅 사진도 함께 바뀌어요.<br />JPG · PNG · WEBP · GIF / 새 이미지 전체 합계 최대 {MAX_IMAGE_REQUEST_MB}MB</span>}
@@ -94,13 +96,15 @@ const StoreImages = ({
                 </SortableImageUpload>
             </Form.Item>
 
-            <Form.Item label="목록 사진 모양" name="squareListImage" extra="가게 목록의 대표 사진에 적용돼요.">
+            <Form.Item htmlFor={null} className="reserve-store-photo-field" label="목록 사진 모양" name="squareListImage" extra="가게 목록의 대표 사진에 적용돼요.">
                 <StoreListImageChoice src={mainImagePreview || mainImage[0]?.url || mainImage[0]?.thumbUrl} />
             </Form.Item>
 
             {/* 상세 이미지 */}
             <Form.Item
+                className="reserve-store-photo-field"
                 label="상세 이미지 (최대 5장)"
+                htmlFor={detailImages.length >= 5 ? null : undefined}
                 name="detailImages"
                 getValueFromEvent={normFileList}
                 extra={<span>사진을 끌어 순서를 바꿀 수 있어요. 휴대폰에서는 사진을 길게 누른 뒤 끌어주세요. 짧게 누르면 크게 볼 수 있고, 아래 휴지통에 놓으면 삭제돼요.<br />JPG · PNG · WEBP · GIF / 대표 이미지와 합쳐 최대 {MAX_IMAGE_REQUEST_MB}MB</span>}
@@ -124,7 +128,7 @@ const StoreImages = ({
                 </SortableImageUpload>
             </Form.Item>
             <Form.Item
-                className="reserve-store-photo-autoplay"
+                className="reserve-store-photo-field reserve-store-photo-autoplay"
                 label="사진 자동 넘김"
                 name="imageAutoplayEnabled"
                 valuePropName="checked"

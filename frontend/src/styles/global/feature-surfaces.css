@@ -1780,6 +1780,9 @@ button[data-reserve-tooltip-trigger], [data-reserve-tooltip-trigger] button {
     align-items: center;
     row-gap: 4px;
 }
+.reserve-reservation-row--priced :is(.reserve-fitted-title, .reserve-fitted-title-with-badge) {
+    line-height: var(--reserve-reservation-title-line-height);
+}
 .reserve-reservation-row-side > .reserve-reservation-actions { max-width: 100%; flex-wrap: wrap; row-gap: 4px; }
 .reserve-reservation-row-side > .reserve-reservation-actions > :is(button, a) { min-height: var(--reserve-reservation-side-line-height); }
 @media (max-width: 575px) {
@@ -1873,6 +1876,41 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
 .reserve-store-list-row-body { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
 .reserve-store-list-row-title-line { display: flex; align-items: center; min-width: 0; min-height: 24px; gap: 6px; }
 .reserve-store-list-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 24px; font-weight: 600; }
+.reserve-plan-comparison-panel {
+    display: grid;
+    gap: 12px;
+}
+.reserve-plan-comparison-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.reserve-plan-statistics {
+    width: 100%;
+    border-collapse: collapse;
+    color: var(--c-text-primary);
+    text-align: left;
+}
+.reserve-plan-statistics th,
+.reserve-plan-statistics td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--c-border-default);
+    overflow-wrap: anywhere;
+}
+.reserve-plan-statistics :is(th, td):not(:first-child) {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.reserve-fitted-title-with-badge {
+    display: inline-flex;
+    align-items: flex-start;
+    max-width: 100%;
+    min-width: 0;
+}
+.reserve-fitted-title-with-badge > .reserve-identity-badges { min-block-size: 1lh; }
+.reserve-fitted-title-with-badge .reserve-fitted-title { min-width: 0; }
 .reserve-fitted-title {
     display: -webkit-box;
     line-height: 1.35;
@@ -1884,7 +1922,8 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
     white-space: normal;
 }
 .reserve-fitted-title[data-title-measuring] { -webkit-line-clamp: none; }
-.reserve-fitted-title[data-title-compact] { font-size: clamp(.875em, .875rem, 1em); }
+.reserve-fitted-title[data-title-compact],
+.reserve-fitted-title[data-title-compact] + .reserve-identity-badges { font-size: clamp(.875em, .875rem, 1em); }
 .reserve-store-list-row-description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-secondary); font-size: 13px; line-height: 20px; }
 .reserve-store-list-row-meta { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 4px 6px; font-size: 13px; line-height: 20px; }
 .reserve-store-list-row-rating { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; color: var(--c-text-primary); }

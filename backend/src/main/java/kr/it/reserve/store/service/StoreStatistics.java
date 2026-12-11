@@ -5,6 +5,7 @@ import kr.it.reserve.advertisement.entity.AdStatus;
 import kr.it.reserve.advertisement.repository.AdvertisementRepository;
 import kr.it.reserve.global.error.StoreException;
 import kr.it.reserve.member.entity.Member;
+import kr.it.reserve.reservation.entity.Reservation.ReservationStatus;
 import kr.it.reserve.payment.repository.PaymentRepository;
 import kr.it.reserve.reservation.repository.ReservationRepository;
 import kr.it.reserve.store.repository.StoreRepository;
@@ -32,6 +33,22 @@ final class StoreStatistics {
         advertisementRepository = ads;
     }
 
+    List<StoreStatisticsResponse.ComparisonRow> compare(List<Store> stores, String range) {
+        if (stores.isEmpty()) return List.of();
+        LocalDate end = ServiceTime.today();
+        var ids = stores.stream().map(Store::getId).toList();
+        Map<Long, Long> totals = new HashMap<>();
+        Map<Long, Long> completed = new HashMap<>();
+        for (Object[] row : reservationRepository.countGroupedByStoreAndStatus(ids, end.minusDays(days(range) - 1L), end)) {
+            Long id = (Long) row[0];
+            long count = (Long) row[2];
+            totals.merge(id, count, Long::sum);
+            if (row[1] == ReservationStatus.COMPLETED) completed.put(id, count);
+        }
+        return stores.stream().map(store -> new StoreStatisticsResponse.ComparisonRow(store.getPublicId(), store.getName(),
+                totals.getOrDefault(store.getId(), 0L), completed.getOrDefault(store.getId(), 0L))).toList();
+    }
+
     public StoreStatisticsResponse getStoreStatistics(Long storeId, Member member, String range) {
         Store store = storeRepository.findById(storeId)
                 .orElseThrow(StoreException::notFound);
@@ -41,11 +58,7 @@ final class StoreStatistics {
             throw StoreException.forbidden("통계를 조회할 권한이 없어요.");
         }
 
-        int days = switch (range == null ? "30d" : range) {
-            case "7d" -> 7;
-            case "90d" -> 90;
-            default -> 30;
-        };
+        int days = days(range);
         LocalDate end = ServiceTime.today();
         LocalDate start = end.minusDays(days - 1L);
 
@@ -106,5 +119,13 @@ final class StoreStatistics {
                 .totalDepositRevenue(totalRevenue)
                 .adSummary(adSummary)
                 .build();
+    }
+
+    private static int days(String range) {
+        return switch (range == null ? "30d" : range) {
+            case "7d" -> 7;
+            case "90d" -> 90;
+            default -> 30;
+        };
     }
 }

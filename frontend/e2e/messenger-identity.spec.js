@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/releaseTest.js';
 import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -194,9 +194,10 @@ const ok = (route, data) => route.fulfill({ json: { success: true, data } });
 const supportConversation = page => page.getByRole('complementary', { name: '대화 목록' })
     .getByRole('button', { name: /^RESERVE 고객지원(?! 대화 메뉴)(?:\s|$)/ });
 
-test('assistant renders streamed replies and preserves a JSON rejection', async ({ page }, testInfo) => {
+test('assistant renders streamed replies and preserves a JSON rejection', { tag: '@release-smoke' }, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
     await mockApi(page, { ...account, role: 'ADMIN' }, []);
-    await page.route(/\/api\/(?:v1\/)?ai\/status$/, route => ok(route, { available: true, pilot: true }));
+    await page.route(/\/api\/(?:v1\/)?ai\/status$/, route => ok(route, { available: true, providerName: 'OpenAI', pilot: true }));
     const reply = '공개 안내를 찾아봤지만 이 부분은 확인할 수 없어요.';
     const denied = '같은 요청을 처리하고 있어요. 응답이 도착할 때까지 기다려주세요.';
     await page.route(/\/api\/(?:v1\/)?ai\/turns\/stream$/, route => {
@@ -208,11 +209,28 @@ test('assistant renders streamed replies and preserves a JSON rejection', async 
     });
     if (testInfo.project.name === 'mobile-chromium') await page.goto('/messages');
     else {
-        await page.goto('/');
+        await page.goto('/?region=all');
         await expect(page.getByRole('button', { name: '내 계정 메뉴 열기' })).toBeVisible();
         await page.getByRole('button', { name: '메시지 열기' }).click();
+        const panel = page.getByRole('dialog', { name: '메시지' });
+        await expect(panel).toHaveCSS('animation-name', 'reserve-chat-in');
+        await expect(panel).toHaveCSS('animation-duration', '0.32s');
+        await expect(panel).toHaveCSS('opacity', '1');
+        await expect(panel.getByRole('button', { name: '메시지 닫기', exact: true })).toHaveCSS('border-width', '0px');
     }
-    await page.getByRole('button', { name: 'AI 도우미', exact: true }).click();
+    const entry = page.getByRole('button', { name: 'AI 도우미', exact: true });
+    await expect(entry).toBeVisible();
+    expect(await movesAssistantGradient(entry)).toBe(true);
+    const outgoing = await entry.evaluate(button => {
+        const home = button.closest('.reserve-messenger-home');
+        button.click();
+        return home.inert && home.getAnimations().some(animation => animation.pending || animation.playState === 'running');
+    });
+    expect(outgoing).toBe(true);
+    const assistant = page.getByRole('region', { name: 'AI 도우미' });
+    await expect(assistant).toBeVisible();
+    expect(await movesAssistantGradient(assistant)).toBe(true);
+    await expect(assistant.getByText('질문은 OpenAI에서 처리해요.')).toBeVisible();
     const input = page.getByRole('textbox', { name: 'AI 도우미에게 질문' });
     const send = page.getByRole('button', { name: 'AI로 질문 보내기' });
     const log = page.getByRole('log', { name: 'AI 도우미 대화' });
@@ -231,7 +249,31 @@ test('assistant renders streamed replies and preserves a JSON rejection', async 
     await input.fill('다른 문의도 확인해 주세요.');
     await send.click();
     await expect(log.getByText(denied, { exact: true })).toBeVisible();
+    const back = assistant.getByRole('button', { name: '메시지 홈으로 돌아가기' });
+    await back.click();
+    await expect(entry).toBeFocused();
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await entry.click();
+    await expect(assistant).toBeVisible();
+    const reduced = await assistant.evaluate(section => getComputedStyle(section, '::before').animationName);
+    expect(reduced).toBe('none');
 });
+
+async function movesAssistantGradient(locator) {
+    return locator.evaluate(element => {
+        const pseudo = () => getComputedStyle(element, '::before');
+        const animation = element.getAnimations({ subtree: true }).find(item => item.animationName === 'reserve-ai-mist');
+        if (!animation || !pseudo().backgroundImage.includes('radial-gradient(')) return false;
+        const originalTime = animation.currentTime;
+        animation.currentTime = 0;
+        const start = pseudo().backgroundPosition;
+        animation.currentTime = animation.effect.getTiming().duration / 2;
+        const middle = pseudo().backgroundPosition;
+        animation.currentTime = originalTime;
+        return start !== middle;
+    });
+}
 
 async function mockApi(page, user, memberRows, ownerRows = []) {
     await page.route('**/api/**', async route => {
@@ -268,6 +310,8 @@ async function mockApi(page, user, memberRows, ownerRows = []) {
 test.beforeEach(async ({ page, context }) => {
     await context.clearCookies();
     await page.addInitScript(() => {
+        // 같은 출처의 하위 프레임에서도 지우면 열린 페이지의 세션 변경 신호가 된다.
+        if (window !== window.top) return;
         window.localStorage.clear();
         window.sessionStorage.clear();
     });

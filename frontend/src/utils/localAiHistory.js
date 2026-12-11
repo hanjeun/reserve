@@ -1,4 +1,5 @@
 import { AI_TURN_TIME_INDEX, runAiTransaction } from './localDraftDatabase';
+import { readAiCollections } from '../api/localAiResponse';
 
 const run = (mode, operation) => runAiTransaction('ai-turns', mode, operation);
 const withContext = (mode, operation) => runAiTransaction(['ai-turns', 'ai-context'], mode, operation);
@@ -36,12 +37,13 @@ export async function readAiHistory(memberId, before, activeId) {
 }
 
 export function persistableAiTurn(turn) {
-    if (turn.answer?.privateData) {
+    if (turn.answer?.privateData || Array.isArray(turn.answer?.reservations) && turn.answer.reservations.length) {
         return { id: turn.id, createdAt: turn.createdAt, question: '내 정보 조회',
             answer: { privateData: true, message: '내 정보는 다시 조회할 수 있어요.' }, standalone: true };
     }
     if (!turn.answer) return turn;
-    const answer = { ...turn.answer };
+    const { stores, posts, reservations, sources, ...fields } = turn.answer;
+    const answer = { ...fields, ...readAiCollections({ stores, posts, reservations, sources }) };
     // 새로고침 뒤에는 확인 동작과 당시의 공개 배지 노출 여부를 복원하지 않는다.
     delete answer.bookingDraft;
     delete answer.reservationAction;

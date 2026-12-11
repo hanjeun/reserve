@@ -21,6 +21,12 @@ import { LoadingPresentationContext, createLoadingPresentation } from '../layout
 const MessengerContent = lazy(() => import('./MessengerContent'));
 const BADGE_POLL_MS = 60000;
 
+function replayPanelEntry(animation) {
+    if (!animation) return;
+    animation.currentTime = 0;
+    animation.play();
+}
+
 // 저장한 목적지는 표시만 제어하며 대화 참가 권한은 서버에서 다시 확인한다.
 function searchMessageReturn(location, role) {
     const saved = location.state?.searchReturn;
@@ -85,6 +91,7 @@ const MessengerShell = ({ launcherImageSrc = null, coverImageSrc }) => {
     const searchPanelAllowed = settledSession && searchReturnPath && searchPanelVisit.key === location.key
         && searchPanelVisit.identity === identity && searchPanelVisit.path === searchReturnPath;
     const panelRef = useRef(null);
+    const panelEntryRef = useRef(null);
     const launcherRef = useRef(null);
     const returnFocusRef = useRef(null);
     const previousOpenRef = useRef(false);
@@ -154,16 +161,16 @@ const MessengerShell = ({ launcherImageSrc = null, coverImageSrc }) => {
         else launcherRef.current?.focus();
     }, [isSearchPage, searchReturnPath]);
     useLayoutEffect(() => {
+        // 완료된 열림 효과는 글자 위에 남기지 않고, 가게 문의에서 재생할 참조만 보관한다.
+        panelEntryRef.current = panelOpen ? panelRef.current?.getAnimations?.()
+            .find(animation => animation.animationName === 'reserve-chat-in') : null;
+    }, [panelOpen]);
+    useLayoutEffect(() => {
         const previousRevision = previousStoreOpenRevisionRef.current;
         previousStoreOpenRevisionRef.current = storeOpenRevision;
         if (storeOpenRevision === previousRevision || !open || isMobile || isMessagesPage) return;
-        // 이미 열린 패널의 가게 문의도 기존 CSS 모션만 다시 재생한다. 대화 DOM·초안은 유지한다.
-        for (const animation of panelRef.current?.getAnimations?.() ?? []) {
-            if ('animationName' in animation && animation.animationName === 'reserve-chat-in') {
-                animation.currentTime = 0;
-                animation.play();
-            }
-        }
+        replayPanelEntry(panelRef.current?.getAnimations?.().find(item => item.animationName === 'reserve-chat-in')
+            ?? panelEntryRef.current);
     }, [open, storeOpenRevision, isMobile, isMessagesPage]);
     const handleAnimationEnd = (event) => {
         if (event.target === event.currentTarget && !open) {

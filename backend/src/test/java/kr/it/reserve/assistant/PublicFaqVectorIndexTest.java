@@ -61,6 +61,9 @@ class PublicFaqVectorIndexTest {
         assertThat(PublicFaqQuery.parse("reserve 가게에 오늘 자리 있어요?", help)).isEmpty();
         assertThat(query("내 예약번호 42를 확인해줘").searchable()).isFalse();
         assertThat(query("가게 입점 조건? 예약 방법?").searchable()).isFalse();
+        assertThat(query("리뷰 작성과 입점 신청 조건이 궁금해요").searchable()).isFalse();
+        assertThat(PublicFaqQuery.coversDetails(PublicHelp.normalize("후기 작성 방법과 사업자 인증 절차"),
+                help.exactArticle("리뷰는 언제 작성할 수 있나요?").orElseThrow())).isFalse();
     }
 
     @Test

@@ -2,6 +2,7 @@ import localAiStatusQuery from './localAiStatusQuery';
 import { hasAiHistory } from '../../utils/localAiHistory';
 import useAuthStore from '../../store/useAuthStore';
 import LocalAiAssistant from './LocalAiAssistant';
+import useMessengerNavigationMotion from './useMessengerNavigationMotion';
 import { useQuery } from '@tanstack/react-query';
 import SupportReplyDraft from '../common/SupportReplyDraft';
 import React, { useId, useLayoutEffect, useState, useEffect, useRef } from 'react';
@@ -48,6 +49,7 @@ export function MessengerHomeView({
     surface, isSettings, user, notificationControl, coverImageSrc, admin, onChoose, closeAction, navigation,
 }) {
     const headingLevel = surface === 'page' ? 1 : 2;
+    const screenRef = useRef(null);
     const memberId = user?.id;
     const sessionRevision = useAuthStore(state => state.sessionRevision);
     const settled = useAuthStore(state => state.isLoggedIn && !state.authRestoring && !state.isLoggingOut);
@@ -69,6 +71,7 @@ export function MessengerHomeView({
     const canSend = allowed && status?.available === true && !statusError;
     const localReadOnly = import.meta.env.DEV && canCheckAssistant && (statusCode === 404 || (allowed && status?.available === false));
     const showAssistant = !isSettings && (allowed || localReadOnly) && assistantSession === sessionRevision;
+    const motion = useMessengerNavigationMotion(screenRef, sessionRevision, isSettings ? 'settings' : showAssistant ? 'assistant' : 'home');
     const { data: hasHistory } = useQuery({
         queryKey: ['local-ai-history-exists', memberId, sessionRevision],
         queryFn: () => hasAiHistory(memberId),
@@ -85,13 +88,13 @@ export function MessengerHomeView({
     }, [showAssistant]);
 
     return (
-        <div className={`reserve-messenger reserve-messenger--${surface} is-home${showAssistant ? ' is-ai-thread' : ''}`}>
+        <div ref={screenRef} className={`reserve-messenger reserve-messenger--${surface} is-home${showAssistant ? ' is-ai-thread' : ''}`}>
             {showAssistant ? <LocalAiAssistant key={`${memberId}:${sessionRevision}`} memberId={memberId} canSend={canSend}
                 providerName={canSend && status.pilot ? status.providerName : undefined}
-                headingLevel={headingLevel} onBack={() => {
+                headingLevel={headingLevel} onBack={() => motion.navigate('back', () => {
                 restoreAiFocus.current = true;
                 setAssistantSession(null);
-            }} /> : <>
+            })} /> : <>
                 {closeAction}
                 {isSettings ? <MessengerSettings user={user} notificationControl={notificationControl} headingLevel={headingLevel}
                     showAiPreferences={assistantAvailable} aiProviderName={canSend ? status.providerName : undefined}
@@ -100,7 +103,7 @@ export function MessengerHomeView({
                     coverImageSrc={coverImageSrc}
                     admin={admin}
                     onChoose={onChoose}
-                    onOpenAssistant={assistantAvailable ? () => setAssistantSession(sessionRevision) : undefined}
+                    onOpenAssistant={assistantAvailable ? () => motion.navigate('forward', () => setAssistantSession(sessionRevision)) : undefined}
                     checkingAssistant={canCheckAssistant && checkingStatus && !status && !statusError}
                     aiButtonRef={aiButton}
                 />}

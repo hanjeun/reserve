@@ -68,6 +68,8 @@ record PublicFaqQuery(String text, PublicHelp.Article direct, PublicHelp.Article
 
     static boolean coversDetails(String normalized, PublicHelp.Article article) {
         String source = PublicHelp.normalize(article.q() + " " + article.a());
+        // 등록·입점 조건을 묻는 일부 문장이 다른 주제의 답변에 묻히지 않게 한다.
+        if (refersToRegistration(normalized) && !article.registrationTopic()) return false;
         if (!registrationTerms(normalized, "").isEmpty()) {
             if (!article.id().equals("store-registration")) return false;
             if (FEE.matcher(normalized).find() && !FEE.matcher(source).find()) return false;

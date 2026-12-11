@@ -9,7 +9,6 @@ import { getLocalAiConversation } from '../../store/localAiConversation';
 import { currentAiStorePublicId, storeDetailPath } from '../../utils/storePublicAddress';
 import { benefitPath, publicPath } from '../../utils/publicAddress';
 import { readAiReservationReply } from '../../utils/aiBookingDraft';
-import { RESERVATION_STATUS_LABELS } from '../../constants/status';
 import useMessage from '../../hooks/useMessage';
 import useTheme from '../../hooks/useTheme';
 import { ArrowLeftOutlined, DeleteOutlined, LogoutOutlined, MoreOutlined, SparkleOutlined } from '../common/icons';
@@ -21,6 +20,7 @@ import IdentityBadges from '../common/IdentityBadges';
 import LoadingStatus from '../common/LoadingStatus';
 import Tooltip from '../common/Tooltip';
 import AiHelpSources from './AiHelpSources';
+import AssistantReservationResults from './AssistantReservationResults';
 import ChatComposer from './ChatComposer';
 import MessengerAvatar from './MessengerAvatar';
 
@@ -248,15 +248,7 @@ function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, actionRe
         {reservationOutcome && <p className="reserve-chat-message-bubble reserve-chat-text-bubble" role="status">{reservationOutcome}</p>}
         {reservationOutcome && <Link to="/my-reservations" className="reserve-text-link" onClick={onNavigate}>내 예약에서 보기</Link>}
         <PostResults posts={posts ?? []} onNavigate={onNavigate} />
-        {reservations?.length > 0 && <>
-            <ul className="reserve-messenger-ai-reservations">
-                {reservations.map((booking, index) => <li key={index}>
-                    <strong>{booking.storeName}</strong>
-                    <span>{booking.date} · {booking.time} · {RESERVATION_STATUS_LABELS[booking.status] ?? '상태 확인 필요'}</span>
-                </li>)}
-            </ul>
-            <Link to="/my-reservations" className="reserve-text-link" onClick={onNavigate}>내 예약에서 보기</Link>
-        </>}
+        <AssistantReservationResults reservations={reservations} onNavigate={onNavigate} />
         {sources?.length > 0 && <AiHelpSources sources={sources} />}
         {turn.stopped && !pending && !turn.error && <div className="reserve-messenger-ai-stopped">답변을 중지했어요.</div>}
         {turn.error && <div role="alert">{turn.error}</div>}

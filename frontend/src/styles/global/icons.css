@@ -1,5 +1,8 @@
 @import '../tokens/icon-controls.css';
 
+.reserve-identity-name { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.reserve-identity-name > .reserve-identity-badges { min-block-size: 1lh; margin-inline-start: 0; }
+
 .anticon.reserve-ui-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; line-height: 0; vertical-align: -0.125em; color: inherit; }
 .anticon.reserve-ui-icon > svg { display: block; width: 1em; height: 1em; pointer-events: none; }
 

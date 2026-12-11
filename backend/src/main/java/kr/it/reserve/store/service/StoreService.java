@@ -396,6 +396,15 @@ public class StoreService {
         return new StoreStatistics(storeRepository, reservationRepository, paymentRepository, advertisementRepository).getStoreStatistics(storeId, member, range);
     }
 
+    @Transactional(readOnly = true)
+    public List<StoreStatisticsResponse.ComparisonRow> getMyStoreComparison(Member member, String range) {
+        var plan = memberPlans.get(member.getId());
+        if (!plan.business() || !plan.pro()) throw StoreException.forbidden("여러 가게 비교는 프로를 이용하는 사업자만 사용할 수 있어요.");
+        var owned = storeRepository.findByOwnerIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(member.getId(),
+                PageRequests.bounded(0, plan.proStoreLimit()));
+        return new StoreStatistics(storeRepository, reservationRepository, paymentRepository, advertisementRepository).compare(owned, range);
+    }
+
     /**
      * 가게 영업 종료.
      *

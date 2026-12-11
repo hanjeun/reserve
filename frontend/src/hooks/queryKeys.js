@@ -13,6 +13,7 @@ export const storeKeys = {
     // 사업자 통계 탭 — 가게와 기간이 모두 바뀌면 다른 응답이라 둘 다 키에 들어간다.
     statistics: (storeId, range) => ['stores', 'statistics', storeId, range],
     statisticsAll: () => ['stores', 'statistics'],
+    comparison: (memberId, revision, range) => [...storeKeys.statisticsAll(), 'comparison', memberId, revision, range],
 };
 
 export const benefitKeys = {
@@ -56,6 +57,7 @@ export const adKeys = {
 export const reviewKeys = {
     all:      () => ['reviews'],
     byStore:  (storeId) => ['reviews', 'store', storeId],
+    storePages: (storeId) => [...reviewKeys.byStore(storeId), 'page'],
     mine(memberId, page) {
         const key = ['reviews', 'mine'];
         if (memberId == null) return key;

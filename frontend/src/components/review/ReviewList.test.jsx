@@ -40,19 +40,25 @@ describe('review read states', () => {
         auth.isLoggedIn = false;
     });
 
-    it('requests the next review page only after a click and keeps the store-wide rating', async () => {
+    it('jumps to a numbered review page on demand and keeps the store-wide rating', async () => {
         const cursor = { beforeId: 51, beforeDate: '2026-10-01T12:00:00' };
+        let finish;
         reviewService.getReviewsByStore
             .mockResolvedValueOnce({ content: [{ id: 51, title: '최근 리뷰', rating: 5 }], next: cursor })
-            .mockResolvedValueOnce({ content: [{ id: 49, title: '이전 리뷰', rating: 1 }], next: null });
+            .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
         renderReviews({ ratingSummary: { reviewCount: 31, rating: 4.2 } });
-        const more = await screen.findByRole('button', { name: '리뷰 더 보기' });
+        const pages = await screen.findByRole('navigation', { name: '리뷰 페이지' });
         expect(reviewService.getReviewsByStore).toHaveBeenCalledTimes(1);
-        fireEvent.click(more);
+        fireEvent.click(within(pages).getByText('3'));
+        expect(screen.getByRole('status', { name: '리뷰를 불러오는 중' })).toHaveAttribute('aria-busy', 'true');
+        expect(screen.queryByText('최근 리뷰')).not.toBeInTheDocument();
+        await waitFor(() => expect(reviewService.getReviewsByStore).toHaveBeenCalledTimes(2));
+        await act(async () => finish({ content: [{ id: 49, title: '이전 리뷰', rating: 1 }], next: null }));
         expect(await screen.findByText('이전 리뷰')).toBeInTheDocument();
-        expect(screen.getByText('최근 리뷰')).toBeInTheDocument();
+        expect(screen.queryByText('최근 리뷰')).not.toBeInTheDocument();
+        expect(within(pages).getByTitle('3')).toHaveClass('ant-pagination-item-active');
         expect(screen.getByText('리뷰 31개')).toBeInTheDocument();
-        expect(reviewService.getReviewsByStore).toHaveBeenLastCalledWith(12, expect.any(AbortSignal), { limit: 10, ...cursor });
+        expect(reviewService.getReviewsByStore).toHaveBeenLastCalledWith(12, expect.any(AbortSignal), { limit: 10, page: 2 });
     });
 
     it('offers a sharper overview photo at higher density and fetches the original on opening', async () => {
@@ -314,14 +320,14 @@ describe('review read states', () => {
                 await waitFor(() => expect(article).toHaveFocus());
                 expect(scroll).toHaveBeenCalledExactlyOnceWith({ behavior, block: 'start' });
                 expect(scroll.mock.contexts[0]).toBe(article);
-                const more = screen.getByRole('button', { name: '리뷰 더 보기' });
-                more.focus();
+                const pageLink = within(screen.getByRole('navigation', { name: '리뷰 페이지' })).getByTitle('2');
+                pageLink.focus();
                 reviewService.getReviewsByStore.mockResolvedValueOnce({ ...page, content: [...page.content] });
                 await act(async () => { await client.invalidateQueries({ queryKey: reviewKeys.byStore(12) }); });
                 rerender(<ReviewList storeId={12} focusReviewId={73} reviewNavigationKey="same-review" />);
                 await nextFrame();
                 expect(scroll).toHaveBeenCalledTimes(1);
-                expect(more).toHaveFocus();
+                expect(pageLink).toHaveFocus();
             } finally {
                 preference.mockRestore();
             }

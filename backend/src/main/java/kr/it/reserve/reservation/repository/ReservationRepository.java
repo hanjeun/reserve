@@ -451,4 +451,11 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
            "GROUP BY r.status")
     List<Object[]> countGroupedByStatus(@Param("storeId") Long storeId, @Param("start") LocalDate start, @Param("end") LocalDate end);
 
+    @Query("""
+            SELECT r.store.id, r.status, COUNT(r) FROM Reservation r
+            WHERE r.store.id IN :storeIds AND r.reservationDate BETWEEN :start AND :end AND r.deletedAt IS NULL
+            GROUP BY r.store.id, r.status
+            """)
+    List<Object[]> countGroupedByStoreAndStatus(@Param("storeIds") List<Long> storeIds,
+            @Param("start") LocalDate start, @Param("end") LocalDate end);
 }

@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 
-export default function FittedTitle({ children }) {
+export default function FittedTitle({ children, badge }) {
     const titleRef = useRef(null);
+    const hasBadge = Boolean(badge);
 
     useLayoutEffect(() => {
         const title = titleRef.current;
@@ -29,9 +30,10 @@ export default function FittedTitle({ children }) {
             if (!observer) view.removeEventListener('resize', resize);
             fonts?.removeEventListener?.('loadingdone', measure);
         };
-    }, [children]);
+    }, [children, hasBadge]);
 
-    return <span ref={titleRef} className="reserve-fitted-title">{children}</span>;
+    const title = <span ref={titleRef} className="reserve-fitted-title">{children}</span>;
+    return badge ? <span className="reserve-fitted-title-with-badge">{title}{badge}</span> : title;
 }
 
-FittedTitle.propTypes = { children: PropTypes.string.isRequired };
+FittedTitle.propTypes = { children: PropTypes.string.isRequired, badge: PropTypes.node };

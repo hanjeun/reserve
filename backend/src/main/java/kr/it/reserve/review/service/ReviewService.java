@@ -189,17 +189,19 @@ public class ReviewService {
     public record StoreReviewPage(List<ReviewResponse> content, ReviewCursor next) { }
 
     @Transactional(readOnly = true)
-    public StoreReviewPage getStoreReviewPage(Long storeId, int limit, Long beforeId, LocalDateTime beforeDate,
+    public StoreReviewPage getStoreReviewPage(Long storeId, int limit, int pageIndex, Long beforeId, LocalDateTime beforeDate,
                                                Long focusId, Member viewer) {
+        var request = PageRequests.bounded(beforeId == null ? pageIndex : 0, Math.min(limit, 10));
         var page = reviewRepository.findPublishedStoreReviews(storeId, LocalDateTime.now(), beforeDate, beforeId,
-                PageRequests.bounded(0, Math.min(limit, 10)));
+                request);
         var selected = new ArrayList<>(page.getContent());
         ReviewCursor next = null;
         if (page.hasNext()) {
             Review last = selected.getLast();
             next = new ReviewCursor(last.getId(), last.getCreatedAt());
         }
-        if (beforeId == null && focusId != null && selected.stream().noneMatch(review -> focusId.equals(review.getId()))) {
+        if (request.getPageNumber() == 0 && beforeId == null && focusId != null
+                && selected.stream().noneMatch(review -> focusId.equals(review.getId()))) {
             reviewRepository.findById(focusId)
                     .filter(review -> storeId.equals(review.getStore().getId()) && review.isPublished())
                     .ifPresent(selected::addFirst);

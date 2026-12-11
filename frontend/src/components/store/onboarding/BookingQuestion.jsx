@@ -13,7 +13,7 @@ export function BookingQuestion({ onEdit }) {
     return <>
         {!enabled && <InactiveReservationNotice onEdit={onEdit} />}
         <div hidden={!enabled}>
-        <Form.Item name="bookingType" label="예약 방식">
+        <Form.Item htmlFor={null} name="bookingType" label="예약 방식">
             <IconChoicePicker label="예약 방식" options={BOOKING_OPTIONS} showDescription />
         </Form.Item>
         <Form.Item label="시간 선택 간격" name="reservationSlotMinutes"

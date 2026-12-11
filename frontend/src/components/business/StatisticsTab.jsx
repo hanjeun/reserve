@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import { Typography } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     AreaChart, Area, PieChart, Pie,
     XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -9,9 +9,11 @@ import {
 import { StarFilled, WalletOutlined, CommentOutlined, NotificationOutlined } from '../common/icons';
 import { DataState, StatCard, ChartCard, SegmentedControl, PieLegend, FilterToolbar } from '../common';
 import StatisticsCsvAction from './StatisticsCsvAction';
+import BusinessStoreComparison from './BusinessStoreComparison';
 import { Bone } from '../common/Skeletons';
 import { SegmentedControlSkeleton } from '../layout/routeSkeletonParts';
 import { useMyStores, useQueryParamsState } from '../../hooks';
+import useMemberPlan from '../../hooks/useMemberPlan';
 import { storeKeys } from '../../hooks/queryKeys';
 import storeService from '../../services/storeService';
 import useAuthStore from '../../store/useAuthStore';
@@ -20,6 +22,7 @@ import { AD_TYPE_LABELS, RESERVATION_STATUS_LABELS } from '../../constants';
 import { colors, fontSize, chartPalette, chartGridProps, chartAxisTick, chartTooltipStyle, chartPieCornerRadius, chartAreaGradient, chartMargin, chartYAxisWidth } from '../../styles/tokens';
 
 const { Text } = Typography;
+const STORE_COMPARISON = 'compare';
 
 const RANGE_OPTIONS = [
     { value: '7d', label: '7일' },
@@ -376,14 +379,22 @@ const renderAdPerformance = (loading, adSummary) => {
  */
 const StatisticsTab = ({ showCsvActions = true }) => {
     const sessionRevision = useAuthStore(state => state.sessionRevision);
+    const memberId = useAuthStore(state => state.user?.id);
     const { stores: myStores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores();
     const [{ statisticsStore, statisticsRange }, setStatisticsParams] = useQueryParamsState(STATISTICS_QUERY_DEFAULTS);
+    const [compare, setCompare] = useState(false);
+    const plan = useMemberPlan(showCsvActions && myStores.length > 1);
+    const canCompare = showCsvActions && myStores.length > 1 && plan.data?.business;
+    const comparing = canCompare && compare;
     const storeId = resolveStoreId(myStores, statisticsStore);
     const range = resolveRange(statisticsRange);
+    const queryClient = useQueryClient();
+    const comparisonKey = storeKeys.comparison(memberId, sessionRevision, range);
+    const comparisonFetching = useIsFetching({ queryKey: comparisonKey, exact: true });
 
-    const { data: stats, isLoading: statsLoading, isFetching, error: statsError, refetch } = useStoreStatistics(storeId, range);
+    const { data: stats, isLoading: statsLoading, isFetching, error: statsError, refetch } = useStoreStatistics(comparing ? undefined : storeId, range);
     const loading = storesLoading || statsLoading;
-    const toolbarLoading = loading || isFetching;
+    const toolbarLoading = loading || (comparing ? comparisonFetching > 0 : isFetching);
     const selectedStore = myStores.find(store => store.id === storeId);
     const csvDisabled = toolbarLoading || Boolean(storesError || statsError) || !stats || !selectedStore;
     const csvButton = (name, title, columns, rows) => showCsvActions && <StatisticsCsvAction loading={loading} disabled={csvDisabled}
@@ -395,22 +406,29 @@ const StatisticsTab = ({ showCsvActions = true }) => {
             downloadCsv(`reserve-store-${storeId}-${range}-${name}.csv`, [...metadata, ...columns],
                 rows.map(row => ({ ...row, storeId, storeName: selectedStore.name, rangeDays: Number(rangeDays(range)) })));
         }} />;
-    // 처음 가게 목록을 받는 동안에도 툴바의 자리를 유지한다. storeId가 생긴 뒤에는
-    // 통계만 다시 조회하고, 그 전에는 가게 목록 조회 함수를 넘겨 RefreshButton이 사라지지 않게 한다.
-    const handleReload = storeId ? refetch : refetchStores;
+    const reloadComparison = () => plan.data.pro
+        ? queryClient.refetchQueries({ queryKey: comparisonKey, exact: true, type: 'active' })
+        : plan.refetch();
+    const reloadStoreStatistics = storeId ? refetch : refetchStores;
+    const handleReload = comparing ? reloadComparison : reloadStoreStatistics;
+    const storeOptions = myStores.map(store => ({ value: store.id, label: store.name }));
+    if (canCompare) storeOptions.push({ value: STORE_COMPARISON, label: '여러 가게 비교' });
 
     const toolbar = (
         <FilterToolbar
             selects={[{
                 key: 'store',
                 ariaLabel: '통계 가게 필터',
-                value: storeId,
-                onChange: value => setStatisticsParams({ statisticsStore: String(value) }),
+                value: comparing ? STORE_COMPARISON : storeId,
+                onChange: value => {
+                    setCompare(value === STORE_COMPARISON);
+                    if (value !== STORE_COMPARISON) setStatisticsParams({ statisticsStore: String(value) });
+                },
                 disabled: storesLoading || Boolean(storesError) && !myStores.length,
                 loading: storesLoading,
                 width: 148,
                 mobileWidth: 112,
-                options: myStores.map((store) => ({ value: store.id, label: store.name })),
+                options: storeOptions,
             }]}
             extra={(
                 <SegmentedControl
@@ -442,6 +460,11 @@ const StatisticsTab = ({ showCsvActions = true }) => {
     if (!storesLoading && myStores.length === 0) {
         return <DataState state="empty" kind="store" title="등록된 가게가 없어요." style={{ marginTop: 80 }} />;
     }
+
+    if (comparing) return <div className="reserve-statistics-tab" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        {toolbar}
+        <BusinessStoreComparison range={range} plan={plan.data} />
+    </div>;
 
     const areaGradientId = 'stats-reservation-gradient';
     const revenueGradientId = 'stats-revenue-gradient';

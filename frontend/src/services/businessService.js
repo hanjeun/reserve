@@ -4,6 +4,9 @@ import { API_ENDPOINTS } from '../constants';
 const businessService = {
     /** 내 인증 상태 조회 */
     getMyStatus: () => api.get(API_ENDPOINTS.BUSINESS.MY_STATUS),
+    registryCapabilities: signal => api.get(API_ENDPOINTS.BUSINESS.REGISTRY, { signal }),
+    searchRegistry: (request, signal) => api.post(API_ENDPOINTS.BUSINESS.REGISTRY_SEARCH, request, { signal }),
+    checkRegistry: (request, signal) => api.post(API_ENDPOINTS.BUSINESS.REGISTRY_CHECK, request, { signal }),
 
     /** 사업자 인증 신청 */
     submit: ({ licenseImage, businessName, businessNumber, memo }) => {

@@ -38,6 +38,17 @@ CD는 프론트·소개 산출물과 Nginx 설정·스테이징 스크립트를 
 
 `dev`에서 백엔드 Gradle 빌드 정의나 잠금 파일이 바뀌면 별도 워크플로가 의존성 스냅샷을 GitHub Dependency Graph에 제출해요.
 
+## GitHub Actions 설정
+
+운영 잡은 `production` 환경을 사용하며 배포 브랜치는 `main`이에요.
+
+| 구분 | 저장소 범위 | 운영 환경 범위 |
+|---|---|---|
+| Secrets | 여러 워크플로에서 쓰는 비밀값 | 운영 잡만 쓰는 비밀값 |
+| Variables | 여러 워크플로에서 쓰는 공개 가능한 설정 | 운영에서만 쓰는 기능 설정·기한·한도 |
+
+같은 이름의 Secret을 두 범위에 두면 운영 잡에서는 환경 값이 우선해요. 코드에서는 비밀값을 `secrets`, 공개 가능한 값을 `vars`로 읽어요. 새 이름은 [코드 규칙](../rules/code-conventions.md)을 따라요.
+
 ## 구성 파일 위치
 
 Compose 파일은 infra/compose, Alloy·Promtail 설정은 infra/logging에 있어요. 저장소에서는 프로젝트 루트·환경 파일·상대 mount 기준을 유지하는 다음 도구를 사용해요.

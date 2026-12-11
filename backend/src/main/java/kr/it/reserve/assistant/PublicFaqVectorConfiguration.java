@@ -61,19 +61,20 @@ class PublicFaqVectorConfiguration {
 
     @Bean
     ApplicationRunner preparePublicFaqVectorIndex(PublicFaqVectorIndex index, Environment environment) {
-        return args -> {
-            boolean reindex = environment.getProperty("reserve.rag.reindex", Boolean.class, false)
-                    && Instant.now().isBefore(AiAssistantAccess.load(environment).creditUntil());
-            try {
-                index.prepare(reindex);
-                LOG.info("Public FAQ vector index ready: {}", index.ready());
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw interrupted;
-            } catch (Exception failure) {
-                LOG.warn("Public FAQ vector index unavailable: type={}", failure.getClass().getSimpleName());
-            }
-        };
+        return args -> prepareIndex(index, environment.getProperty("reserve.rag.reindex", Boolean.class, false)
+                && Instant.now().isBefore(AiAssistantAccess.load(environment).creditUntil()));
+    }
+
+    static void prepareIndex(PublicFaqVectorIndex index, boolean reindex) throws InterruptedException {
+        try {
+            index.prepare(reindex);
+            LOG.info("Public FAQ vector index ready: {}", index.ready());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        } catch (Exception failure) {
+            LOG.warn("Public FAQ vector index unavailable: type={}", failure.getClass().getSimpleName());
+        }
     }
 
     static QdrantClient localClient(int port) {

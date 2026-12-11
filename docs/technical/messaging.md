@@ -50,6 +50,10 @@
 
 운영 파일럿은 기본 비활성이에요. OpenAI 프로젝트 키는 production 환경의 `RESERVE_AI_PILOT_API_KEY` 비밀값으로 관리해요. `RESERVE_AI_PILOT_MEMBER_IDS`, `RESERVE_AI_PILOT_FREE_CREDIT_UNTIL`, `RESERVE_AI_PILOT_VERIFIED_UNTIL`, `RESERVE_AI_PILOT_MAX_REQUESTS`를 설정한 뒤 `RESERVE_AI_PILOT_ENABLED`로 켜요. Redis의 제한된 앱 계정을 사용하고, 허용한 관리자에게만 열려요. 검증 기한과 크레딧 만료 1분 전 중 빠른 시각에 요청을 차단해요.
 
+운영 관리자 파일럿의 벡터 조회는 `RESERVE_AI_PILOT_FAQ_VECTOR_ENABLED`로 제어하고 기본값은 `false`예요. Blue·Green만 접근할 수 있는 내부 Qdrant에 현재 발행 FAQ의 `reserve_public_faq` 컬렉션을 미리 준비해요. 앱은 `RESERVE_AI_PILOT_FAQ_QDRANT_HOST`에서 해당 호스트의 인증서를 검증하고 TLS gRPC 6334와 전용 읽기 키 `RESERVE_AI_PILOT_FAQ_QDRANT_READ_KEY`로 조회해요. Qdrant 포트는 외부에 공개하지 않으며 색인 쓰기 권한은 별도 준비 작업에서 사용해요.
+
+운영 앱은 기동 시 모델과 차원이 같은 현재 발행본이 모두 있는지 읽기만 해요. Qdrant 연결이나 발행본 확인이 실패하면 정확히 일치한 FAQ는 계속 안내하고, 의미 검색을 요청한 질문에는 조회 불가 상태를 알려줘요. 일반 채팅과 예약 조회는 기존 경로를 사용해요.
+
 ## 첨부 저장과 조회
 
 서버가 사진의 실제 형식·크기를 확인하고 AES-256-GCM으로 암호화해 저장해요. 문서는 7MB 이하의 PDF와 UTF-8 TXT를 받으며 별도 저장 경로의 암호문으로 보관해요. 조회마다 참여 권한·숨김·전송 취소 상태를 확인한 뒤 복호화해요. 문서는 다운로드로 제공하고 첨부 응답은 no-store를 사용해요.

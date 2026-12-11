@@ -33,13 +33,18 @@ function DraftResumeProbe() {
     return <output data-testid="draft-destination">{JSON.stringify({ pathname, draft: state?.storeDraftResume, mail: state?.mailDraftResume })}</output>;
 }
 
+function DraftLocationProbe() {
+    const { search, hash } = useLocation();
+    return <output data-testid="draft-location">{search}{hash}</output>;
+}
+
 function show(role, url = '/drafts', withHeader = false) {
     useAuthStore.setState({ user: { id: 7, role }, isLoggedIn: true });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     clients.push(client);
     return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[url]}>
         <WorkspaceMenuProvider>{withHeader && <Header />}<Routes>
-            <Route path="/drafts" element={<Drafts />} />
+            <Route path="/drafts" element={<><Drafts /><DraftLocationProbe /></>} />
             <Route path="/admin" element={<DraftResumeProbe />} />
             <Route path="/store/:id/edit" element={<DraftResumeProbe />} />
         </Routes></WorkspaceMenuProvider>
@@ -92,6 +97,7 @@ it('passes the admin mail selection to the mailbox without adding it to the URL'
 
 it('shows bounded previews and reuses the first draft page when a category opens', async () => {
     show('BUSINESS');
+    expect(screen.getByTestId('draft-location')).toHaveTextContent('?view=list');
     expect(await screen.findByText('가게 등록 초안')).toBeInTheDocument();
     expect(await screen.findByText('가게 소식 초안')).toBeInTheDocument();
     expect(await screen.findByText('피드 초안 3')).toBeInTheDocument();
@@ -102,10 +108,26 @@ it('shows bounded previews and reuses the first draft page when a category opens
 
     fireEvent.click(screen.getByRole('link', { name: '피드 게시글 모두 보기' }));
     expect(await screen.findByText('피드 초안 4')).toBeInTheDocument();
+    expect(screen.getByTestId('draft-location')).toHaveTextContent('?tab=posts&view=list');
     expect(feedService.myPosts).toHaveBeenCalledTimes(1);
     fireEvent.click(within(screen.getByRole('navigation', { name: '임시보관함 메뉴' })).getByRole('link', { name: '가게 소식·혜택' }));
     fireEvent.click(await screen.findByRole('button', { name: '가게 소식 초안 이어서 작성' }));
     expect(screen.getByText('가게 소식 작성기 9')).toBeInTheDocument();
+});
+
+it('preserves the card view through category links and normalizes duplicate view values', async () => {
+    show('BUSINESS', '/drafts?view=cards&view=unknown&utm_source=guide#drafts');
+    const location = screen.getByTestId('draft-location');
+    expect(location).toHaveTextContent('?view=cards&utm_source=guide#drafts');
+    const overviewLink = screen.getByRole('link', { name: '피드 게시글 모두 보기' });
+    expect(overviewLink).toHaveAttribute('href', '/drafts?tab=posts&view=cards');
+    fireEvent.click(overviewLink);
+    const resume = await screen.findByRole('button', { name: '피드 초안 1 이어서 작성' });
+    expect(resume.closest('.reserve-draft-list--cards')).toBeInTheDocument();
+    expect(location).toHaveTextContent('?tab=posts&view=cards');
+    fireEvent.click(screen.getByRole('button', { name: '목록형 보기로 전환' }));
+    expect(location).toHaveTextContent('?tab=posts&view=list');
+    expect(screen.getByRole('button', { name: '피드 초안 1 이어서 작성' }).closest('.reserve-store-list-rows')).toBeInTheDocument();
 });
 
 it('opens and closes the same header drawer on mobile while preserving the selected category', async () => {
@@ -131,7 +153,8 @@ it('passes the saved store selection to the existing edit route', async () => {
 
 it('keeps the same actions in cards and deletes only the confirmed draft version', async () => {
     const { container } = show('USER', '/drafts?tab=posts');
-    expect(await screen.findByRole('button', { name: '피드 초안 1 이어서 작성' })).toBeInTheDocument();
+    const resume = await screen.findByRole('button', { name: '피드 초안 1 이어서 작성' });
+    expect(resume.closest('.reserve-list-row-actions')).toContainElement(screen.getByRole('button', { name: '피드 초안 1 삭제' }));
     fireEvent.click(screen.getByRole('button', { name: '카드형 보기로 전환' }));
     expect(container.querySelector('.rsv-mystore-grid .reserve-card')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '피드 초안 1 이어서 작성' })).toBeInTheDocument();

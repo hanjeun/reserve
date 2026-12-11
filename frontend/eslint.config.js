@@ -3,12 +3,13 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
+import tseslint from 'typescript-eslint'
 import { rules as reserveRules } from './scripts/eslint-reserve-rules.mjs'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', 'src/vendor/**/*.{ts,tsx}']),
   {
-    files: ['**/*.{js,jsx}'],
+    files: ['**/*.{js,jsx,ts,tsx}'],
     plugins: { reserve: { rules: reserveRules } },
     extends: [
       js.configs.recommended,
@@ -57,8 +58,12 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/**/*.{js,jsx}'],
-    ignores: ['src/**/*.{test,spec}.{js,jsx}', 'src/test/**'],
+    files: ['**/*.{ts,tsx}'],
+    extends: [tseslint.configs.recommended],
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/**/*.{test,spec}.{js,jsx,ts,tsx}', 'src/test/**'],
     rules: {
       'reserve/user-copy-tone': 'error',
       'reserve/no-threatening-copy': 'error',

@@ -278,9 +278,7 @@ button.reserve-date-part-label:focus-visible { outline: none; }
 }
 .reserve-chat-panel {
     transform-origin: 100% 100%;
-    backface-visibility: hidden;
-    will-change: transform, opacity, border-radius;
-    animation: reserve-chat-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: reserve-chat-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .reserve-chat-panel.is-closing {
     pointer-events: none;

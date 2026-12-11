@@ -103,7 +103,7 @@ const StoreImages = ({
                 label="상세 이미지 (최대 5장)"
                 name="detailImages"
                 getValueFromEvent={normFileList}
-                extra={<span>사진을 끌어 순서를 바꿀 수 있어요. 휴대폰에서는 짧게 눌러 크게 보고, 길게 눌러 옮기거나 아래 휴지통에 놓아 삭제해요.<br />JPG · PNG · WEBP · GIF / 대표 이미지와 합쳐 최대 {MAX_IMAGE_REQUEST_MB}MB</span>}
+                extra={<span>사진을 끌어 순서를 바꿀 수 있어요. 휴대폰에서는 사진을 길게 누른 뒤 끌어주세요. 짧게 누르면 크게 볼 수 있고, 아래 휴지통에 놓으면 삭제돼요.<br />JPG · PNG · WEBP · GIF / 대표 이미지와 합쳐 최대 {MAX_IMAGE_REQUEST_MB}MB</span>}
             >
                 {/* 순서가 곧 가게 상세의 사진 순서다. 기존·새 사진이 섞여도 서버가 이 순서로 저장한다(useStoreForm detailImageOrder). */}
                 <SortableImageUpload

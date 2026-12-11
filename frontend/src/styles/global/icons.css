@@ -137,15 +137,15 @@
 }
 .reserve-chat-send:focus-visible:not(:disabled) { --reserve-icon-surface-color: var(--c-gray-200, #e5e8eb); }
 
-.reserve-chat-composer--compact :is(.reserve-chat-tool, .reserve-chat-send) {
+.reserve-chat-composer--compact .reserve-chat-tool {
     --reserve-icon-persistent-surface-opacity: 0;
     --reserve-icon-surface-radius: 50%;
     --reserve-icon-surface-color: var(--c-gray-100, #f2f4f6);
 }
-.reserve-chat-composer--compact :is(.reserve-chat-tool, .reserve-chat-send):is(:hover, :focus-visible):enabled {
+.reserve-chat-composer--compact .reserve-chat-tool:is(:hover, :focus-visible):enabled {
     --reserve-icon-surface-color: var(--c-gray-100, #f2f4f6);
 }
-.reserve-chat-composer--compact :is(.reserve-chat-tool, .reserve-chat-send):is(:active, [aria-expanded='true']):enabled {
+.reserve-chat-composer--compact .reserve-chat-tool:is(:active, [aria-expanded='true']):enabled {
     --reserve-icon-surface-opacity: 1;
     --reserve-icon-surface-color: var(--c-gray-200, #e5e8eb);
 }

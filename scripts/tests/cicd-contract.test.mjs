@@ -1029,6 +1029,9 @@ test('only verified successful evidence can skip tests; records and required che
     assert.match(step(backendTests, 'record').run, /ci-evidence\.mjs record/);
     assert.equal(step(backendTests, 'record').if, undefined);
     const record = step(frontendTests, 'record');
+    for (const job of [prepareFrontendTests, frontendCoreTests, frontendTests]) {
+        assert.equal(job['runs-on'], frontendBrowserTests['runs-on']);
+    }
     assert.match(record.run, /ci-evidence\.mjs record frontend/);
     assert.equal(record['continue-on-error'], undefined);
     assert.equal(record.env.EVIDENCE_EXPECTED_KEY, '${{ needs.prepare-frontend-tests.outputs.key }}');

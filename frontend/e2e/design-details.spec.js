@@ -85,7 +85,7 @@ test('three chat photos keep tools clear, animate after load and retry only the 
         return true;
     })).toBe(true);
     const emptyComposer = await page.locator('.reserve-chat-composer').boundingBox();
-    const emptyToolbar = await page.locator('.reserve-chat-composer-toolbar').boundingBox();
+    const emptyToolbar = await page.locator('.reserve-chat-compose-start').boundingBox();
     await page.evaluate(() => {
         window.attachmentEntries = 0;
         document.addEventListener('animationstart', event => {
@@ -98,7 +98,7 @@ test('three chat photos keep tools clear, animate after load and retry only the 
     await expect(page.getByRole('button', { name: '사진 첨부', exact: true })).toBeDisabled();
     await expect.poll(async () => (await page.locator('.reserve-chat-composer').boundingBox()).height)
         .toBeGreaterThan(emptyComposer.height);
-    await expect.poll(async () => (await page.locator('.reserve-chat-composer-toolbar').boundingBox()).y)
+    await expect.poll(async () => (await page.locator('.reserve-chat-compose-start').boundingBox()).y)
         .toBeCloseTo(emptyToolbar.y, 1);
     await expect.poll(async () => {
         const previews = await page.locator('.reserve-chat-attachments').boundingBox();
@@ -149,10 +149,10 @@ test('comment attachments expand above the field and keep its tools usable', asy
         return Math.abs(width / height - image.naturalWidth / image.naturalHeight);
     })).toBeLessThan(0.02);
     await expect.poll(async () => (await composer.boundingBox()).height).toBeGreaterThan(before.height);
-    const field = await composer.locator('.reserve-chat-composer-input-area').boundingBox();
+    const field = await composer.locator('.reserve-chat-compose-layout').boundingBox();
     const text = await composer.locator('textarea').boundingBox();
     const photos = await composer.locator('.reserve-chat-composer-attachments').boundingBox();
-    const tools = await composer.locator('.reserve-chat-composer-toolbar').boundingBox();
+    const tools = await composer.locator('.reserve-chat-compose-start').boundingBox();
     expect(photos.y).toBeGreaterThanOrEqual(field.y);
     expect(photos.y + photos.height).toBeLessThanOrEqual(text.y);
     expect(text.y + text.height).toBeLessThanOrEqual(tools.y);

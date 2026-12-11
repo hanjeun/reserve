@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import { animation } from '../../styles/tokens';
+import useInputModality from '../../hooks/useInputModality';
 import useTouchTapGuard from '../../hooks/useTouchTapGuard';
 import { PHOTO_SORT_HOLD_MS } from '../../utils/photoPreview';
 import LoadingImage from './LoadingImage';
@@ -13,7 +14,9 @@ const MAX_HEIGHT = 132;
 const MIN_WIDTH = TOOL_TARGET * 2;
 
 export default function PhotoUploadThumbnail({ src, file, alt, crossOrigin, className, active = true, animate = false,
-    onPreview, onPreviewKeyDown, onRemove, removeDisabled, previewLabel = `${alt} 미리보기`, removeLabel = `${alt} 삭제` }) {
+    onPreview, onPreviewKeyDown, onRemove, removeDisabled, touchPreview = false,
+    previewLabel = `${alt} 미리보기`, removeLabel = `${alt} 삭제` }) {
+    const inputModality = useInputModality();
     const tap = useTouchTapGuard(PHOTO_SORT_HOLD_MS);
     const [local, setLocal] = useState(null);
     const [loadedPhoto, setLoadedPhoto] = useState(null);
@@ -47,17 +50,21 @@ export default function PhotoUploadThumbnail({ src, file, alt, crossOrigin, clas
         else if (settled) motion = animation.slideUpIn;
     }
 
-    return <div className={['reserve-photo-upload-thumbnail', className].filter(Boolean).join(' ')}
-        inert={!active || undefined} style={{ inlineSize, aspectRatio, animation: motion }}>
+    const previewOnTap = touchPreview && canPreview;
+    return <div {...(previewOnTap ? tap : {})} className={['reserve-photo-upload-thumbnail',
+        previewOnTap && 'reserve-photo-upload-thumbnail--tap-preview', className].filter(Boolean).join(' ')}
+        data-input-modality={inputModality} inert={!active || undefined} style={{ inlineSize, aspectRatio, animation: motion }}>
         {url && <div className="reserve-photo-upload-media"><LoadingImage ref={imageRef} src={url}
             alt={active ? alt : ''} crossOrigin={crossOrigin} draggable={false} className="reserve-photo-upload-image"
             onLoad={event => measure(event.currentTarget)} onError={() => setLoadedPhoto({ url, ratio: 0 })} /></div>}
-        {hasTools && <div {...tap} className="reserve-photo-actions" aria-hidden={!active || undefined}>
+        {hasTools && <div {...(!previewOnTap ? tap : {})} className="reserve-photo-actions" aria-hidden={!active || undefined}>
             {canPreview && <button type="button" aria-label={previewLabel} disabled={!active}
                 onClick={() => onPreview(url)} onKeyDown={onPreviewKeyDown}><EyeOutlined aria-hidden="true" /></button>}
             {onRemove && <button type="button" aria-label={removeLabel} disabled={removeDisabled || !active}
                 onClick={onRemove}><DeleteOutlined aria-hidden="true" /></button>}
         </div>}
+        {previewOnTap && <button type="button" tabIndex={-1} aria-hidden="true" disabled={!active}
+            className="reserve-photo-quick-preview" onClick={() => onPreview(url)} />}
     </div>;
 }
 
@@ -65,5 +72,5 @@ PhotoUploadThumbnail.propTypes = {
     src: PropTypes.string, file: PropTypes.object, alt: PropTypes.string.isRequired, crossOrigin: PropTypes.string,
     className: PropTypes.string, active: PropTypes.bool, animate: PropTypes.bool, onPreview: PropTypes.func,
     onPreviewKeyDown: PropTypes.func, onRemove: PropTypes.func, removeDisabled: PropTypes.bool,
-    previewLabel: PropTypes.string, removeLabel: PropTypes.string,
+    previewLabel: PropTypes.string, removeLabel: PropTypes.string, touchPreview: PropTypes.bool,
 };

@@ -216,9 +216,18 @@ test('assistant renders streamed replies and preserves a JSON rejection', async 
     const input = page.getByRole('textbox', { name: 'AI 도우미에게 질문' });
     const send = page.getByRole('button', { name: 'AI로 질문 보내기' });
     const log = page.getByRole('log', { name: 'AI 도우미 대화' });
+    const composer = page.getByRole('region', { name: 'AI 도우미' }).locator('.reserve-chat-composer');
+    await expect(composer).toHaveCSS('height', '54px');
+    await expect(composer.getByRole('button', { name: /답변 방식/ })).toBeVisible();
+    await input.fill('첫 줄\n둘째 줄');
+    await expect(composer).toHaveAttribute('data-expanded', '');
     await input.fill('별도 검토 수수료가 있나요?');
+    await expect(composer).not.toHaveAttribute('data-expanded');
     await send.click();
     await expect(log.getByText(reply, { exact: true })).toBeVisible();
+    const question = log.getByText('별도 검토 수수료가 있나요?', { exact: true });
+    await expect(question).toHaveCSS('padding', '9px 13px');
+    await expect(question).toHaveCSS('border-start-start-radius', '14px');
     await input.fill('다른 문의도 확인해 주세요.');
     await send.click();
     await expect(log.getByText(denied, { exact: true })).toBeVisible();

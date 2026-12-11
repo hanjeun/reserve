@@ -137,6 +137,20 @@
 }
 .reserve-chat-send:focus-visible:not(:disabled) { --reserve-icon-surface-color: var(--c-gray-200, #e5e8eb); }
 
+.reserve-chat-composer--compact :is(.reserve-chat-tool, .reserve-chat-send) {
+    --reserve-icon-persistent-surface-opacity: 0;
+    --reserve-icon-surface-radius: 50%;
+    --reserve-icon-surface-color: var(--c-gray-100, #f2f4f6);
+}
+.reserve-chat-composer--compact :is(.reserve-chat-tool, .reserve-chat-send):is(:hover, :focus-visible):enabled {
+    --reserve-icon-surface-color: var(--c-gray-100, #f2f4f6);
+}
+.reserve-chat-composer--compact :is(.reserve-chat-tool, .reserve-chat-send):is(:active, [aria-expanded='true']):enabled {
+    --reserve-icon-surface-opacity: 1;
+    --reserve-icon-surface-color: var(--c-gray-200, #e5e8eb);
+}
+
+
 /* 사진 위 도구는 원형을 유지하고 투명 클릭 영역은 44px로 둔다. */
 .reserve-favorite-button:not(.reserve-favorite-button--plain)::before {
     background: var(--c-bg-overlay, rgba(255, 255, 255, 0.92));

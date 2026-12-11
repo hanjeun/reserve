@@ -328,7 +328,7 @@ test('benefits write icon opens the approval writer directly and keeps a photo a
     await page.screenshot({ path: testInfo.outputPath('benefits-approved.png') });
 });
 
-for (const theme of ['light', 'dark']) test(`photo uploads keep the add tile first and separate preview from removal (${theme})`, async ({ page }) => {
+for (const theme of ['light', 'dark']) test(`photo uploads keep the add tile first and separate preview from removal (${theme})`, async ({ page }, testInfo) => {
     await page.addInitScript(value => localStorage.setItem('reserve:theme', value), theme);
     await setup(page, 'BUSINESS');
     await page.goto('/benefits');
@@ -354,8 +354,8 @@ for (const theme of ['light', 'dark']) test(`photo uploads keep the add tile fir
     const first = await position(photos.first());
     expect(initial.x + initial.width).toBeLessThanOrEqual(first.x);
     await expect.poll(async () => Math.abs((await position(add)).y - (await position(photos.first())).y)).toBeLessThan(1);
-    await list.evaluate(node => { node.scrollLeft = node.scrollWidth; });
-    await expect.poll(async () => Math.abs((await position(add)).x - initial.x)).toBeLessThan(1);
+    await expect(list).toHaveCSS('flex-wrap', 'wrap');
+    await expect.poll(() => list.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     const thumbnail = photos.last().locator('.reserve-photo-upload-thumbnail');
     const preview = thumbnail.getByRole('button', { name: /미리보기$/ });
     const remove = thumbnail.getByRole('button', { name: /삭제$/ });
@@ -374,9 +374,16 @@ for (const theme of ['light', 'dark']) test(`photo uploads keep the add tile fir
     expect(removeBox.x).toBeCloseTo(previewBox.x + previewBox.width, 0);
     expect(removeBox.width).toBeCloseTo(previewBox.width, 0);
     expect(removeBox.height).toBeCloseTo(thumbnailBox.height, 0);
-    await preview.click({ position: { x: 4, y: 4 } });
-    await expect(page.locator('.reserve-image-preview img')).toBeVisible();
+    if (testInfo.project.use.hasTouch) await preview.tap();
+    else await preview.click({ position: { x: 4, y: 4 } });
+    const viewer = page.locator('.reserve-image-preview');
+    await expect(viewer.locator('img')).toBeVisible();
     await expect(photos).toHaveCount(5);
+    await viewer.locator('.ant-image-preview-close').click();
+    await expect(viewer).toBeHidden();
+    if (testInfo.project.use.hasTouch) await remove.tap();
+    else await remove.click();
+    await expect(photos).toHaveCount(4);
 });
 
 test('an ordinary member chooses a public profile and publishes a photo without a store or real-name disclosure', async ({ page }, testInfo) => {

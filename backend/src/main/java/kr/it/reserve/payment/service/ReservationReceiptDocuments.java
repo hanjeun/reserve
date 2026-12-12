@@ -1,8 +1,6 @@
 package kr.it.reserve.payment.service;
 
-import com.google.zxing.BarcodeFormat;
 import com.google.zxing.WriterException;
-import com.google.zxing.qrcode.QRCodeWriter;
 import kr.it.reserve.config.ApiPaths;
 import kr.it.reserve.config.SiteUrls;
 import kr.it.reserve.global.common.ServiceTime;
@@ -15,9 +13,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.UUID;
@@ -56,7 +51,8 @@ public class ReservationReceiptDocuments {
         var id = UUID.randomUUID();
         var issuedAt = ServiceTime.now().withNano(0);
         try {
-            byte[] pdf = signer.sign(ReservationReceiptPdf.render(receipt, id, issuedAt, qrPng(verificationBase + id)));
+            byte[] qr = ReceiptVerificationQr.png(verificationBase + id);
+            byte[] pdf = signer.sign(ReservationReceiptPdf.render(receipt, id, issuedAt, qr));
             ledger.record(id, issuedAt, receipt);
             return pdf;
         } catch (IOException | WriterException | DataAccessException e) {
@@ -74,16 +70,4 @@ public class ReservationReceiptDocuments {
     }
 
     public record Verification(UUID id, String issuedAt, String status, String amount, String refundedAmount, String channel) {}
-
-    private static byte[] qrPng(String url) throws IOException, WriterException {
-        var bits = new QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, 256, 256);
-        var image = new BufferedImage(bits.getWidth(), bits.getHeight(), BufferedImage.TYPE_BYTE_BINARY);
-        for (int y = 0; y < bits.getHeight(); y++) {
-            for (int x = 0; x < bits.getWidth(); x++) image.setRGB(x, y, bits.get(x, y) ? 0xff000000 : 0xffffffff);
-        }
-        try (var png = new ByteArrayOutputStream()) {
-            if (!ImageIO.write(image, "png", png)) throw new IOException("Receipt QR PNG writer unavailable");
-            return png.toByteArray();
-        }
-    }
 }

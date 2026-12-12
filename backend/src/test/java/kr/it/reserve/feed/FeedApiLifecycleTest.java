@@ -129,6 +129,36 @@ class FeedApiLifecycleTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.content").isEmpty());
     }
 
+    @Test void profileCommentCardsRespectViewerLikesAndActivityVisibility() throws Exception {
+        Member author = actor(Role.USER), reader = actor(Role.USER);
+        var profile = success(author, put("/api/feed/me/profile"), Map.of("nickname", "댓글 작성자", "bio", "",
+                "visibility", "PUBLIC", "useAccountAvatar", false));
+        String path = "/api/profiles/" + profile.path("publicId").asText() + "/comments";
+        long postId = success(author, post("/api/feed/posts"), postBody("공개 글", false, 0)).path("id").asLong();
+        String create = "/api/feed/posts/" + postId + "/comments";
+        var photo = media.saveAndFlush(kr.it.reserve.feed.entity.FeedMedia.create(author,
+                kr.it.reserve.file.util.FileStoragePaths.feedImage(author.getId()) + "comment.jpg", "image/jpeg",
+                240, 160, 100, LocalDateTime.now(ZoneOffset.UTC)));
+        var body = comment("사진 댓글", null, 0);
+        body.put("mediaIds", List.of(photo.getId()));
+        long id = success(author, post(create), body).path("id").asLong();
+        success(reader, post(create), comment("답글", id, 0));
+        success(reader, put("/api/feed/likes/COMMENT/" + id), Map.of("liked", true));
+        mvc.perform(as(reader, get(path))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].comment.id").value(id))
+                .andExpect(jsonPath("$.data.content[0].comment.images[0].id").value(photo.getId()))
+                .andExpect(jsonPath("$.data.content[0].comment.replyCount").value(1))
+                .andExpect(jsonPath("$.data.content[0].comment.likeCount").value(1))
+                .andExpect(jsonPath("$.data.content[0].comment.liked").value(true));
+        mvc.perform(get(path)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].comment.liked").value(false));
+        success(author, put("/api/feed/me/profile"), Map.of("nickname", "댓글 작성자", "bio", "",
+                "visibility", "PUBLIC", "useAccountAvatar", false, "activityVisibility", Map.of("comments", "PRIVATE")));
+        mvc.perform(as(reader, get(path))).andExpect(status().isNotFound());
+        mvc.perform(as(author, get(path))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].comment.mine").value(true));
+    }
+
     @Test void aReplyMentionSurvivesDeletionAndOriginalErasureUntilItsLastReferenceIsPurged() throws Exception {
         Member author = actor(Role.USER), targetAuthor = actor(Role.USER);
         long postId = success(author, post("/api/feed/posts"), postBody("멘션 점검 글", false, 0)).path("id").asLong();
@@ -162,13 +192,20 @@ class FeedApiLifecycleTest {
                 .andExpect(jsonPath("$.data.replyMention.profilePublicId").value(targetProfileId));
         String authorComments = "/api/profiles/" + answer.path("author").path("publicId").asText() + "/comments";
         mvc.perform(as(author, get(authorComments))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content[0].replyMention.nickname").value(nickname));
+                .andExpect(jsonPath("$.data.content[0].replyMention.nickname").value(nickname))
+                .andExpect(jsonPath("$.data.content[0].replyMention.profilePublicId").value(targetProfileId))
+                .andExpect(jsonPath("$.data.content[0].comment.replyMention.profilePublicId").value(targetProfileId))
+                .andExpect(jsonPath("$.data.content[0].comment.replyMention.nickname").value(nickname));
 
         success(targetAuthor, put("/api/feed/me/profile"), Map.of("nickname", nickname, "bio", "",
                 "visibility", "PRIVATE", "useAccountAvatar", false));
         mvc.perform(get(sharedAnswer)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.replyMention.nickname").value(nickname))
                 .andExpect(jsonPath("$.data.replyMention.profilePublicId").doesNotExist());
+        mvc.perform(as(author, get(authorComments))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].replyMention.nickname").value(nickname))
+                .andExpect(jsonPath("$.data.content[0].replyMention.profilePublicId").doesNotExist())
+                .andExpect(jsonPath("$.data.content[0].comment.replyMention.profilePublicId").doesNotExist());
 
         success(author, delete("/api/feed/comments/" + answerId), null);
         comments.findById(answerId).orElseThrow().delete(pastRetention);
@@ -233,6 +270,29 @@ class FeedApiLifecycleTest {
         mvc.perform(as(admin, patch("/api/admin/promotions/applications/" + id)).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsBytes(Map.of("revision", approved.path("revision").asLong(), "approved", true, "note", "옛 심사"))))
                 .andExpect(status().isConflict());
+    }
+
+    @Test void profileHeartsSurviveNewRequestsAndRoomNamesRespectRecipientSettings() throws Exception {
+        Member reader = actor(Role.USER), author = actor(Role.USER);
+        var target = success(author, put("/api/feed/me/profile"), Map.of("nickname", "프로필 시험", "bio", "",
+                "visibility", "PUBLIC", "useAccountAvatar", false, "acceptsDirectMessages", true));
+        String id = target.path("publicId").asText();
+        String list = "/api/feed/me/profile-favorites", favorite = list + "/" + id;
+        mvc.perform(get(list)).andExpect(status().isUnauthorized());
+        success(reader, put(favorite), Map.of("liked", true));
+        success(reader, put(favorite), Map.of("liked", true));
+        mvc.perform(as(reader, get(list))).andExpect(status().isOk()).andExpect(jsonPath("$.data.content.length()").value(1))
+                .andExpect(jsonPath("$.data.content[0].publicId").value(id));
+        mvc.perform(as(author, get(list))).andExpect(status().isOk()).andExpect(jsonPath("$.data.content").isEmpty());
+        var room = success(reader, post("/api/chat/direct/profiles/" + id + "/open"), null);
+        org.assertj.core.api.Assertions.assertThat(room.path("counterpartPublicProfileId").asText()).isEqualTo(id);
+        mvc.perform(as(reader, get("/api/profiles/" + id))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canMessage").value(true));
+        success(author, put("/api/feed/me/profile"), Map.of("nickname", "프로필 시험", "bio", "",
+                "visibility", "PRIVATE", "useAccountAvatar", false, "acceptsDirectMessages", false));
+        mvc.perform(as(reader, get("/api/profiles/" + id))).andExpect(status().isNotFound());
+        mvc.perform(as(reader, get(list))).andExpect(status().isOk()).andExpect(jsonPath("$.data.content").isEmpty());
+        success(reader, put(favorite), Map.of("liked", false));
     }
 
     private Member actor(Role role) throws Exception {

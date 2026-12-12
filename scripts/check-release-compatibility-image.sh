@@ -5,7 +5,7 @@ contracts=()
 images=()
 for argument in "$@"; do
   case "$argument" in
-    --business-plan=true) contracts+=(--business-plan) ;;
+    --business-plan=true) contracts+=(--business-plan --plan-badges-v2) ;;
     --profile-controls=true) contracts+=(--profile-controls) ;;
     --business-plan=false|--profile-controls=false) ;;
     --*) echo 'Invalid release compatibility option' >&2; exit 2 ;;

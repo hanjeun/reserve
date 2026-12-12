@@ -68,6 +68,7 @@ public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecific
     long countByOwnerIdAndDeletedAtIsNull(Long ownerId);
     List<Store> findByOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalseOrderByCreatedAtDescIdDesc(Long ownerId, Pageable pageable);
     Page<Store> findByOwnerIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(Long ownerId, StoreStatus status, Pageable pageable);
+    Optional<Store> findByPublicIdAndOwnerIdAndStatusAndDeletedAtIsNull(String publicId, Long ownerId, StoreStatus status);
 
     @Override
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "owner")

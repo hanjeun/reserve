@@ -107,6 +107,29 @@ class StoreAutoReplyIntegrationTest {
     }
 
     @Test
+    void rechecksPlanAndConsentAfterPreparingASemanticReply() {
+        var owner = member("owner", Role.BUSINESS);
+        var customer = member("customer", Role.USER);
+        var store = store(owner, "가게");
+        when(plans.canPreviewStoreFaq(owner)).thenReturn(true);
+        addParkingReply(owner, store, "건물 뒤편이에요.");
+        replies.changeStoreAutoReply(owner, store.getId(), true);
+        String question = "혹시 차는 어디에 대야해?";
+        var snapshot = replies.prepareCustomerAutoReply(customer, store.getId(), question);
+        var selection = new ChatIntroService.AutomaticReply(snapshot.knowledge().revision(), snapshot.candidates().getFirst());
+        assertThat(replies.prepareCustomerAutoReply(customer, store.getId(), "예약번호 73 확인해주세요.").candidates()).isEmpty();
+        when(plans.canPreviewStoreFaq(owner)).thenReturn(false);
+        chats.sendAsMemberToStore(customer, store.getId(), question, "expired", selection);
+        when(plans.canPreviewStoreFaq(owner)).thenReturn(true);
+        replies.changeStoreAutoReply(owner, store.getId(), false);
+        chats.sendAsMemberToStore(customer, store.getId(), question, "disabled", selection);
+
+        var inquiry = chats.listStoreInbox(owner, 0, false, StoreInquiryReplyState.NEEDS_REPLY).getContent().getFirst();
+        assertThat(chats.getNewMessages(inquiry.getRoomId(), 0L, customer.getId()))
+                .extracting(ChatMessageResponse::getContent).containsExactly(question, question);
+    }
+
+    @Test
     void rejectsAStaleOrDeclinedSelectionEvenForAnExactQuestion() {
         var owner = member("owner", Role.BUSINESS);
         var customer = member("customer", Role.USER);

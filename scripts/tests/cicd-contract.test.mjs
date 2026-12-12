@@ -139,6 +139,14 @@ test('optional store policy and profile controls check both actual JARs independ
             assert.ok(read('infra/compose/docker-compose-' + color + '.yml').includes(flag + '=${' + flag + ':-false}'));
         }
     }
+    for (const suffix of ['GATEWAY_TEST_ENABLED', 'TEST_MEMBER_ID', 'TEST_CARD_CHANNEL_KEY', 'TEST_NAVERPAY_CHANNEL_KEY', 'TEST_KCP_EASY_PAY_PROVIDERS']) {
+        const name = 'RESERVE_BUSINESS_PLAN_' + suffix;
+        assert.ok(launch.env[name]);
+        assert.ok(launch.with.envs.split(',').includes(name));
+        for (const color of ['blue', 'green']) {
+            assert.ok(read('infra/compose/docker-compose-' + color + '.yml').includes(name + '=$' + '{' + name + ':-'));
+        }
+    }
     for (const [index, option] of ['business-plan', 'profile-controls'].entries()) {
         const flag = flags[index];
         assert.equal(cutover.env[flag], launch.env[flag]);

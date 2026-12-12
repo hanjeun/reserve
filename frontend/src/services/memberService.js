@@ -10,6 +10,13 @@ const memberService = {
     getMe: () => api.get(API_ENDPOINTS.MEMBER.ME),
 
     getPlan: signal => api.get('/api/member/plan', { signal }),
+    completeTestPlanCheckout: (memberId, checkout) => api.post('/api/member/plan/test-checkout', checkout, loginMethodMutationScope(memberId)),
+    prepareTestPlanPayment: (memberId, checkout) => api.post('/api/member/plan/test-payment/prepare', checkout, loginMethodMutationScope(memberId)),
+    dispatchTestPlanPayment: (memberId, merchantUid, reopen) => api.post('/api/member/plan/test-payment/dispatch', { merchantUid, reopen }, loginMethodMutationScope(memberId)),
+    verifyTestPlanPayment: (memberId, merchantUid) => api.post('/api/member/plan/test-payment/verify', { merchantUid }, loginMethodMutationScope(memberId)),
+    getTestPlanReceipt: (merchantUid, signal) => api.get('/api/member/plan/test-payment/receipt', { params: { merchantUid }, signal }),
+    endTestPlanRenewal: memberId => api.post('/api/member/plan/test-billing/end-renewal', undefined, loginMethodMutationScope(memberId)),
+    requestTestPlanRefund: memberId => api.post('/api/member/plan/test-billing/refund', undefined, loginMethodMutationScope(memberId)),
     setBadgeVisibility: (memberId, visible) => api.patch('/api/member/plan/badge-visibility', { visible }, loginMethodMutationScope(memberId)),
     setBadgePreference: (memberId, preference) => api.patch('/api/member/plan/badge-preference', { preference }, loginMethodMutationScope(memberId)),
 

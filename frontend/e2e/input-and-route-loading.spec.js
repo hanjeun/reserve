@@ -136,7 +136,8 @@ for (const destination of ['search', 'my-page']) {
                 await expect(skeleton.locator('.reserve-route-search-domain')).toHaveCount(6);
                 await expect(skeleton.locator('.reserve-search-header')).toBeVisible();
             } else {
-                await expect(skeleton.locator('.reserve-my-page-skeleton-card')).toHaveCount(5);
+                await expect(skeleton.locator('.reserve-my-page-skeleton-card')).toHaveCount(6);
+                await expect(skeleton.getByText('요금제 관리')).toHaveCount(1);
                 await expect(skeleton.locator('.reserve-my-page-skeleton-grid')).toHaveCSS('flex-direction', isMobile ? 'column' : 'row');
             }
             const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

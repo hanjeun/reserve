@@ -27,6 +27,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -73,6 +74,17 @@ class DirectChatAccessTest {
         assertThat(chats.readDirectConversation(viewer, opened.getRoomId()).isCanSend()).isFalse();
         assertThatThrownBy(() -> chats.sendDirect(viewer, opened.getRoomId(), "첫 메시지", "first"))
                 .isInstanceOf(FeedException.class);
+    }
+
+    @Test void protectedRecipientCannotAdvertiseOrStartANewConversation() {
+        Member viewer = member("synthetic-viewer", Role.USER);
+        Member recipient = member("synthetic-protected", Role.USER);
+        String id = profile(recipient, "보호 대상", Visibility.PUBLIC, true).publicId();
+        recipient.setAccountRecoveryLink("fixture", LocalDateTime.now().plusMinutes(10));
+        em.flush();
+        assertThat(profiles.publicProfile(id, viewer.getId()).canMessage()).isNull();
+        assertThat(profiles.canStartDirectMessage(recipient.getId(), viewer.getId())).isFalse();
+        assertThatThrownBy(() -> chats.openDirectConversation(viewer, id)).isInstanceOf(ChatException.class);
     }
 
     @Test void bothParticipantsShareOneRoomAndKeepSeparateAccessAndUnreadState() {

@@ -25,7 +25,9 @@ beforeEach(() => {
 });
 function show() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return render(<MemoryRouter><App><QueryClientProvider client={client}><BusinessAiSupportTab /></QueryClientProvider></App></MemoryRouter>);
+    const page = () => <MemoryRouter><App><QueryClientProvider client={client}><BusinessAiSupportTab /></QueryClientProvider></App></MemoryRouter>;
+    const { rerender } = render(page());
+    return () => rerender(page());
 }
 
 it('선택한 가게의 질문을 직접 제출할 때만 공개 출처를 조회해요', async () => {
@@ -70,6 +72,60 @@ it('요금제 기능이 꺼져 있으면 질문 입력과 초안 조회를 제�
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(state.knowledge).not.toHaveBeenCalled();
     expect(state.preview).not.toHaveBeenCalled();
+});
+
+it('요금제 확인이 실패하면 이전 프로 정보로 답변 자료를 요청하지 않아요', () => {
+    const refetch = vi.fn();
+    state.plan = { ...state.plan, isError: true, error: new Error('offline'), refetch };
+    show();
+    expect(state.knowledge).not.toHaveBeenCalled();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+});
+
+it('요금제를 다시 확인하는 동안 문답을 숨기고 복구 후 입력을 유지해요', async () => {
+    const rerender = show();
+    fireEvent.click(await screen.findByRole('button', { name: '질문 추가' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '질문 1' }), { target: { value: '운영 시간' } });
+    state.plan = { ...state.plan, isError: true, error: new Error('offline'), refetch: vi.fn() };
+    rerender();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '다시 불러오기' })).toBeEnabled();
+    state.plan = { data: { business: true, pro: true } };
+    rerender();
+    expect(await screen.findByRole('textbox', { name: '질문 1' })).toHaveValue('운영 시간');
+    expect(state.save).not.toHaveBeenCalled();
+});
+
+it('무료 사업자는 가게 자료를 열지 않고 요금제 관리로 이동해요', async () => {
+    state.plan = { data: { business: true, pro: false, storeLimit: 5, freeStoreLimit: 5, proStoreLimit: 20,
+        offer: { monthlyPriceDraftWon: 9900 } } };
+    show();
+    fireEvent.click(screen.getByRole('button', { name: '플랜 보기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '결제 안내 보기' }));
+    expect(await screen.findByRole('link', { name: '요금제 관리로 이동' })).toHaveAttribute('href', '/my-page#plan');
+    expect(state.knowledge).not.toHaveBeenCalled();
+});
+
+it.each([
+    { business: true, pro: true, unlimitedStoreRegistration: true },
+    { business: true, pro: false, unlimitedStoreRegistration: true },
+    { business: true, pro: true, canPreviewStoreFaq: false },
+    { business: false, pro: true },
+])('미리보기 권한이 없으면 자료 조회와 결제 유도를 하지 않아요 %o', data => {
+    state.plan = { data };
+    show();
+    expect(screen.queryByRole('button', { name: '플랜 보기' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(state.knowledge).not.toHaveBeenCalled();
+});
+
+it('서버에서 허용한 로컬 관리자는 발송 설정 없이 답변을 미리 볼 수 있어요', async () => {
+    state.plan = { data: { business: true, pro: true, unlimitedStoreRegistration: true, canPreviewStoreFaq: true } };
+    show();
+    expect(await screen.findByRole('textbox', { name: '미리 볼 질문' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: '고객 자동 답변' })).not.toBeInTheDocument();
 });
 
 it('근거 없는 질문은 직접 확인하도록 안내하고 자동 답변을 별도로 켤 수 있어요', async () => {

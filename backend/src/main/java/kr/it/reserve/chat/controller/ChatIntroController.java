@@ -38,6 +38,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ChatIntroController {
 
+    private static final String STORE_FAQ_ACCESS =
+            "hasAnyRole('BUSINESS', 'ADMIN') and @memberPlanService.canPreviewStoreFaq(principal)";
+
     private final ChatIntroService introService;
     private final ObjectProvider<StoreReplyMatcher> semanticSearch;
 
@@ -53,7 +56,7 @@ public class ChatIntroController {
         return ResponseEntity.ok(ApiResponse.success(introService.getStoreIntro(storeId), "가게 안내 조회 성공"));
     }
 
-    @PreAuthorize("hasRole('BUSINESS') and @memberPlanService.enabled()")
+    @PreAuthorize(STORE_FAQ_ACCESS)
     @PostMapping("/stores/{storeId}/ai-preview")
     public ResponseEntity<ApiResponse<ChatIntroResponse.ReplySource>> previewStoreReply(
             @PathVariable Long storeId, @Valid @RequestBody StoreFaqQuestion request) {
@@ -73,7 +76,7 @@ public class ChatIntroController {
 
     public record StoreFaqQuestion(@NotBlank @Size(max = 300) String question) { }
 
-    @PreAuthorize("hasRole('BUSINESS') and @memberPlanService.enabled()")
+    @PreAuthorize(STORE_FAQ_ACCESS)
     @GetMapping("/stores/{storeId}/ai-knowledge")
     public ResponseEntity<ApiResponse<StoreAiKnowledge>> storeAiKnowledge(@PathVariable Long storeId) {
         Member me = SecurityUtil.getCurrentMember("로그인이 필요해요.");
@@ -81,7 +84,7 @@ public class ChatIntroController {
                 introService.getStoreAiKnowledge(me, storeId), "답변 자료를 불러왔어요."));
     }
 
-    @PreAuthorize("hasRole('BUSINESS') and @memberPlanService.enabled()")
+    @PreAuthorize(STORE_FAQ_ACCESS)
     @PutMapping("/stores/{storeId}/ai-knowledge")
     public ResponseEntity<ApiResponse<StoreAiKnowledge>> saveStoreAiKnowledge(
             @PathVariable Long storeId, @Valid @RequestBody StoreAiSave request) {

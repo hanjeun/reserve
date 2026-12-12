@@ -39,21 +39,25 @@ export default function BusinessAiSupportTab() {
     const [{ aiSupportStore }, setParams] = useQueryParamsState(SEARCH_PARAMS);
     const { stores, loading, error, refetch } = useMyStores({ businessOnly: true });
     const store = stores.find(item => String(item.id) === aiSupportStore) ?? stores[0];
-    const hasAccess = Boolean(plan.data?.business && plan.data.pro);
+    const business = plan.data?.business === true && !plan.data.unlimitedStoreRegistration;
+    const canPreview = plan.data?.business === true && plan.data.pro === true && (plan.data.canPreviewStoreFaq ?? business);
     const requestAction = useWorkspaceAction();
     const client = useQueryClient();
     const knowledgeKey = chatKeys.storeAiKnowledge(sessionRevision, store?.id);
     const knowledge = useQuery({ queryKey: knowledgeKey,
-        queryFn: ({ signal }) => chatService.getStoreAiKnowledge(store.id, signal), enabled: Boolean(store && hasAccess),
+        queryFn: ({ signal }) => chatService.getStoreAiKnowledge(store.id, signal),
+        enabled: Boolean(store && canPreview && !plan.isError),
         refetchOnWindowFocus: false, retry: false,
     });
 
     if (plan.isPending || loading) return <Bone height={150} width="100%" />;
-    if (plan.isError && !plan.data) return <DataState state="error" requestType="detail" subject="요금제" error={plan.error} onRetry={plan.refetch} />;
-    if (!hasAccess) {
+    const planError = plan.isError && <DataState state="error" requestType="detail" subject="요금제" error={plan.error}
+        onRetry={plan.refetch} retrying={plan.isFetching} />;
+    if (plan.isError && (!canPreview || !store || !knowledge.data)) return planError;
+    if (!canPreview) {
         return <section className="reserve-plan-registration" aria-label="가게 AI 답변">
             <p>가게 AI 답변은 프로 사업자 계정에서 이용할 수 있어요.</p>
-            {plan.data?.business && <>
+            {business && !plan.data.pro && <>
                 <PlanViewButton open={showPlan} onClick={() => setShowPlan(true)} />
                 <PlanDialog open={showPlan} onClose={() => setShowPlan(false)} plan={plan.data} />
             </>}
@@ -62,7 +66,9 @@ export default function BusinessAiSupportTab() {
     if (error && !store) return <DataState state="error" kind="store" subject="가게 목록" error={error} onRetry={refetch} />;
     if (!store) return <DataState state="empty" kind="store" title="등록된 가게가 없어요." />;
 
-    return <div className="reserve-chat-intro-tab">
+    // 일시적인 갱신 실패 중에는 작성하던 문답을 보존하고 요금제가 확인될 때까지 편집을 막아요.
+    const workspace = <div className={plan.isError ? undefined : 'reserve-chat-intro-tab'}
+        hidden={plan.isError} inert={plan.isError || undefined}>
         <FilterToolbar selects={stores.length > 1 ? [{ key: 'store', value: String(store.id),
             onChange: value => requestAction(() => setParams({ aiSupportStore: String(value) })), ariaLabel: 'AI 답변을 관리할 가게', width: 200,
             options: stores.map(item => ({ value: String(item.id), label: item.name })),
@@ -80,4 +86,5 @@ export default function BusinessAiSupportTab() {
         {knowledge.data && !knowledge.isError && <StoreAiWorkspace key={`${sessionRevision}:${store.id}`}
             store={store} knowledge={knowledge.data} onSaved={saved => client.setQueryData(knowledgeKey, saved)} />}
     </div>;
+    return <>{planError}{workspace}</>;
 }

@@ -14,7 +14,7 @@ import useAuthStore from '../../store/useAuthStore';
 vi.mock('../../services/chatService', () => ({ default: { openDirectProfile: vi.fn() } }));
 vi.mock('../../hooks/useFeedActions', () => ({ default: () => ({}) }));
 vi.mock('../../services/feedService', () => ({ default: {
-    author: vi.fn(), authorComments: vi.fn(), authorStores: vi.fn(), config: vi.fn(),
+    author: vi.fn(), authorComments: vi.fn(), authorStores: vi.fn(), authorReviews: vi.fn(), config: vi.fn(),
     favoriteProfiles: vi.fn(), profileFavorite: vi.fn(), setProfileFavorite: vi.fn(),
 } }));
 
@@ -63,6 +63,8 @@ it('keeps the public list readable and stops showing member-only comments when t
     try {
         expect(await screen.findByText('회원에게만 표시되는 예시 댓글')).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '댓글 보기' })).toHaveAttribute('href', `/feed/posts/${publicId}#comment-${publicId}`);
+        const comment = screen.getByRole('article', { name: '예시 프로필의 댓글' });
+        expect(comment.querySelector('a.reserve-feed-post-body-link')).toHaveAttribute('href', `/feed/posts/${publicId}#comment-${publicId}`);
         act(() => useAuthStore.setState({ isLoggedIn: false, user: null, sessionRevision: 2 }));
         expect(screen.queryByText('회원에게만 표시되는 예시 댓글')).toBeNull();
         expect(await screen.findByText('공개한 가게가 없어요.')).toBeInTheDocument();
@@ -85,6 +87,85 @@ it('redirects old author links while preserving the selected activity, anchor an
             <Route path="/profile/:publicId" element={<Destination />} /></Routes>
     </MemoryRouter>);
     expect(await screen.findByText('/profile/' + id + ' ?tab=reviews&page=2 #review store')).toBeInTheDocument();
+});
+
+it('uses the normal store card and row and filters by a selected store public ID', async () => {
+    const owner = '00000000-0000-4000-8000-000000000001';
+    const first = { publicId: '00000000-0000-4000-8000-000000000002', id: 2, name: '첫 가게', rating: 4, reviewCount: 2 };
+    const second = { publicId: '00000000-0000-4000-8000-000000000003', id: 3, name: '두 번째 가게', rating: 5, reviewCount: 4 };
+    feedService.config.mockResolvedValue({ enabled: true });
+    feedService.author.mockResolvedValue({ nickname: '예시 계정', mine: false, activityAccess: { stores: true } });
+    feedService.authorStores.mockImplementation(async (_, { store }) => store
+        ? { content: [second], totalElements: 1 } : { content: [first, second], totalElements: 2 });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(<QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/profile/${owner}?tab=stores`]}>
+            <Routes><Route path="/profile/:publicId" element={<PublicProfile />} /></Routes>
+        </MemoryRouter>
+    </QueryClientProvider>);
+    try {
+        expect((await screen.findByRole('link', { name: '첫 가게 상세 보기' })).closest('.reserve-store-card-shell')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: '목록형 보기로 전환' }));
+        await waitFor(() => expect(screen.getByRole('link', { name: '첫 가게 상세 보기' })).toHaveClass('reserve-store-list-row-link'));
+        fireEvent.click(screen.getByRole('button', { name: '가게 선택' }));
+        fireEvent.click(await screen.findByRole('menuitemradio', { name: '두 번째 가게' }));
+        await screen.findByRole('link', { name: '두 번째 가게 상세 보기' });
+        expect(screen.queryByRole('link', { name: '첫 가게 상세 보기' })).toBeNull();
+        expect(feedService.authorStores).toHaveBeenCalledWith(owner, { store: second.publicId, size: 12, page: 0 }, expect.any(AbortSignal));
+    } finally {
+        unmount();
+        client.clear();
+    }
+});
+
+it('가게 필터 조회 권한이 사라지면 이전 가게와 필터를 함께 숨기고 실패한 조회만 재시도해요', async () => {
+    const owner = '00000000-0000-4000-8000-000000000001';
+    const store = { publicId: '00000000-0000-4000-8000-000000000002', id: 2, name: '예시 가게' };
+    const page = { content: [store], totalElements: 1 };
+    feedService.config.mockResolvedValue({ enabled: true });
+    feedService.author.mockResolvedValue({ nickname: '예시 계정', mine: false, activityAccess: { stores: true } });
+    feedService.authorStores.mockReset().mockResolvedValueOnce(page)
+        .mockRejectedValueOnce(Object.assign(new Error('forbidden'), { status: 403 })).mockResolvedValue(page);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(<QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/profile/${owner}?tab=stores&store=${store.publicId}`]}>
+            <Routes><Route path="/profile/:publicId" element={<PublicProfile />} /></Routes>
+        </MemoryRouter>
+    </QueryClientProvider>);
+    try {
+        const retry = await screen.findByRole('button', { name: '다시 불러오기' });
+        expect(screen.queryByRole('link', { name: '예시 가게 상세 보기' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '가게 선택' })).toBeNull();
+        fireEvent.click(retry);
+        expect(await screen.findByRole('link', { name: '예시 가게 상세 보기' })).toBeVisible();
+        expect(feedService.authorStores.mock.calls.map(([, params]) => params.size)).toEqual([12, 100, 100]);
+    } finally { unmount(); client.clear(); }
+});
+
+it('renders profile reviews with the original review controls and exact store review link', async () => {
+    const owner = '00000000-0000-4000-8000-000000000001';
+    const storePublicId = '00000000-0000-4000-8000-000000000002';
+    feedService.config.mockResolvedValue({ enabled: true });
+    feedService.author.mockResolvedValue({ nickname: '예시 계정', mine: false, activityAccess: { reviews: true } });
+    feedService.authorReviews.mockResolvedValue({ content: [{ id: 43, review: { id: 43, storeId: 2, storePublicId,
+        storeName: '별도 가게 라벨', title: '원본 리뷰', content: '합성 리뷰 본문', rating: 5, memberName: '예시 계정',
+        interactions: { liked: true, likeCount: 1, commentCount: 2 } } }], totalElements: 1 });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(<QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/profile/${owner}?tab=reviews`]}>
+            <Routes><Route path="/profile/:publicId" element={<PublicProfile />} /></Routes>
+        </MemoryRouter>
+    </QueryClientProvider>);
+    try {
+        expect(await screen.findByRole('link', { name: '가게에서 이 리뷰 보기 · 원본 리뷰' }))
+            .toHaveAttribute('href', `/store/${storePublicId}?reviewId=43`);
+        expect(screen.getByRole('button', { name: '좋아요 취소' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: '댓글 보기' })).toHaveTextContent('2');
+        expect(screen.queryByText('별도 가게 라벨')).toBeNull();
+    } finally {
+        unmount();
+        client.clear();
+    }
 });
 
 it('opens a permitted conversation once and drops its response after a session change', async () => {

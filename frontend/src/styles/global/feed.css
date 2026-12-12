@@ -4,7 +4,10 @@
 .reserve-account-public-profile-actions:empty { display: none; }
 .reserve-account-public-profile-loading { display: grid; gap: 16px; }
 .reserve-feed-content { min-width: 0; width: 100%; max-width: 640px; margin-inline: auto; }
-.reserve-my-activity .rsv-fav-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+.reserve-profile-heading { width: 100%; max-width: 640px; margin-inline: auto; }
+.reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note) { margin-inline: 24px; }
+.reserve-profile-tabs-skeleton { display: flow-root; }
+.reserve-my-activity .rsv-fav-grid, .reserve-profile-favorites .rsv-fav-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
 .reserve-legacy-domain-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 1200px; margin: 16px auto; padding: 12px 20px; border-radius: 12px; background: var(--c-gray-50); color: var(--c-text-secondary); font-size: 14px; }
 .reserve-feed-directory { padding-top: 16px; }
 .reserve-feed-directory-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--c-border-default); }
@@ -118,6 +121,12 @@
 .reserve-feed-comment-title { margin: 0 0 20px; font-size: 18px; }
 .reserve-feed-comment { min-width: 0; padding: 16px 0; border-bottom: 1px solid var(--c-border-default); }
 .reserve-feed-comment.is-thread-comment { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; border-bottom: 0; }
+.reserve-feed-comment.is-linked-comment { position: relative; }
+.reserve-feed-comment.is-linked-comment > .reserve-feed-post-body-link { position: absolute; inset: 0; }
+.reserve-feed-comment.is-linked-comment :is(.reserve-feed-post-avatar, .reserve-feed-post-header, .reserve-feed-comment-actions) { position: relative; z-index: 2; pointer-events: none; }
+.reserve-feed-comment.is-linked-comment :is(.reserve-feed-post-avatar, .reserve-feed-post-header, .reserve-feed-comment-actions) :is(a, button, [role="button"]) { pointer-events: auto; }
+.reserve-feed-comment.is-linked-comment .reserve-feed-media-strip, .reserve-feed-comment.is-linked-comment a.reserve-feed-reply-mention { position: relative; z-index: 2; }
+.reserve-feed-reply-mention { color: var(--c-primary); font-weight: 600; }
 .reserve-feed-comment-block { border-bottom: 1px solid var(--c-border-default); }
 .reserve-feed-comment-block:last-child { border-bottom: 0; }
 .reserve-feed-comment-content { min-width: 0; }
@@ -127,7 +136,6 @@
 .reserve-feed-replies { padding-left: 44px; margin-top: 0; }
 .reserve-feed-replies-body { display: grid; grid-template-rows: 1fr; animation: reserve-feed-replies-enter 200ms ease-out both; }
 .reserve-feed-replies-body.is-anchor-open { animation: none; }
-.reserve-feed-reply-mention { color: var(--c-primary); font-weight: 600; }
 .reserve-feed-replies-body.is-closing { animation: reserve-feed-replies-exit 200ms ease-in both; }
 .reserve-feed-replies-inner { min-height: 0; overflow: hidden; }
 .reserve-feed-comment-block { scroll-margin-top: 100px; outline: none; }
@@ -204,7 +212,7 @@
     .reserve-feed-directory { padding-top: 12px; }
 }
 @media (max-width: 575px) {
-    .reserve-feed-page.reserve-page-container:not(.reserve-feed-notifications-page) { padding-inline: 0 !important; }
+    .reserve-feed-page.reserve-page-container:not(.reserve-feed-notifications-page, .reserve-profile-store-page) { padding-inline: 0 !important; }
     .reserve-feed-column-header, .reserve-feed-heading { padding-inline: 16px; }
     .reserve-feed-post { padding: 16px; gap: 10px; }
     .reserve-feed-post.is-list-item:not(.reserve-review-scroll-target) .reserve-feed-post-byline,
@@ -226,6 +234,10 @@
     }
     .reserve-feed-skeleton .reserve-feed-post-text.is-summary > :nth-child(2) { display: none; }
     .reserve-feed-comments { padding-inline: 16px; }
+    .reserve-profile-heading .reserve-feed-profile { padding-inline: 16px; gap: 8px; }
+    .reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note) { margin-inline: 16px; }
+    .reserve-profile-store-page .reserve-profile-heading :is(.reserve-feed-heading, .reserve-feed-profile) { padding-inline: 0; }
+    .reserve-profile-store-page .reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note) { margin-inline: 0; }
     .reserve-feed-media-strip { --feed-media-height: 240px; }
     .reserve-feed-media-strip.is-single { --feed-media-height: 320px; }
     .reserve-feed-post-actions button { min-height: 44px; }

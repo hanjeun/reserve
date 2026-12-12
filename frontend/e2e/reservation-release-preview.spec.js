@@ -30,7 +30,7 @@ async function capture(page, info, label, fullPage = false) {
 async function prepare(page, info) {
     await page.setViewportSize(info.project.name === 'chromium' ? { width: 1440, height: 1000 } : { width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
-    return installReleasePreview(page);
+    return installReleasePreview(page, { port: new URL(info.project.use.baseURL).port });
 }
 async function selectReservation(page, { navigate = true } = {}) {
     if (navigate) await page.goto('/store/00000000-0000-4000-8000-000000000081');
@@ -149,9 +149,9 @@ test('account security forms, settings order, and public profile photo actions',
     await expect(security.getByText('RESERVE의 소셜 로그인 연결을 해제해요.', { exact: false })).toBeVisible();
     await expect.poll(() => settingsCard.evaluate(element => element.getBoundingClientRect().height)).toBeCloseTo(initialHeight, 1);
     await capture(page, info, '10-account-unlink-form', true);
-    await page.getByRole('tab').filter({ hasText: '피드 프로필' }).click();
+    await page.getByRole('tab', { name: '프로필', exact: true }).click();
     const photoLabel = page.locator('.reserve-account-public-profile-avatar .ant-form-item-label');
-    const viewProfile = page.getByRole('link', { name: '내 피드 프로필 보기', exact: true });
+    const viewProfile = page.getByRole('link', { name: '내 프로필 보기', exact: true });
     await expect(viewProfile).toBeVisible();
     await capture(page, info, '11-public-profile-photo', true);
     const alignment = await photoLabel.evaluate(element => {
@@ -164,14 +164,15 @@ test('account security forms, settings order, and public profile photo actions',
     expect.soft(Math.abs(alignment.label.right - alignment.action.right)).toBeLessThan(3);
     if (Math.abs(alignment.label.right - alignment.action.right) >= 3) console.log('Public profile photo label geometry:', JSON.stringify(alignment));
     await page.getByRole('button', { name: '기본 이미지로 변경', exact: true }).click();
-    await expect(page.getByRole('button', { name: '계정 사진으로 되돌리기', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '사진 변경 취소', exact: true })).toBeVisible();
     await capture(page, info, '12-public-profile-default-image', true);
-    await page.getByRole('tabpanel').filter({ has: page.getByText('피드 프로필 사진', { exact: true }) })
+    await page.getByRole('tabpanel').filter({ has: page.getByText('프로필 사진', { exact: true }) })
         .getByRole('button', { name: '저장', exact: true }).click();
-    await expect.poll(() => fixture.lastProfileSave?.avatarSource).toBe('NONE');
+    await expect.poll(() => fixture.lastProfileSave?.resetPhoto).toBe(true);
+    expect(fixture.profile.avatarUrl).toBeNull();
     await viewProfile.click();
     await expect(page).toHaveURL(new RegExp(`/profile/${PUBLIC_ID}`));
-    await expect(page.getByRole('heading', { name: '피드 프로필', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '프로필', level: 1, exact: true })).toBeVisible();
     await capture(page, info, '13-public-profile-view');
     expect(fixture.errors).toEqual([]);
 });

@@ -19,6 +19,7 @@ public class PortoneV2PaymentResponse {
     private String currency;
     private Channel channel;
     private String storeId;
+    private String paidAt;
     private java.util.List<Dispute> disputes;
     @Getter @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Dispute { private String status; }
@@ -27,6 +28,7 @@ public class PortoneV2PaymentResponse {
     public static class Channel {
         private String type;
         private String id;
+        private String key;
         private String pgProvider;
         private String pgMerchantId;
     }

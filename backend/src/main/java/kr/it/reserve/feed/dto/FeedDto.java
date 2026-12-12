@@ -6,6 +6,7 @@ import kr.it.reserve.feed.entity.FeedProfile.ActivityVisibility;
 import kr.it.reserve.feed.entity.FeedProfile.Visibility;
 import kr.it.reserve.member.dto.MemberBadges;
 import kr.it.reserve.review.dto.PublicReviewAuthor;
+import kr.it.reserve.review.dto.ReviewResponse;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -65,12 +66,14 @@ public final class FeedDto {
         }
     }
     public record ProfileStore(String publicId, String name, String category, String mainImageUrl, boolean verifiedBusiness,
-                               boolean squareListImage) {}
+                               boolean squareListImage, Long id, String description, Double rating, Integer reviewCount,
+                               Integer mainImageWidth, Integer mainImageHeight) {}
     public record ProfileComment(String postPublicId, String commentPublicId, String content, OffsetDateTime createdAt,
-                                 @JsonInclude(JsonInclude.Include.NON_NULL) FeedInteractionDto.ReplyMention replyMention) {}
+                                 @JsonInclude(JsonInclude.Include.NON_NULL) FeedInteractionDto.ReplyMention replyMention,
+                                 @JsonInclude(JsonInclude.Include.NON_NULL) FeedInteractionDto.Comment comment) {}
     public record ProfileReviewPhoto(Long id, String url, int width, int height, String thumbnailUrl, String displayUrl) {}
     public record ProfileReview(Long id, String storePublicId, String storeName, int rating, String title, String content,
-                              List<ProfileReviewPhoto> photos, OffsetDateTime createdAt) {}
+                              List<ProfileReviewPhoto> photos, OffsetDateTime createdAt, ReviewResponse review) {}
     public record Image(Long id, String url, int width, int height) implements kr.it.reserve.promotion.dto.NewsImage {}
     public record RegionGroup(String name, long count, List<RegionArea> areas) {}
     public record RegionArea(String name, long count) {}

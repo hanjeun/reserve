@@ -16,9 +16,9 @@ export const feedKeys = {
     audit: params => ['admin', 'feed', 'audit', params],
 };
 
-export const useFeedConfig = () => useQuery({
+export const useFeedConfig = (enabled = true) => useQuery({
     queryKey: feedKeys.config(), queryFn: ({ signal }) => feedService.config(signal),
-    staleTime: 60_000, retry: false,
+    enabled, staleTime: 60_000, retry: false,
 });
 
 export const useFeedProfile = enabled => useQuery({

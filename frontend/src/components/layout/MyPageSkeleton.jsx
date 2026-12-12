@@ -42,12 +42,12 @@ const TAB_SKELETONS = { name: NameSkeleton, profile: PublicProfileSkeleton, loca
 export default function MyPageSkeleton({ search = '' }) {
     const isPC = useWindowWidth() >= breakpoints.tablet;
     const user = useAuthStore(state => state.user);
-    const tabWidths = [
-        ['name', 46], ['profile', 60], ['location', 46],
-        ...(!hasAdminAccess(user?.role) ? [['business', 59]] : []),
+    const tabs = [
+        ['name', '이름'], ['profile', '프로필'], ['location', '위치'],
+        ...(!hasAdminAccess(user?.role) ? [['business', '사업자']] : []),
     ];
     const requested = normalizeProfileSettingsTab(new URLSearchParams(search).get('tab'));
-    const activeTab = tabWidths.some(([key]) => key === requested) ? requested : 'name';
+    const activeTab = tabs.some(([key]) => key === requested) ? requested : 'name';
     const TabSkeleton = TAB_SKELETONS[activeTab];
     const securitySection = <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, marginTop: isPC ? 24 : 0 }}>
         <SkeletonText style={{ marginBottom: 16 }}>로그인 및 보안</SkeletonText>
@@ -66,14 +66,20 @@ export default function MyPageSkeleton({ search = '' }) {
                 </div>
                 <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, padding: 20 }}>
                     <Bone width={104} height={24} style={{ marginBottom: 16 }} />
-                    <div className="reserve-route-panel-tabs" aria-hidden="true">
+                    <div className="reserve-route-panel-tabs reserve-member-edit-tabs" aria-hidden="true">
                         <div className="reserve-route-panel-tabs-list">
-                            {tabWidths.map(([key, width]) => <span key={key} className={`reserve-route-panel-tab${key === activeTab ? ' is-active' : ''}`}>
-                                <Bone width={width} height={13} />
+                            {tabs.map(([key, label]) => <span key={key} className={`reserve-route-panel-tab${key === activeTab ? ' is-active' : ''}`}>
+                                <SkeletonText>{label}</SkeletonText>
                             </span>)}
                         </div>
                     </div>
                     <TabSkeleton user={user} />
+                </div>
+                <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, ...gapStyle, marginTop: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <SkeletonText>요금제 관리</SkeletonText><Bone width={44} height={44} />
+                    </div>
+                    <Bone height={44} />
                 </div>
                 {isPC && securitySection}
             </div>

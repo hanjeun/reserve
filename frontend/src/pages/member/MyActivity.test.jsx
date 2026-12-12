@@ -8,20 +8,21 @@ import { reviewKeys } from '../../hooks/queryKeys';
 import { advanceSession, currentSession } from '../../api/sessionScope';
 import { updateOwnerReviewPages } from '../../components/review/reviewPageUpdates';
 import { FEED_PAGE_SIZE } from '../../utils/feed';
-import MyActivity from './MyActivity';
+import LegacyActivityRedirect from './MyActivity';
+import PublicProfile from './PublicProfile';
 
-const { auth, posts, config, reviews, setLike, listComments, myProfile, updateReview, deleteReview } = vi.hoisted(() => ({
-    auth: { user: null, authRestoring: false, isLoggingOut: false },
+const { auth, posts, config, reviews, setLike, listComments, myProfile, authorComments, updateReview, deleteReview } = vi.hoisted(() => ({
+    auth: { user: null, isLoggedIn: true, authRestoring: false, isLoggingOut: false },
     posts: vi.fn(), config: vi.fn(), reviews: vi.fn(), setLike: vi.fn(), listComments: vi.fn(),
-    myProfile: vi.fn(), updateReview: vi.fn(), deleteReview: vi.fn(),
+    myProfile: vi.fn(), authorComments: vi.fn(), updateReview: vi.fn(), deleteReview: vi.fn(),
 }));
 vi.mock('../../store/useAuthStore', () => ({
     default: Object.assign(select => select(auth), { getState: () => auth, subscribe: () => () => {} }),
 }));
-vi.mock('../../services/feedService', () => ({ default: { config, myPosts: posts, myProfile } }));
+vi.mock('../../services/feedService', () => ({ default: { config, myPosts: posts, myProfile, authorComments } }));
 vi.mock('../../services/reviewService', () => ({ default: { getMyReviews: reviews, setLike, listComments, updateReview, deleteReview } }));
 vi.mock('../../components/feed/PostInteractionBar', () => ({ default: () => <div>게시물 반응 조회</div> }));
-vi.mock('../../components/feed/FeedSkeleton', () => ({ default: () => <div aria-label="목록을 불러오는 중" /> }));
+vi.mock('../../components/feed/FeedSkeleton', async importOriginal => ({ ...await importOriginal(), default: () => <div aria-label="목록을 불러오는 중" /> }));
 vi.mock('../../components/review/ReviewPhotos', () => ({ default: () => null }));
 vi.mock('../favorite/MyFavorites', () => ({ FavoriteListing: () => <section aria-label="찜 목록" /> }));
 
@@ -34,7 +35,7 @@ const clients = [];
 function LocationProbe() {
     const location = useLocation();
     const navigate = useNavigate();
-    return <><output data-testid="route">{location.pathname}{location.search}{location.hash}</output>
+    return <><output data-testid="route" data-from={location.state?.from}>{location.pathname}{location.search}{location.hash}</output>
         <button onClick={() => navigate(-1)}>뒤로</button></>;
 }
 function open(entries) {
@@ -42,8 +43,9 @@ function open(entries) {
     clients.push(client);
     const tree = () => <QueryClientProvider client={client}><App><MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
         <Routes>
-            <Route path="/my-activity" element={<MyActivity />} />
-            <Route path="/my-favorites" element={<MyActivity legacyFavorites />} />
+            <Route path="/profile" element={<PublicProfile own />} />
+            <Route path="/my-activity" element={<LegacyActivityRedirect />} />
+            <Route path="/my-favorites" element={<LegacyActivityRedirect legacyFavorites />} />
             <Route path="/store/:id" element={<h1>가게 상세</h1>} />
             <Route path="/" element={<h1>홈</h1>} />
         </Routes>
@@ -84,12 +86,12 @@ it('opens an own hidden post independently of the public profile and reads only 
     expect(posts).toHaveBeenCalledWith({ page: 0, size: FEED_PAGE_SIZE, drafts: false }, expect.any(AbortSignal));
     for (const content of ['삭제된 글', '임시저장한 글', '다른 작성자 글']) expect(screen.queryByText(content)).toBeNull();
     expect(reviews).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('radio', { name: '내 리뷰' }));
+    await userEvent.click(screen.getByRole('tab', { name: '리뷰' }));
     expect(await screen.findByText('아직 작성한 리뷰가 없어요.')).toBeVisible();
-    await userEvent.click(screen.getByRole('radio', { name: '찜' }));
+    await userEvent.click(screen.getByRole('tab', { name: '찜' }));
     expect(screen.getByRole('region', { name: '찜 목록' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: '뒤로' }));
-    expect(screen.getByRole('radio', { name: '내 리뷰' })).toBeChecked();
+    expect(screen.getByRole('tab', { name: '리뷰' })).toHaveAttribute('aria-selected', 'true');
 });
 
 it('sends a bounded own-review page and returns from a store to the same anonymous review page', async () => {
@@ -115,7 +117,7 @@ it('sends a bounded own-review page and returns from a store to the same anonymo
     expect(screen.getByTestId('route')).toHaveTextContent('/store/' + storeId + '?reviewId=31');
     await userEvent.click(screen.getByRole('button', { name: '뒤로' }));
     expect(await screen.findByText(owned.content)).toBeVisible();
-    expect(screen.getByTestId('route')).toHaveTextContent('/my-activity?tab=reviews&page=2');
+    expect(screen.getByTestId('route')).toHaveTextContent('/profile?tab=reviews&page=2');
 });
 
 it('keeps likes and comments on the card and shares the saved like with the same store review', async () => {
@@ -135,7 +137,7 @@ it('keeps likes and comments on the card and shares the saved like with the same
     await userEvent.click(screen.getByRole('button', { name: '댓글 보기' }));
     expect(await screen.findByText('아직 댓글이 없어요.')).toBeVisible();
     expect(listComments).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('route')).toHaveTextContent('/my-activity?tab=reviews');
+    expect(screen.getByTestId('route')).toHaveTextContent('/profile?tab=reviews');
 });
 
 it('edits an own anonymous review in place and deletes it only after the same confirmation as the store', async () => {
@@ -157,7 +159,7 @@ it('edits an own anonymous review in place and deletes it only after the same co
     const firstPage = reviewKeys.byStore(owned.storeId);
     client.setQueryData(firstPage, { pages: [result([owned])], pageParams: [null] });
     expect(screen.queryByText(foreign.content)).toBeNull();
-    expect(myProfile).not.toHaveBeenCalled();
+    expect(myProfile).toHaveBeenCalledTimes(1);
     menu.focus();
     await user.keyboard('{ArrowDown}');
     const edit = await screen.findByRole('menuitem', { name: '리뷰 수정' });
@@ -186,7 +188,7 @@ it('edits an own anonymous review in place and deletes it only after the same co
     expect(deleteReview).toHaveBeenCalledExactlyOnceWith(owned.id);
     for (const key of [firstPage, storeKey]) expect(client.getQueryData(key).pages[0].content).toEqual([]);
     expect(client.getQueryData(reviewKeys.mine(99, 1)).content).toEqual([owned]);
-    expect(screen.getByTestId('route')).toHaveTextContent('/my-activity?tab=reviews');
+    expect(screen.getByTestId('route')).toHaveTextContent('/profile?tab=reviews');
 });
 
 it.each([{ moderationHidden: true }, { storePublicId: null }])('keeps an unavailable edited review on its own account page and removes its cached public copies (%o)', async visibility => {
@@ -214,16 +216,32 @@ it('rejects an open deletion confirmation for an own hidden review after the ses
     await userEvent.click(within(dialog).getByRole('button', { name: '삭제하기' }));
     expect(deleteReview).not.toHaveBeenCalled();
     expect(updateReview).not.toHaveBeenCalled();
-    expect(myProfile).not.toHaveBeenCalled();
+    expect(myProfile).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('link', { name: /이 리뷰 보기/ })).toBeNull();
 });
 
 it('preserves favorite deep links including filters and replaces the alias in history', async () => {
     open(['/', '/my-favorites?view=list&kind=stores&utm_source=guide#liked']);
     expect(await screen.findByRole('region', { name: '찜 목록' })).toBeVisible();
-    expect(screen.getByTestId('route')).toHaveTextContent('/my-activity?view=list&kind=stores&utm_source=guide&tab=favorites#liked');
+    expect(screen.getByTestId('route')).toHaveTextContent('/profile?view=list&kind=stores&utm_source=guide&tab=favorites#liked');
     expect(posts).not.toHaveBeenCalled();
     expect(reviews).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: '뒤로' }));
+    expect(screen.getByRole('heading', { name: '홈' })).toBeVisible();
+});
+
+it('이전 활동 주소에서 프로필을 기다리는 동안 다른 탭을 조회하지 않고 복귀 정보를 유지해요', async () => {
+    let finish;
+    myProfile.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    authorComments.mockResolvedValueOnce(result([]));
+    open(['/', { pathname: '/my-activity', search: '?tab=comments', hash: '#activity', state: { from: 'menu' } }]);
+    await waitFor(() => expect(config).toHaveBeenCalledTimes(1));
+    await act(async () => finish({ publicId: storeId, nickname: '테스트 계정', activityAccess: { comments: true } }));
+    expect(await screen.findByText('공개한 댓글이 없어요.')).toBeVisible();
+    expect(posts).not.toHaveBeenCalled();
+    expect(authorComments).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('route')).toHaveTextContent('/profile?tab=comments#activity');
+    expect(screen.getByTestId('route')).toHaveAttribute('data-from', 'menu');
     await userEvent.click(screen.getByRole('button', { name: '뒤로' }));
     expect(screen.getByRole('heading', { name: '홈' })).toBeVisible();
 });
@@ -253,6 +271,6 @@ it('keeps the other account tabs available when the feed is disabled', async () 
     open(['/my-activity']);
     expect(await screen.findByText('피드를 준비하고 있어요.')).toBeVisible();
     expect(posts).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('radio', { name: '내 리뷰' }));
+    await userEvent.click(screen.getByRole('tab', { name: '리뷰' }));
     expect(await screen.findByText('아직 작성한 리뷰가 없어요.')).toBeVisible();
 });

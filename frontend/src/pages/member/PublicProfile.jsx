@@ -2,11 +2,10 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Tabs } from 'antd';
 import PropTypes from 'prop-types';
 import Pagination from '../../components/common/Pagination';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Avatar, DataState, PageContainer, PageTitle } from '../../components/common';
-import TextLink from '../../components/common/TextLink';
-import { ArrowLeftOutlined, CommentOutlined, StarFilled } from '../../components/common/icons';
+import { Avatar, DataState, FilterMenu, PageContainer, PageTitle } from '../../components/common';
+import { ArrowLeftOutlined, CommentOutlined } from '../../components/common/icons';
 import InterfaceIcon from '../../components/common/InterfaceIcon';
 import IdentityBadges from '../../components/common/IdentityBadges';
 import IconTool from '../../components/common/IconTool';
@@ -15,18 +14,23 @@ import useAuthStore from '../../store/useAuthStore';
 import useDirectProfileChat from '../../hooks/useDirectProfileChat';
 import { ProfileHeart } from '../../components/feed/ProfileFavorites';
 import FeedPostCard from '../../components/feed/FeedPostCard';
+import FeedCommentRow, { FeedCommentContent } from '../../components/feed/FeedCommentRow';
 import FeedModalLoading from '../../components/feed/FeedModalLoading';
-import FeedSkeleton, { FeedPageSkeleton } from '../../components/feed/FeedSkeleton';
-import ReviewPhotos from '../../components/review/ReviewPhotos';
-import { StoreListRowLayout } from '../../components/store/StoreListRow';
-import LoadingImage from '../../components/common/LoadingImage';
+import FeedSkeleton, { FeedPageSkeleton, ProfileStoreSkeleton } from '../../components/feed/FeedSkeleton';
+import ReviewRows from '../../components/review/ReviewRows';
+import StoreCard from '../../components/store/StoreCard';
+import StoreListRow from '../../components/store/StoreListRow';
+import StoreListViewToggle from '../../components/store/StoreListViewToggle';
 import { feedKeys, useFeedConfig, useFeedProfile } from '../../hooks/feedQueries';
+import { reviewKeys } from '../../hooks/queryKeys';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import useFeedActions from '../../hooks/useFeedActions';
 import feedService from '../../services/feedService';
-import { authorPath, FEED_PAGE_SIZE, feedDate, feedPage, feedTotal, postCommentsPath } from '../../utils/feed';
-import { storeDetailPath } from '../../utils/storePublicAddress';
-import { getThumbnailUrl } from '../../utils';
+import reviewService from '../../services/reviewService';
+import { FavoriteListing } from '../favorite/MyFavorites';
+import { authorPath, FEED_PAGE_SIZE, feedPage, feedTotal, postCommentsPath } from '../../utils/feed';
+import { normalizePublicId } from '../../utils/publicAddress';
+import { pathFromLocation, saveRedirect } from '../../utils/redirect';
 import useListQueryNormalization from '../../hooks/useListQueryNormalization';
 import useGoBack from '../../hooks/useGoBack';
 import useListRefreshAnchor from '../../hooks/useListRefreshAnchor';
@@ -34,44 +38,32 @@ import { httpStatusOf, isMissingRequestError } from '../../utils/listErrorMessag
 import { isBlockingListReadError, isReadAccessDenied, refetchFailedReads } from '../../hooks/liveUpdateQueries';
 
 const FeedReportModal = lazy(() => import('../../components/feed/FeedReportModal'));
+const ServiceReportForm = lazy(() => import('../../components/report/ServiceReportForm'));
 const retryRead = (count, error) => httpStatusOf(error) !== 429 && !isReadAccessDenied(error) && count < 1;
+const STORE_OPTION_PAGE_SIZE = 100;
 
 const sections = {
     posts: { label: '게시물', subject: '게시물을', empty: '공개한 게시물이 없어요.', read: 'authorPosts' },
     comments: { label: '댓글', subject: '댓글을', empty: '공개한 댓글이 없어요.', read: 'authorComments' },
     stores: { label: '가게', subject: '가게를', empty: '공개한 가게가 없어요.', read: 'authorStores' },
     reviews: { label: '리뷰', subject: '리뷰를', empty: '공개한 리뷰가 없어요.', read: 'authorReviews' },
+    favorites: { label: '찜' },
 };
 
-function ActivityCards({ items, active }) {
-    return <div className="reserve-feed-list reserve-profile-activity">
-        {active === 'comments' ? items.map(comment => {
+function ProfileComments({ items, author, busy }) {
+    const navigate = useNavigate();
+    return <section className="reserve-feed-comments" aria-label="공개 댓글" aria-busy={busy}>
+        {items.map(comment => {
             const path = postCommentsPath(comment.postPublicId, comment.commentPublicId);
-            return <article key={comment.commentPublicId}>
-                <header className="reserve-profile-activity-meta">
-                    <time dateTime={comment.createdAt}>{feedDate(comment.createdAt, { dateOnly: true })}</time>
-                    {path && <TextLink to={path}>댓글 보기</TextLink>}
-                </header>
-                <p>{comment.replyMention?.nickname && <span className="reserve-feed-reply-mention">@{comment.replyMention.nickname} </span>}
-                    {comment.content || '사진 댓글'}</p>
-            </article>;
-        }) : items.map(review => {
-            const path = storeDetailPath({ publicId: review.storePublicId });
-            return <article key={review.id}>
-                <header className="reserve-profile-activity-meta">
-                    {path ? <TextLink to={path + '?reviewId=' + review.id}>{review.storeName}</TextLink>
-                        : <strong>{review.storeName}</strong>}
-                    <span><StarFilled aria-hidden="true" /> {review.rating}점</span>
-                    <time dateTime={review.createdAt}>{feedDate(review.createdAt, { dateOnly: true })}</time>
-                </header>
-                <ReviewPhotos photos={review.photos} />
-                <p className="reserve-review-title">{review.title}</p>
-                <p>{review.content}</p>
-            </article>;
+            const item = comment.comment ?? { ...comment, publicId: comment.commentPublicId, author, state: 'PUBLISHED' };
+            return <FeedCommentRow key={comment.commentPublicId} item={item} threadPath={path}
+                onAction={path && item.id != null ? action => navigate(path, { state: { profileCommentAction: action } }) : undefined}>
+                <FeedCommentContent item={item} threadPath={path} />
+            </FeedCommentRow>;
         })}
-    </div>;
+    </section>;
 }
-ActivityCards.propTypes = { items: PropTypes.array.isRequired, active: PropTypes.string.isRequired };
+ProfileComments.propTypes = { items: PropTypes.array.isRequired, author: PropTypes.object, busy: PropTypes.bool };
 
 function ProfileMessageAction({ publicId }) {
     const { openConversation, opening } = useDirectProfileChat(publicId);
@@ -79,63 +71,91 @@ function ProfileMessageAction({ publicId }) {
 }
 ProfileMessageAction.propTypes = { publicId: PropTypes.string.isRequired };
 
-function PublicProfile() {
-    const { publicId } = useParams();
+function PublicProfile({ own = false }) {
+    const { publicId: routeId } = useParams();
     const navigate = useNavigate();
+    const location = useLocation();
     const goBack = useGoBack('/');
-    const user = useAuthStore(state => state.isLoggedIn ? state.user : null);
+    const user = useAuthStore(state => state.isLoggedIn && !state.isLoggingOut ? state.user : null);
     const sessionRevision = useAuthStore(state => state.sessionRevision);
     const viewer = `${user?.id ?? 'guest'}:${sessionRevision}`;
     const [editingPost, setEditingPost] = useState(null);
     const [editorMounted, setEditorMounted] = useState(false);
     const [reportId, setReportId] = useState(null);
     const [reportMounted, setReportMounted] = useState(false);
-    const validId = Boolean(authorPath(publicId));
+    const [reviewReport, setReviewReport] = useState(null);
+    const validRouteId = Boolean(authorPath(routeId));
     const [params, setParams] = useSearchParams();
     useListQueryNormalization(params);
     const page = feedPage(params.get('page'));
-    const config = useFeedConfig();
-    const author = useQuery({ queryKey: feedKeys.author(publicId, viewer), queryFn: ({ signal }) => feedService.author(publicId, signal),
-        enabled: validId, retry: retryRead });
-    const policyDenied = isReadAccessDenied(config.error);
-    const authorUnavailable = isReadAccessDenied(author.error) || isMissingRequestError(author.error);
-    const fallbackOwner = Boolean(validId && user && author.data?.mine == null && config.data?.enabled);
-    const ownProfile = useFeedProfile(fallbackOwner);
-    const mine = author.data?.mine ?? (!isReadAccessDenied(ownProfile.error) && ownProfile.data?.publicId === publicId);
-    const activityAvailable = author.data?.activityAvailable === true;
-    const candidates = config.data?.enabled ? ['posts', 'comments', 'stores', 'reviews'] : ['stores', 'reviews'];
-    const access = author.data?.activityAccess;
-    const tabs = access ? candidates.filter(key => access[key] === true) : config.data?.enabled || activityAvailable ? candidates : [];
     const requested = params.get('tab');
+    const config = useFeedConfig(!own || !['reviews', 'favorites'].includes(requested));
+    const publicAuthor = useQuery({ queryKey: feedKeys.author(routeId, viewer), queryFn: ({ signal }) => feedService.author(routeId, signal),
+        enabled: !own && validRouteId, retry: retryRead });
+    const fallbackOwner = Boolean(!own && validRouteId && user && publicAuthor.data?.mine == null && config.data?.enabled);
+    const ownProfile = useFeedProfile(Boolean(user) && (own || fallbackOwner));
+    const author = own ? ownProfile : publicAuthor;
+    const publicId = own ? ownProfile.data?.publicId : routeId;
+    const validId = own ? Boolean(user?.id) : validRouteId;
+    const owner = Boolean(user?.id && (own || (author.data?.mine ?? (!isReadAccessDenied(ownProfile.error) && ownProfile.data?.publicId === publicId))));
+    const identity = author.data ?? (own && user ? { nickname: user.name, avatarUrl: user.profileImageUrl || user.profileImage } : null);
+    const authorUnavailable = isReadAccessDenied(author.error) || isMissingRequestError(author.error);
+    const activityAvailable = author.data?.activityAvailable === true;
+    const candidates = config.data?.enabled || (own && config.data == null) ? ['posts', 'comments', 'stores', 'reviews'] : ['stores', 'reviews'];
+    const access = author.data?.activityAccess;
+    const publicTabs = access ? candidates.filter(key => access[key] === true) : config.data?.enabled || activityAvailable ? candidates : [];
+    const ownerTabs = authorPath(publicId) ? publicTabs.filter(key => key === 'comments' || key === 'stores') : [];
+    const tabs = owner ? ['posts', ...ownerTabs, 'reviews', 'favorites'] : publicTabs;
     const active = tabs.includes(requested) ? requested : tabs[0];
+    const storeView = params.get('view') === 'list' ? 'list' : 'cards';
+    const storeFilter = active === 'stores' ? normalizePublicId(params.get('store')) : null;
     const section = sections[active];
+    const ownPosts = owner && active === 'posts';
+    const ownReviews = owner && active === 'reviews';
+    const favorites = owner && active === 'favorites';
+    const policyDenied = isReadAccessDenied(config.error) && !ownReviews && !favorites;
     const legacyRestricted = !access && active !== 'posts' && !activityAvailable;
-    const listEnabled = validId && Boolean(author.data) && !authorUnavailable && !policyDenied && Boolean(section) && !legacyRestricted;
-    const listParams = { page: page - 1, size: FEED_PAGE_SIZE };
-    const list = useQuery({ queryKey: feedKeys.authorActivity(publicId, active, listParams, viewer),
-        queryFn: ({ signal }) => feedService[section.read](publicId, listParams, signal), enabled: listEnabled,
-        staleTime: 30_000, placeholderData: (previous, query) => query?.queryKey[2] === publicId && query.queryKey[3] === active
-            && query.queryKey[5] === viewer ? keepPreviousData(previous) : undefined, retry: retryRead });
+    const waitingForProfile = author.isPending && (!own || requested === 'stores' || requested === 'comments');
+    const listEnabled = validId && !waitingForProfile && !authorUnavailable && !policyDenied && (ownReviews || (ownPosts ? config.data?.enabled === true
+        : Boolean(author.data && section?.read) && !legacyRestricted));
+    const listParams = { page: page - 1, size: FEED_PAGE_SIZE, ...(storeFilter ? { store: storeFilter } : {}) };
+    const privatePostParams = { ...listParams, drafts: false };
+    const list = useQuery({ queryKey: ownPosts ? [...feedKeys.mine(privatePostParams), user.id]
+        : ownReviews ? reviewKeys.mine(user.id, page) : feedKeys.authorActivity(publicId, active, listParams, viewer),
+        queryFn: ({ signal }) => ownPosts ? feedService.myPosts(privatePostParams, signal)
+            : ownReviews ? reviewService.getMyReviews(listParams, signal) : feedService[section.read](publicId, listParams, signal), enabled: listEnabled,
+        staleTime: 30_000, placeholderData: (previous, query) => !ownPosts && !ownReviews && query && query.queryKey[2] === publicId && query.queryKey[3] === active
+            && query.queryKey[5] === viewer && query.queryKey[4]?.store === listParams.store ? keepPreviousData(previous) : undefined, retry: retryRead });
+    const total = feedTotal(list.data);
+    const needsStoreOptions = listEnabled && active === 'stores' && (storeFilter != null || total > FEED_PAGE_SIZE);
+    const storeOptions = useInfiniteQuery({ queryKey: feedKeys.authorActivity(publicId, 'store-options', {}, viewer),
+        queryFn: ({ pageParam, signal }) => feedService.authorStores(publicId, { page: pageParam, size: STORE_OPTION_PAGE_SIZE }, signal),
+        enabled: needsStoreOptions,
+        initialPageParam: 0, retry: retryRead, staleTime: 30_000,
+        getNextPageParam: (last, pages) => pages.length * STORE_OPTION_PAGE_SIZE < feedTotal(last) ? pages.length : undefined });
     const listRef = useRef(null);
-    const accessesDenied = policyDenied || authorUnavailable || listEnabled && (isReadAccessDenied(list.error) || isMissingRequestError(list.error));
+    // 가게 선택 목록도 같은 공개 범위이므로 한쪽에서 접근이 거부되면 기존 카드까지 감춘다.
+    const optionsDenied = needsStoreOptions && isReadAccessDenied(storeOptions.error);
+    const accessesDenied = policyDenied || authorUnavailable || optionsDenied || listEnabled && isReadAccessDenied(list.error);
     const blockingError = listEnabled && (accessesDenied || isBlockingListReadError(list.error, list.data?.content));
-    const authorFailure = validId && author.isError && (!author.data || authorUnavailable);
+    const authorFailure = validId && author.isError && (authorUnavailable || !own && !author.data);
     const configFailure = config.isError && (!config.data || !config.data.enabled);
     const initialConfig = config.isPending && !config.data;
-    const reads = [config, ...(validId ? [author] : []), ...(listEnabled ? [list] : []), ...(fallbackOwner ? [ownProfile] : [])];
+    const reads = [config, ...(validId ? [author] : []), ...(listEnabled ? [list] : []),
+        ...(optionsDenied ? [storeOptions] : []), ...(fallbackOwner ? [ownProfile] : [])];
     const background = !authorFailure && !blockingError && !configFailure
         && [...(listEnabled ? [list] : []), author, config].find(query => query.isError && query.data !== undefined);
     const profileFailure = !authorFailure && !blockingError && !background && fallbackOwner && list.data && ownProfile.isError;
     const retrying = reads.some(query => query.isFetching);
     const retryReads = () => refetchFailedReads(reads);
-    useListRefreshAnchor(listRef, [publicId, active, page].join(':'), list.isFetching && !list.isPlaceholderData,
+    useListRefreshAnchor(listRef, [publicId, active, page, storeFilter].join(':'), list.isFetching && !list.isPlaceholderData,
         accessesDenied ? null : list.data);
-    const total = feedTotal(list.data);
     const totalPages = Math.max(1, Math.ceil(total / FEED_PAGE_SIZE));
     useEffect(() => {
         if (!listEnabled || !list.isSuccess || list.isFetching || list.isPlaceholderData || page <= totalPages) return;
         setParams(previous => {
-            if (previous.get('page') !== params.get('page') || previous.get('tab') !== params.get('tab')) return previous;
+            if (previous.get('page') !== params.get('page') || previous.get('tab') !== params.get('tab')
+                || previous.get('store') !== params.get('store')) return previous;
             const next = new URLSearchParams(previous);
             next.set('page', String(totalPages));
             return next;
@@ -143,58 +163,107 @@ function PublicProfile() {
     }, [listEnabled, list.isSuccess, list.isFetching, list.isPlaceholderData, page, totalPages, params, setParams]);
 
     const { onDelete, onShare, requestReport } = useFeedActions();
-    useDocumentTitle(!accessesDenied && author.data?.nickname ? author.data.nickname + '의 프로필' : '프로필');
+    const requireLogin = () => {
+        saveRedirect(pathFromLocation(location));
+        navigate('/login', { state: { from: location } });
+    };
+    const setStoreFilter = value => {
+        if (value === 'more') return void storeOptions.fetchNextPage();
+        setParams(previous => {
+            const next = new URLSearchParams(previous);
+            if (value === 'all') next.delete('store');
+            else next.set('store', value);
+            next.delete('page');
+            return next;
+        });
+    };
+    useDocumentTitle(!accessesDenied && identity?.nickname ? identity.nickname + '의 프로필' : '프로필');
     const renderList = () => {
         if (!validId) return <DataState state="empty" title="프로필을 찾을 수 없어요." />;
         if (policyDenied) return <DataState state="error" title="활동을 불러오지 못했어요." error={config.error}
             onRetry={retryReads} retrying={retrying} />;
         if (authorFailure) return <DataState state={isMissingRequestError(author.error) ? 'empty' : 'error'} requestType="detail"
             title="프로필을 불러올 수 없어요." error={author.error} onRetry={isMissingRequestError(author.error) ? undefined : retryReads} retrying={retrying} />;
-        if (blockingError) return <DataState state="error" title={section.subject + ' 불러오지 못했어요.'} error={list.error}
+        if (blockingError) return <DataState state="error" title={section.subject + ' 불러오지 못했어요.'} error={optionsDenied ? storeOptions.error : list.error}
             onRetry={retryReads} retrying={retrying} />;
         if (!section && configFailure) return <DataState state="error" title="활동을 불러오지 못했어요." error={config.error}
             onRetry={retryReads} retrying={retrying} />;
         if (!section) return <DataState state="empty" kind="feed" title="프로필에 표시할 활동이 없어요." />;
-        if (legacyRestricted) return <DataState state="empty" kind="feed" title={section.label + ' 목록을 아직 공개하지 않았어요.'} />;
+        if (favorites) return <FavoriteListing embedded />;
+        if (ownPosts && initialConfig) return <FeedSkeleton />;
+        if (ownPosts && !config.data?.enabled) return configFailure
+            ? <DataState state="error" subject="게시물" error={config.error} onRetry={config.refetch} retrying={config.isFetching} />
+            : <DataState kind="feed" title="피드를 준비하고 있어요." />;
+        if (legacyRestricted && !ownReviews) return <DataState state="empty" kind="feed" title={section.label + ' 목록을 아직 공개하지 않았어요.'} />;
         const kind = active === 'reviews' ? 'review' : 'feed';
-        if (!list.data && list.isPending) return <FeedSkeleton />;
-        if (!list.data?.content?.length) return <DataState state="empty" kind={kind} title={section.empty} />;
-        if (active === 'stores') return <div className="reserve-store-list-rows" aria-busy={list.isFetching}>
-            {list.data.content.map(store => <StoreListRowLayout key={store.publicId} itemKey={`store:${store.publicId}`}
-                detailPath={storeDetailPath(store)} detailLabel={`${store.name} 상세 보기`}
-                title={<span className="reserve-identity-name">{store.name}<IdentityBadges verifiedStore={store.verifiedBusiness} /></span>}
-                cover={<LoadingImage src={getThumbnailUrl(store.mainImageUrl)}
-                    className="reserve-store-list-row-photo"
-                    data-square={store.squareListImage === true || undefined} alt="" loading="lazy" decoding="async" />}>
-                {store.category && <span className="reserve-store-list-row-meta">{store.category}</span>}
-            </StoreListRowLayout>)}
-        </div>;
-        if (active !== 'posts') return <ActivityCards active={active} items={list.data.content} />;
-        return <div className="reserve-feed-list" aria-busy={list.isFetching}>{list.data.content.map(post => <FeedPostCard key={post.id} post={post} listItemId={'post:' + post.id}
-            onEdit={mine ? item => { setEditingPost(item); setEditorMounted(true); } : undefined}
+        if (!list.data && list.isPending) return active === 'stores' ? <ProfileStoreSkeleton list={storeView === 'list'} /> : <FeedSkeleton />;
+        const items = (list.data?.content ?? []).filter(item => !ownPosts && !ownReviews
+            || item.mine === true && (!ownPosts || ['PUBLISHED', 'HIDDEN'].includes(item.state)));
+        if (active === 'stores' && (items.length || storeFilter)) {
+            const stores = new Map((storeOptions.data?.pages.flatMap(result => result.content) ?? []).map(store => [store.publicId, store]));
+            for (const store of items) stores.set(store.publicId, store);
+            const options = [{ value: 'all', label: '전체 가게' }, ...Array.from(stores.values(), store => ({ value: store.publicId, label: store.name }))];
+            if (storeOptions.hasNextPage) options.push({ value: 'more', label: '가게 더 보기' });
+            return <>
+                <div className="reserve-favorites-toolbar">
+                    <StoreListViewToggle view={storeView} cardsLabel="카드형 보기로 전환" onChange={value => setParams(previous => {
+                        const next = new URLSearchParams(previous);
+                        if (value === 'cards') next.delete('view');
+                        else next.set('view', value);
+                        return next;
+                    }, { replace: true })} />
+                    {(stores.size > 1 || storeFilter) && <FilterMenu value={storeFilter || 'all'} options={options} aria-label="가게 선택"
+                        loading={storeOptions.isFetching} onChange={setStoreFilter} />}
+                </div>
+                {storeOptions.isError && <DataState compact state="error" subject="가게 선택 목록" error={storeOptions.error}
+                    onRetry={storeOptions.refetch} retrying={storeOptions.isFetching} />}
+                {items.length ? <div className={storeView === 'list' ? 'reserve-store-list-rows' : 'rsv-store-grid'} aria-busy={list.isFetching}>
+                    {items.map(item => {
+                        const store = { ...item, id: item.id ?? item.publicId };
+                        return storeView === 'list' ? <StoreListRow key={item.publicId} store={store} />
+                            : <StoreCard key={item.publicId} store={store} />;
+                    })}
+                </div> : <DataState state="empty" kind="store" title="이 가게를 볼 수 없어요." />}
+            </>;
+        }
+        if (!items.length) return <DataState state="empty" kind={kind}
+            title={ownPosts ? '아직 작성한 게시물이 없어요.' : ownReviews ? '아직 작성한 리뷰가 없어요.' : section.empty} />;
+        if (active === 'comments') return <ProfileComments items={items} author={author.data} busy={list.isFetching} />;
+        if (active === 'reviews') return <ReviewRows reviews={items.map(row => row.review ?? row)} memberId={user?.id} linked
+            onLogin={requireLogin} onReport={id => setReviewReport({ id, viewer, open: true })} />;
+        return <div className="reserve-feed-list" aria-busy={list.isFetching}>{items.map(post => <FeedPostCard key={post.id} post={post} listItemId={'post:' + post.id}
+            pageUpdatedAt={ownPosts ? list.dataUpdatedAt : undefined}
+            onEdit={owner ? item => { setEditingPost(item); setEditorMounted(true); } : undefined}
             onDelete={onDelete} onShare={onShare} onReport={item => requestReport(item, id => { setReportId(id); setReportMounted(true); })} />)}</div>;
     };
 
-    if (validId && !authorFailure && author.isPending && !author.data) return <FeedPageSkeleton kind="feed-author" />;
+    if (validId && waitingForProfile) {
+        return <FeedPageSkeleton kind="feed-author" ownProfile={own} profileTab={requested === 'stores' ? 'stores' : undefined} profileList={storeView === 'list'} />;
+    }
 
-    return <PageContainer ref={listRef} size="md" paddingTop="12px" paddingX="0px" paddingBottom="40px"
-        style={{ maxWidth: 640, backgroundColor: 'transparent' }} className="reserve-feed-page" aria-labelledby="feed-author-title">
-        <header className="reserve-feed-heading">
-            <IconTool kind="navigation" label="이전 화면으로 돌아가기" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={goBack} />
-            <PageTitle level={1} id="feed-author-title">프로필</PageTitle>
-        </header>
-        {!accessesDenied && author.data && <div className="reserve-feed-profile">
-            <Avatar src={author.data.avatarUrl} size={64} referrerPolicy="no-referrer" />
-            <div><h2 className="reserve-identity-name">{author.data.nickname}<IdentityBadges badges={author.data.badges} /></h2><p>{author.data.bio?.trim() || '소개가 없어요.'}</p></div>
-            {mine && <IconTool label="프로필 수정" icon={<InterfaceIcon name="edit" />} onClick={() => navigate('/my-page?tab=profile')} />}
-            {!mine && user && <ProfileHeart publicId={publicId} />}
-            {!mine && user && author.data.canMessage === true && <ProfileMessageAction key={`${publicId}:${viewer}`} publicId={publicId} />}
-        </div>}
-        {!accessesDenied && mine && activityAvailable && !author.data?.visibility
-            && <p className="reserve-feed-note">가게·댓글·리뷰의 공개 범위는 프로필 수정에서 정할 수 있어요.</p>}
-        {!accessesDenied && author.data && tabs.length > 1 && <Tabs className="reserve-pill-tabs reserve-profile-tabs" activeKey={active} tabBarGutter={8}
-            items={tabs.map(key => ({ key, label: sections[key].label }))}
-            onChange={key => setParams(previous => { const next = new URLSearchParams(previous); next.set('tab', key); next.delete('page'); return next; })} />}
+    const storeListing = active === 'stores';
+    return <PageContainer ref={listRef} size={storeListing ? 'xl' : 'md'} paddingTop="12px" paddingX={storeListing ? '24px' : '0px'} paddingBottom="40px"
+        style={storeListing ? { backgroundColor: 'transparent' } : { maxWidth: 640, backgroundColor: 'transparent' }}
+        className={`reserve-feed-page${storeListing ? ' reserve-profile-store-page' : ''}`} aria-labelledby="feed-author-title">
+        <div className="reserve-profile-heading">
+            <header className="reserve-feed-heading">
+                <IconTool kind="navigation" label="이전 화면으로 돌아가기" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={goBack} />
+                <PageTitle level={1} id="feed-author-title">프로필</PageTitle>
+            </header>
+            {!accessesDenied && identity && <div className="reserve-feed-profile">
+                <Avatar src={identity.avatarUrl} size={64} referrerPolicy="no-referrer" />
+                <div><h2 className="reserve-identity-name">{identity.nickname}<IdentityBadges badges={identity.badges} /></h2><p>{identity.bio?.trim() || '소개가 없어요.'}</p></div>
+                {owner && <IconTool label="프로필 수정" icon={<InterfaceIcon name="edit" />} onClick={() => navigate('/my-page?tab=profile')} />}
+                {!owner && user && <ProfileHeart publicId={publicId} />}
+                {!owner && user && identity.canMessage === true && <ProfileMessageAction key={`${publicId}:${viewer}`} publicId={publicId} />}
+            </div>}
+            {!accessesDenied && owner && activityAvailable && !author.data?.visibility
+                && <p className="reserve-feed-note">가게·댓글·리뷰의 공개 범위는 프로필 수정에서 정할 수 있어요.</p>}
+            {!accessesDenied && identity && tabs.length > 1 && <Tabs className="reserve-pill-tabs reserve-profile-tabs" activeKey={active} tabBarGutter={8}
+                items={tabs.map(key => ({ key, label: sections[key].label }))}
+                onChange={key => setParams(previous => { const next = new URLSearchParams(previous); next.set('tab', key);
+                    for (const option of ['page', 'view', 'kind', 'store']) next.delete(option); return next; })} />}
+        </div>
         {profileFailure && <DataState compact state="error" title="프로필을 불러오지 못했어요." error={ownProfile.error} onRetry={retryReads} retrying={retrying} />}
         {!accessesDenied && background && <DataState compact state="error" title={(section?.subject || '활동을') + ' 갱신하지 못했어요.'}
             error={background.error} onRetry={retryReads} retrying={retrying} />}
@@ -203,13 +272,18 @@ function PublicProfile() {
             <Pagination current={page} total={total} pageSize={FEED_PAGE_SIZE} showSizeChanger={false}
                 onChange={value => { const next = new URLSearchParams(params); next.set('page', String(value)); setParams(next); window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); }} />
         </nav>}
-        {editorMounted && mine && config.data?.enabled && !accessesDenied && <FeedEditor open={Boolean(editingPost)} post={editingPost}
+        {editorMounted && owner && config.data?.enabled && !accessesDenied && <FeedEditor open={Boolean(editingPost)} post={editingPost}
             config={config.data} onClose={() => setEditingPost(null)} onSaved={() => setEditingPost(null)} />}
         <Suspense fallback={<FeedModalLoading kind="report" open={Boolean(reportId)} onClose={() => setReportId(null)} />}>
             {reportMounted && <FeedReportModal postId={reportId} onClose={() => setReportId(null)} />}
         </Suspense>
+        {reviewReport?.viewer === viewer && !accessesDenied && <Suspense fallback={null}>
+            <ServiceReportForm target={{ type: 'REVIEW', id: reviewReport.id }} open={reviewReport.open}
+                onClose={() => setReviewReport(current => ({ ...current, open: false }))} afterClose={() => setReviewReport(null)} />
+        </Suspense>}
     </PageContainer>;
 }
+PublicProfile.propTypes = { own: PropTypes.bool };
 
 function LegacyProfileRoute() {
     const { publicId } = useParams();
@@ -218,7 +292,7 @@ function LegacyProfileRoute() {
     return pathname ? <Navigate to={{ pathname, search, hash }} state={state} replace /> : <PublicProfile />;
 }
 
-export default function PublicProfilePage({ legacy = false }) {
-    return legacy ? <LegacyProfileRoute /> : <PublicProfile />;
+export default function PublicProfilePage({ legacy = false, own = false }) {
+    return legacy ? <LegacyProfileRoute /> : <PublicProfile own={own} />;
 }
-PublicProfilePage.propTypes = { legacy: PropTypes.bool };
+PublicProfilePage.propTypes = { legacy: PropTypes.bool, own: PropTypes.bool };

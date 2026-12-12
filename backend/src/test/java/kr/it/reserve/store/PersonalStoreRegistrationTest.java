@@ -43,7 +43,7 @@ class PersonalStoreRegistrationTest {
     @Test
     void personalRegistrationRequiresCompatibleRecoveryInProduction(@TempDir Path directory) throws IOException {
         var repository = org.mockito.Mockito.mock(MemberRepository.class);
-        var plans = new MemberPlanService(repository, ignored -> 0L);
+        var plans = new MemberPlanService(repository, ignored -> 0L, null, null);
         var marker = directory.resolve("space-privacy-v1");
         org.springframework.test.util.ReflectionTestUtils.setField(plans, "registrationMarker", marker.toString());
         var owner = Member.builder().role(Role.USER).termsAgreed(true).build();

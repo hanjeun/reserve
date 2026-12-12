@@ -229,8 +229,12 @@ function PublicProfile({ own = false }) {
         if (!items.length) return <DataState state="empty" kind={kind}
             title={ownPosts ? '아직 작성한 게시물이 없어요.' : ownReviews ? '아직 작성한 리뷰가 없어요.' : section.empty} />;
         if (active === 'comments') return <ProfileComments items={items} author={author.data} busy={list.isFetching} />;
-        if (active === 'reviews') return <ReviewRows reviews={items.map(row => row.review ?? row)} memberId={user?.id} linked
-            onLogin={requireLogin} onReport={id => setReviewReport({ id, viewer, open: true })} />;
+        if (active === 'reviews') {
+            // 공개 프로필의 상호 링크는 공개 목록이 내려준 이름만 사용한다.
+            const reviews = ownReviews ? items : items.map(row => ({ ...(row.review ?? row), profileStoreName: row.storeName }));
+            return <ReviewRows reviews={reviews} memberId={user?.id} linked
+                onLogin={requireLogin} onReport={id => setReviewReport({ id, viewer, open: true })} />;
+        }
         return <div className="reserve-feed-list" aria-busy={list.isFetching}>{items.map(post => <FeedPostCard key={post.id} post={post} listItemId={'post:' + post.id}
             pageUpdatedAt={ownPosts ? list.dataUpdatedAt : undefined}
             onEdit={owner ? item => { setEditingPost(item); setEditorMounted(true); } : undefined}

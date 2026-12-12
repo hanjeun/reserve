@@ -178,9 +178,8 @@ test('mouse dragging snaps a row and does not turn the release into a second sel
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x, y - 75, { steps: 8 });
-    const movement = observeScroll(minutes);
-    await page.mouse.up();
-    expect((await movement).some(top => top > 75 && top < 88)).toBe(true);
+    const positions = await observeScroll(minutes, 'pointerup', () => page.mouse.up());
+    expect(positions.some(top => top > 75 && top < 88)).toBe(true);
     await expect(selectedMinute(dialog)).toHaveText('02');
     await centeredMinute(dialog);
     await dialog.getByRole('button', { name: '선택 완료' }).click();
@@ -262,24 +261,35 @@ test('keyboard selection also works with reduced motion enabled', async ({ page 
     await expect(trigger).toHaveText(/09:59.*18:00/);
 });
 
-const observeScroll = wheel => wheel.evaluate(element => new Promise(resolve => {
-    const positions = [];
-    const start = performance.now();
-    const sample = now => {
-        positions.push(element.scrollTop);
-        if (now - start >= 320) resolve(positions);
-        else requestAnimationFrame(sample);
-    };
-    requestAnimationFrame(sample);
-}));
+async function observeScroll(wheel, eventName, action) {
+    // 조작을 보내기 전에 관측을 준비하고 이벤트가 도착한 시점부터 프레임을 세요.
+    const probe = await wheel.evaluateHandle((element, type) => ({
+        movement: new Promise(resolve => {
+            element.addEventListener(type, () => {
+                const positions = [];
+                const start = performance.now();
+                const sample = now => {
+                    positions.push(element.scrollTop);
+                    if (now - start >= 320) resolve(positions);
+                    else requestAnimationFrame(sample);
+                };
+                requestAnimationFrame(sample);
+            }, { capture: true, once: true });
+        }),
+    }), eventName);
+    try {
+        await action();
+        return await probe.evaluate(({ movement }) => movement);
+    } finally {
+        await probe.dispose();
+    }
+}
 
 test('normal motion moves through intermediate positions and settles on the requested minute', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const { dialog, trigger } = await openHours(page);
     const minutes = dialog.getByRole('listbox', { name: '분', exact: true });
-    const movement = observeScroll(minutes);
-    await minutes.press('PageDown');
-    const positions = await movement;
+    const positions = await observeScroll(minutes, 'keydown', () => minutes.press('PageDown'));
     expect(positions.some(top => top > 0 && top < 5 * 44)).toBe(true);
     await expect(selectedMinute(dialog)).toHaveText('05');
     await centeredMinute(dialog);

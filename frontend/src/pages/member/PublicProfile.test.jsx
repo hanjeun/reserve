@@ -147,7 +147,7 @@ it('renders profile reviews with the original review controls and exact store re
     const storePublicId = '00000000-0000-4000-8000-000000000002';
     feedService.config.mockResolvedValue({ enabled: true });
     feedService.author.mockResolvedValue({ nickname: '예시 계정', mine: false, activityAccess: { reviews: true } });
-    feedService.authorReviews.mockResolvedValue({ content: [{ id: 43, review: { id: 43, storeId: 2, storePublicId,
+    feedService.authorReviews.mockResolvedValue({ content: [{ id: 43, storeName: '공개 가게', storePublicId, review: { id: 43, storeId: 2, storePublicId,
         storeName: '별도 가게 라벨', title: '원본 리뷰', content: '합성 리뷰 본문', rating: 5, memberName: '예시 계정',
         interactions: { liked: true, likeCount: 1, commentCount: 2 } } }], totalElements: 1 });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -159,6 +159,7 @@ it('renders profile reviews with the original review controls and exact store re
     try {
         expect(await screen.findByRole('link', { name: '가게에서 이 리뷰 보기 · 원본 리뷰' }))
             .toHaveAttribute('href', `/store/${storePublicId}?reviewId=43`);
+        expect(screen.getByRole('link', { name: '공개 가게' })).toHaveAttribute('href', `/store/${storePublicId}?reviewId=43`);
         expect(screen.getByRole('button', { name: '좋아요 취소' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: '댓글 보기' })).toHaveTextContent('2');
         expect(screen.queryByText('별도 가게 라벨')).toBeNull();

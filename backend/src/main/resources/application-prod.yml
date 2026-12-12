@@ -29,6 +29,8 @@ spring:
 
 # 명시적으로 켰을 때만 Redis를 사용하며 내부 서비스 이름이나 RFC1918 주소만 허용한다.
 reserve:
+  store:
+    personal-registration-marker: /run/reserve/space-privacy-v1
   service-admission:
     # 명시적으로 켜야 하며 정원·수명 설정은 application-common.yml과 공유한다.
     enabled: ${RESERVE_SERVICE_ADMISSION_ENABLED:false}

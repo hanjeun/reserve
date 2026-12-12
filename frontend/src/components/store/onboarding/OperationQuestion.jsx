@@ -21,7 +21,7 @@ export function OperationQuestion({ mode = 'create' }) {
         <Form.Item label="정기 휴무" name="closedDays" extra="선택하지 않으면 매일 운영해요.">
             <Checkbox.Group className="reserve-weekday-group" options={WEEKDAYS.map((label, index) => ({ label, value: index + 1 }))} />
         </Form.Item>
-        <Form.Item label="운영 기간" name="operatingPeriod" extra="기간이 정해진 가게만 선택해주세요. 비워두면 계속 운영해요.">
+        <Form.Item label="운영 기간" name="operatingPeriod" extra="비워두면 계속 운영해요.">
             <FormDatePicker.RangePicker allowEmpty={[true, true]} highlightHolidays />
         </Form.Item>
         <Form.Item label="임시 휴무일" name="closedDates">

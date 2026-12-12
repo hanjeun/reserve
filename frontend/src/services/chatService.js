@@ -92,18 +92,22 @@ const chatService = {
     readReservationNotifications: (ids) => api.post('/api/chat/notifications/read?split=true', { ids }),
     getNotificationReservation: (id, signal) => api.get(`/api/chat/notifications/${id}/reservation`, { signal }),
     getImageConfig: () => api.get('/api/chat/images/config'),
-    sendImage: (roomId, file, content, clientMessageId, config) => {
+    sendReply: (roomId, content, clientMessageId, replyToMessageId, viewerRole, config) => api.post(
+        `/api/chat/rooms/${roomId}/replies`, { content, clientMessageId, replyToMessageId, viewerRole }, config),
+    sendImage: (roomId, file, content, clientMessageId, config, replyToMessageId) => {
         const form = new FormData();
         form.append('image', file);
         form.append('content', content || '');
         form.append('clientMessageId', clientMessageId);
+        if (replyToMessageId) form.append('replyToMessageId', String(replyToMessageId));
         return api.post(`/api/chat/rooms/${roomId}/images`, form, config);
     },
-    sendFile: (roomId, file, content, clientMessageId, config) => {
+    sendFile: (roomId, file, content, clientMessageId, config, replyToMessageId) => {
         const form = new FormData();
         form.append('file', file);
         form.append('content', content || '');
         form.append('clientMessageId', clientMessageId);
+        if (replyToMessageId) form.append('replyToMessageId', String(replyToMessageId));
         return api.post(`/api/chat/rooms/${roomId}/files`, form, config);
     },
     getFile: (url, signal) => api.get(url, { responseType: 'blob', chatAttachmentCache: true, signal }),

@@ -6,9 +6,8 @@ import { semanticActionPalettes } from '../styles/tokens/colors';
  * 테마 설정은 모듈 스토어에서 함께 구독해 CSS와 AntD가 같은 값을 사용한다. 저장 설정은 동기로 읽어 초기 테마를 맞춘다.
  */
 
-const THEME_KEY = 'reserve:theme';   // 'system' | 'light' | 'dark'
-const FONT_KEY  = 'reserve:font';
-const ACCENT_KEY = 'reserve:accent';   // 포인트 색
+const surfaceChoice = value => value === 'glass' ? 'glass' : 'standard';
+const modalMotionChoice = value => value === 'scale' ? 'scale' : 'fade';
 
 /*
  * 명조는 웹폰트 대신 운영체제의 한글 명조 글꼴을 순서대로 사용한다.
@@ -64,30 +63,34 @@ const DEFAULT_ACCENT = 'blue';
 const resolveAccent = (value) =>
     ACCENT_OPTIONS.find((o) => o.value === value) ?? ACCENT_OPTIONS[0];
 
-const read = (key, fallback) => {
+const read = (setting, fallback) => {
     try {
-        return localStorage.getItem(key) || fallback;
+        return localStorage.getItem(`reserve:${setting}`) || fallback;
     } catch {
         // 사파리 시크릿 모드 등에서 localStorage 접근이 던질 수 있다. 기본값으로 살아남는다.
         return fallback;
     }
 };
 
-const write = (key, value) => {
-    try { localStorage.setItem(key, value); } catch { /* 저장 오류가 나도 현재 화면 설정은 유지한다. */ }
-};
-
 // 모듈 레벨 스토어
 let state = {
-    theme:  read(THEME_KEY, 'system'),
-    font:   read(FONT_KEY, 'pretendard'),
-    accent: read(ACCENT_KEY, DEFAULT_ACCENT),
+    theme:  read('theme', 'system'),
+    font:   read('font', 'pretendard'),
+    accent: read('accent', DEFAULT_ACCENT),
+    surface: surfaceChoice(read('surface', 'standard')),
+    modalMotion: modalMotionChoice(read('modalMotion', 'fade')),
 };
 const listeners = new Set();
 
 const getSnapshot = () => state;
 const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 const emit = () => { listeners.forEach(fn => fn()); };
+const changePreference = (setting, value, apply) => {
+    state = { ...state, [setting]: value };
+    try { localStorage.setItem(`reserve:${setting}`, value); } catch { /* 현재 화면의 선택은 유지한다. */ }
+    apply(value);
+    emit();
+};
 
 /** 'system'이면 OS 설정을 따라 실제 적용될 테마를 계산한다. */
 const resolveTheme = (pref) => {
@@ -95,6 +98,8 @@ const resolveTheme = (pref) => {
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 };
 
+const applySurface = value => { document.documentElement.dataset.surface = value; };
+const applyModalMotion = value => { document.documentElement.dataset.modalMotion = value; };
 const applyFont = (value) => {
     const opt = FONT_OPTIONS.find(o => o.value === value) || FONT_OPTIONS[0];
     document.documentElement.style.setProperty('--app-font', opt.stack);
@@ -139,6 +144,8 @@ const applyTheme = (pref, { animate = true } = {}) => {
 export const initTheme = () => {
     applyTheme(state.theme, { animate: false });   // 내부에서 applyAccent 까지 수행
     applyFont(state.font);
+    applySurface(state.surface);
+    applyModalMotion(state.modalMotion);
 
     // 'system'을 고른 사용자는 OS 설정이 바뀌면 즉시 따라와야 한다.
     // 'light'/'dark'를 명시했으면 OS가 바뀌어도 그대로 둔다.
@@ -157,26 +164,14 @@ export const initTheme = () => {
 export default function useTheme() {
     const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-    const setTheme = useCallback((next) => {
-        state = { ...state, theme: next };
-        write(THEME_KEY, next);
-        applyTheme(next);
-        emit();
-    }, []);
+    const setTheme = useCallback(next => changePreference('theme', next, applyTheme), []);
+    const setFont = useCallback(next => changePreference('font', next, applyFont), []);
+    const setModalMotion = useCallback(next => changePreference('modalMotion', modalMotionChoice(next), applyModalMotion), []);
+    const setAccent = useCallback(next => changePreference('accent', next, value => applyAccent(value, resolveTheme(state.theme))), []);
 
-    const setFont = useCallback((next) => {
-        state = { ...state, font: next };
-        write(FONT_KEY, next);
-        applyFont(next);
-        emit();
-    }, []);
-
-    const setAccent = useCallback((next) => {
-        state = { ...state, accent: next };
-        write(ACCENT_KEY, next);
-        // 지금 화면에 적용된 테마 기준으로 색을 넣는다(라이트/다크 값이 다르다).
-        applyAccent(next, resolveTheme(state.theme));
-        emit();
+    const setSurface = useCallback(next => {
+        const surface = surfaceChoice(next);
+        if (surface !== state.surface) changePreference('surface', surface, applySurface);
     }, []);
 
     // StrictMode 이중 마운트나 HMR로 DOM 속성이 어긋나는 경우를 대비한 보정.
@@ -203,6 +198,10 @@ export default function useTheme() {
         setFont,
         accent: snap.accent,        // 고른 색 키('blue' 등)
         setAccent,
+        surface: snap.surface,
+        setSurface,
+        modalMotion: snap.modalMotion,
+        setModalMotion,
         /*
          * AntD가 파생색을 계산할 수 있도록 현재 테마의 실제 색상값을 제공한다.
          */

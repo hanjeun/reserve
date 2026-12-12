@@ -99,7 +99,6 @@ const BasicSection = ({ isMobile = true, form, zipCode = '', addressDetail = '' 
                 <Form.Item
                     label="서비스 분야" name="serviceDomain"
                     rules={[{ required: true, message: '서비스 분야를 선택해주세요.' }]}
-                    extra={<Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>손님이 찾을 때 쓰는 큰 분류예요</Text>}
                 >
                     <FormSelect options={SERVICE_DOMAIN_OPTIONS} placeholder="분야 선택" />
                 </Form.Item>
@@ -123,7 +122,6 @@ const BasicSection = ({ isMobile = true, form, zipCode = '', addressDetail = '' 
 
             <Form.Item
                 label="카테고리" name="category" rules={VALIDATION_RULES.category}
-                extra={<Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>업종에 맞게 자유롭게 입력하세요</Text>}
                 style={mb}
             >
                 <FormInput placeholder="예: 필라테스, 네일샵, 한식 등" maxLength={30} />
@@ -137,7 +135,6 @@ const BasicSection = ({ isMobile = true, form, zipCode = '', addressDetail = '' 
                     label="예약 단위" name="reservationSlotMinutes"
                     hidden={!isSlot}
                     rules={isSlot ? [{ required: true, message: '예약 단위를 선택해주세요.' }] : []}
-                    extra={<Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>시간 선택 간격</Text>}
                 >
                     <FormSelect options={RESERVATION_SLOT_OPTIONS} placeholder="선택" />
                 </Form.Item>

@@ -197,3 +197,10 @@ test('missing review and profile columns, failed backfill reads and remaining re
         assert.doesNotMatch(failure.stdout, /review\/profile schema: contract|PASS:/);
     }
 });
+
+test('requires a nullable signed bigint for reply references before the application switches', () => {
+    const result = run({ MOCK_FAIL_SQL: "column_name = 'reply_to_message_id'" });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /table_name = 'chat_message' AND column_name = 'reply_to_message_id' AND BINARY column_type = BINARY 'bigint' AND is_nullable = 'YES' AND COLUMN_DEFAULT IS NULL/);
+    assert.match(result.stderr, /column contract differs: chat_message.reply_to_message_id/);
+});

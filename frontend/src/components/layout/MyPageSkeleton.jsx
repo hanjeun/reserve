@@ -76,11 +76,18 @@ export default function MyPageSkeleton({ search = '' }) {
             </div>
             <div style={{ ...gapStyle, gap: 32, flex: isPC ? '1 1 300px' : undefined, width: '100%', minWidth: isPC ? 280 : 0, maxWidth: isPC ? 420 : undefined }}>
                 <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, ...gapStyle }}>
-                    <Bone width={56} height={24} />
+                    <SkeletonText style={{ alignSelf: 'start' }}>디자인</SkeletonText>
+                    <Bone height={44} borderRadius={16} />
                     <Bone height={44} borderRadius={16} />
                     <div style={{ display: 'flex', gap: 12 }}>
                         <Bone width="calc(50% - 6px)" height={54} borderRadius={12} />
                         <Bone width="calc(50% - 6px)" height={54} borderRadius={12} />
+                    </div>
+                    <SkeletonText style={{ alignSelf: 'start' }}>모달 등장 효과</SkeletonText>
+                    <Bone width="60%" height={44} borderRadius={16} />
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+                        <SkeletonText>계절 효과</SkeletonText>
+                        <Bone width={28} height={16} borderRadius={100} />
                     </div>
                 </div>
                 <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, ...gapStyle }}>

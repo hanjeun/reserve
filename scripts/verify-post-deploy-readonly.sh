@@ -148,6 +148,7 @@ require_column member auth_version
 require_column oauth_unlink_task lease_id
 require_column refresh_token previous_token_hash
 require_column refresh_token rotated_at
+require_column_contract chat_message reply_to_message_id bigint YES '<NULL>'
 
 require_index payment_webhook_inbox uk_payment_webhook_inbox_webhook_id
 require_index payment_webhook_inbox idx_payment_webhook_inbox_retry

@@ -1,27 +1,31 @@
 import PropTypes from 'prop-types';
 import { CustomerServiceOutlined, ShopOutlined, UserOutlined } from '../common/icons';
-import { getMessengerImageUrl, MESSENGER_BRAND_AVATAR } from './messengerImages';
+import { getMessengerImageUrl, MESSENGER_BRAND_AVATAR, MESSENGER_DARK_BRAND_AVATAR } from './messengerImages';
 import Avatar from '../common/Avatar';
+import useTheme from '../../hooks/useTheme';
 
 const avatarStyle = { width: '100%', height: '100%', backgroundColor: 'transparent', color: 'inherit', fontSize: 'inherit' };
 
-function AvatarImage({ src, variant }) {
+function AvatarImage({ src, variant, brandImage }) {
     let fallback;
     if (variant === 'store') fallback = <ShopOutlined />;
     else if (variant === 'person') fallback = <UserOutlined />;
-    else if (src === MESSENGER_BRAND_AVATAR) fallback = <CustomerServiceOutlined />;
-    else fallback = <Avatar src={MESSENGER_BRAND_AVATAR} size={40} style={avatarStyle} draggable={false}
+    else if (src === brandImage) fallback = <CustomerServiceOutlined />;
+    else fallback = <Avatar src={brandImage} size={40} style={avatarStyle} draggable={false}
         referrerPolicy="no-referrer" resolveSource={getMessengerImageUrl} fallback={<CustomerServiceOutlined />} />;
     return <Avatar src={src} size={40} style={avatarStyle} draggable={false}
         referrerPolicy="no-referrer" resolveSource={getMessengerImageUrl} fallback={fallback} />;
 }
-AvatarImage.propTypes = { src: PropTypes.string, variant: PropTypes.oneOf(['brand', 'store', 'person']).isRequired };
+AvatarImage.propTypes = { src: PropTypes.string, variant: PropTypes.oneOf(['brand', 'store', 'person']).isRequired,
+    brandImage: PropTypes.string.isRequired };
 
 export default function MessengerAvatar({ imageSrc = null, className = '', variant = 'brand' }) {
-    const source = getMessengerImageUrl(imageSrc, variant === 'brand' ? MESSENGER_BRAND_AVATAR : null);
+    const { resolvedTheme } = useTheme();
+    const brandImage = resolvedTheme === 'dark' ? MESSENGER_DARK_BRAND_AVATAR : MESSENGER_BRAND_AVATAR;
+    const source = getMessengerImageUrl(imageSrc, variant === 'brand' ? brandImage : null);
     const modifier = variant === 'brand' ? '' : ` reserve-messenger-avatar--${variant}`;
     return <span className={`reserve-messenger-avatar${modifier} ${className}`.trim()} aria-hidden="true">
-        <AvatarImage key={source} src={source} variant={variant} />
+        <AvatarImage key={source} src={source} variant={variant} brandImage={brandImage} />
     </span>;
 }
 MessengerAvatar.propTypes = { imageSrc: PropTypes.string, className: PropTypes.string, variant: PropTypes.oneOf(['brand', 'store', 'person']) };

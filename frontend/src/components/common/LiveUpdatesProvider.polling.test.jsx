@@ -107,3 +107,44 @@ it('pauses offline reads and resumes the applied query once the network returns'
     act(() => window.dispatchEvent(new Event('online')));
     await tick(250); expect(read).toHaveBeenCalledTimes(2);
 });
+
+it('retries a failed waiting read once, keeps cached rows and rearms only after success', async () => {
+    const key = ['waiting-stores', '서울'];
+    const rows = { content: [{ id: 3 }] };
+    const failure = Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' });
+    const read = vi.fn().mockResolvedValueOnce(rows).mockRejectedValue(failure);
+    show(key, read);
+    await act(async () => { await import('./LiveUpdatesConnection'); });
+    await tick(0);
+    await act(async () => { await client.invalidateQueries({ queryKey: key }); });
+    await tick(2_999);
+    expect(read).toHaveBeenCalledTimes(2);
+    await tick(251);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(client.getQueryData(key)).toEqual(rows);
+    await tick(10_000);
+    expect(read).toHaveBeenCalledTimes(3);
+    read.mockResolvedValueOnce(rows).mockRejectedValueOnce(failure).mockResolvedValueOnce({ content: [{ id: 4 }] });
+    await act(async () => { await client.invalidateQueries({ queryKey: key }); });
+    await act(async () => { await client.invalidateQueries({ queryKey: key }); });
+    await tick(3_250);
+    expect(read).toHaveBeenCalledTimes(6);
+    expect(client.getQueryData(key).content[0].id).toBe(4);
+    expect(client.getQueryState(key).error).toBeNull();
+});
+
+it.each([
+    [['waiting-stores'], { status: 403 }],
+    [['waiting-stores'], { status: 404 }],
+    [['waiting-stores'], { status: 429 }],
+    [['waiting-stores'], { status: 503, retryAfterSeconds: 90 }],
+    [['waiting-stores'], { isServiceAdmissionRequired: true, status: 503 }],
+    [['reservations', 'my'], { status: 502 }],
+    [['stores', 'detail', 1, 'edit'], { status: 502 }],
+])('does not accelerate restricted or non-directory queries %j %j', async (key, error) => {
+    const read = vi.fn().mockRejectedValue(error);
+    show(key, read);
+    await tick(0);
+    await tick(error.retryAfterSeconds ? 60_000 : 5_000);
+    expect(read).toHaveBeenCalledTimes(1);
+});

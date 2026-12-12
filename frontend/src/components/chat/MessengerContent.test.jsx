@@ -36,6 +36,7 @@ vi.mock('../../services', () => ({
         listStoreInbox: vi.fn(),
         getSupport: vi.fn(),
         sendSupport: vi.fn(),
+        sendReply: vi.fn(),
         sendImage: vi.fn(),
         sendFile: vi.fn(),
         getStore: vi.fn(),
@@ -166,7 +167,7 @@ describe('MessengerContent', () => {
         const link = await screen.findByRole('link', { name: '예시 대화 상대' });
         expect(link).toHaveAttribute('href', '/profile/' + id);
         expect(link).toHaveAccessibleDescription('공개 프로필로 이동');
-        expect(screen.queryByRole('button', { name: '파일 첨부' })).toBeNull();
+        expect(screen.queryByLabelText(/첨부할 (사진|파일) 선택/)).toBeNull();
         expect(attachmentService.getImageConfig).not.toHaveBeenCalled();
         fireEvent.change(screen.getByRole('textbox', { name: '메시지 입력' }), { target: { value: '새 개인 메시지' } });
         fireEvent.click(screen.getByRole('button', { name: '보내기', exact: true }));
@@ -181,6 +182,60 @@ describe('MessengerContent', () => {
         expect(chatService.sendStoreInbox).not.toHaveBeenCalled();
     });
 
+    it('사진과 본문을 밀면 기존 초안을 지키고 마지막 답장 대상의 ID만 전송해요', async () => {
+        const createdAt = new Date().toISOString();
+        chatService.getSupport.mockResolvedValue({
+            roomId: 1, type: 'SUPPORT', viewerRole: 'MEMBER', canSend: true, messageRepliesEnabled: true,
+            messages: [
+                { id: 21, senderRole: 'ADMIN', content: '예약 사진을 확인해주세요.', createdAt },
+                { id: 22, senderRole: 'ADMIN', content: '', imageUrl: '/api/chat/images/22', createdAt },
+            ],
+        });
+        chatService.sendReply.mockResolvedValueOnce({ id: 23, senderRole: 'MEMBER', content: '확인했어요.', replyToMessageId: 22, createdAt });
+        const { container } = renderMessenger();
+        const text = await screen.findByText('예약 사진을 확인해주세요.');
+        const input = screen.getByRole('textbox', { name: '메시지 입력' });
+        const touch = clientX => [{ identifier: 1, clientX, clientY: 90 }];
+        const swipe = element => {
+            fireEvent.touchStart(element, { touches: touch(100) });
+            fireEvent.touchMove(element, { touches: touch(160) });
+            fireEvent.touchEnd(element, { touches: [], changedTouches: touch(164) });
+        };
+        fireEvent.change(input, { target: { value: '확인했어요.' } });
+        swipe(text);
+        expect(input).toHaveFocus();
+        expect(container.querySelector('.reserve-chat-reply-draft')).toHaveTextContent('예약 사진을 확인해주세요.');
+        fireEvent.click(screen.getByRole('button', { name: '답장 취소' }));
+        expect(input).toHaveValue('확인했어요.');
+        expect(container.querySelector('.reserve-chat-reply-draft')).toBeNull();
+        swipe(container.querySelector('.reserve-chat-image-message'));
+        expect(container.querySelector('.reserve-chat-reply-draft')).toHaveTextContent('사진');
+        expect(chatService.sendReply).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: '보내기', exact: true }));
+        await waitFor(() => expect(chatService.sendReply).toHaveBeenCalledExactlyOnceWith(
+            1, '확인했어요.', expect.any(String), 22, 'MEMBER', expect.any(Object)));
+        await waitFor(() => expect(container.querySelector('.reserve-chat-reply-draft')).toBeNull());
+        expect(screen.getByRole('button', { name: '원본 메시지 보기' })).toHaveTextContent('사진');
+        expect(chatService.sendSupport).not.toHaveBeenCalled();
+    });
+
+    it('서버가 답장 지원을 알리지 않은 대화는 원래 전송 동작을 유지해요', async () => {
+        const createdAt = new Date().toISOString();
+        chatService.getSupport.mockResolvedValue({
+            roomId: 1, type: 'SUPPORT', viewerRole: 'MEMBER', canSend: true,
+            messages: [{ id: 35, senderRole: 'ADMIN', content: '이전 대화', createdAt }],
+        });
+        chatService.sendSupport.mockResolvedValueOnce({ id: 36, senderRole: 'MEMBER', content: '일반 전송', createdAt });
+        renderMessenger();
+        const text = await screen.findByText('이전 대화');
+        expect(text.closest('[data-message-id]')).not.toHaveAttribute('data-replyable');
+        const input = screen.getByRole('textbox', { name: '메시지 입력' });
+        fireEvent.change(input, { target: { value: '일반 전송' } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        await waitFor(() => expect(chatService.sendSupport).toHaveBeenCalledTimes(1));
+        expect(chatService.sendReply).not.toHaveBeenCalled();
+    });
+
     it('uses one local queue for picker, clipboard and files dropped on the thread, then restores only the unsent files', async () => {
         attachmentService.getImageConfig.mockResolvedValue({ enabled: true, documentsEnabled: true });
         vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:local-photo');
@@ -189,15 +244,16 @@ describe('MessengerContent', () => {
         const note = new File(['설명'], 'note.txt', { type: 'text/plain' });
         const pdf = new File(['%PDF-1.7'], 'guide.pdf', { type: 'application/pdf' });
         const createdAt = new Date().toISOString();
-        chatService.sendImage.mockResolvedValue({ id: 8, senderRole: 'MEMBER', content: '첨부 자료예요.', createdAt });
+        let confirmPhoto;
+        chatService.sendImage.mockImplementationOnce(() => new Promise(resolve => { confirmPhoto = resolve; }));
         chatService.sendFile.mockRejectedValueOnce({ status: 503 }).mockResolvedValueOnce({
             id: 9, senderRole: 'MEMBER', content: '', fileUrl: '/api/chat/files/9', fileName: note.name, fileBytes: note.size, createdAt,
         }).mockResolvedValueOnce({
             id: 10, senderRole: 'MEMBER', content: '', fileUrl: '/api/chat/files/10', fileName: pdf.name, fileBytes: pdf.size, createdAt,
         });
         const { container } = renderMessenger();
-        const attach = await screen.findByRole('button', { name: '파일 첨부' });
-        await waitFor(() => expect(attach).toBeEnabled());
+        const attach = await screen.findByRole('button', { name: '채팅 입력 도구' });
+        await waitFor(() => expect(screen.getByLabelText('첨부할 파일 선택')).toBeEnabled());
         const input = screen.getByRole('textbox', { name: '메시지 입력' });
         const thread = container.querySelector('.reserve-messenger-thread');
         const body = thread.querySelector('.reserve-messenger-thread-body');
@@ -214,19 +270,33 @@ describe('MessengerContent', () => {
         expect(group.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect([...group.querySelectorAll('button[aria-label*="제거"]')].map(button => button.getAttribute('aria-label')))
             .toEqual(['첨부 사진 제거: photo.png', '첨부 파일 제거: note.txt', '첨부 파일 제거: guide.pdf']);
-        expect(attach).toBeDisabled();
+        expect(attach).toBeEnabled();
+        expect(screen.getByLabelText('첨부할 파일 선택')).toBeDisabled();
+        fireEvent.click(attach);
+        expect(await screen.findByRole('menuitem', { name: '파일 선택' })).toHaveAttribute('aria-disabled', 'true');
+        const emojiChoice = screen.getByRole('menuitem', { name: '이모지 선택' });
+        expect(emojiChoice).not.toHaveAttribute('aria-disabled', 'true');
+        fireEvent.keyDown(emojiChoice, { key: 'Escape' });
         fireEvent.drop(body, { dataTransfer: { files: [new File(['extra'], 'extra.txt', { type: 'text/plain' })] } });
         expect(screen.getByText('첨부는 3개까지 할 수 있어요.')).toBeInTheDocument();
         expect(chatService.sendImage).not.toHaveBeenCalled();
         expect(chatService.sendFile).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', { name: '보내기', exact: true }));
+        const pending = [...body.querySelectorAll('.reserve-chat-attachment-row[aria-busy="true"]')];
+        expect(pending).toHaveLength(3);
+        expect(await within(pending[0]).findByAltText('전송한 사진 미리보기')).toHaveAttribute('src', 'blob:local-photo');
+        expect(within(pending[1]).getByRole('button', { name: 'note.txt' })).toBeDisabled();
+        expect(within(pending[2]).getByRole('button', { name: 'guide.pdf' })).toBeDisabled();
+        expect(chatService.sendFile).not.toHaveBeenCalled();
+        await act(async () => confirmPhoto({ id: 8, senderRole: 'MEMBER', content: '첨부 자료예요.', createdAt }));
         await waitFor(() => expect(chatService.sendFile).toHaveBeenCalledTimes(1));
         expect(chatService.sendImage).toHaveBeenCalledWith(1, photo, '첨부 자료예요.', expect.stringMatching(/^attachments_/), expect.any(Object));
         expect(chatService.sendFile.mock.calls[0].slice(0, 3)).toEqual([1, note, '']);
         const firstFileId = chatService.sendFile.mock.calls[0][3];
         await waitFor(() => expect(screen.getByRole('button', { name: '첨부 파일 제거: guide.pdf' })).toBeEnabled());
         expect(attach).toBeEnabled();
+        expect(screen.getByLabelText('첨부할 파일 선택')).toBeEnabled();
         await waitFor(() => expect(screen.queryByRole('button', { name: '첨부 사진 제거: photo.png' })).toBeNull());
         expect(input).toHaveValue('');
         fireEvent.click(screen.getByRole('button', { name: '보내기', exact: true }));
@@ -252,7 +322,7 @@ describe('MessengerContent', () => {
         chatService.sendImage.mockResolvedValueOnce({ id: 8, senderRole: 'MEMBER', createdAt: new Date().toISOString() })
             .mockResolvedValueOnce({ id: 9, senderRole: 'MEMBER', createdAt: new Date().toISOString() });
         const { container } = renderMessenger();
-        await waitFor(() => expect(screen.getByRole('button', { name: '사진 첨부' })).toBeEnabled());
+        await waitFor(() => expect(screen.getByLabelText('첨부할 사진 선택')).toBeEnabled());
         fireEvent.change(screen.getByLabelText('첨부할 사진 선택'), { target: { files: photos } });
         const items = () => Array.from(container.querySelectorAll('.reserve-chat-sortable-photo'));
         const [first, second] = items();

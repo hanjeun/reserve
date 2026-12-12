@@ -33,6 +33,7 @@ vi.mock('../../hooks/useImagePreview', () => ({
 }));
 vi.mock('../../components/common', async () => ({
     Button: (await import('../../components/common/Button')).default,
+    RefreshButton: (await import('../../components/common/RefreshButton')).default,
     FormInput: (await import('../../components/common/FormInput')).default,
     PageContainer: ({ children }) => <main>{children}</main>,
     Avatar: () => null,
@@ -110,14 +111,14 @@ describe('MyPage business edit prefill', () => {
         await screen.findByText('사업자 신청 내용을 불러오지 못했어요.');
         expect(screen.getByRole('alert')).toHaveAttribute('data-error-status', '503');
         expect(screen.getByText('심사 중이에요')).toBeInTheDocument();
-        expect(screen.queryByPlaceholderText('상호명 *')).toBeNull();
+        expect(screen.queryByPlaceholderText('상호명')).toBeNull();
         expect(screen.queryByText('신청 내용 수정')).toBeNull();
         expect(businessService.update).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
-        expect(await screen.findByPlaceholderText('상호명 *')).toHaveValue('기존 상호');
-        expect(screen.getByPlaceholderText('사업자 등록번호 (선택)')).toHaveValue('123-45-67890');
-        expect(screen.getByPlaceholderText('추가 메모 (선택)')).toHaveValue('기존 메모');
+        expect(await screen.findByPlaceholderText('상호명')).toHaveValue('기존 상호');
+        expect(screen.getByPlaceholderText('사업자 등록번호')).toHaveValue('123-45-67890');
+        expect(screen.getByPlaceholderText('추가 메모')).toHaveValue('기존 메모');
         expect(editError()).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: '수정 저장' }));
         await waitFor(() => expect(businessService.update).toHaveBeenCalledWith({
@@ -134,9 +135,9 @@ describe('MyPage business edit prefill', () => {
         expect(screen.getByRole('button', { name: '수정하기' })).toBeDisabled();
         startEdit();
         expect(businessService.getMyStatus).toHaveBeenCalledTimes(2);
-        expect(screen.queryByPlaceholderText('상호명 *')).toBeNull();
+        expect(screen.queryByPlaceholderText('상호명')).toBeNull();
         await settle(request, pending());
-        expect(await screen.findByPlaceholderText('상호명 *')).toHaveValue('기존 상호');
+        expect(await screen.findByPlaceholderText('상호명')).toHaveValue('기존 상호');
         expect(screen.queryByRole('status', { name: '사업자 신청 내용을 불러오는 중' })).toBeNull();
     });
 
@@ -209,7 +210,7 @@ describe('MyPage business edit prefill', () => {
         businessService.getMyStatus.mockReturnValueOnce(request.promise);
         fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
         expect(screen.getByRole('status', { name: '사업자 인증 상태를 불러오는 중' })).toBeInTheDocument();
-        expect(screen.queryByPlaceholderText('상호명 *')).toBeNull();
+        expect(screen.queryByPlaceholderText('상호명')).toBeNull();
         await settle(request, pending());
         expect(screen.getByText('심사 중이에요')).toBeInTheDocument();
     });
@@ -220,7 +221,7 @@ describe('MyPage business edit prefill', () => {
             businessService.getMyStatus.mockResolvedValueOnce(current);
             startEdit();
             await screen.findByText('사업자 신청 내용을 불러오지 못했어요.');
-            expect(screen.queryByPlaceholderText('상호명 *')).toBeNull();
+            expect(screen.queryByPlaceholderText('상호명')).toBeNull();
             expect(screen.getByRole('button', { name: '수정하기' })).toBeEnabled();
             expect(businessService.update).not.toHaveBeenCalled();
         },
@@ -233,7 +234,7 @@ describe('MyPage business edit prefill', () => {
         startEdit();
         fireEvent.click(screen.getByRole('button', { name: '신청 취소' }));
         await act(async () => { await feedback.confirm.mock.calls[0][0].onOk(); });
-        const name = await screen.findByPlaceholderText('상호명 *');
+        const name = await screen.findByPlaceholderText('상호명');
         fireEvent.change(name, { target: { value: '새 신청의 입력' } });
         await settle(request, fails ? new Error('late offline') : pending('오래된 상호'), fails);
         expect(name).toHaveValue('새 신청의 입력');
@@ -259,7 +260,7 @@ describe('MyPage business edit prefill', () => {
         expect(businessService.getMyStatus).toHaveBeenCalledTimes(2);
         await settle(cancellation, {});
         await act(async () => { await cancelPromise; });
-        expect(await screen.findByPlaceholderText('상호명 *')).toHaveValue('');
+        expect(await screen.findByPlaceholderText('상호명')).toHaveValue('');
     });
 
     it.each([
@@ -268,16 +269,16 @@ describe('MyPage business edit prefill', () => {
     ])('hides an already opened edit form in a new %s session', async (_name, auth) => {
         await openBusiness();
         startEdit();
-        const oldName = await screen.findByPlaceholderText('상호명 *');
+        const oldName = await screen.findByPlaceholderText('상호명');
         fireEvent.change(oldName, { target: { value: '이전 세션의 수정 입력' } });
         act(() => { useAuthStore.setState(auth); });
-        expect(screen.queryByPlaceholderText('상호명 *')).toBeNull();
+        expect(screen.queryByPlaceholderText('상호명')).toBeNull();
         expect(screen.queryByText('신청 내용 수정')).toBeNull();
         await screen.findByText('심사 중이에요');
         expect(businessService.update).not.toHaveBeenCalled();
         businessService.getMyStatus.mockResolvedValueOnce(pending('현재 회원의 상호'));
         startEdit();
-        expect(await screen.findByPlaceholderText('상호명 *')).toHaveValue('현재 회원의 상호');
+        expect(await screen.findByPlaceholderText('상호명')).toHaveValue('현재 회원의 상호');
     });
 
     it.each([
@@ -296,10 +297,10 @@ describe('MyPage business edit prefill', () => {
         startEdit();
         await settle(oldRequest, fails ? new Error('old session failure') : pending('이전 회원 상호'), fails);
         expect(screen.getByRole('status', { name: '사업자 신청 내용을 불러오는 중' })).toBeInTheDocument();
-        expect(screen.queryByPlaceholderText('상호명 *')).toBeNull();
+        expect(screen.queryByPlaceholderText('상호명')).toBeNull();
         expect(editError()).toBeNull();
         await settle(newRequest, pending('현재 세션 상호'));
-        expect(await screen.findByPlaceholderText('상호명 *')).toHaveValue('현재 세션 상호');
+        expect(await screen.findByPlaceholderText('상호명')).toHaveValue('현재 세션 상호');
     });
 
     it('ignores an unmounted prefill without disrupting a newly mounted request', async () => {
@@ -314,9 +315,9 @@ describe('MyPage business edit prefill', () => {
         startEdit();
         await settle(oldRequest, pending('언마운트된 상호'));
         expect(screen.getByRole('status', { name: '사업자 신청 내용을 불러오는 중' })).toBeInTheDocument();
-        expect(screen.queryByPlaceholderText('상호명 *')).toBeNull();
+        expect(screen.queryByPlaceholderText('상호명')).toBeNull();
         expect(editError()).toBeNull();
         await settle(newRequest, pending('다시 연 신청'));
-        expect(await screen.findByPlaceholderText('상호명 *')).toHaveValue('다시 연 신청');
+        expect(await screen.findByPlaceholderText('상호명')).toHaveValue('다시 연 신청');
     });
 });

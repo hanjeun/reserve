@@ -10,11 +10,14 @@ import useChatPreferences from '../../hooks/useChatPreferences';
 import ChatMessageActions from './ChatMessageActions';
 import useChatMessageHold from './useChatMessageHold';
 import useReducedMotion from '../../hooks/useReducedMotion';
+import { chatAttachmentKind } from '../../utils/chatAttachments';
 import DataState from '../common/DataState';
+import { RollbackOutlined } from '../common/icons';
+import ChatReplyQuote from './ChatReplyQuote';
+import { canReplyToMessage } from './chatReply';
 
 /** 이보다 더 벌어지면 같은 사람이 보냈어도 새 덩어리로 본다. */
 const GROUP_GAP_MS = 5 * 60 * 1000;
-const NO_ATTACHMENTS = [];
 
 const formatTime = (iso) => {
     if (!iso) return '';
@@ -29,77 +32,67 @@ const inSameGroup = (a, b) => {
     return Number.isFinite(gap) && gap < GROUP_GAP_MS;
 };
 
-const attachmentBatch = message => !message.retracted && !message.expired && (message.imageUrl || message.fileUrl)
-    && /^(?:photos|attachments)_([a-f0-9-]{32,36})_[0-2]$/i.exec(message.clientMessageId)?.[1];
-
-function packAttachments(messages) {
-    const rows = [];
-    let index = 0;
-    for (const message of messages) {
-        if (message.hidden) {
-            rows.push({ message });
-            continue;
-        }
-        const previous = rows.at(-1);
-        const batch = attachmentBatch(message);
-        if (batch && !message.content && previous?.batch === batch && previous.attachments.length < 2
-                && inSameGroup(previous.message, message)) previous.attachments = [...previous.attachments, message];
-        else rows.push({ message, batch, index, attachments: NO_ATTACHMENTS });
-        index += 1;
-    }
-    return rows;
-}
+const hasAttachment = message => !message.retracted && !message.expired && Boolean(message.imageUrl || message.fileUrl || message.localAttachment);
 
 function AttachmentSurface({ message, roomId, thumbnailReadStartedAt }) {
-    if (message.fileUrl) return <ChatFileDownload key={message.fileUrl} roomId={roomId} url={message.fileUrl} filename={message.fileName} bytes={message.fileBytes} />;
-    return <div className="reserve-chat-image-message" style={message.pending ? styles.bubblePending : undefined}>
+    const local = message.localAttachment;
+    if (message.fileUrl || chatAttachmentKind(local) === 'document') return <ChatFileDownload key={message.fileUrl} url={message.fileUrl}
+        filename={message.fileName || local?.name} bytes={message.fileBytes ?? local?.size} roomId={roomId} />;
+    return <div className="reserve-chat-image-message">
         <ChatImage url={message.imageUrl} thumbnailUrl={message.imageThumbnailUrl} roomId={roomId}
-            width={message.imageWidth} height={message.imageHeight} thumbnailReadStartedAt={thumbnailReadStartedAt} compact />
+            width={message.imageWidth} height={message.imageHeight} localFile={local}
+            thumbnailReadStartedAt={thumbnailReadStartedAt} compact />
     </div>;
 }
 
 const MessageRow = memo(function MessageRow({
-    message, attachments, isMine, first, last, atStart, searchMessageId, palette, roomId, reportRole, onRetracted, onHidden, confirmedMessages, thumbnailReadStartedAt,
+    message, isMine, first, last, atStart, searchMessageId, palette, roomId, reportRole, onRetracted, onHidden, thumbnailReadStartedAt,
+    onReply, replyTarget, onOpenReply,
 }) {
-    const { id, senderRole, content, createdAt, localSendId, pending, imageUrl, fileUrl, retracted, expired } = message;
-    const hasAttachment = !retracted && !expired && Boolean(imageUrl || fileUrl);
-    const timestamp = last ? formatTime(attachments.at(-1)?.createdAt || createdAt) : '';
+    const { id, senderRole, content, createdAt, localSendId, pending, retracted, expired } = message;
+    const attached = hasAttachment(message);
+    const timestamp = pending ? !attached || last ? '보내는 중' : '' : last ? formatTime(createdAt) : '';
     const supportReply = senderRole === 'ADMIN' && !isMine;
     const corner = first && (isMine ? { borderTopRightRadius: 6 } : { borderTopLeftRadius: 6 });
     const marginTop = atStart ? 0 : first ? 10 : 2;
+    const replyable = Boolean(onReply) && canReplyToMessage(message);
+    const quote = message.replyToMessageId && <ChatReplyQuote target={replyTarget}
+        onOpen={canReplyToMessage(replyTarget) && onOpenReply ? () => onOpenReply(replyTarget.id) : undefined} />;
+    const meta = <ChatMessageActions message={message} roomId={roomId} onReply={replyable ? onReply : undefined}
+        onRetracted={isMine ? onRetracted : undefined} onHidden={onHidden}
+        reportRole={isMine ? undefined : reportRole} timestamp={timestamp} />;
     return (
-        <div className="reserve-chat-message-row" data-message-id={id}
+        <div className={attached ? 'reserve-chat-message-row reserve-chat-attachment-row' : 'reserve-chat-message-row'}
+            data-message-id={id} data-replyable={replyable || undefined} aria-busy={pending || undefined}
             style={{ display: 'flex', justifyContent: isMine ? 'flex-end' : 'flex-start', alignItems: 'flex-end', gap: 6, marginTop }}>
             {supportReply && <span className="reserve-chat-sender-avatar-slot">
                 {first && <SupportAvatar />}
             </span>}
-            {isMine && <ChatMessageActions message={message} roomId={roomId} onRetracted={onRetracted} onHidden={onHidden}
-                timestamp={pending ? '보내는 중' : timestamp} />}
+            {!attached && isMine && meta}
             <div className={'reserve-chat-bubble-group' + (isMine && localSendId ? ' reserve-chat-bubble-group--sent' : '')
-                + (hasAttachment ? ' has-photos' : '') + (isMine ? ' is-mine' : '')}
+                + (attached ? ' has-photos' : '') + (isMine ? ' is-mine' : '')}
                 style={{ maxWidth: supportReply ? '72%' : '78%' }}>
+                {replyable && <span className="reserve-chat-swipe-reply-icon" aria-hidden="true"><RollbackOutlined /></span>}
                 {supportReply && first && <span className="reserve-chat-sender-name"><SupportName /></span>}
-                {(!hasAttachment || content) && <div className="reserve-chat-message-bubble" style={{
+                {(!attached || content) && <div className="reserve-chat-message-bubble" style={{
                     ...styles.bubble,
                     ...(isMine ? { background: palette.background, color: palette.foreground } : styles.bubbleTheirs),
                     ...corner,
                     ...(pending ? styles.bubblePending : null),
                     ...(retracted || expired ? styles.bubbleUnavailable : null),
                     ...(id === searchMessageId ? styles.bubbleHighlighted : null),
-                }}><span>{content}</span></div>}
-                {hasAttachment && <div className="reserve-chat-photo-group" style={id === searchMessageId && !content ? styles.bubbleHighlighted : undefined}>
-                    <AttachmentSurface message={message} roomId={roomId} thumbnailReadStartedAt={confirmedMessages.has(message) ? thumbnailReadStartedAt : undefined} />
-                    {attachments.map(photo => <div key={photo.id} data-message-id={photo.id}
-                        className="reserve-chat-message-row reserve-chat-secondary-photo"
-                        style={photo.id === searchMessageId ? styles.bubbleHighlighted : undefined}>
-                        <AttachmentSurface message={photo} roomId={roomId} thumbnailReadStartedAt={confirmedMessages.has(photo) ? thumbnailReadStartedAt : undefined} />
-                        <ChatMessageActions message={photo} roomId={roomId} onRetracted={isMine ? onRetracted : undefined}
-                            onHidden={onHidden} reportRole={isMine ? undefined : reportRole} />
-                    </div>)}
+                }}>{quote}<span>{content}</span></div>}
+                {attached && !content && quote}
+                {attached && <div className="reserve-chat-attachment-line">
+                    {isMine && meta}
+                    <div className="reserve-chat-attachment-surface" data-pending={pending || undefined}
+                        style={id === searchMessageId && !content ? styles.bubbleHighlighted : undefined}>
+                        <AttachmentSurface message={message} roomId={roomId} thumbnailReadStartedAt={thumbnailReadStartedAt} />
+                    </div>
+                    {!isMine && meta}
                 </div>}
             </div>
-            {!isMine && <ChatMessageActions message={message} roomId={roomId} reportRole={reportRole} onHidden={onHidden}
-                timestamp={timestamp} />}
+            {!attached && !isMine && meta}
         </div>
     );
 });
@@ -108,12 +101,17 @@ const MessageRow = memo(function MessageRow({
  * @param {Array}  messages 시간순 메시지
  * @param {string} mine     내 메시지로 볼 senderRole ('MEMBER' | 'ADMIN')
  */
-const ChatBubbleList = ({ messages, mine, roomId, onRetracted, onHidden = onRetracted, reportRole, searchMessageId, emptyText, initialMessages, thumbnailReadStartedAt }) => {
+const ChatBubbleList = ({ messages, mine, roomId, onRetracted, onHidden = onRetracted, reportRole, searchMessageId, emptyText,
+    initialMessages, thumbnailReadStartedAt, onReply }) => {
     const confirmedMessages = useMemo(() => new Set(initialMessages), [initialMessages]);
     const { palette } = useChatPreferences();
-    const holdHandlers = useChatMessageHold(roomId);
+    const holdHandlers = useChatMessageHold(roomId, onReply);
     const reducedMotion = useReducedMotion();
     const list = useRef(null);
+    const byId = useMemo(() => new Map(messages.map(item => [item.id, item])), [messages]);
+    const openReply = useCallback(id => {
+        list.current?.querySelector(`[data-message-id="${id}"]`)?.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'instant' : 'smooth' });
+    }, [reducedMotion]);
     const timers = useRef(new Map());
     const [exits, setExits] = useState(new Map());
     const [exitRoom, setExitRoom] = useState(roomId);
@@ -158,23 +156,25 @@ const ChatBubbleList = ({ messages, mine, roomId, onRetracted, onHidden = onRetr
         return !reducedMotion && size?.roomId === roomId ? size : null;
     };
     if (emptyText !== undefined && !visibleMessages.length && !messages.some(exitSize)) return <DataState state="empty" kind="message" title={emptyText} />;
+    let visibleIndex = 0;
     return (
     <div ref={list} {...holdHandlers} style={{ display: 'flex', flexDirection: 'column' }}>
-        {packAttachments(messages).map(({ message: m, attachments, index }) => {
+        {messages.map(m => {
             if (m.hidden) {
                 const size = exitSize(m);
                 return size ? <div key={m.localSendId ? `send:${m.localSendId}` : m.id}
                     className="reserve-chat-message-exit" aria-hidden="true"
                     style={{ height: size.height, marginTop: size.marginTop }} onAnimationEnd={() => endExit(m.id)} /> : null;
             }
-            const next = index + attachments.length + 1;
+            const index = visibleIndex++;
             const isMine = m.senderRole === mine;
             const key = isMine && m.localSendId ? `send:${m.localSendId}` : m.id;
-            return <MessageRow key={key} message={m} attachments={attachments} isMine={isMine} atStart={index === 0}
-                first={!inSameGroup(visibleMessages[index - 1], m)} last={!inSameGroup(visibleMessages[next - 1], visibleMessages[next])}
+            return <MessageRow key={key} message={m} isMine={isMine} atStart={index === 0}
+                first={!inSameGroup(visibleMessages[index - 1], m)} last={!inSameGroup(m, visibleMessages[index + 1])}
                 searchMessageId={searchMessageId} palette={palette} roomId={roomId} reportRole={reportRole}
-                confirmedMessages={confirmedMessages} thumbnailReadStartedAt={thumbnailReadStartedAt}
-                onRetracted={onRetracted} onHidden={onHidden && hideMessage} />;
+                thumbnailReadStartedAt={confirmedMessages.has(m) ? thumbnailReadStartedAt : undefined}
+                onRetracted={onRetracted} onHidden={onHidden && hideMessage} onReply={onReply}
+                replyTarget={byId.get(m.replyToMessageId)} onOpenReply={openReply} />;
         })}
     </div>
 );

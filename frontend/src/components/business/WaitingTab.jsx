@@ -224,9 +224,9 @@ function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores
             </div>
             {board.data && <p className="reserve-waiting-form-help" role="status">{paused ? '신규 접수를 잠시 중지했어요. 기존 대기는 호출·입장 처리할 수 있어요.'
                 : intakeMode === 'OFF' ? '직원 접수를 받고 있어요. 고객 접수 방식은 가게 수정에서 설정할 수 있어요.' : '웨이팅 접수를 받고 있어요.'}</p>}
-            {board.error && board.data && !blockingError && <DataState compact state="error" kind="waiting" subject="대기 명단 갱신" error={board.error} onRetry={retryReads} retrying={board.isFetching || storesLoading} />}
+            {board.error && board.data && !blockingError && <DataState compact state="error" kind="waiting" requestType="refresh" subject="대기 명단" error={board.error} onRetry={retryReads} retrying={board.isFetching || storesLoading} />}
         </>;
-        content = blockingError ? <DataState state="error" kind="waiting" subject="대기 명단 갱신"
+        content = blockingError ? <DataState state="error" kind="waiting" subject="대기 명단"
             error={board.error} onRetry={retryReads} retrying={board.isFetching || storesLoading} />
             : visibleEntries.length ? <ul ref={listRef} className={entryClass} aria-label="대기 접수 목록">
             {visibleEntries.map(entry => <WaitingEntry key={entry.id} entry={entry} businessDate={board.data?.businessDate} view={view}
@@ -255,7 +255,7 @@ function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores
         <FilterToolbar search={{ value: search, onChange: onSearchChange, placeholder: '이름, 대기번호로 검색' }}
             onReload={store ? refresh : refetchStores} loading={storesLoading || board.isFetching} autoRefreshDomain="WAITING" />
         <AnimatedListingContent motionKey={view} notice={<>
-            {storesError && !board.error && stores.length > 0 && <DataState compact state="error" kind="store" subject="가게 목록 갱신" error={storesError} onRetry={refetchStores} />}
+            {storesError && !board.error && stores.length > 0 && <DataState compact state="error" kind="store" requestType="refresh" subject="가게 목록" error={storesError} onRetry={refetchStores} />}
             {notice}
         </>}>{content}</AnimatedListingContent>
         {!accessLost && <WaitingQrModal open={qrOpen} storeId={storeId} onClose={() => setQrOpen(false)} />}

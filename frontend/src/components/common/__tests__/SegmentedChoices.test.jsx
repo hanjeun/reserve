@@ -20,6 +20,48 @@ describe.each([
     { name: '한 줄 선택', Choice: SegmentedControl },
     { name: '그리드 선택', Choice: SegmentedGrid },
 ])('$name 키보드 조작', ({ Choice }) => {
+    it('글래스 선택 면이 버튼의 실제 위치와 크기로 이동하고 동작 줄이기에서는 멈춰요', () => {
+        const surface = document.documentElement.dataset.surface;
+        const media = { matches: true };
+        vi.stubGlobal('matchMedia', () => media);
+        document.documentElement.dataset.surface = 'glass';
+        try {
+            const grid = Choice === SegmentedGrid;
+            render(<ControlledChoice Choice={Choice} columns={2} />);
+            const group = screen.getByRole('radiogroup');
+            const lens = group.querySelector('.reserve-glass-choice-lens');
+            expect(group).not.toHaveAttribute('data-glass-host');
+            expect(group).not.toHaveAttribute('data-glass-moving');
+            expect(lens).toHaveAttribute('aria-hidden', 'true');
+            expect(lens).not.toHaveAttribute('hidden');
+            const [first, , last] = screen.getAllByRole('radio');
+            const animation = { cancel: vi.fn() };
+            lens.animate = vi.fn(() => animation);
+            Object.defineProperties(first, { offsetWidth: { value: 80 }, offsetHeight: { value: 44 } });
+            Object.defineProperties(last, {
+                offsetWidth: { value: 90 }, offsetHeight: { value: 50 },
+                offsetLeft: { value: grid ? 0 : 168 }, offsetTop: { value: grid ? 48 : 0 },
+            });
+            fireEvent.keyDown(first, { key: 'ArrowRight' });
+            expect(last).toHaveFocus();
+            expect(group).toHaveAttribute('data-glass-moving');
+            expect(lens.animate.mock.calls[0][0]).toEqual([
+                { transform: 'translate(0px, 0px)', width: '80px', height: '44px' },
+                { transform: grid ? 'translate(0px, 48px)' : 'translate(168px, 0px)', width: '90px', height: '50px' },
+            ]);
+            animation.onfinish();
+            expect(group).not.toHaveAttribute('data-glass-moving');
+            media.matches = false;
+            fireEvent.keyDown(last, { key: 'ArrowLeft' });
+            expect(first).toBeChecked();
+            expect(lens.animate).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.unstubAllGlobals();
+            if (surface === undefined) delete document.documentElement.dataset.surface;
+            else document.documentElement.dataset.surface = surface;
+        }
+    });
+
     it('선택한 항목으로 한 번만 진입하고 다음 Tab은 그룹을 벗어나요', async () => {
         const user = userEvent.setup();
         render(<><button>이전 도구</button><ControlledChoice Choice={Choice} initialValue="last" aria-label="목록 분류" /><button>다음 도구</button></>);

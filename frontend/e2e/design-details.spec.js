@@ -75,17 +75,18 @@ test('three chat photos keep tools clear, animate after load and retry only the 
     const requests = await setup(page);
     await page.goto('/messages?storeId=81');
     const input = page.getByLabel('첨부할 사진 선택');
-    await expect(page.getByRole('button', { name: '사진 첨부', exact: true })).toBeEnabled();
+    const tools = page.getByRole('button', { name: '채팅 입력 도구' });
+    await expect(input).toBeEnabled();
     // 부모 transform이 측정값에 섞이지 않도록 진입 애니메이션 뒤 기준값을 잰다.
     await expect.poll(() => page.locator('.reserve-chat-composer').evaluate(element => {
         for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
             if (ancestor.getAnimations().some(animation => animation.playState === 'running'
-                && animation.animationName !== 'reserve-shimmer')) return false;
+                && animation.effect?.getKeyframes().some(frame => 'transform' in frame))) return false;
         }
         return true;
     })).toBe(true);
     const emptyComposer = await page.locator('.reserve-chat-composer').boundingBox();
-    const emptyToolbar = await page.locator('.reserve-chat-compose-start').boundingBox();
+    const emptyTools = await tools.boundingBox();
     await page.evaluate(() => {
         window.attachmentEntries = 0;
         document.addEventListener('animationstart', event => {
@@ -95,17 +96,19 @@ test('three chat photos keep tools clear, animate after load and retry only the 
     await input.setInputFiles(files);
     await expect(page.getByRole('button', { name: '첨부 사진 크게 보기' })).toHaveCount(3);
     await expect.poll(() => page.evaluate(() => window.attachmentEntries)).toBe(3);
-    await expect(page.getByRole('button', { name: '사진 첨부', exact: true })).toBeDisabled();
+    await expect(input).toBeDisabled();
     await expect.poll(async () => (await page.locator('.reserve-chat-composer').boundingBox()).height)
         .toBeGreaterThan(emptyComposer.height);
-    await expect.poll(async () => (await page.locator('.reserve-chat-compose-start').boundingBox()).y)
-        .toBeCloseTo(emptyToolbar.y, 1);
+    await expect.poll(async () => (await tools.boundingBox()).y).toBeCloseTo(emptyTools.y, 1);
     await expect.poll(async () => {
         const previews = await page.locator('.reserve-chat-attachments').boundingBox();
         const inputBox = await page.getByRole('textbox', { name: '메시지 입력' }).boundingBox();
         return previews.y + previews.height - inputBox.y;
     }).toBeLessThanOrEqual(0.5);
-    await expect(page.getByRole('button', { name: '이모지 선택', exact: true })).toBeVisible();
+    await tools.click();
+    await expect(page.getByRole('menuitem', { name: '사진 선택', exact: true })).toBeDisabled();
+    await expect(page.getByRole('menuitem', { name: '이모지 선택', exact: true })).toBeEnabled();
+    await tools.press('Escape');
     await capture(page, 'chat-three-photos', testInfo);
     const remove = async name => {
         const button = page.getByRole('button', { name: `첨부 사진 제거: ${name}` });
@@ -152,11 +155,14 @@ test('comment attachments expand above the field and keep its tools usable', asy
     const field = await composer.locator('.reserve-chat-compose-layout').boundingBox();
     const text = await composer.locator('textarea').boundingBox();
     const photos = await composer.locator('.reserve-chat-composer-attachments').boundingBox();
-    const tools = await composer.locator('.reserve-chat-compose-start').boundingBox();
+    const openTools = composer.getByRole('button', { name: '채팅 입력 도구' });
+    const tools = await openTools.boundingBox();
     expect(photos.y).toBeGreaterThanOrEqual(field.y);
     expect(photos.y + photos.height).toBeLessThanOrEqual(text.y);
     expect(text.y + text.height).toBeLessThanOrEqual(tools.y);
-    await expect(composer.getByRole('button', { name: '이모지 선택' })).toBeEnabled();
+    await openTools.click();
+    await expect(page.getByRole('menuitem', { name: '이모지 선택', exact: true })).toBeEnabled();
+    await openTools.press('Escape');
     await composer.getByRole('button', { name: '댓글 남기기', exact: true }).click({ trial: true });
     await capture(page, 'comment-three-photos', testInfo);
 });

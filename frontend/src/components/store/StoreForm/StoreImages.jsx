@@ -77,7 +77,7 @@ const StoreImages = ({
                 htmlFor={mainImage.length ? null : undefined}
                 name="mainImage"
                 getValueFromEvent={normFileList}
-                extra={<span>대표 이미지는 가게 카드와 고객의 가게 문의 채팅 사진에 표시돼요. 변경하면 채팅 사진도 함께 바뀌어요.<br />JPG · PNG · WEBP · GIF / 새 이미지 전체 합계 최대 {MAX_IMAGE_REQUEST_MB}MB</span>}
+                extra={<span>가게 카드와 문의 채팅 사진에 함께 적용돼요.<br />JPG · PNG · WEBP · GIF / 새 이미지 전체 합계 최대 {MAX_IMAGE_REQUEST_MB}MB</span>}
                 rules={mainImageRequired ? [{ required: true, message: '대표 이미지를 등록해주세요' }] : []}
             >
                 <SortableImageUpload
@@ -96,7 +96,7 @@ const StoreImages = ({
                 </SortableImageUpload>
             </Form.Item>
 
-            <Form.Item htmlFor={null} className="reserve-store-photo-field" label="목록 사진 모양" name="squareListImage" extra="가게 목록의 대표 사진에 적용돼요.">
+            <Form.Item htmlFor={null} className="reserve-store-photo-field" label="목록 사진 모양" name="squareListImage">
                 <StoreListImageChoice src={mainImagePreview || mainImage[0]?.url || mainImage[0]?.thumbUrl} />
             </Form.Item>
 
@@ -107,7 +107,7 @@ const StoreImages = ({
                 htmlFor={detailImages.length >= 5 ? null : undefined}
                 name="detailImages"
                 getValueFromEvent={normFileList}
-                extra={<span>사진을 끌어 순서를 바꿀 수 있어요. 휴대폰에서는 사진을 길게 누른 뒤 끌어주세요. 짧게 누르면 크게 볼 수 있고, 아래 휴지통에 놓으면 삭제돼요.<br />JPG · PNG · WEBP · GIF / 대표 이미지와 합쳐 최대 {MAX_IMAGE_REQUEST_MB}MB</span>}
+                extra={<span>누르면 확대하고, 끌면 순서를 바꿔요. 휴대폰에서는 길게 눌러 끌고, 휴지통에 놓으면 삭제돼요.<br />JPG · PNG · WEBP · GIF / 대표 이미지와 합쳐 최대 {MAX_IMAGE_REQUEST_MB}MB</span>}
             >
                 {/* 순서가 곧 가게 상세의 사진 순서다. 기존·새 사진이 섞여도 서버가 이 순서로 저장한다(useStoreForm detailImageOrder). */}
                 <SortableImageUpload
@@ -132,7 +132,7 @@ const StoreImages = ({
                 label="사진 자동 넘김"
                 name="imageAutoplayEnabled"
                 valuePropName="checked"
-                extra="가게 상세의 사진을 자동으로 넘겨요. 끄면 직접 넘길 수 있어요."
+                extra="끄면 가게 상세에서 직접 넘겨요."
             >
                 <Switch />
             </Form.Item>

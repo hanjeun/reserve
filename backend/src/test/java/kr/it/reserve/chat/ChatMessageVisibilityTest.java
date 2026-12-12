@@ -36,6 +36,38 @@ class ChatMessageVisibilityTest {
     @Autowired ChatMessageHiddenRepository hidden;
     @Autowired MemberRepository members;
 
+    @Test void replyKeepsOnlyASameRoomReferenceThroughRetryAndPrivacyChanges() {
+        var viewer = member("reply-viewer", Role.USER);
+        var admin = member("reply-admin", Role.ADMIN);
+        var stranger = member("reply-stranger", Role.USER);
+        var room = room(viewer);
+        var otherRoom = room(stranger);
+        var source = message(room, admin, "상대의 원문");
+        var unrelated = message(otherRoom, stranger, "다른 방의 원문");
+
+        assertThatThrownBy(() -> chats.sendReply(stranger, room.getId(), SenderRole.MEMBER, "본문", "foreign-viewer", source.getId()))
+                .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        assertThatThrownBy(() -> chats.sendReply(viewer, room.getId(), SenderRole.MEMBER, "본문", "foreign-source", unrelated.getId()))
+                .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+
+        var result = chats.sendReply(viewer, room.getId(), SenderRole.MEMBER, "독립된 답장", "retry-reply", source.getId());
+        assertThat(result.getReplyToMessageId()).isEqualTo(source.getId());
+        assertThat(result.getContent()).isEqualTo("독립된 답장");
+        assertThat(chats.getNewMessages(room.getId(), 0L, admin.getId()).getLast().getReplyToMessageId()).isEqualTo(source.getId());
+
+        visibility.hide(viewer, room.getId(), source.getId());
+        assertThat(chats.sendReply(viewer, room.getId(), SenderRole.MEMBER, "독립된 답장", "retry-reply", source.getId()).getId())
+                .isEqualTo(result.getId());
+        assertThatThrownBy(() -> chats.sendReply(viewer, room.getId(), SenderRole.MEMBER, "추가 답장", "hidden-source", source.getId()))
+                .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(chats.getNewMessages(room.getId(), 0L, viewer.getId()).getFirst().getContent()).isNull();
+        assertThat(chats.getNewMessages(room.getId(), 0L, viewer.getId()).getLast().getContent()).isEqualTo("독립된 답장");
+
+        source.retract(LocalDateTime.now(), 1L);
+        assertThatThrownBy(() -> chats.sendReply(admin, room.getId(), SenderRole.ADMIN, "취소된 글에 답장", "retracted-source", source.getId()))
+                .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
     @Test void privateDeletionSurvivesReloadButNeverChangesCounterpartOriginalOrEvidence() {
         var viewer = member("viewer", Role.USER);
         var admin = member("operator", Role.ADMIN);

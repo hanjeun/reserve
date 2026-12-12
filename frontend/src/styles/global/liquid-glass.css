@@ -1,0 +1,299 @@
+.reserve-glass-choice-lens { display: none; }
+
+/* 마이페이지의 오른쪽 열은 데스크톱에서도 휴대폰보다 좁아질 수 있다. */
+.reserve-appearance-section { container-type: inline-size; }
+@container (max-width: 300px) {
+    .reserve-appearance-section .reserve-segmented { gap: 4px !important; }
+    .reserve-appearance-section .reserve-segmented-btn { padding-inline: 6px; }
+    .reserve-appearance-section .reserve-form-select {
+        --ant-select-font-size: 14px;
+        padding-inline: 6px;
+    }
+}
+
+@media not ((prefers-reduced-transparency: reduce) or (forced-colors: active)) {
+    :where(html[data-surface="glass"]) {
+        --reserve-glass-paper: color-mix(in srgb, var(--c-bg-paper) 81%, transparent);
+        --reserve-glass-field: color-mix(in srgb, var(--c-bg-paper) 66%, transparent);
+        --reserve-glass-frost: color-mix(in srgb, var(--c-bg-paper) 91%, transparent);
+        --reserve-glass-track: rgb(110 110 110 / .1);
+        --reserve-glass-selection: rgb(0 0 0 / .075);
+        --reserve-glass-choice-face: var(--c-bg-paper);
+        --reserve-glass-choice-shadow: inset 0 1px 1px var(--reserve-glass-light), 0 1px 3px rgb(0 0 0 / .15);
+        --reserve-glass-track-shadow: inset 0 1px 3px rgb(0 0 0 / .09), inset 0 -1px 0 var(--reserve-glass-light);
+        --reserve-glass-focus: inset 0 0 0 2px color-mix(in srgb, var(--c-text-primary) 62%, transparent);
+        --reserve-glass-option: linear-gradient(158deg, var(--reserve-glass-light), transparent 62%),
+            color-mix(in srgb, var(--c-primary) 9%, var(--reserve-glass-paper));
+        --reserve-glass-light: rgb(255 255 255 / .52);
+        --reserve-glass-depth: 0 3px 8px rgb(0 0 0 / .08);
+        --reserve-glass-panel: 0 12px 36px rgb(0 0 0 / .13);
+        --reserve-glass-reflection: linear-gradient(172deg, var(--reserve-glass-light), transparent 70%);
+        --reserve-glass-pane: linear-gradient(136deg, var(--reserve-glass-light), transparent 46%, var(--reserve-glass-track));
+        --reserve-glass-edge: inset 0 1px 1px var(--reserve-glass-light), var(--reserve-glass-depth);
+        --reserve-icon-surface-color: var(--reserve-glass-reflection), var(--reserve-glass-paper);
+    }
+    :where(html[data-surface="glass"][data-theme="dark"]) {
+        --reserve-glass-track: rgb(255 255 255 / .1);
+        --reserve-glass-selection: rgb(255 255 255 / .16);
+        --reserve-glass-choice-face: color-mix(in srgb, var(--c-bg-paper) 84%, var(--c-text-primary));
+        --reserve-glass-light: rgb(255 255 255 / .11);
+        --reserve-glass-depth: 0 3px 9px rgb(0 0 0 / .24);
+        --reserve-glass-panel: 0 14px 38px rgb(0 0 0 / .4);
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-store-view-toggle, .reserve-explore-region-trigger,
+        .reserve-filter-menu--icon, .reserve-header-search, .reserve-header-back, .reserve-header-workspace-menu,
+        :is(.reserve-settings-card, .reserve-plan-management, .reserve-appearance-section, .reserve-explore-page,
+            .reserve-filter-toolbar, .reserve-store-list-row, .reserve-card) .reserve-icon-tool):not(:disabled, [aria-disabled="true"]) {
+        --reserve-icon-persistent-surface-opacity: .7;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-icon-tool, .reserve-store-view-toggle, .reserve-explore-region-trigger,
+        .reserve-header-search, .reserve-header-back, .reserve-header-workspace-menu)::before { box-shadow: var(--reserve-glass-depth); }
+
+    :where(html[data-surface="glass"]) :is(.reserve-header, .reserve-boot-shell-header, .reserve-discovery-top-nav) {
+        --c-header-bg: var(--reserve-glass-paper);
+        background-color: var(--reserve-glass-paper);
+        backdrop-filter: blur(12px);
+    }
+    /* 홈 바로가기와 지역 선택은 클릭 영역을 유지하고 안쪽 면만 그려요. */
+    :where(html[data-surface="glass"]) :is(.reserve-discovery-shortcut-media, .reserve-discovery-location-link) {
+        position: relative;
+        isolation: isolate;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-discovery-shortcut-media, .reserve-discovery-location-link)::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        z-index: -1;
+        pointer-events: none;
+        height: 100%;
+        aspect-ratio: 1;
+        max-width: 100%;
+        border-radius: var(--reserve-icon-tool-radius);
+    }
+    :where(html[data-surface="glass"]) .reserve-discovery-location-link::before {
+        inset-inline: -8px;
+        max-width: none;
+        aspect-ratio: auto;
+        height: var(--reserve-icon-surface-size);
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-discovery-shortcut-media, .reserve-discovery-location-link)::before,
+    :where(html[data-surface="glass"]) .reserve-store-list-row:not(:has(> .reserve-store-list-row-link:focus-visible)),
+    :where(html[data-surface="glass"]) :is(.reserve-card, .reserve-settings-card, .reserve-appearance-section, .reserve-plan-management,
+        .reserve-my-page-skeleton-card,
+        .reserve-chat-intro-card, .reserve-plan-card, .reserve-liked-card) {
+        border-color: transparent !important;
+        background-color: var(--reserve-glass-paper) !important;
+        background-image: var(--reserve-glass-pane);
+        box-shadow: var(--reserve-glass-edge) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.ant-modal-container, .ant-drawer-section, .ant-popover-container, .ant-dropdown-menu,
+        .ant-select-dropdown, .reserve-search-suggestions, .ant-picker-panel-container, .ant-tabs-dropdown-menu, .reserve-chat-panel) {
+        border-color: transparent !important;
+        background-color: var(--reserve-glass-frost) !important;
+        background-image: var(--reserve-glass-reflection);
+        backdrop-filter: blur(12px);
+        box-shadow: var(--reserve-glass-panel) !important;
+    }
+    html[data-surface="glass"] .reserve-explore-filters {
+        --reserve-toolbar-hover-surface: var(--reserve-icon-surface-color);
+    }
+    :where(html[data-surface="glass"]) .reserve-filter-menu-options .ant-dropdown-menu-item-selected .anticon {
+        color: var(--c-primary);
+    }
+    :where(html[data-surface="glass"]) :is(.ant-dropdown-menu-item-selected, .ant-dropdown-menu-submenu-title-selected, .ant-tabs-dropdown-menu-item-selected) {
+        background: var(--reserve-glass-selection) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.ant-dropdown-menu-item-active:not(.ant-dropdown-menu-item-selected), .ant-tabs-dropdown-menu-item-active:not(.ant-tabs-dropdown-menu-item-selected)) {
+        background: var(--reserve-glass-track) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-filter-menu-options .ant-dropdown-menu-item,
+        .ant-select-dropdown .ant-select-item-option) {
+        background: linear-gradient(154deg, color-mix(in srgb, var(--reserve-glass-light) 46%, transparent), transparent 55%);
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-filter-menu-options .ant-dropdown-menu-item-active:not(.ant-dropdown-menu-item-disabled),
+        .ant-select-dropdown .ant-select-item-option-active:not(.ant-select-item-option-disabled)) {
+        background: var(--reserve-glass-reflection), var(--reserve-glass-track) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-filter-menu-options .ant-dropdown-menu-item-selected:not(.ant-dropdown-menu-item-disabled),
+        .ant-select-dropdown .ant-select-item-option-selected:not(.ant-select-item-option-disabled)) {
+        color: var(--c-text-primary);
+        background: var(--reserve-glass-option) !important;
+        box-shadow: inset 0 1px 0 var(--reserve-glass-light);
+    }
+
+    :where(html[data-surface="glass"]) :is(.reserve-btn--outline, .reserve-btn--secondary, .ant-btn-default, .rsv-time-pill, .reserve-search-keywords > button,
+        .reserve-filter-menu:not(:disabled, [aria-disabled="true"]) > .reserve-filter-menu-surface):not(:disabled, [aria-disabled="true"]) {
+        border-color: transparent !important;
+        background-color: var(--reserve-glass-button-fill, var(--reserve-glass-paper)) !important;
+        background-image: var(--reserve-glass-button-glint, var(--reserve-glass-reflection)) !important;
+        box-shadow: var(--reserve-glass-depth) !important;
+    }
+    :where(html[data-surface="glass"]) .reserve-filter-menu:is(:active, [aria-expanded="true"]) > .reserve-filter-menu-surface {
+        --reserve-glass-button-fill: var(--reserve-glass-selection);
+    }
+    @media (hover: hover) and (pointer: fine) {
+        :where(html[data-surface="glass"]) .reserve-filter-menu[aria-expanded="false"]:hover > .reserve-filter-menu-surface {
+            --reserve-glass-button-fill: var(--reserve-glass-track);
+        }
+    }
+    :where(html[data-surface="glass"]) .rsv-time-pill.rsv-selected {
+        --reserve-glass-button-fill: var(--reserve-glass-selection);
+        --reserve-glass-button-glint: none;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-btn--primary, .reserve-btn--danger, .reserve-btn--hero, .ant-btn-primary,
+        .reserve-form-field-button, .reserve-messenger-primary-action, .reserve-messenger-launcher):not(:disabled, [aria-disabled="true"]) {
+        border-color: transparent !important;
+        box-shadow: var(--reserve-glass-depth) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-btn--primary, .reserve-btn--secondary, .reserve-btn--outline,
+        .reserve-btn--danger, .reserve-btn--hero, .ant-btn-primary, .ant-btn-default, .reserve-form-field-button,
+        .reserve-messenger-primary-action, .reserve-messenger-launcher, .rsv-time-pill, .ant-switch, .reserve-search-keywords > button):focus-visible:not(:disabled, [aria-disabled="true"]),
+    :where(html[data-surface="glass"]) .reserve-filter-menu:focus-visible > .reserve-filter-menu-surface {
+        box-shadow: var(--reserve-glass-focus), var(--reserve-glass-depth) !important;
+        outline: none !important;
+    }
+    :where(html[data-surface="glass"]) .reserve-filter-menu:not(.reserve-filter-menu--icon):focus-visible { outline: none; }
+    :where(html[data-surface="glass"]) :is(.reserve-btn--primary, .reserve-btn--danger, .reserve-btn--hero, .ant-btn-primary):focus-visible {
+        --reserve-glass-focus: inset 0 0 0 2px rgb(255 255 255 / .85);
+    }
+
+    /* 선택 그룹은 하나의 트랙을 공유하고 선택한 탭에만 유리 면을 둔다. */
+    :where(html[data-surface="glass"]) :is(.reserve-segmented, .reserve-pill-tabs .ant-tabs-nav-list, .reserve-route-panel-tabs-list) {
+        border-radius: 999px;
+        background-color: var(--reserve-glass-track);
+        box-shadow: var(--reserve-glass-track-shadow);
+    }
+    :where(html[data-surface="glass"]) .reserve-segmented.reserve-segmented--grid { border-radius: 22px; }
+    :where(html[data-surface="glass"]) .reserve-segmented {
+        position: relative;
+        isolation: isolate;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-segmented-btn, .reserve-pill-tabs .ant-tabs-tab, .reserve-route-panel-tab) {
+        border-color: transparent !important;
+        background: transparent !important;
+        box-shadow: none !important;
+    }
+    :where(html[data-surface="glass"]) .reserve-segmented > .reserve-segmented-btn:focus-visible { outline-offset: -3px; }
+    /* 네 배지는 계정 유형에 따라 이름이 다르다. 열을 유지하고 긴 이름만 줄바꿈한다. */
+    :where(html[data-surface="glass"]) .reserve-plan-badge-preference { container-type: inline-size; }
+    @container (max-width: 350px) {
+        :where(html[data-surface="glass"]) .reserve-plan-badge-preference .reserve-segmented {
+            gap: 2px !important;
+        }
+        :where(html[data-surface="glass"]) .reserve-plan-badge-preference .reserve-segmented-btn {
+            flex: auto !important;
+            min-width: 44px;
+            padding: 3px 2px;
+            line-height: 18px;
+            white-space: normal;
+            word-break: keep-all;
+            overflow-wrap: anywhere;
+        }
+    }
+    :where(html[data-surface="glass"]) .reserve-segmented-btn:not(:disabled),
+    :where(html[data-surface="glass"]) .reserve-pill-tabs .ant-tabs-tab:not(.ant-tabs-tab-disabled) .ant-tabs-tab-btn {
+        color: var(--reserve-glass-choice-label, var(--c-text-secondary)) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-segmented-btn--active, .reserve-pill-tabs .ant-tabs-tab-active, .reserve-route-panel-tab.is-active) {
+        --reserve-glass-choice-label: var(--c-text-primary);
+        background: var(--reserve-glass-reflection), var(--reserve-glass-choice-face) !important;
+        box-shadow: var(--reserve-glass-choice-shadow) !important;
+    }
+    @media (hover: hover) and (pointer: fine) {
+        :where(html[data-surface="glass"]) :is(.reserve-segmented-btn:not(:disabled), .reserve-pill-tabs .ant-tabs-tab:not(.ant-tabs-tab-disabled)):hover {
+            --reserve-glass-choice-label: var(--c-text-primary);
+        }
+        :where(html[data-surface="glass"]) .reserve-discovery-top-nav a:hover { color: var(--c-text-primary); }
+    }
+    /* 키보드 표시와 검증 상태는 해당 필드에만 그리고 안쪽 버튼에 상속하지 않는다. */
+    :where(html[data-surface="glass"]) :is(.reserve-form-field, .reserve-form-select, .reserve-filter-select, .ant-input-affix-wrapper,
+        .ant-select.ant-select-filled, .ant-input-number, .ant-picker, .reserve-form-date-trigger, .reserve-search-field, .reserve-store-form-address-box,
+        .reserve-messenger-composer):not(:disabled, [aria-disabled="true"], .ant-input-affix-wrapper-disabled,
+        .ant-input-number-disabled, .ant-select-disabled, .ant-picker-disabled) {
+        border-color: transparent !important;
+        outline: none !important;
+        background-color: var(--reserve-glass-field) !important;
+        background-image: var(--reserve-glass-reflection) !important;
+        box-shadow: var(--reserve-glass-depth) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-form-field, .reserve-form-select, .reserve-filter-select, .ant-input-affix-wrapper,
+        .ant-select.ant-select-filled, .ant-input-number, .ant-picker, .reserve-form-date-trigger, .reserve-search-field, .reserve-store-form-address-box,
+        .reserve-messenger-composer):is(:focus-visible, :has(:is(input, textarea):focus-visible)) {
+        background-color: color-mix(in srgb, var(--c-primary) 5%, var(--reserve-glass-frost)) !important;
+        box-shadow: var(--reserve-glass-focus), var(--reserve-glass-depth) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-form-field, .reserve-form-select, .reserve-filter-select, .ant-input-affix-wrapper,
+        .ant-select.ant-select-filled, .ant-input-number, .ant-picker, .reserve-form-date-trigger, .reserve-search-field,
+        .reserve-messenger-composer):is([aria-invalid="true"], [class*="status-error"], :has(input[aria-invalid="true"])) {
+        border-color: var(--c-error) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.ant-select.ant-select-filled, .ant-picker, .ant-input-number)[class*="status-warning"] {
+        border-color: var(--c-warning) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-form-field, .ant-input-affix-wrapper) .ant-input {
+        background: transparent !important;
+        box-shadow: none !important;
+    }
+
+    :where(html[data-surface="glass"]) .ant-switch:not(:disabled, .ant-switch-disabled) {
+        background-image: var(--reserve-glass-reflection);
+        box-shadow: var(--reserve-glass-track-shadow), var(--reserve-glass-depth) !important;
+    }
+    :where(html[data-surface="glass"]) .ant-switch:not(:disabled, .ant-switch-disabled):not(.ant-switch-checked) {
+        background-color: var(--reserve-glass-track);
+    }
+    :where(html[data-surface="glass"]) .ant-switch:not(.ant-switch-disabled) .ant-switch-handle::before,
+    :where(html[data-surface="glass"]) .ant-slider:not(.ant-slider-disabled) .ant-slider-handle::after {
+        background: var(--reserve-glass-reflection), var(--c-bg-paper);
+        box-shadow: 0 1px 4px rgb(0 0 0 / .18);
+    }
+    /* 서버 응답을 기다리는 설정은 실제 AntD 스위치의 핸들과 로딩 표시를 함께 이동한다. */
+    :where(html[data-surface="glass"]) .ant-switch.ant-switch-small.reserve-preference-switch {
+        flex-shrink: 0;
+        min-width: 50px;
+        height: 22px;
+    }
+    :where(html[data-surface="glass"]) .ant-switch.ant-switch-small.reserve-preference-switch .ant-switch-handle {
+        width: 24px;
+        height: 18px;
+        inset-inline-start: 2px;
+        top: 2px;
+    }
+    :where(html[data-surface="glass"]) .ant-switch.ant-switch-small.reserve-preference-switch .ant-switch-handle::before {
+        border-radius: 999px;
+    }
+    :where(html[data-surface="glass"]) .ant-switch.ant-switch-small.reserve-preference-switch.ant-switch-checked .ant-switch-handle {
+        inset-inline-start: calc(100% - 26px);
+    }
+    :where(html[data-surface="glass"]) .reserve-preference-switch.ant-switch-small .ant-switch-loading-icon {
+        top: 50%;
+        transform: translateY(-50%);
+    }
+    :where(html[data-surface="glass"]) :is(.ant-checkbox:not(.ant-checkbox-disabled), .ant-radio:not(.ant-radio-disabled)) {
+        background-image: var(--reserve-glass-reflection);
+        box-shadow: var(--reserve-glass-choice-shadow);
+    }
+    :where(html[data-surface="glass"]) :is(.ant-checkbox:not(.ant-checkbox-disabled, .ant-checkbox-checked, .ant-checkbox-indeterminate),
+        .ant-radio:not(.ant-radio-disabled, .ant-radio-checked)) {
+        background-color: var(--reserve-glass-paper);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        :where(html[data-surface="glass"]) .reserve-segmented[data-glass-moving] > .reserve-glass-choice-lens {
+            display: block;
+            position: absolute;
+            z-index: -1;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+            border-radius: 999px;
+            background: var(--reserve-glass-reflection), var(--reserve-glass-choice-face);
+            box-shadow: var(--reserve-glass-choice-shadow);
+        }
+        :where(html[data-surface="glass"]) .reserve-segmented[data-glass-moving] > .reserve-segmented-btn--active {
+            background: transparent !important;
+            box-shadow: none !important;
+        }
+    }
+}

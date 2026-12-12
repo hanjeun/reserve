@@ -174,6 +174,17 @@ describe('read freshness and private-cache boundaries', () => {
         } finally { stop(); clock.mockRestore(); }
     });
 
+    it('caps the timer without shortening the server retry deadline', () => {
+        const now = Date.now();
+        const query = {
+            queryKey: ['waiting-stores'], isActive: () => true,
+            state: { error: { status: 503, retryAfterSeconds: 3_000_000 }, errorUpdatedAt: now, fetchStatus: 'idle' },
+        };
+        const cache = { getQueryCache: () => ({ findAll: () => [query] }) };
+        expect(nextLiveRefreshDelay(cache, {}, now)).toBe(2_147_483_647);
+        expect(nextLiveRefreshDelay(cache, {}, now + 2_147_483_647)).toBe(852_516_353);
+    });
+
     it('does not queue a second read for a passive timer during an existing request', async () => {
         const value = client(), first = deferred(), key = ['waiting', 1, 'my', 7];
         value.setQueryData(key, { content: [] }, { updatedAt: Date.now() - 60_000 });

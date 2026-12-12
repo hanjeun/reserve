@@ -395,8 +395,8 @@ const LoginForm = () => {
                         계정이 없으신가요? <TextLink to="/signup" tone="accent">회원가입</TextLink>
                     </Text>
                     <Text type="secondary" style={{ fontSize: fontSize.base }}>
-                        <TextLink to="/account-recovery" tone="accent">잠긴 계정 복구</TextLink>{' · '}
-                        <TextLink to="/account-recovery?type=withdrawn" tone="accent">탈퇴한 계정 안내</TextLink>
+                        계정이 <TextLink to="/account-recovery" tone="accent">잠기거나</TextLink>{' 혹은 '}
+                        <TextLink to="/account-recovery?type=withdrawn" tone="accent">복구</TextLink>가 필요하신가요?
                     </Text>
                 </Flex>
                 </>}

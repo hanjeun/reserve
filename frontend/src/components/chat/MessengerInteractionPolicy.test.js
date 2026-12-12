@@ -45,8 +45,23 @@ describe('messenger interaction roles', () => {
         }
         expect(declarations('.reserve-chat-message-meta > .reserve-chat-message-actions').position).toBe('absolute');
         expect(declarations('.reserve-chat-message-meta > .reserve-chat-message-time').position).toBe('absolute');
-        expect(declarations('.reserve-chat-message-row:hover .reserve-chat-message-meta > .reserve-chat-message-time',
-            '(hover: hover) and (pointer: fine)').visibility).toBe('hidden');
+        const hoverMedia = '(hover: hover) and (pointer: fine)';
+        for (const scope of ['.reserve-chat-message-row', '.reserve-chat-attachment-line']) {
+            expect(declarations(`${scope}:is(:hover, :focus-within) > .reserve-chat-message-meta`, hoverMedia)).toMatchObject({
+                '--reserve-chat-menu-opacity': '1', '--reserve-chat-time-visibility': 'hidden',
+            });
+        }
+        expect(declarations('.reserve-chat-message-meta > .reserve-chat-message-time', hoverMedia).visibility)
+            .toBe('var(--reserve-chat-time-visibility, visible)');
+    });
+
+    it('aligns sent and pending attachment metadata with the lower edge', () => {
+        const hoverMedia = '(hover: hover) and (pointer: fine)';
+        expect(declarations('.reserve-chat-attachment-line')['align-items']).toBe('flex-end');
+        expect(declarations(':is(.reserve-chat-message-row, .reserve-chat-attachment-line) > .reserve-chat-message-time')['margin-bottom']).toBe('2px');
+        expect(declarations('.reserve-chat-attachment-line > .reserve-chat-message-time')['align-self']).toBeUndefined();
+        expect(declarations('.reserve-chat-message-meta > .reserve-chat-message-time').bottom).toBe('2px');
+        expect(declarations('.reserve-chat-attachment-line > .reserve-chat-message-meta > .reserve-chat-message-time', hoverMedia)).toEqual({});
     });
     it('spans the stable footer row during both conversation transitions', () => {
         expect(declarations('.reserve-messenger-footer')['grid-row']).toBe('2');

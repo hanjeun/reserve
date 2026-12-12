@@ -65,6 +65,25 @@ class ChatImageSafetyTest {
     }
 
     @Test
+    void checksReplyTargetBeforeUploadAndReturnsOnlyTheReference() {
+        when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
+        Supplier<ChatAttachmentPayload> upload = mock(Supplier.class);
+        assertThatThrownBy(() -> chats.sendAttachment(owner, 10L, "", "reply", 7L, upload))
+                .isInstanceOf(ChatException.class);
+        verifyNoInteractions(upload);
+        verify(messages, never()).save(any());
+
+        var target = ChatMessage.builder().room(room).id(7L).senderRole(SenderRole.ADMIN).content("원문").build();
+        when(messages.findByIdAndRoomId(7L, 10L)).thenReturn(Optional.of(target));
+        when(messages.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(upload.get()).thenReturn(new ChatAttachmentPayload("users/1/chat/10/image.bin", "image/png", 40, 30, 100, "photo.png"));
+        var sent = chats.sendAttachment(owner, 10L, "", "reply", 7L, upload);
+        assertThat(sent.getContent()).isEmpty();
+        assertThat(sent.getReplyToMessageId()).isEqualTo(7L);
+        verify(upload).get();
+    }
+
+    @Test
     void retryReturnsExistingMessageWithoutUploadingAgain() {
         when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
         var existing = ChatMessage.builder().id(30L).room(room).senderRole(SenderRole.MEMBER)

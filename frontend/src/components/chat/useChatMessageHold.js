@@ -3,6 +3,8 @@ import useAuthStore from '../../store/useAuthStore';
 
 const HOLD_MS = 500;
 const MOVE_PX = 10;
+const REPLY_PX = 54;
+const SURFACE = '.reserve-chat-message-bubble, .reserve-chat-image-message, .reserve-chat-file-download';
 const MENU_BUTTON = '.reserve-chat-message-meta > button.reserve-chat-message-actions';
 const openMenu = (list, button) => {
     if (!button || button.disabled || button.getAttribute('aria-expanded') === 'true') return;
@@ -10,76 +12,147 @@ const openMenu = (list, button) => {
     button.click();
 };
 
-const isNearStart = (touch, hold) => touch?.identifier === hold.id
-    && Math.hypot(touch.clientX - hold.x, touch.clientY - hold.y) <= MOVE_PX;
+const isNearStart = (point, hold) => Math.hypot(point.clientX - hold.x, point.clientY - hold.y) <= MOVE_PX;
+const rightward = (point, hold, threshold) => {
+    const x = point.clientX - hold.x;
+    return x >= threshold && x >= Math.abs(point.clientY - hold.y) * 1.3;
+};
+const canDrag = (hold, onReply) => hold.row.dataset.replyable === 'true' && onReply && !hold.button.disabled
+    && (hold.pointer || hold.x > 16);
 
-export default function useChatMessageHold(roomId) {
+function messageSurface(target, list) {
+    if (target.closest?.('button.reserve-chat-reply-quote')) return null;
+    const surface = target.closest?.(SURFACE);
+    const row = surface?.closest('.reserve-chat-message-row');
+    if (!row || !list.contains(row)) return null;
+    return { surface, row, button: row.querySelector(MENU_BUTTON), list };
+}
+
+function isCurrent(hold) {
+    return hold.list.contains(hold.row) && hold.scrollport?.scrollTop === hold.scrollTop
+        && hold.revision === useAuthStore.getState().sessionRevision;
+}
+
+export default function useChatMessageHold(roomId, onReply) {
     const press = useRef(null);
     const suppressedClick = useRef(null);
     const pointerType = useRef('');
     const cancel = useCallback(() => {
-        press.current?.listeners.abort();
+        const hold = press.current;
         press.current = null;
+        if (!hold) return;
+        clearTimeout(hold.timer);
+        hold.listeners.abort();
+        hold.row.removeAttribute('data-reply-dragging');
+        hold.row.style.removeProperty('--reserve-chat-reply-x');
     }, []);
     useLayoutEffect(() => {
         suppressedClick.current = null;
         return cancel;
     }, [roomId, cancel]);
 
-    const start = event => {
-        cancel();
-        suppressedClick.current = null;
-        if (event.touches.length !== 1) return;
-        const surface = event.target.closest?.('.reserve-chat-message-bubble, .reserve-chat-image-message, .reserve-chat-file-download');
-        const row = surface?.closest('.reserve-chat-message-row');
-        const button = row?.querySelector(MENU_BUTTON);
-        if (!button || button.disabled || !event.currentTarget.contains(row)) return;
+    const start = (event, point, pointer) => {
+        const target = messageSurface(event.target, event.currentTarget);
+        if (!target?.button || target.button.disabled) return;
+        // 본문 글자에서 시작한 마우스 드래그는 선택에 맡긴다.
+        if (pointer && (!onReply || target.row.dataset.replyable !== 'true'
+            || (target.surface.matches('.reserve-chat-message-bubble') && event.target !== target.surface))) return;
 
-        const touch = event.touches[0];
-        const scrollport = row.closest('.reserve-messenger-thread-body');
+        const scrollport = target.row.closest('.reserve-messenger-thread-body');
         const listeners = new window.AbortController();
         const options = { capture: true, passive: true, signal: listeners.signal };
-        press.current = {
-            id: touch.identifier, x: touch.clientX, y: touch.clientY, at: event.timeStamp,
-            surface, button, listeners, scrollport, scrollTop: scrollport?.scrollTop,
+        const hold = {
+            ...target,
+            pointer, id: pointer ? point.pointerId : point.identifier, x: point.clientX, y: point.clientY, at: event.timeStamp,
+            mode: 'pending', timer: undefined, listeners, scrollport, scrollTop: scrollport?.scrollTop,
             revision: useAuthStore.getState().sessionRevision,
         };
+        press.current = hold;
+        if (pointer) {
+            event.target.setPointerCapture?.(hold.id);
+            if (target.surface.matches('.reserve-chat-message-bubble')) event.preventDefault();
+        } else hold.timer = setTimeout(() => {
+            if (press.current !== hold || hold.mode !== 'pending' || !isCurrent(hold) || hold.button.disabled) return;
+            hold.mode = 'menu';
+            suppressedClick.current = hold.surface;
+            openMenu(hold.list, hold.button);
+        }, HOLD_MS);
         window.addEventListener('scroll', cancel, options);
-        window.addEventListener('blur', cancel, options);
+        // 작성창에서 사진으로 초점이 옮겨져도 드래그는 이어진다.
+        window.addEventListener('blur', cancel, { signal: listeners.signal });
         document.addEventListener('visibilitychange', cancel, options);
         document.addEventListener('touchstart', next => {
             if (next.touches.length > 1) cancel();
         }, options);
     };
 
-    const move = event => {
+    const move = (point, pointer) => {
         const hold = press.current;
-        if (hold && (event.touches.length !== 1 || !isNearStart(event.touches[0], hold))) cancel();
+        if (!hold || hold.pointer !== pointer || hold.mode === 'menu') return;
+        if (!point || (pointer ? point.pointerId : point.identifier) !== hold.id || !isCurrent(hold)) {
+            cancel();
+            return;
+        }
+        if (hold.mode === 'pending') {
+            if (isNearStart(point, hold)) return;
+            suppressedClick.current = hold.surface;
+            if (!canDrag(hold, onReply) || !rightward(point, hold, MOVE_PX)) {
+                cancel();
+                return;
+            }
+            clearTimeout(hold.timer);
+            hold.mode = 'reply';
+            hold.row.setAttribute('data-reply-dragging', 'true');
+        }
+        const distance = Math.max(0, Math.min(76, point.clientX - hold.x));
+        hold.row.style.setProperty('--reserve-chat-reply-x', `${distance}px`);
     };
 
-    const release = event => {
+    const release = (event, point, pointer) => {
         const hold = press.current;
+        if (!hold || hold.pointer !== pointer) return;
         cancel();
-        if (!hold || event.touches.length || !isNearStart(event.changedTouches[0], hold)
-            || event.timeStamp - hold.at < HOLD_MS || hold.scrollport?.scrollTop !== hold.scrollTop
-            || !event.currentTarget.contains(hold.button) || hold.button.disabled
-            || hold.revision !== useAuthStore.getState().sessionRevision) return;
-
-        // 놓는 순간까지 가만히 있었을 때만 메뉴를 열고 사진 확대 클릭을 막는다.
-        event.preventDefault();
-        suppressedClick.current = hold.surface;
-        openMenu(event.currentTarget, hold.button);
+        if (!point || (pointer ? point.pointerId : point.identifier) !== hold.id || !isCurrent(hold)) return;
+        // 빠른 터치는 중간 이동 없이 손을 뗀 좌표만 전달될 수 있다.
+        if (hold.mode !== 'menu' && canDrag(hold, onReply) && rightward(point, hold, REPLY_PX)) {
+            suppressedClick.current = hold.surface;
+            onReply(Number(hold.row.dataset.messageId));
+        } else if (!pointer && hold.mode === 'pending' && isNearStart(point, hold)
+            && event.timeStamp - hold.at >= HOLD_MS && !hold.button.disabled) {
+            suppressedClick.current = hold.surface;
+            openMenu(hold.list, hold.button);
+        }
+        if (suppressedClick.current === hold.surface && event.cancelable) event.preventDefault();
     };
 
     return {
-        onTouchStart: start,
-        onTouchMove: move,
-        onTouchEnd: release,
+        onTouchStart: event => {
+            cancel();
+            suppressedClick.current = null;
+            if (event.touches.length === 1) start(event, event.touches[0], false);
+        },
+        onTouchMove: event => move(event.touches.length === 1 ? event.touches[0] : null, false),
+        onTouchEnd: event => release(event, event.touches.length ? null : event.changedTouches[0], false),
         onTouchCancel: cancel,
         onContextMenu: event => {
-            if (press.current?.surface.contains(event.target) || suppressedClick.current?.contains(event.target)) event.preventDefault();
+            const target = messageSurface(event.target, event.currentTarget);
+            if (!target?.button || target.button.disabled) return;
+            event.preventDefault();
+            if (!press.current && pointerType.current !== 'touch' && !suppressedClick.current?.contains(event.target))
+                openMenu(event.currentTarget, target.button);
         },
-        onPointerDownCapture: event => { suppressedClick.current = null; pointerType.current = event.pointerType; },
+        onPointerDownCapture: event => {
+            suppressedClick.current = null;
+            pointerType.current = event.pointerType;
+            if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
+            cancel();
+            if (event.button === 0 && event.isPrimary && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+                start(event, event, true);
+        },
+        onPointerMove: event => { if (press.current?.pointer) move(event, true); },
+        onPointerUp: event => release(event, event, true),
+        onPointerCancel: event => { if (press.current?.pointer && event.pointerId === press.current.id) cancel(); },
+        onLostPointerCapture: event => { if (press.current?.pointer && event.pointerId === press.current.id) cancel(); },
         onClickCapture: event => {
             if (event.detail === 0 || !suppressedClick.current?.contains(event.target)) return;
             suppressedClick.current = null;

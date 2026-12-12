@@ -535,7 +535,11 @@ describe('review read states', () => {
 
             fireEvent.click(within(card).getByRole('button', { name: '댓글 보기' }));
             expect(await screen.findByText('아직 댓글이 없어요.')).toBeInTheDocument();
-            expect(within(card).getByRole('button', { name: '이모지 선택' })).toBeInTheDocument();
+            const tools = within(card).getByRole('button', { name: '채팅 입력 도구' });
+            fireEvent.click(tools);
+            const emoji = await screen.findByRole('menuitem', { name: '이모지 선택' });
+            expect(screen.queryByRole('menuitem', { name: '사진 선택' })).not.toBeInTheDocument();
+            fireEvent.keyDown(emoji, { key: 'Escape' });
             const input = within(card).getByRole('textbox', { name: '리뷰 댓글 작성' });
             expect(input).toHaveAttribute('maxlength', '500');
             fireEvent.change(input, { target: { value: ' 댓글을 남겼어요. ' } });

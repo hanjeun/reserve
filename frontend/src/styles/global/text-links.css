@@ -14,7 +14,7 @@ span.reserve-text-link {
     transition: color 0.15s ease, text-decoration-color 0.15s ease;
 }
 
-a.reserve-text-link:not([aria-disabled="true"]):is(:hover, :focus-visible, :active, [aria-current="page"]),
+a.reserve-text-link:not([data-tone="accent"], [aria-disabled="true"]):is(:hover, :focus-visible, :active, [aria-current="page"]),
 button.reserve-text-link:enabled:not([aria-disabled="true"]):is(:hover, :focus-visible, :active),
 button.reserve-search-cancel:enabled:not([aria-disabled="true"]):is(:hover, :focus-visible, :active),
 button.reserve-search-recent-clear:enabled:not([aria-disabled="true"]):is(:hover, :focus-visible, :active) {
@@ -33,7 +33,11 @@ a.reserve-text-link[data-tone="accent"] {
 
 a.reserve-text-link[data-tone="accent"]:not([aria-disabled="true"]):is(:hover, :focus-visible, :active) {
     color: var(--c-primary-solid-hover, var(--c-primary));
-    text-decoration: underline;
+}
+
+a.reserve-text-link[data-tone="accent"]:not([aria-disabled="true"]):focus-visible {
+    outline: var(--reserve-focus-ring);
+    outline-offset: 3px;
 }
 
 a.reserve-identity-link,

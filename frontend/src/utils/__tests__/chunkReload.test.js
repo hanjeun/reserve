@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { installChunkReloadHandler, isChunkLoadError, reloadOnceForChunkError } from '../chunkReload';
+import { installChunkReloadHandler, isChunkLoadError, reloadOnceForPageError } from '../chunkReload';
 
 const fakeWindow = (storage = new Map()) => {
     const target = new EventTarget();
@@ -40,16 +40,25 @@ describe('stale chunk reload guard', () => {
 
     it('allows another reload after the guard window passes', () => {
         const win = fakeWindow();
-        expect(reloadOnceForChunkError(win, 1_000_000)).toBe(true);
-        expect(reloadOnceForChunkError(win, 1_010_000)).toBe(false);
-        expect(reloadOnceForChunkError(win, 1_040_000)).toBe(true);
+        expect(reloadOnceForPageError(win, 1_000_000)).toBe(true);
+        expect(reloadOnceForPageError(win, 1_010_000)).toBe(false);
+        expect(reloadOnceForPageError(win, 1_040_000)).toBe(true);
         expect(win.location.reload).toHaveBeenCalledTimes(2);
     });
 
     it('does not auto-reload when session storage is unavailable, so it can never loop', () => {
         const win = fakeWindow();
         win.sessionStorage.getItem = () => { throw new DOMException('blocked', 'SecurityError'); };
-        expect(reloadOnceForChunkError(win)).toBe(false);
+        expect(reloadOnceForPageError(win)).toBe(false);
+        expect(win.location.reload).not.toHaveBeenCalled();
+    });
+
+    it.each(['/payment/result', '/oauth2/callback', '/qr/approve', '/qr/check-in'])('keeps %s out of automatic navigation', pathname => {
+        const win = fakeWindow();
+        win.location.pathname = pathname;
+        installChunkReloadHandler(win);
+        win.dispatchEvent(new Event('vite:preloadError'));
+        expect(reloadOnceForPageError(win)).toBe(false);
         expect(win.location.reload).not.toHaveBeenCalled();
     });
 });

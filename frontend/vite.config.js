@@ -7,15 +7,20 @@ import { bundleNotices } from './scripts/bundle-notices.mjs';
 import { siteOrigins } from './scripts/site-origins.mjs';
 import { RETIRED_DETAIL_PATH } from './src/utils/publicAddress.js';
 
-const messengerCoverRevision = createHash('sha256')
-    .update(readFileSync(new URL('./public/og-image.png', import.meta.url)))
-    .digest('hex').slice(0, 12);
+const revisionOf = (...paths) => {
+    const hash = createHash('sha256');
+    for (const path of paths) hash.update(readFileSync(new URL(path, import.meta.url)));
+    return hash.digest('hex').slice(0, 12);
+};
+const messengerCoverRevision = revisionOf('./public/og-image.png');
+const messengerDarkRevision = revisionOf('./public/images/messenger-cover-dark.png', './public/icons/RESERVE_logo_dark.png');
 
 export default defineConfig(({ mode }) => {
 const env = loadEnv(mode, process.cwd(), 'VITE_');
 return {
     define: {
         'import.meta.env.VITE_MESSENGER_COVER_REVISION': JSON.stringify(messengerCoverRevision),
+        'import.meta.env.VITE_MESSENGER_DARK_REVISION': JSON.stringify(messengerDarkRevision),
     },
     plugins: [
         react(),

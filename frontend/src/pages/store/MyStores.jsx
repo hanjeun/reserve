@@ -1,4 +1,4 @@
-import { PageTitle, PageDescription } from '../../components/common/PageTypography';
+import { PageTitle } from '../../components/common/PageTypography';
 import LoadingStatus from '../../components/common/LoadingStatus';
 import React, { useState, useCallback } from 'react';
 import { Typography, Modal, Flex } from 'antd';
@@ -332,12 +332,7 @@ const OwnedStores = () => {
         <PageContainer size="xl" paddingTop="40px" className="reserve-mystore-page" aria-busy={loading || refetching || retrying}>
             {/* 헤더 */}
             <div className="reserve-listing-heading">
-                <PageTitle loading={loading} style={{ margin: '0 0 8px 0' }}>
-                    내 가게 관리
-                </PageTitle>
-                <PageDescription loading={loading}>
-                    등록된 가게를 수정하거나 관리할 수 있어요.
-                </PageDescription>
+                <PageTitle loading={loading}>내 가게 관리</PageTitle>
             </div>
 
             <StoreListingToolbar

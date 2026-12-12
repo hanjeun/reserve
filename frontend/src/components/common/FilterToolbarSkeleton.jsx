@@ -23,7 +23,7 @@ FilterMenuSkeleton.propTypes = { select: PropTypes.object.isRequired, style: Pro
 
 const refresh = <div className="reserve-filter-toolbar-refresh"><IconToolSkeleton /></div>;
 const searchField = <div className="reserve-list-search">
-    <Bone height={44} borderRadius={12} />
+    <Bone height="var(--reserve-list-search-height)" borderRadius={12} />
 </div>;
 const extraField = <Bone width="min(128px, 24vw)" height={32} style={{ flexShrink: 1 }} />;
 

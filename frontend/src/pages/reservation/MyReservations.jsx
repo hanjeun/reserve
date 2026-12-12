@@ -1,5 +1,5 @@
 import PersonalSearchHandoff from '../Search/PersonalSearchHandoff';
-import { PageTitle, PageDescription } from '../../components/common/PageTypography';
+import { PageTitle } from '../../components/common/PageTypography';
 import LoadingStatus from '../../components/common/LoadingStatus';
 import TextLink from '../../components/common/TextLink';
 import React, { useEffect, useState } from 'react';
@@ -418,8 +418,7 @@ const MyReservations = () => {
     useDocumentTitle('내 예약');
     return <PageContainer size="xl" paddingTop="40px" className="reserve-myreservation-page">
         <div className="reserve-listing-heading">
-            <PageTitle style={styles.title}>내 예약 확인</PageTitle>
-            <PageDescription>예약과 웨이팅 현황을 확인해요</PageDescription>
+            <PageTitle>내 예약 확인</PageTitle>
         </div>
         {!waiting && completionText && <ReservationCompletionNotice text={completionText} />}
         <div style={{ marginBottom: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -446,7 +445,6 @@ const MyReservations = () => {
 };
 
 const styles = {
-    title:    { margin: '0 0 8px', },
     rejection: { fontSize: fontSize.xs, textAlign: 'right', width: '100%' },
 };
 

@@ -60,6 +60,9 @@ public class ChatMessage {
     @Column(name = "client_message_id", length = 64)
     private String clientMessageId;
 
+    @Column(name = "reply_to_message_id")
+    private Long replyToMessageId;
+
     /**
      * 본문. 길이를 {@code TEXT} 로 두되 <b>입력 단계에서 2000자로 자른다</b>(DTO 검증).
      * 채팅에 장문을 붙여넣는 건 대개 실수라, 막는 편이 서로에게 낫다.
@@ -101,6 +104,7 @@ public class ChatMessage {
     public void purge(LocalDateTime at, long revision) {
         if (isPurged()) return;
         content = "";
+        replyToMessageId = null;
         imageKey = null;
         imageContentType = null;
         imageOriginalFilename = null;

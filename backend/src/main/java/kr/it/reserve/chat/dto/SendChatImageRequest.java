@@ -2,6 +2,7 @@ package kr.it.reserve.chat.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
@@ -16,4 +17,7 @@ public class SendChatImageRequest {
     @Size(max = 64)
     @Pattern(regexp = "[A-Za-z0-9_-]+")
     private String clientMessageId;
+
+    @Positive
+    private Long replyToMessageId;
 }

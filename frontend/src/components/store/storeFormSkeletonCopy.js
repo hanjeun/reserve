@@ -4,9 +4,6 @@ import { BOOKING_TYPE_HINTS } from '../../constants';
 // 주의: StoreBasicInfo·StoreImages·StoreFormActions 의 문구와 같아야 한다 — StoreFormSkeleton.test 가 원문 포함 여부를 검사한다.
 export const STORE_FORM_SKELETON_HINTS = Object.freeze({
     bookingType: BOOKING_TYPE_HINTS.SLOT,
-    serviceDomain: '손님이 찾을 때 쓰는 큰 분류예요',
-    category: '업종에 맞게 자유롭게 입력하세요',
-    slot: '시간 선택 간격',
     breakTimes: '브레이크 없으면 비워두세요',
     capacity: '한 시간대 인원 합계, 비워두면 무제한',
     deposit: '0원이면 예약금 없음',
@@ -16,10 +13,10 @@ export const STORE_FORM_SKELETON_HINTS = Object.freeze({
     period: '팝업스토어처럼 기간이 정해진 경우에만. 비워두면 계속 운영해요 (종료일 당일까지 예약 가능)',
     closedDates: '명절·개인 사정 등 특정 날짜만 쉴 때. 지난 날짜는 저장 시 자동으로 정리돼요',
     advance: '오늘부터 며칠 뒤까지 받을지. 비워두면 제한 없음 (최대 365일)',
-    mainImage: '대표 이미지는 가게 카드와 고객의 가게 문의 채팅 사진에 표시돼요. 변경하면 채팅 사진도 함께 바뀌어요.',
-    detailImages: '사진을 끌어 옆 사진과 순서를 바꿀 수 있어요. 휴대폰에서는 사진을 길게 누른 뒤 끌어주세요.',
+    mainImage: '가게 카드와 문의 채팅 사진에 함께 적용돼요.',
+    detailImages: '누르면 확대하고, 끌면 순서를 바꿔요. 휴대폰에서는 길게 눌러 끌고, 휴지통에 놓으면 삭제돼요.',
     detailImageLimits: 'JPG · PNG · WEBP · GIF / 대표 이미지와 합쳐 최대 ',
-    imageAutoplay: '가게 상세의 사진을 자동으로 넘겨요. 끄면 직접 넘길 수 있어요.',
+    imageAutoplay: '끄면 가게 상세에서 직접 넘겨요.',
 });
 export const STORE_FORM_SKELETON_TOGGLES = Object.freeze([
     ['reservationEnabled', '예약 접수', '끄면 새로운 예약을 받지 않아요. 기존 예약은 유지돼요'],

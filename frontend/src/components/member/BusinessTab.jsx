@@ -84,13 +84,10 @@ const BusinessTab = ({ user }) => {
         return false;
     };
 
-    // 상호명 검사는 BusinessForm 의 Form.Item rules 가 이미 막는다 —
-    // onFinish 는 검증을 통과해야만 불리므로 여기서 다시 검사하면 절대 안 걸리는 죽은 코드다.
-    // (죽은 검사를 남겨두면 "검증이 여기 있다"고 오해해서 진짜 규칙을 못 찾는다)
-    const handleUpdate = async () => {
+    const handleUpdate = async values => {
         setUpdateLoading(true);
         try {
-            await businessService.update({ ...form, licenseImage: licenseFile || undefined });
+            await businessService.update({ ...values, licenseImage: licenseFile || undefined });
             message.success('수정됐어요.');
             setIsEditing(false);
             setLicenseList([]);
@@ -140,10 +137,10 @@ const BusinessTab = ({ user }) => {
     };
 
     // 상호명·등록증 검증은 BusinessForm에서 처리한다.
-    const handleSubmit = async () => {
+    const handleSubmit = async values => {
         setSubmitLoading(true);
         try {
-            await businessService.submit({ ...form, licenseImage: licenseFile });
+            await businessService.submit({ ...values, licenseImage: licenseFile });
             message.success('사업자 인증 신청이 완료됐어요. 관리자 승인 후 이용할 수 있어요.');
             setStatus('PENDING');
         } catch (err) {
@@ -254,7 +251,7 @@ const BusinessTab = ({ user }) => {
                     </div>
                 </div>
                 <BusinessForm
-                    form={form} setForm={setForm}
+                    form={form}
                     fileList={licenseList} onFileListChange={handleLicenseChange}
                     onPreview={handlePreview} onPreviewClickCapture={suppressLinkNavigation}
                     beforeUpload={beforeUploadLicense}
@@ -308,7 +305,7 @@ const BusinessTab = ({ user }) => {
                 </div>
             )}
             <BusinessForm
-                form={form} setForm={setForm}
+                form={form}
                 fileList={licenseList} onFileListChange={handleLicenseChange}
                 onPreview={handlePreview} onPreviewClickCapture={suppressLinkNavigation}
                 beforeUpload={beforeUploadLicense}
@@ -323,7 +320,7 @@ const BusinessTab = ({ user }) => {
     return (
         <>
             <BusinessForm
-                form={form} setForm={setForm}
+                form={form}
                 fileList={licenseList} onFileListChange={handleLicenseChange}
                 onPreview={handlePreview} onPreviewClickCapture={suppressLinkNavigation}
                 beforeUpload={beforeUploadLicense}
@@ -338,50 +335,22 @@ const BusinessTab = ({ user }) => {
 /*
  * 새 수정 진입에만 초기값을 채우며 제출 값에서 등록증 검증용 보조 필드를 제외한다.
  */
-const BusinessForm = ({ form, setForm, fileList, onFileListChange, onPreview, onPreviewClickCapture, beforeUpload, onSubmit, loading, submitLabel = '사업자 인증 신청', licenseRequired = false, onCancel }) => {
+const BusinessForm = ({ form, fileList, onFileListChange, onPreview, onPreviewClickCapture, beforeUpload, onSubmit, loading, submitLabel = '사업자 인증 신청', licenseRequired = false, onCancel }) => {
     const [antdForm] = Form.useForm();
 
     return (
         <Form
             form={antdForm}
             layout="vertical"
-            requiredMark={false}
             size="large"
             scrollToFirstError={SCROLL_TO_FIRST_ERROR}
             initialValues={form}
-            /* 폼이 들고 있는 필드 중 부모 state 로 넘길 것만 골라 담는다.
-               `...all` 로 통째로 넘기면 아래 등록증 검증용 더미 필드(license)까지 섞여
-               제출 payload 에 쓸데없는 키가 들어간다. */
-            onValuesChange={(_, all) => setForm(f => ({
-                ...f,
-                businessName: all.businessName ?? '',
-                businessNumber: all.businessNumber ?? '',
-                memo: all.memo ?? '',
-            }))}
-            onFinish={onSubmit}
+            onFinish={({ businessName, businessNumber, memo }) =>
+                onSubmit({ businessName, businessNumber: businessNumber ?? '', memo: memo ?? '' })}
         >
-            <div style={{ ...bizStyles.infoNotice, marginBottom: 12 }}>
-                <Text style={{ fontSize: fontSize.xs, color: colors.text.secondary }}>
-                    사업자 등록증으로 간단히 인증하고 가게를 등록해보세요
-                </Text>
-            </div>
-
-            <Form.Item
-                name="businessName"
-                style={{ marginBottom: 12 }}
-                rules={[{ required: true, whitespace: true, message: '상호명을 입력해주세요' }]}
-            >
-                <FormInput placeholder="상호명 *" />
-            </Form.Item>
-            <Form.Item name="businessNumber" style={{ marginBottom: 12 }}>
-                <FormInput placeholder="사업자 등록번호 (선택)" aria-label="사업자 등록번호 (선택)" />
-            </Form.Item>
-            <BusinessRegistryFields form={antdForm} onSelect={({ businessName, businessNumber }) => {
-                antdForm.setFieldsValue({ businessName, businessNumber });
-                setForm(previous => ({ ...previous, businessName, businessNumber }));
-            }} />
+            <BusinessRegistryFields form={antdForm} />
             <Form.Item name="memo" style={{ marginBottom: 12 }}>
-                <FormInput placeholder="추가 메모 (선택)" />
+                <FormInput placeholder="추가 메모" aria-label="추가 메모" />
             </Form.Item>
 
             {/*
@@ -389,6 +358,8 @@ const BusinessForm = ({ form, setForm, fileList, onFileListChange, onPreview, on
              */}
             <Form.Item
                 name="license"
+                label="사업자 등록증"
+                required={licenseRequired}
                 style={{ marginBottom: 12 }}
                 rules={licenseRequired ? [{
                     validator: () => (fileList.length > 0
@@ -409,7 +380,7 @@ const BusinessForm = ({ form, setForm, fileList, onFileListChange, onPreview, on
                 >
                     <div>
                         <UploadOutlined style={{ fontSize: 20, color: colors.text.tertiary }} />
-                        <div style={{ marginTop: 8, fontSize: fontSize.xs, color: colors.text.tertiary }}>사업자 등록증 *</div>
+                        <div style={{ marginTop: 8, fontSize: fontSize.xs, color: colors.text.tertiary }}>업로드</div>
                     </div>
                 </LoadingUpload>
             </Form.Item>
@@ -442,11 +413,6 @@ const bizStyles = {
         backgroundColor: statusCardBackground(type),
         borderRadius: radius.xl,
     }),
-    infoNotice: {
-        display: 'flex', alignItems: 'center', gap: 6,
-        backgroundColor: colors.primary.light,
-        borderRadius: radius.lg, padding: '8px 12px',
-    },
     resignSection: {
         display: 'flex', alignItems: 'center',
         justifyContent: 'space-between', gap: 16,

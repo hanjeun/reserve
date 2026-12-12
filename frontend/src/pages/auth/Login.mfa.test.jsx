@@ -64,8 +64,10 @@ describe('로그인과 기본 인증 인계', () => {
     it('회원가입과 잠긴 계정·탈퇴한 계정 안내에 각각 연결해요', () => {
         show('/login');
         expect(screen.getByRole('link', { name: '회원가입', exact: true })).toHaveAttribute('href', '/signup');
-        expect(screen.getByRole('link', { name: '잠긴 계정 복구', exact: true })).toHaveAttribute('href', '/account-recovery');
-        expect(screen.getByRole('link', { name: '탈퇴한 계정 안내', exact: true })).toHaveAttribute('href', '/account-recovery?type=withdrawn');
+        const locked = screen.getByRole('link', { name: '잠기거나', exact: true });
+        expect(locked).toHaveAttribute('href', '/account-recovery');
+        expect(screen.getByRole('link', { name: '복구', exact: true })).toHaveAttribute('href', '/account-recovery?type=withdrawn');
+        expect(locked.parentElement).toHaveTextContent('계정이 잠기거나 혹은 복구가 필요하신가요?');
         expect(fixture.post).not.toHaveBeenCalled();
     });
     it('기기 등록 선택 전에 완료한 인증 주소를 정리하고 보안 설정 복귀를 이어줘요', async () => {

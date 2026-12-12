@@ -198,7 +198,7 @@ const StoresAdminTab = () => {
                 initialLoading={storeLoading}
             />
             {storesError && !isBlockingListReadError(storesError, stores) && <DataState compact state="error" kind="store"
-                subject="가게 목록 갱신" error={storesError} onRetry={refetch} retrying={isFetching} />}
+                requestType="refresh" subject="가게 목록" error={storesError} onRetry={refetch} retrying={isFetching} />}
             {renderStoreList()}
 
             {/* key 토글 제거 — SanctionModal의 destroyOnHidden이 입력값 초기화를 담당하므로

@@ -103,7 +103,7 @@ const MyPage = () => {
     const leftColumn = (
         <>
             {/* 프로필 헤더 */}
-            <div style={styles.profileHeader}>
+            <div className="reserve-settings-card" style={styles.profileHeader}>
                 <Avatar src={user?.profileImageUrl || user?.profileImage} size={56} />
                 <div>
                     <Text strong style={styles.userName}>{user?.name}<IdentityBadges badges={plan.data?.badges} /></Text>
@@ -117,7 +117,7 @@ const MyPage = () => {
             </div>
 
             {/* 정보 수정 탭 */}
-            <div style={styles.tabsCard}>
+            <div className="reserve-settings-card" style={styles.tabsCard}>
                 <Text strong style={styles.sectionTitle}>내 정보 수정</Text>
                 <Tabs activeKey={activeTab} onChange={selectTab} items={animatedTabs} className="reserve-pill-tabs" tabBarGutter={8} animated={{ inkBar: true, tabPane: false }} />
             </div>

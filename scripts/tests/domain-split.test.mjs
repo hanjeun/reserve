@@ -90,3 +90,21 @@ test('CSP aliases share the exact collector before generic API routing on both h
         }
     }
 });
+
+test('the announcement composer can post a 7 MiB photo set within the existing 8 MiB multipart route', () => {
+    const candidate = domainSplitNginx(installed);
+    const routes = [...candidate.matchAll(/location ~ (\S+) \{\s*client_max_body_size 8m;([^{}]*)\}/g)];
+    assert.equal(routes.length, 2);
+    for (const [, pattern, body] of routes) {
+        const accepts = new RegExp(pattern);
+        for (const prefix of ['/api/', '/api/v1/']) {
+            for (const path of ['reviews', 'reviews/12', 'feed/me/profile', 'admin/chat/announcements']) {
+                assert.match(prefix + path, accepts);
+            }
+            for (const path of ['chat/notifications', 'admin/chat', 'admin/chat/announcements/audience', 'admin/chat/announcements-other']) {
+                assert.doesNotMatch(prefix + path, accepts);
+            }
+        }
+        assert.match(body, /proxy_pass http:\/\/\$service_url;/);
+    }
+});

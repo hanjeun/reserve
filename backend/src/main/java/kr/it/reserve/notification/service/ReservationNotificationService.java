@@ -32,6 +32,7 @@ public class ReservationNotificationService implements NotificationSink {
     public static final int PAGE_SIZE = 20;
     private final ReservationNotificationRepository notifications;
     private final EntityUpdates updates;
+    private final SystemAnnouncementService announcements;
     private Clock clock = Clock.systemUTC();
 
     /** 알림은 업무 트랜잭션에서 대기 상태로 저장되고 전달 후에만 받은편지함에 나타난다. */
@@ -43,7 +44,8 @@ public class ReservationNotificationService implements NotificationSink {
         Member customer = reservation.getMember();
         notifications.save(ReservationNotification.pending(eventKey, reservation, customer, kind, false, now));
         Member owner = reservation.getStore().getOwner();
-        if (kind != NotificationKind.APPROVED && owner != null && !Objects.equals(owner.getId(), customer.getId())) {
+        if (kind != NotificationKind.APPROVED && !reservation.getStore().isPersonalRegistration()
+                && owner != null && !Objects.equals(owner.getId(), customer.getId())) {
             notifications.save(ReservationNotification.pending(eventKey, reservation, owner, kind, true, now));
         }
     }
@@ -63,7 +65,7 @@ public class ReservationNotificationService implements NotificationSink {
         Member currentRecipient = item.isOwnerNotice() ? reservation.getStore().getOwner() : reservation.getMember();
         if (recipient.isDeleted() || recipient.isSuspended() || !recipient.isTermsAgreed()
                 || reservation.isDeleted() || currentRecipient == null || !Objects.equals(currentRecipient.getId(), recipient.getId())
-                || (item.isOwnerNotice() && !canManage(recipient))) {
+                || (item.isOwnerNotice() && (reservation.getStore().isPersonalRegistration() || !canManage(recipient)))) {
             notifications.delete(item);
             return;
         }
@@ -80,31 +82,38 @@ public class ReservationNotificationService implements NotificationSink {
 
     @Transactional(readOnly = true)
     public InboxPage inbox(Member member, Long before) {
+        return inbox(member, before, null);
+    }
+
+    @Transactional(readOnly = true)
+    public InboxPage inbox(Member member, Long before, Long announcementBefore) {
         var result = notifications.inbox(member.getId(), canManage(member), before, PageRequest.of(0, PAGE_SIZE + 1));
         var items = result.stream().limit(PAGE_SIZE).map(Item::from).toList();
-        return new InboxPage(items, result.size() > PAGE_SIZE ? items.getLast().id() : null);
+        return new InboxPage(items, result.size() > PAGE_SIZE ? items.getLast().id() : null,
+                before == null ? announcements.inbox(member, announcementBefore) : null);
     }
 
     @Transactional(readOnly = true)
     public long unread(Member member) {
-        return notifications.unread(member.getId(), canManage(member));
+        return notifications.unread(member.getId(), canManage(member)) + announcements.unread(member);
     }
 
     @Transactional
     public int read(Member member, List<Long> ids) {
-        return markRead(member, ids);
+        int changed = markRead(member, ids);
+        if (changed > 0) signal(member.getId());
+        return changed;
     }
 
     @Transactional
-    public ReadCount readWithCount(Member member, List<Long> ids) {
-        int changed = markRead(member, ids);
+    public ReadCount readWithCount(Member member, List<Long> ids, List<Long> announcementIds) {
+        int changed = (ids.isEmpty() ? 0 : markRead(member, ids)) + announcements.markRead(member, announcementIds);
+        if (changed > 0) signal(member.getId());
         return new ReadCount(changed, unread(member));
     }
 
     private int markRead(Member member, List<Long> ids) {
-        int changed = notifications.markRead(member.getId(), canManage(member), ids, LocalDateTime.now(clock));
-        if (changed > 0) signal(member.getId());
-        return changed;
+        return notifications.markRead(member.getId(), canManage(member), ids, LocalDateTime.now(clock));
     }
 
     @Transactional(readOnly = true)
@@ -124,7 +133,7 @@ public class ReservationNotificationService implements NotificationSink {
         return member.isBusiness() || member.isAdmin();
     }
 
-    public record InboxPage(List<Item> items, Long nextBefore) {}
+    public record InboxPage(List<Item> items, Long nextBefore, SystemAnnouncementService.Page announcements) {}
     public record ReadCount(int changed, long unread) {}
 
     public record Item(Long id, NotificationKind kind, boolean ownerNotice, String storeName, LocalDate reservationDate,

@@ -1,6 +1,6 @@
 import { listRequestErrorKind } from '../utils/listErrorMessage';
 
-const DOMAINS = new Set(['NEWS', 'WAITING', 'FEED', 'COMMENT', 'LIKE', 'NOTIFICATION', 'STORE', 'REVIEW', 'FAVORITE', 'RESERVATION', 'SYSTEM_NOTIFICATION']);
+const DOMAINS = new Set(['NEWS', 'WAITING', 'FEED', 'COMMENT', 'LIKE', 'NOTIFICATION', 'STORE', 'REVIEW', 'FAVORITE', 'RESERVATION', 'SYSTEM_NOTIFICATION', 'SYSTEM_ANNOUNCEMENT']);
 const OPERATIONS = new Set(['CREATED', 'UPDATED', 'DELETED', 'INVALIDATED']);
 const same = (a, b) => a != null && b != null && String(a) === String(b);
 const affected = (value, id) => !id || same(value, id);
@@ -79,7 +79,7 @@ export function liveUpdateMatches(query, event) {
     if (domain === 'LIKE') return interaction(key, 'mine')
         || interaction(key, 'status') && (!event.targetType || key[3] === event.targetType) && affected(key[4], id);
     if (domain === 'NOTIFICATION') return interaction(key, 'notifications');
-    if (domain === 'SYSTEM_NOTIFICATION') return systemNotificationRead(key);
+    if (domain === 'SYSTEM_NOTIFICATION' || domain === 'SYSTEM_ANNOUNCEMENT') return systemNotificationRead(key);
     if (domain === 'STORE') {
         if (storeRead(key)) return key[1] !== 'detail' || detailAffected(query, key[2], id);
         return profileReviews(key) || key[0] === 'waiting-stores' || key[0] === 'favorites' && key[1] === 'my'

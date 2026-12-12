@@ -2,6 +2,8 @@ package kr.it.reserve.feed;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import kr.it.reserve.feed.repository.FeedCommentRepository;
+import kr.it.reserve.feed.service.FeedCommentRetentionService;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.repository.MemberRepository;
@@ -15,15 +17,19 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** 실제 HTTP 관문·서비스·JPA를 함께 확인하며 운영/개발 계정과 DB를 사용하지 않는다. */
 @SpringBootTest(properties = {"FEED_ENABLED=true", "FEED_INTERACTIONS_ENABLED=true", "STORE_NEWS_ENABLED=true",
+        "reserve.profile.activity-controls-enabled=true",
         "spring.datasource.url=jdbc:h2:mem:feed_api_lifecycle;MODE=MySQL;DB_CLOSE_DELAY=-1"})
 @AutoConfigureMockMvc @Transactional
 class FeedApiLifecycleTest {
@@ -32,6 +38,8 @@ class FeedApiLifecycleTest {
     @Autowired MemberRepository members;
     @Autowired kr.it.reserve.store.repository.StoreRepository stores;
     @Autowired kr.it.reserve.feed.repository.FeedMediaRepository media;
+    @Autowired FeedCommentRepository comments;
+    @Autowired FeedCommentRetentionService commentRetention;
 
     @Test void aDraftSurvivesRepeatedReadsAndEditingAndStaysPrivate() throws Exception {
         Member owner = actor(Role.USER), other = actor(Role.USER);
@@ -71,7 +79,12 @@ class FeedApiLifecycleTest {
         mvc.perform(get(sharedComment)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.postPublicId").value(postPublicId))
                 .andExpect(jsonPath("$.data.id").value(root));
-        long reply = success(other, post("/api/feed/posts/" + postId + "/comments"), comment("답글", root, 0)).path("id").asLong();
+        var firstReplyBody = comment("답글", root, 0);
+        firstReplyBody.put("replyToId", root);
+        var firstReply = success(other, post("/api/feed/posts/" + postId + "/comments"), firstReplyBody);
+        org.assertj.core.api.Assertions.assertThat(firstReply.path("replyMention").path("profilePublicId").asText())
+                .isEqualTo(first.path("author").path("publicId").asText());
+        long reply = firstReply.path("id").asLong();
         mvc.perform(as(other, put("/api/feed/comments/" + root)).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsBytes(comment("다른 회원 수정", null, 0)))).andExpect(status().isNotFound());
         mvc.perform(as(other, delete("/api/feed/comments/" + root))).andExpect(status().isNotFound());
@@ -79,16 +92,91 @@ class FeedApiLifecycleTest {
                 .andExpect(jsonPath("$.data.content[0].content").value("첫 댓글"));
         mvc.perform(as(other, post("/api/feed/posts/" + postId + "/comments")).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsBytes(comment("2단계 답글", reply, 0)))).andExpect(status().isBadRequest());
+        var addressed = comment("답글 작성자에게 답글", root, 0);
+        addressed.put("replyToId", reply);
+        String createPath = "/api/feed/posts/" + postId + "/comments";
+        var addressedReply = success(owner, post(createPath), addressed);
+        org.assertj.core.api.Assertions.assertThat(addressedReply.path("parentId").asLong()).isEqualTo(root);
+        org.assertj.core.api.Assertions.assertThat(addressedReply.path("replyMention").path("profilePublicId").asText())
+                .isEqualTo(firstReply.path("author").path("publicId").asText());
+        org.assertj.core.api.Assertions.assertThat(success(owner, post(createPath), addressed).path("id")).isEqualTo(addressedReply.path("id"));
+        mvc.perform(as(other, get("/api/feed/notifications"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].commentId").value(addressedReply.path("id").asLong()));
+        long anotherRoot = success(owner, post(createPath), comment("다른 댓글 묶음", null, 0)).path("id").asLong();
+        var unrelated = comment("다른 묶음의 답글", anotherRoot, 0);
+        unrelated.put("replyToId", reply);
+        mvc.perform(as(owner, post(createPath)).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsBytes(unrelated))).andExpect(status().isBadRequest());
         success(owner, put("/api/feed/comments/" + root), comment("수정한 댓글", null, 0));
         mvc.perform(as(owner, delete("/api/feed/comments/" + root))).andExpect(status().isOk());
         mvc.perform(get(sharedComment)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content").value(""))
                 .andExpect(jsonPath("$.data.author").doesNotExist());
         mvc.perform(get("/api/feed/comments/" + root + "/replies")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content[0].content").value("답글"));
+                .andExpect(jsonPath("$.data.content[0].content").value("답글"))
+                .andExpect(jsonPath("$.data.content[0].replyMention.nickname").value(first.path("author").path("nickname").asText()))
+                .andExpect(jsonPath("$.data.content[1].parentId").value(root))
+                .andExpect(jsonPath("$.data.content[1].replyMention.nickname").value(firstReply.path("author").path("nickname").asText()));
         mvc.perform(get("/api/feed/posts/" + postId + "/comments")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].content").value(""))
                 .andExpect(jsonPath("$.data.content[0].author").doesNotExist());
+        success(owner, delete("/api/feed/posts/" + postId), null);
+        mvc.perform(get(sharedPost)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/feed/comments/" + addressedReply.path("publicId").asText())).andExpect(status().isNotFound());
+        mvc.perform(as(other, get("/api/profiles/" + firstReply.path("author").path("publicId").asText() + "/comments")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content").isEmpty());
+        mvc.perform(as(other, get("/api/feed/notifications")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content").isEmpty());
+    }
+
+    @Test void aReplyMentionSurvivesDeletionAndOriginalErasureUntilItsLastReferenceIsPurged() throws Exception {
+        Member author = actor(Role.USER), targetAuthor = actor(Role.USER);
+        long postId = success(author, post("/api/feed/posts"), postBody("멘션 점검 글", false, 0)).path("id").asLong();
+        String createPath = "/api/feed/posts/" + postId + "/comments";
+        long rootId = success(author, post(createPath), comment("원댓글", null, 0)).path("id").asLong();
+        var target = success(targetAuthor, post(createPath), comment("삭제할 답글", rootId, 0));
+        long targetId = target.path("id").asLong();
+        String targetProfileId = target.path("author").path("publicId").asText();
+        String nickname = target.path("author").path("nickname").asText();
+        var answerBody = comment("남아 있는 답글", rootId, 0);
+        answerBody.put("replyToId", targetId);
+        var answer = success(author, post(createPath), answerBody);
+        long answerId = answer.path("id").asLong();
+        String sharedAnswer = "/api/v1/feed/comments/" + answer.path("publicId").asText();
+        String replies = "/api/feed/comments/" + rootId + "/replies";
+
+        success(targetAuthor, delete("/api/feed/comments/" + targetId), null);
+        mvc.perform(get("/api/v1/feed/comments/" + target.path("publicId").asText())).andExpect(status().isNotFound());
+        mvc.perform(get(replies)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(1))
+                .andExpect(jsonPath("$.data.content[0].replyMention.nickname").value(nickname));
+
+        var pastRetention = LocalDateTime.now(ZoneOffset.UTC).minusDays(31);
+        comments.findById(targetId).orElseThrow().delete(pastRetention);
+        comments.flush();
+        commentRetention.run();
+        var erased = comments.findById(targetId).orElseThrow();
+        assertThat(erased.getContent()).isEmpty();
+        assertThat(erased.getDeletedAt()).isNull();
+        mvc.perform(get(sharedAnswer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.replyMention.profilePublicId").value(targetProfileId));
+        String authorComments = "/api/profiles/" + answer.path("author").path("publicId").asText() + "/comments";
+        mvc.perform(as(author, get(authorComments))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].replyMention.nickname").value(nickname));
+
+        success(targetAuthor, put("/api/feed/me/profile"), Map.of("nickname", nickname, "bio", "",
+                "visibility", "PRIVATE", "useAccountAvatar", false));
+        mvc.perform(get(sharedAnswer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.replyMention.nickname").value(nickname))
+                .andExpect(jsonPath("$.data.replyMention.profilePublicId").doesNotExist());
+
+        success(author, delete("/api/feed/comments/" + answerId), null);
+        comments.findById(answerId).orElseThrow().delete(pastRetention);
+        comments.flush();
+        commentRetention.run();
+        commentRetention.run();
+        assertThat(comments.findById(answerId)).isEmpty();
+        assertThat(comments.findById(targetId)).isEmpty();
     }
 
     @Test void reportApiRequiresAReasonAndCannotUndoANewerAdministratorsHold() throws Exception {

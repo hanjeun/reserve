@@ -33,9 +33,10 @@ public class FeedNotificationService {
     public void comment(FeedComment item) {
         var actor = item.getProfile(); var owner = item.getPost().getProfile().getMember();
         send(owner, actor, item, item.getParent() == null ? "COMMENT" : "REPLY");
-        if (item.getParent() != null && item.getParent().getProfile() != null) {
-            var parentOwner = item.getParent().getProfile().getMember();
-            if (!Objects.equals(parentOwner.getId(), owner.getId())) send(parentOwner, actor, item, "REPLY");
+        var target = item.getReplyTo() == null ? item.getParent() : item.getReplyTo();
+        if (target != null && target.getProfile() != null) {
+            var recipient = target.getProfile().getMember();
+            if (!Objects.equals(recipient.getId(), owner.getId())) send(recipient, actor, item, "REPLY");
         }
     }
     @Transactional(propagation = Propagation.MANDATORY)

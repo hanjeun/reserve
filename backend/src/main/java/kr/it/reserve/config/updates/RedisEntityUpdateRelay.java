@@ -162,6 +162,7 @@ public class RedisEntityUpdateRelay implements MessageListener, SubscriptionList
                 && envelope.origin() != null && envelope.origin().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
                 && fresh(envelope.emittedAt(), now) && envelope.change() != null && valid(envelope.change().asChange())
                 && envelope.audience() != null && envelope.audience().size() <= MAX_RECIPIENTS
+                && (envelope.change().domain() != EntityUpdates.Domain.SYSTEM_ANNOUNCEMENT || envelope.audience().isEmpty())
                 && envelope.audience().stream().allMatch(token -> token != null && token.matches("[0-9a-f]{64}"));
     }
 
@@ -175,7 +176,8 @@ public class RedisEntityUpdateRelay implements MessageListener, SubscriptionList
                 && (change.entityId() != 0 || change.operation() == EntityUpdates.Operation.INVALIDATED)
                 && (change.parentId() == null || change.parentId() > 0) && (change.storeId() == null || change.storeId() > 0)
                 && (!change.publiclyVisible() || EntityUpdates.publicChange(change))
-                && change.members() != null && change.members().stream().allMatch(id -> id != null && id > 0);
+                && change.members() != null && change.members().stream().allMatch(id -> id != null && id > 0)
+                && (change.domain() != EntityUpdates.Domain.SYSTEM_ANNOUNCEMENT || EntityUpdates.announcementChange(change));
     }
 
     private String audience(Long memberId) {

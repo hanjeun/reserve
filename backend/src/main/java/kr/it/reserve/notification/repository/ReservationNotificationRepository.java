@@ -16,7 +16,7 @@ public interface ReservationNotificationRepository extends JpaRepository<Reserva
     String RESERVATION_ACCESS = """
             r.deletedAt is null
               and ((n.ownerNotice = false and r.member.id = :memberId)
-                or (n.ownerNotice = true and :canManage = true and s.owner.id = :memberId))
+                or (n.ownerNotice = true and :canManage = true and s.personalRegistration = false and s.owner.id = :memberId))
             """;
     String VISIBLE = """
             from ReservationNotification n join n.reservation r join r.store s

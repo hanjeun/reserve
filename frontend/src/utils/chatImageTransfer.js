@@ -4,9 +4,11 @@ import { CHAT_DOCUMENT_MAX_BYTES } from './chatAttachments';
 
 const IMAGE_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 const REPORT_IMAGE_PATH = /^\/api\/(?:v1\/)?admin\/chat\/reports\/[1-9]\d*\/images\/[1-9]\d*$/;
+const ANNOUNCEMENT_IMAGE_PATH = /^\/api\/(?:v1\/)?chat\/notifications\/announcements\/[1-9]\d*\/photos\/[0-2](?:\/thumbnail)?$/;
 const REPORT_DOCUMENT_PATH = /^\/api\/(?:v1\/)?admin\/chat\/reports\/[1-9]\d*\/files\/[1-9]\d*$/;
 export const isChatDocumentPath = url => typeof url === 'string'
     && Boolean(chatParticipantDocumentId(url) || REPORT_DOCUMENT_PATH.test(url));
+export const isAnnouncementImagePath = url => typeof url === 'string' && ANNOUNCEMENT_IMAGE_PATH.test(url);
 
 function downloadFilename(originalFilename, contentType, messageId) {
     const extension = IMAGE_EXTENSIONS[contentType];
@@ -44,7 +46,7 @@ export async function assertChatAttachmentAccess(url, signal) {
 }
 
 export async function getChatImageAttachment(url, signal) {
-    if (typeof url !== 'string' || !chatParticipantImageId(url) && !REPORT_IMAGE_PATH.test(url)) {
+    if (typeof url !== 'string' || !chatParticipantImageId(url) && !REPORT_IMAGE_PATH.test(url) && !isAnnouncementImagePath(url)) {
         const error = new Error('사진 주소를 확인할 수 없어요.');
         error.code = 'CHAT_IMAGE_INVALID';
         throw error;

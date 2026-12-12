@@ -87,6 +87,9 @@ public class RateLimiter {
         /** 메시지 저장량을 제한하기 위해 채팅 전송에 IP별 상한을 적용한다. */
         CHAT_SEND(30, Duration.ofMinutes(1)),
         CHAT_MEMBER_SEND(20, Duration.ofMinutes(1)),
+        CHAT_ATTACHMENT_READ(240, Duration.ofMinutes(1)),
+        ADMIN_ANNOUNCEMENT_PREVIEW(20, Duration.ofMinutes(1)),
+        ADMIN_ANNOUNCEMENT_SEND(5, Duration.ofMinutes(10)),
         /**
          * 채팅 신고 — 로그인 회원 ID 축. 같은 대상은 DB 멱등 키로 한 번만 저장하지만, 서로 다른 메시지를
          * 자동 제출해 관리자 큐를 부풀리는 경로는 별도로 제한한다. 정상 신고가 10분에 5건을 넘는 경우는
@@ -116,6 +119,10 @@ public class RateLimiter {
 
         public int capacity() {
             return capacity;
+        }
+
+        public Duration refillDuration() {
+            return refillDuration;
         }
     }
 
@@ -214,6 +221,7 @@ public class RateLimiter {
 
     private boolean usesSharedRequestLimits(Policy policy) {
         return policy == Policy.WAITING_JOIN || policy == Policy.QR_CHECKIN
+                || policy == Policy.ADMIN_ANNOUNCEMENT_SEND || policy == Policy.ADMIN_ANNOUNCEMENT_PREVIEW
                 || shareReservationLimits && (policy == Policy.RESERVATION_MEMBER_CREATE || policy == Policy.RESERVATION_CHALLENGE_THRESHOLD);
     }
 

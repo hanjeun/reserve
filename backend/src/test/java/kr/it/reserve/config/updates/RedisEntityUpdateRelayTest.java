@@ -150,6 +150,9 @@ class RedisEntityUpdateRelayTest {
         receiver.onMessage(message("{"), null);
         receiver.onMessage(message(" ".repeat(RedisEntityUpdateRelay.MAX_BYTES + 1)), null);
         receiver.onMessage(message(wire(UUID.randomUUID().toString(), 1, now.get(), NOTIFICATION, true)), null);
+        var announcement = new RedisEntityUpdateRelay.Metadata(SYSTEM_ANNOUNCEMENT, 0L, null, null, INVALIDATED, null, false, false);
+        var targeted = new RedisEntityUpdateRelay.Envelope(1, UUID.randomUUID().toString(), 1, now.get(), announcement, Set.of("a".repeat(64)));
+        receiver.onMessage(message(mapper.writeValueAsString(targeted)), null);
         ObjectNode unknown = (ObjectNode) mapper.readTree(wire(UUID.randomUUID().toString(), 1, now.get(), FEED, true));
         unknown.put("content", "must never become a transport field");
         receiver.onMessage(message(mapper.writeValueAsString(unknown)), null);

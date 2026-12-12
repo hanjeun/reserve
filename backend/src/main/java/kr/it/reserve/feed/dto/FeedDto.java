@@ -66,7 +66,8 @@ public final class FeedDto {
     }
     public record ProfileStore(String publicId, String name, String category, String mainImageUrl, boolean verifiedBusiness,
                                boolean squareListImage) {}
-    public record ProfileComment(String postPublicId, String commentPublicId, String content, OffsetDateTime createdAt) {}
+    public record ProfileComment(String postPublicId, String commentPublicId, String content, OffsetDateTime createdAt,
+                                 @JsonInclude(JsonInclude.Include.NON_NULL) FeedInteractionDto.ReplyMention replyMention) {}
     public record ProfileReviewPhoto(Long id, String url, int width, int height, String thumbnailUrl, String displayUrl) {}
     public record ProfileReview(Long id, String storePublicId, String storeName, int rating, String title, String content,
                               List<ProfileReviewPhoto> photos, OffsetDateTime createdAt) {}

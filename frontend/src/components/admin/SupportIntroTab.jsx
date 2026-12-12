@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { DataState, FilterToolbar } from '../common';
+import { DataState, FilterToolbar, SegmentedControl } from '../common';
+import AdminAnnouncementComposer from './AdminAnnouncementComposer';
 import ChatIntroEditor from '../chat/ChatIntroEditor';
 import ChatIntroEditorSkeleton from '../chat/ChatIntroEditorSkeleton';
 import useChatIntro from '../../hooks/useChatIntro';
@@ -10,7 +12,7 @@ import { chatService } from '../../services';
 /*
  * 고객지원과 가게 문의는 같은 편집기·골격을 공유하고 저장한 공개 안내를 메신저에 반영한다.
  */
-export default function SupportIntroTab() {
+function SupportChatSettings() {
     const { intro, isLoading, isError, error, isFetching, refetch } = useChatIntro('support');
     const queryClient = useQueryClient();
     const { message } = useMessage();
@@ -52,4 +54,15 @@ export default function SupportIntroTab() {
             {renderEditor()}
         </div>
     );
+}
+
+const SECTIONS = [{ value: 'support', label: '고객지원 설정' }, { value: 'announcements', label: '전체 공지' }];
+
+export default function SupportIntroTab() {
+    const [section, setSection] = useState('support');
+    return <div className="reserve-admin-chat-settings">
+        <SegmentedControl aria-label="채팅 관리 항목" options={SECTIONS} value={section} onChange={setSection} />
+        <div hidden={section !== 'support'}><SupportChatSettings /></div>
+        {section === 'announcements' && <AdminAnnouncementComposer />}
+    </div>;
 }

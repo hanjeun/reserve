@@ -346,7 +346,15 @@ public class FeedService implements ReviewAuthorReader {
         FeedProfile profile = profileForActivity(publicId, viewer, Activity.COMMENTS);
         return comments.publishedByProfile(profile.getId(), now(), PageRequests.bounded(page, size))
                 .map(comment -> new FeedDto.ProfileComment(comment.getPost().getPublicId(), comment.getPublicId(),
-                        comment.getContent(), comment.getCreatedAt().atOffset(ZoneOffset.UTC)));
+                        comment.getContent(), comment.getCreatedAt().atOffset(ZoneOffset.UTC),
+                        replyMention(comment.getReplyTo(), viewer)));
+    }
+
+    FeedInteractionDto.ReplyMention replyMention(FeedComment target, Long viewer) {
+        if (target == null || target.getState() == FeedComment.State.HIDDEN || target.getProfile() == null
+                || target.getProfile().isHidden() || !readableMember(target.getProfile().getMember())) return null;
+        var profile = profileDto(target.getProfile(), viewer);
+        return new FeedInteractionDto.ReplyMention(profile.nickname(), profile.publicId());
     }
 
     public Page<FeedDto.ProfileReview> authorReviews(String publicId, int page, int size, Long viewer) {
@@ -359,7 +367,7 @@ public class FeedService implements ReviewAuthorReader {
         Member owner = profileForActivity(publicId, viewer, Activity.STORES).getMember();
         return stores.findByOwnerIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(owner.getId(), StoreStatus.ACTIVE,
                 PageRequests.bounded(page, size)).map(store -> new FeedDto.ProfileStore(store.getPublicId(), store.getName(),
-                        store.getCategory(), store.getMainImageUrl(), MemberBadges.hasVisibleBusinessVerification(owner),
+                        store.getCategory(), store.getMainImageUrl(), MemberBadges.hasVisibleStoreVerification(store),
                         store.isSquareListImage()));
     }
 
@@ -521,9 +529,9 @@ public class FeedService implements ReviewAuthorReader {
         Promotion news = post.getNewsPromotion();
         boolean deleted = post.getState() == FeedPost.State.DELETED || (news != null && news.getState() == Promotion.State.DELETED);
         Store store = deleted ? null : post.getStore();
-        FeedDto.StoreLink storeLink = usableStore(store) ? new FeedDto.StoreLink(store.getId(), store.getName(),
+        FeedDto.StoreLink storeLink = StoreNewsPolicy.usable(store) ? new FeedDto.StoreLink(store.getId(), store.getName(),
                 store.isReservationEnabled(), store.resolveWaitingIntakeMode() != WaitingIntakeMode.OFF, store.getPublicId(),
-                MemberBadges.hasVisibleBusinessVerification(store.getOwner())) : null;
+                MemberBadges.hasVisibleStoreVerification(store)) : null;
         List<FeedDto.Image> images = deleted ? List.of() : media.findByPost_IdOrderByPositionAscIdAsc(post.getId()).stream().map(this::imageDto).toList();
         return new FeedDto.Post(post.getId(), deleted ? "" : news == null ? post.getContent() : news.getContent(), deleted ? null : post.getRegion(),
                 post.getCreatedAt().atOffset(ZoneOffset.UTC), post.getUpdatedAt().atOffset(ZoneOffset.UTC), post.getRevision(), post.getState().name(),
@@ -543,7 +551,7 @@ public class FeedService implements ReviewAuthorReader {
                 news.getRevision(), news.getState().name(), false, new FeedDto.Profile(null, store.getName(), "", null, false), List.of(),
                 new FeedDto.StoreLink(store.getId(), store.getName(), store.isReservationEnabled(),
                         store.resolveWaitingIntakeMode() != WaitingIntakeMode.OFF, store.getPublicId(),
-                        MemberBadges.hasVisibleBusinessVerification(store.getOwner())), null, newsMetadata(news));
+                        MemberBadges.hasVisibleStoreVerification(store)), null, newsMetadata(news));
     }
 
     public FeedDto.Image imageDto(FeedMedia image) { return new FeedDto.Image(image.getId(), "/api/feed/media/" + image.getId(), image.getWidth(), image.getHeight()); }
@@ -572,7 +580,6 @@ public class FeedService implements ReviewAuthorReader {
     }
 
     static boolean readableMember(Member member) { return member != null && !member.isDeleted() && !member.isSuspended() && member.isTermsAgreed(); }
-    private static boolean usableStore(Store store) { return store != null && !store.isDeleted() && !store.isSuspended() && readableMember(store.getOwner()); }
     private void requireOwner(FeedPost post, Long member) { if (!Objects.equals(post.getProfile().getMember().getId(), member)) throw FeedException.missing(); }
 
     private Links links(Member member, FeedDto.PostRequest request) {
@@ -582,7 +589,7 @@ public class FeedService implements ReviewAuthorReader {
         }
         if (member.getRole() != Role.BUSINESS) throw new FeedException("사업자 본인의 가게만 연결할 수 있어요.", HttpStatus.FORBIDDEN);
         Store store = stores.findByIdForUpdate(request.storeId()).orElseThrow(FeedException::missing);
-        if (!usableStore(store) || !Objects.equals(store.getOwner().getId(), member.getId())) {
+        if (!StoreNewsPolicy.usable(store) || !Objects.equals(store.getOwner().getId(), member.getId())) {
             throw new FeedException("운영 중인 본인 가게만 연결할 수 있어요.", HttpStatus.FORBIDDEN);
         }
         return new Links(store, null);

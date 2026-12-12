@@ -64,6 +64,21 @@ class FeedPostBoundaryTest {
     }
 
     @Test
+    void businessAuthorCannotLinkAPersonalStoreToAFeedPost() {
+        Member author = member(7L);
+        author.setRole(Role.BUSINESS);
+        Store personal = Store.builder().id(3L).owner(author).personalRegistration(true).build();
+        when(members.findActiveByIdForUpdate(7L)).thenReturn(Optional.of(author));
+        when(profiles.findByMember_Id(7L)).thenReturn(Optional.of(profile(author)));
+        when(stores.findByIdForUpdate(3L)).thenReturn(Optional.of(personal));
+        var request = new FeedDto.PostRequest("새 글", null, 3L, null, List.of(), false, null, null);
+
+        assertThatThrownBy(() -> feeds.create(7L, request)).isInstanceOfSatisfying(FeedException.class,
+                error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(posts, never()).saveAndFlush(any());
+    }
+
+    @Test
     void anotherAccountsUploadCannotBeAttached() {
         Member author = member(7L);
         FeedProfile profile = profile(author);

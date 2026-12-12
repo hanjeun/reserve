@@ -1,8 +1,8 @@
 package kr.it.reserve.chat.controller;
 
-import kr.it.reserve.assistant.StoreAiSemanticSearch;
 import kr.it.reserve.chat.dto.StoreInquiryReplyState;
 import kr.it.reserve.chat.service.ChatIntroService;
+import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.chat.dto.ReplyDraftResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -52,7 +52,7 @@ public class ChatApiController {
     private final RateLimiter rateLimiter;
     private final ReservationNotificationService reservationNotifications;
     private final ChatIntroService introService;
-    private final ObjectProvider<StoreAiSemanticSearch> semanticSearch;
+    private final ObjectProvider<StoreReplyMatcher> semanticSearch;
 
     /** MessengerShell 목록. 빈 고객지원 방은 만들지 않고 실제 대화만 반환한다. */
     @PreAuthorize("isAuthenticated()")

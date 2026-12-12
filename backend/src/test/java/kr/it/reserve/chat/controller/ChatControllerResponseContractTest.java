@@ -343,7 +343,7 @@ class ChatControllerResponseContractTest {
         private final AdminChatController admin = new AdminChatController(chatService, moderationService, imageService, rateLimiter);
         private final ChatIntroService introService = mock(ChatIntroService.class);
         private final ChatApiController chat = new ChatApiController(chatService, moderationService, rateLimiter, reservationNotifications, introService,
-                new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(kr.it.reserve.assistant.StoreAiSemanticSearch.class));
+                new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(kr.it.reserve.chat.service.StoreReplyMatcher.class));
         private final Member member = Member.builder().id(ACTOR_ID).name("계약 검사")
                 .email("chat-contract@example.test").build();
         private final SendMessageRequest sendRequest = new SendMessageRequest();

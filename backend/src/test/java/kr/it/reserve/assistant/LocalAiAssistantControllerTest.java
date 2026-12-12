@@ -758,7 +758,8 @@ class LocalAiAssistantControllerTest {
 
         var answered = mcp.dialogue.answer("심사를 통과하기 전에도 유료가 아닌 모임방을 등록할 수 있어요?",
                 Map.of("kind", "supported", "passages", List.of("store-registration", "business.register.1")));
-        assertThat(answered.message()).contains("공간 대여", "새로 등록할 수 없어요");
+        assertThat(answered.message()).contains("무료 공간 한 곳", "예약금 없이 자동 승인", "사업자 인증")
+                .doesNotContain("새로 등록할 수 없어요");
         assertThat(answered.sources()).extracting(LocalAiAssistantController.HelpSource::path).containsExactly("/guide/business#register");
 
         var unknown = mcp.dialogue.answer("심사에서 반려돼도 별도 서류를 제출하면 처리 기간은 며칠이에요?",

@@ -1,6 +1,5 @@
 package kr.it.reserve.chat;
 
-import kr.it.reserve.assistant.StoreAiSemanticSearch;
 import kr.it.reserve.chat.controller.ChatIntroController;
 import kr.it.reserve.chat.dto.ChatIntroRequest;
 import kr.it.reserve.chat.dto.ChatIntroResponse;
@@ -9,6 +8,7 @@ import kr.it.reserve.chat.entity.ChatIntro;
 import kr.it.reserve.chat.entity.ChatIntroItem;
 import kr.it.reserve.chat.repository.ChatIntroRepository;
 import kr.it.reserve.chat.service.ChatIntroService;
+import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.global.error.ChatException;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.global.ratelimit.RedisResourceRateLimiter;
@@ -186,7 +186,7 @@ class ChatIntroServiceTest {
                 environment);
         var service = new ChatIntroService(introRepository, storeRepository, fileStorageService,
                 fileDeletionOutboxService, storeNewsService, memberPlans, limits);
-        var mvc = standaloneSetup(new ChatIntroController(service, beans.getBeanProvider(StoreAiSemanticSearch.class))).build();
+        var mvc = standaloneSetup(new ChatIntroController(service, beans.getBeanProvider(StoreReplyMatcher.class))).build();
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(owner, null, List.of()));
         try {
             mvc.perform(put("/api/chat/intro/stores/31/ai-knowledge").contentType("application/json").content("""

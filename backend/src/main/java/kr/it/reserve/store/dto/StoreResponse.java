@@ -237,7 +237,7 @@ public class StoreResponse {
                 .bookingOpening(BookingOpeningResponse.of(store))
                 .createdAt(store.getCreatedAt())
                 .ownerId(store.getOwner() != null ? store.getOwner().getId() : null)
-                .verifiedBusiness(MemberBadges.hasVisibleStoreVerification(store))
+                .verifiedBusiness(MemberBadges.hasVisibleStoreVerification(store.getOwner(), store.isPersonalRegistration()))
                 .status(store.getStatus() != null ? store.getStatus().name() : "ACTIVE")
                 .suspendedUntil(store.getSuspendedUntil() != null ? store.getSuspendedUntil().toLocalDate().toString() : null)
                 .suspendReason(store.getSuspendReason())

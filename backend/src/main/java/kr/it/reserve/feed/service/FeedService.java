@@ -367,7 +367,7 @@ public class FeedService implements ReviewAuthorReader {
         Member owner = profileForActivity(publicId, viewer, Activity.STORES).getMember();
         return stores.findByOwnerIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(owner.getId(), StoreStatus.ACTIVE,
                 PageRequests.bounded(page, size)).map(store -> new FeedDto.ProfileStore(store.getPublicId(), store.getName(),
-                        store.getCategory(), store.getMainImageUrl(), MemberBadges.hasVisibleStoreVerification(store),
+                        store.getCategory(), store.getMainImageUrl(), MemberBadges.hasVisibleStoreVerification(store.getOwner(), store.isPersonalRegistration()),
                         store.isSquareListImage()));
     }
 
@@ -531,7 +531,7 @@ public class FeedService implements ReviewAuthorReader {
         Store store = deleted ? null : post.getStore();
         FeedDto.StoreLink storeLink = StoreNewsPolicy.usable(store) ? new FeedDto.StoreLink(store.getId(), store.getName(),
                 store.isReservationEnabled(), store.resolveWaitingIntakeMode() != WaitingIntakeMode.OFF, store.getPublicId(),
-                MemberBadges.hasVisibleStoreVerification(store)) : null;
+                MemberBadges.hasVisibleStoreVerification(store.getOwner(), store.isPersonalRegistration())) : null;
         List<FeedDto.Image> images = deleted ? List.of() : media.findByPost_IdOrderByPositionAscIdAsc(post.getId()).stream().map(this::imageDto).toList();
         return new FeedDto.Post(post.getId(), deleted ? "" : news == null ? post.getContent() : news.getContent(), deleted ? null : post.getRegion(),
                 post.getCreatedAt().atOffset(ZoneOffset.UTC), post.getUpdatedAt().atOffset(ZoneOffset.UTC), post.getRevision(), post.getState().name(),
@@ -551,7 +551,7 @@ public class FeedService implements ReviewAuthorReader {
                 news.getRevision(), news.getState().name(), false, new FeedDto.Profile(null, store.getName(), "", null, false), List.of(),
                 new FeedDto.StoreLink(store.getId(), store.getName(), store.isReservationEnabled(),
                         store.resolveWaitingIntakeMode() != WaitingIntakeMode.OFF, store.getPublicId(),
-                        MemberBadges.hasVisibleStoreVerification(store)), null, newsMetadata(news));
+                        MemberBadges.hasVisibleStoreVerification(store.getOwner(), store.isPersonalRegistration())), null, newsMetadata(news));
     }
 
     public FeedDto.Image imageDto(FeedMedia image) { return new FeedDto.Image(image.getId(), "/api/feed/media/" + image.getId(), image.getWidth(), image.getHeight()); }

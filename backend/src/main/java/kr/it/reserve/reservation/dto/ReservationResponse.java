@@ -114,7 +114,7 @@ public class ReservationResponse {
                 .storeName(reservation.getStore().getName())
                 .personalRegistration(reservation.getStore().isPersonalRegistration())
                 .personalUseEnded(ReservationRemovalPolicy.personalUseEnded(reservation))
-                .verifiedBusiness(MemberBadges.hasVisibleStoreVerification(reservation.getStore()))
+                .verifiedBusiness(MemberBadges.hasVisibleStoreVerification(reservation.getStore().getOwner(), reservation.getStore().isPersonalRegistration()))
                 .storeMainImageUrl(reservation.getStore().getMainImageUrl())
                 .memberId(reservation.getMember().getId())
                 .memberName(reservation.getMember().getName())

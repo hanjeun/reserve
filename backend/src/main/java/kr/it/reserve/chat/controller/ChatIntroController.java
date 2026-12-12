@@ -5,12 +5,12 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import kr.it.reserve.assistant.StoreAiSemanticSearch;
 import kr.it.reserve.chat.dto.ChatIntroRequest;
 import kr.it.reserve.chat.dto.ChatIntroRequest.Item;
 import kr.it.reserve.chat.dto.ChatIntroResponse;
 import kr.it.reserve.chat.dto.StoreAiKnowledge;
 import kr.it.reserve.chat.service.ChatIntroService;
+import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.member.entity.Member;
@@ -39,7 +39,7 @@ import java.util.List;
 public class ChatIntroController {
 
     private final ChatIntroService introService;
-    private final ObjectProvider<StoreAiSemanticSearch> semanticSearch;
+    private final ObjectProvider<StoreReplyMatcher> semanticSearch;
 
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/support")

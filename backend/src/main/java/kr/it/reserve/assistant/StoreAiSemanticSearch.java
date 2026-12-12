@@ -1,6 +1,7 @@
 package kr.it.reserve.assistant;
 
 import kr.it.reserve.chat.dto.ChatIntroResponse.ReplySource;
+import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.global.error.ChatException;
 import kr.it.reserve.global.ratelimit.ResourceLimitException;
 import org.slf4j.Logger;
@@ -28,7 +29,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-public final class StoreAiSemanticSearch {
+public final class StoreAiSemanticSearch implements StoreReplyMatcher {
     private static final Logger LOG = LoggerFactory.getLogger(StoreAiSemanticSearch.class);
     private static final int CACHE_SIZE = 256;
     private static final int QUERY_CACHE_SIZE = 128;
@@ -70,10 +71,12 @@ public final class StoreAiSemanticSearch {
         this.limits = limits;
     }
 
+    @Override
     public boolean onDevice() {
         return limits == null;
     }
 
+    @Override
     public ReplySource find(long memberId, long storeId, String question, List<ReplySource> candidates) {
         if (candidates.isEmpty() || (!onDevice() && !limits.configured())) return null;
         if (!searchLock.tryLock()) throw ResourceLimitException.exceeded("AI 답변 미리보기", 2_000);

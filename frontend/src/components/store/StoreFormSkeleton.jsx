@@ -68,11 +68,11 @@ function BasicSection({ twoColumn }) {
             <Field label="가게 이름" gap="tight" />
             <FieldRow compact gap={rowGap}>
                 <Field label="예약 방식" control="select" hint={STORE_FORM_SKELETON_HINTS.bookingType} gap="none" />
-                <Field label="서비스 분야" control="select" hint={STORE_FORM_SKELETON_HINTS.serviceDomain} gap="none" />
+                <Field label="서비스 분야" control="select" gap="none" />
             </FieldRow>
-            <Field label="카테고리" hint={STORE_FORM_SKELETON_HINTS.category} gap="tight" />
+            <Field label="카테고리" gap="tight" />
             <FieldRow compact gap={rowGap}>
-                <Field label="예약 단위" control="select" hint={STORE_FORM_SKELETON_HINTS.slot} gap="none" />
+                <Field label="예약 단위" control="select" gap="none" />
                 <Field label="연락처" gap="none" />
             </FieldRow>
             <FieldRow time gap={rowGap}>

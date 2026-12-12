@@ -77,6 +77,50 @@ it('acknowledges both browser preferences immediately and replaces the notice fo
     expect(fixture.memberService.updateMarketingConsent).not.toHaveBeenCalled();
 });
 
+it('디자인 설정은 항목명으로 조작하고 계절 효과의 적용 범위는 남겨요', () => {
+    render(<AppearanceSection />);
+    for (const name of ['모양', '표면 스타일', '모달 등장 효과']) {
+        expect(screen.getByRole('radiogroup', { name })).toBeInTheDocument();
+    }
+    for (const name of ['글꼴', '포인트 색']) {
+        expect(screen.getByRole('combobox', { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/시스템을 고르면|버튼과 입력창의 모양|앱 전체에 적용|버튼·강조 표시/)).toBeNull();
+    expect(screen.getByText('이 브라우저의 홈 화면에 적용돼요')).toBeInTheDocument();
+});
+
+it('changes the dialog opening effect immediately and stores it only in the browser', () => {
+    render(<AppearanceSection />);
+    const fade = screen.getByRole('radio', { name: '서서히' });
+    const scale = screen.getByRole('radio', { name: '커지기' });
+    expect(fade).toBeChecked();
+
+    fireEvent.click(scale);
+    expect(scale).toBeChecked();
+    expect(localStorage.getItem('reserve:modalMotion')).toBe('scale');
+    expect(document.documentElement.dataset.modalMotion).toBe('scale');
+
+    fireEvent.click(fade);
+    expect(fade).toBeChecked();
+    expect(document.documentElement.dataset.modalMotion).toBe('fade');
+    expect(fixture.memberService.updateMember).not.toHaveBeenCalled();
+});
+
+it('표면 스타일은 이 브라우저에 저장하고 기본 스타일로 되돌릴 수 있어요', () => {
+    render(<AppearanceSection />);
+    const standard = screen.getByRole('radio', { name: '기본' });
+    const glass = screen.getByRole('radio', { name: '리퀴드 글래스' });
+    expect(standard).toBeChecked();
+    fireEvent.click(glass);
+    expect(glass).toBeChecked();
+    expect(document.documentElement.dataset.surface).toBe('glass');
+    expect(localStorage.getItem('reserve:surface')).toBe('glass');
+    fireEvent.click(standard);
+    expect(standard).toBeChecked();
+    expect(document.documentElement.dataset.surface).toBe('standard');
+    expect(fixture.memberService.updateMember).not.toHaveBeenCalled();
+});
+
 it('does not update another account or confirm an earlier session’s save', async () => {
     let finish;
     fixture.memberService.updateMember.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

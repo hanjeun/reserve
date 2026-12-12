@@ -32,6 +32,22 @@ describe('chat photo picker', () => {
         render(<ChatImagePicker enabled={false} onChange={vi.fn()} />);
         expect(screen.queryByRole('button', { name: '사진 첨부' })).toBeNull();
     });
+    it('isolates an open file chooser and validation errors across conversations', () => {
+        const onChange = vi.fn();
+        const view = render(<ChatImagePicker enabled draftScope="first" onChange={onChange} />);
+        const first = screen.getByLabelText('첨부할 사진 선택');
+        fireEvent.change(first, { target: { files: [new File(['text'], 'file.svg', { type: 'image/svg+xml' })] } });
+        expect(screen.getByRole('alert')).toHaveTextContent('JPG, PNG');
+        view.rerender(<ChatImagePicker enabled draftScope="next" onChange={onChange} />);
+        const second = screen.getByLabelText('첨부할 사진 선택');
+        expect(second).not.toBe(first);
+        expect(screen.queryByRole('alert')).toBeNull();
+        const photo = new File(['image'], 'photo.png', { type: 'image/png' });
+        fireEvent.change(first, { target: { files: [photo] } });
+        expect(onChange).not.toHaveBeenCalled();
+        fireEvent.change(second, { target: { files: [photo] } });
+        expect(onChange).toHaveBeenCalledWith(photo);
+    });
     it('shows inline validation without sending unsupported or oversized files', () => {
         const onChange = vi.fn();
         render(<ChatImagePicker enabled onChange={onChange} />);

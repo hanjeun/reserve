@@ -1,3 +1,5 @@
+import { listRequestErrorKind } from '../utils/listErrorMessage';
+
 const DOMAINS = new Set(['NEWS', 'WAITING', 'FEED', 'COMMENT', 'LIKE', 'NOTIFICATION', 'STORE', 'REVIEW', 'FAVORITE', 'RESERVATION', 'SYSTEM_NOTIFICATION']);
 const OPERATIONS = new Set(['CREATED', 'UPDATED', 'DELETED', 'INVALIDATED']);
 const same = (a, b) => a != null && b != null && String(a) === String(b);
@@ -175,13 +177,36 @@ const periodicReady = query => query.isActive() && query.state.fetchStatus === '
     && !isReadAccessDenied(query.state.error);
 const lastReadAt = query => Math.max(query.state.dataUpdatedAt || 0, query.state.errorUpdatedAt || 0);
 
+// 기존 갱신 타이머에서 공개 목록의 첫 통신 실패만 앞당겨요. 성공해야 다시 한 번 허용해요.
+const recoveredVersion = new WeakMap();
+const canRecoverList = query => {
+    const [group, name] = query.queryKey;
+    const { error, fetchFailureCount, dataUpdateCount } = query.state;
+    if (!error || fetchFailureCount > 1 || error.isStaleSession || error.isServiceAdmissionRequired
+        || error.retryAfterSeconds || recoveredVersion.get(query) === (dataUpdateCount ?? 0)) return false;
+    if (!(group === 'waiting-stores' || group === 'stores' && name === 'list'
+        || group === 'feed' && name === 'posts' || group === 'public-promotions' && name === 'list')) return false;
+    const status = queryErrorStatus(error);
+    return status ? [500, 502, 503, 504].includes(status)
+        : ['unavailable', 'offline'].includes(listRequestErrorKind(error));
+};
+
+function readDelay(query, live) {
+    const normal = liveReadInterval(query, live);
+    if (normal == null) return null;
+    if (canRecoverList(query)) return 3_000;
+    const wait = Number(query.state.error?.retryAfterSeconds);
+    return Number.isFinite(wait) && wait > 0 ? Math.max(normal, wait * 1000) : normal;
+}
+
 export function nextLiveRefreshDelay(client, live, now = Date.now()) {
     let delay = Infinity;
     for (const query of client.getQueryCache().findAll()) {
-        const interval = liveReadInterval(query, live);
+        const interval = readDelay(query, live);
         if (interval != null && periodicReady(query)) delay = Math.min(delay, lastReadAt(query) + interval - now);
     }
-    return Number.isFinite(delay) ? Math.max(250, delay) : null;
+    // 긴 Retry-After가 브라우저의 타이머 범위를 넘으면 깨울 때 남은 시간을 다시 계산해요.
+    return Number.isFinite(delay) ? Math.min(2_147_483_647, Math.max(250, delay)) : null;
 }
 
 function hasPreviousAuthor(query, event) {
@@ -202,7 +227,7 @@ export function createLiveQueryRefresh(client, current, live = () => ({})) {
     return (events = [], all = false, { periodic = false } = {}) => {
         if (!current()) return;
         const matches = query => {
-            const interval = liveReadInterval(query, live());
+            const interval = readDelay(query, live());
             const due = interval != null && periodicReady(query) && Date.now() - lastReadAt(query) >= interval;
             return isLiveReadQuery(query) && (all && (!periodic || due)
                 || events.some(event => liveUpdateMatches(query, event)));
@@ -219,6 +244,7 @@ export function createLiveQueryRefresh(client, current, live = () => ({})) {
             const refetch = () => {
                 following.delete(query.queryHash);
                 if (current() && client.getQueryCache().get(query.queryHash) === query) {
+                    if (canRecoverList(query)) recoveredVersion.set(query, query.state.dataUpdateCount ?? 0);
                     void client.refetchQueries({ type: 'active', predicate: value => value === query }, { cancelRefetch: false });
                 }
             };

@@ -60,6 +60,41 @@ describe('address search result boundaries', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it('links keyboard navigation to the highlighted option and skips Enter while composing', async () => {
+        api.get.mockResolvedValue({ documents: [address('서울 첫 주소'), address('서울 둘째 주소')] });
+        const onChange = vi.fn();
+        render(<AddressSearch onChange={onChange} />);
+        const input = screen.getByRole('textbox', { name: '주소' });
+        fireEvent.change(input, { target: { value: '서울 종로' } });
+        const list = await screen.findByRole('listbox');
+        const options = screen.getAllByRole('option');
+        expect(input).toHaveAttribute('aria-controls', list.id);
+        expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
+        fireEvent.compositionStart(input);
+        fireEvent.keyDown(input, { key: 'ArrowDown' });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        fireEvent.compositionEnd(input);
+        fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+        fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+        expect(onChange).not.toHaveBeenCalled();
+        expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
+        Object.defineProperty(list, 'clientHeight', { value: 40 });
+        Object.defineProperties(options[1], { offsetTop: { value: 40 }, offsetHeight: { value: 40 } });
+        fireEvent.keyDown(input, { key: 'ArrowDown' });
+        expect(input).toHaveAttribute('aria-activedescendant', options[1].id);
+        expect(options[1]).toHaveAttribute('aria-selected', 'true');
+        expect(list.scrollTop).toBe(40);
+        fireEvent.keyDown(input, { key: 'ArrowUp' });
+        expect(list.scrollTop).toBe(0);
+        fireEvent.keyDown(input, { key: 'ArrowDown' });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onChange).toHaveBeenCalledExactlyOnceWith('서울 둘째 주소');
+        expect(list).toHaveAttribute('inert');
+        expect(input).not.toHaveAttribute('aria-controls');
+        expect(input).not.toHaveAttribute('aria-activedescendant');
+        expect(screen.getByRole('textbox', { name: '상세주소' })).toBeInTheDocument();
+    });
+
     it('ignores an old failure immediately after editing, before the next debounce request', async () => {
         const old = deferred();
         api.get.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ documents: [] });

@@ -4,6 +4,63 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { canonicalApiPath } from '../src/api/apiVersion.js';
 
+test('messenger swaps decoded theme images and opens a document chooser from the input menu', async ({ page, isMobile }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await mockApi(page, account, [{ roomId: 1, type: 'SUPPORT', viewerRole: 'MEMBER' }]);
+    await page.route('**/api/chat/images/config', route => ok(route, { enabled: true, documentsEnabled: true }));
+    if (isMobile) await page.goto('/messages');
+    else {
+        await page.goto('/');
+        await page.getByRole('button', { name: '메시지 열기' }).click();
+    }
+    const cover = page.locator('.reserve-messenger-brand-cover img');
+    const avatar = page.locator('.reserve-messenger-welcome-sender img');
+    const checkImage = async (image, path) => {
+        await expect(image).toHaveAttribute('src', path);
+        await expect(image).toBeVisible();
+        await image.evaluate(node => node.decode());
+        const size = await image.boundingBox();
+        expect(size.width).toBeGreaterThan(0);
+        expect(size.height).toBeGreaterThan(0);
+    };
+    const darkCover = /^\/images\/messenger-cover-dark\.png\?v=[a-f0-9]{12}$/;
+    const darkAvatar = /^\/icons\/RESERVE_logo_dark\.png\?v=[a-f0-9]{12}$/;
+    await checkImage(cover, darkCover);
+    await checkImage(avatar, darkAvatar);
+    await expect(page.locator('.reserve-messenger-brand-cover')).toHaveCSS('height', '200px');
+    await expect(page.locator('.reserve-messenger-welcome-sender .reserve-messenger-avatar')).toHaveCSS('width', '40px');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await checkImage(cover, /^\/og-image\.png\?v=[a-f0-9]{12}$/);
+    await checkImage(avatar, '/icons/RESERVE_logo.png');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await checkImage(cover, darkCover);
+    await checkImage(avatar, darkAvatar);
+    await page.getByRole('navigation', { name: '메신저 화면' }).getByRole('button', { name: '대화', exact: true }).click();
+    await supportConversation(page).click();
+    const tools = page.getByRole('button', { name: '채팅 입력 도구' });
+    await expect(page.getByLabel('첨부할 파일 선택')).toBeEnabled();
+    await expect(tools).toHaveCSS('height', '44px');
+    await expect(tools).toHaveCSS('width', '44px');
+    await tools.press('ArrowDown');
+    const file = page.getByRole('menuitem', { name: '파일 선택', exact: true });
+    await expect(file).toBeFocused();
+    await expect(file).toHaveCSS('height', '44px');
+    await file.press('Escape');
+    await expect(tools).toBeFocused();
+    await expect(tools).toHaveAttribute('aria-expanded', 'false');
+    if (isMobile) await tools.tap();
+    else await tools.click();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), file.click()]);
+    expect(chooser.isMultiple()).toBe(true);
+    await chooser.setFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('demo') });
+    const remove = page.getByRole('button', { name: '첨부 파일 제거: note.txt' });
+    await expect(remove).toBeVisible();
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+    await expect(tools).toBeFocused();
+    await expect(page.getByRole('textbox', { name: '메시지 입력' })).toBeVisible();
+});
+
 test('chat uses compact thumbnails and opens the original after loading', async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
     const stock = await readFile(new URL('../public/images/discovery-v3/dining-cover.webp', import.meta.url), 'base64');
@@ -36,6 +93,8 @@ test('chat uses compact thumbnails and opens the original after loading', async 
         roomId: 1, type: 'SUPPORT', viewerRole: 'MEMBER', canSend: true, messages: [],
     }));
     const uploads = [];
+    let acceptFirst;
+    const firstUpload = new Promise(resolve => { acceptFirst = resolve; });
     await page.route('**/api/chat/rooms/1/images', async route => {
         const request = route.request();
         const form = await new Response(request.postDataBuffer(), { headers: request.headers() }).formData();
@@ -44,6 +103,7 @@ test('chat uses compact thumbnails and opens the original after loading', async 
         const clientMessageId = form.get('clientMessageId');
         const content = form.get('content');
         uploads.push({ clientMessageId, content });
+        if (index === 0) await firstUpload;
         return ok(route, {
             id: 81 + index, senderRole: 'MEMBER', canRetract: true,
             content, clientMessageId,
@@ -77,17 +137,47 @@ test('chat uses compact thumbnails and opens the original after loading', async 
     }
     await page.getByRole('navigation', { name: '메신저 화면' }).getByRole('button', { name: '대화', exact: true }).click();
     await supportConversation(page).click();
-    await expect(page.getByRole('button', { name: '사진 첨부' })).toBeEnabled();
+    await expect(page.getByLabel('첨부할 사진 선택')).toBeEnabled();
     await page.getByRole('textbox', { name: '메시지 입력' }).fill(captionText);
-    await page.getByLabel('첨부할 사진 선택').setInputFiles(samples.map(({ original }, index) => ({
+    await page.getByRole('button', { name: '채팅 입력 도구' }).click();
+    const [photoChooser] = await Promise.all([
+        page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: '사진 선택', exact: true }).click(),
+    ]);
+    await photoChooser.setFiles(samples.map(({ original }, index) => ({
         name: 'photo-' + index + '.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(original, 'base64'),
     })));
     await expect(page.getByAltText('첨부 사진')).toHaveCount(2);
     await page.getByRole('button', { name: '보내기', exact: true }).click();
-    const group = page.locator('.reserve-chat-photo-group');
     const messenger = page.locator('.reserve-messenger');
-    const tiles = group.getByRole('button', { name: '사진 크게 보기' });
+    const photos = messenger.locator('.reserve-chat-attachment-row');
+    const tiles = photos.getByRole('button', { name: '사진 크게 보기' });
+    try {
+        await expect.poll(() => uploads.length).toBe(1);
+        await expect(photos.getByAltText('전송한 사진 미리보기')).toHaveCount(2);
+        await expect(photos.locator('[data-pending="true"]')).toHaveCount(2);
+        await expect(photos.first().locator('.reserve-chat-attachment-surface')).toHaveCSS('opacity', '0.55');
+        await expect(messenger.locator('.reserve-chat-composer')).toHaveCSS('height', '54px');
+        await expect(messenger.locator('.reserve-chat-draft-photo')).toHaveCount(0);
+        await expect(tiles).toHaveCount(0);
+        expect(uploads).toHaveLength(1);
+        expect(thumbnails).toHaveLength(0);
+    } finally { acceptFirst(); }
     await expect(tiles).toHaveCount(2);
+    await expect(photos).toHaveCount(2);
+    await expect(photos.getByAltText('전송한 사진 미리보기')).toHaveCount(0);
+    await expect(photos.locator('[data-pending="true"]')).toHaveCount(0);
+    for (const row of await photos.all()) {
+        const action = row.getByRole('button', { name: '메시지 관리' });
+        if (!mobile) {
+            await row.locator('.reserve-chat-attachment-line').hover();
+            await expect(action).toHaveCSS('opacity', '1');
+        }
+        await expect(action).toHaveCSS('width', '44px');
+        await expect(action).toHaveCSS('height', '44px');
+        const bounds = await action.boundingBox();
+        const image = await row.getByRole('button', { name: '사진 크게 보기' }).boundingBox();
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(image.x);
+    }
     expect(uploads.map(upload => upload.content)).toEqual([captionText, '']);
     expect(uploads[0].clientMessageId).toMatch(/^attachments_[a-f0-9-]{32,36}_0$/);
     expect(uploads[1].clientMessageId).toBe(uploads[0].clientMessageId.slice(0, -1) + '1');
@@ -96,18 +186,20 @@ test('chat uses compact thumbnails and opens the original after loading', async 
     const caption = messenger.locator('.reserve-chat-message-bubble').getByText(captionText, { exact: true });
     await expect(caption).toBeVisible();
     const { wide, tall, captionY } = await caption.evaluate(async text => {
-        const album = text.closest('.reserve-chat-bubble-group');
-        const photos = Array.from(album.querySelectorAll('.reserve-chat-photo'));
-        await Promise.all(photos.map(photo => photo.querySelector('img').decode()));
-        await Promise.all(album.getAnimations().map(animation => animation.finished));
-        // 대화가 아래로 스크롤되는 중에도 두 바닥선과 캡션은 같은 프레임에서 비교한다.
-        const [wide, tall] = photos.map(photo => photo.getBoundingClientRect().toJSON());
+        const thread = text.closest('.reserve-messenger-thread-body');
+        const buttons = Array.from(thread.querySelectorAll('.reserve-chat-attachment-row .reserve-chat-photo'));
+        await Promise.all(buttons.map(button => button.querySelector('img').decode()));
+        await Promise.all(buttons.flatMap(button => button.closest('.reserve-chat-bubble-group')
+            .getAnimations().map(animation => animation.finished)));
+        const [wide, tall] = buttons.map(button => button.getBoundingClientRect().toJSON());
         return { wide, tall, captionY: text.getBoundingClientRect().y };
     });
     expect(wide.width / wide.height).toBeCloseTo(1.5, 1);
     expect(tall.width / tall.height).toBeCloseTo(2 / 3, 1);
-    expect(Math.max(wide.width, tall.height)).toBeLessThanOrEqual(77);
-    expect(Math.abs(wide.y + wide.height - tall.y - tall.height)).toBeLessThan(2);
+    expect(wide.width).toBeCloseTo(112, 0);
+    expect(tall.height).toBeCloseTo(112, 0);
+    expect(Math.abs(wide.right - tall.right)).toBeLessThan(1);
+    expect(wide.bottom).toBeLessThan(tall.top);
     expect(captionY).toBeLessThan(Math.min(wide.y, tall.y));
     if (!mobile) {
         await tiles.first().hover();
@@ -117,7 +209,7 @@ test('chat uses compact thumbnails and opens the original after loading', async 
 
     try {
         await tiles.first().click();
-        const spinner = group.getByRole('status', { name: '원본 사진을 불러오는 중' });
+        const spinner = photos.first().getByRole('status', { name: '원본 사진을 불러오는 중' });
         await expect(spinner).toBeVisible();
         await expect(page.locator('.reserve-image-preview img')).toHaveCount(0);
         await expect.poll(() => spinner.locator('circle').last().evaluate(node =>
@@ -157,7 +249,7 @@ test('message actions center grouped short bubbles and keep tall bubbles bottom 
         const row = page.locator('.reserve-chat-message-row').filter({ has: page.getByText(content, { exact: true }) });
         const button = row.getByRole('button', { name: '메시지 관리' });
         await expect(button).toBeVisible();
-        if (testInfo.project.name === 'chromium') await button.hover();
+        if (testInfo.project.name === 'chromium') await row.hover();
         const buttonBox = await button.boundingBox();
         const bubbleBox = await row.locator('.reserve-chat-bubble-group > div').boundingBox();
         expect(buttonBox.height).toBe(44);
@@ -178,7 +270,7 @@ test('message actions center grouped short bubbles and keep tall bubbles bottom 
     const finalOwnRow = page.locator('.reserve-chat-message-row').filter({ has: page.getByText('감사합니다', { exact: true }) });
     const finalButton = finalOwnRow.getByRole('button', { name: '메시지 관리' });
     await expect(finalOwnRow.locator('.reserve-chat-message-time')).toHaveText('10:01');
-    if (testInfo.project.name === 'chromium') await finalButton.hover();
+    if (testInfo.project.name === 'chromium') await finalOwnRow.hover();
     else await finalButton.focus();
     await page.locator('.reserve-messenger').screenshot({ path: testInfo.outputPath('chat-grouped-actions-aligned.png') });
     await finalButton.click();
@@ -482,7 +574,8 @@ test('composer keeps neutral controls and scopes retraction and private deletion
     const input = page.getByRole('textbox', { name: '메시지 입력' });
     await expect(input).toBeVisible();
     await expect(page.locator('.reserve-messenger-thread-body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-    await page.getByRole('button', { name: '이모지 선택', exact: true }).click();
+    await page.getByRole('button', { name: '채팅 입력 도구' }).click();
+    await page.getByRole('menuitem', { name: '이모지 선택', exact: true }).click();
     await page.getByRole('searchbox', { name: '이모지 검색' }).fill('coffee');
     await page.getByRole('button', { name: '커피 ☕' }).click();
     await expect(input).toHaveValue('☕');
@@ -501,6 +594,7 @@ test('composer keeps neutral controls and scopes retraction and private deletion
     const bubbleBox = await shortBubble.boundingBox();
     expect(Math.abs(menuBox.y + menuBox.height / 2 - bubbleBox.y - bubbleBox.height / 2)).toBeLessThan(1);
     if (testInfo.project.name === 'chromium') {
+        await ownRow.hover();
         await messageMenu.hover();
         expect(await messageMenu.evaluate(element => {
             const visibleBox = getComputedStyle(element, '::before');
@@ -529,6 +623,7 @@ test('composer keeps neutral controls and scopes retraction and private deletion
     await expect(page.getByRole('dialog', { name: '메시지 전송을 취소할까요?' })).not.toBeVisible();
     await expect(page.locator('.reserve-messenger')).not.toContainText('문의합니다');
     const incomingRow = page.locator('.reserve-chat-message-row').filter({ has: page.getByText('확인했습니다', { exact: true }) });
+    if (testInfo.project.name === 'chromium') await incomingRow.hover();
     await incomingRow.getByRole('button', { name: '메시지 관리' }).click();
     await expect(page.getByRole('menuitem', { name: '전송 취소' })).toHaveCount(0);
     const hideMenuItem = page.getByRole('menuitem', { name: '나에게만 삭제' });
@@ -576,23 +671,22 @@ test('composer reserves both disabled tools while thread and image settings load
         }
         await page.getByRole('navigation', { name: '메신저 화면' }).getByRole('button', { name: '대화', exact: true }).click();
         await supportConversation(page).click();
-        const photo = page.getByRole('button', { name: '사진 첨부' });
-        const emoji = page.getByRole('button', { name: '이모지 선택', exact: true });
+        const tools = page.getByRole('button', { name: '채팅 입력 도구' });
+        const photo = page.getByLabel('첨부할 사진 선택');
         const input = page.getByRole('textbox', { name: '메시지 입력' });
         await expect(page.getByRole('status', { name: '대화를 불러오는 중' })).toBeVisible();
-        await expect(photo).toBeVisible();
-        await expect(photo).toBeDisabled();
-        await expect(emoji).toBeDisabled();
+        await expect(tools).toBeVisible();
+        await expect(tools).toBeDisabled();
         await expect(input).toBeDisabled();
-        const emojiX = (await emoji.boundingBox()).x;
+        const toolsX = (await tools.boundingBox()).x;
         await page.locator('.reserve-messenger').screenshot({ path: testInfo.outputPath('chat-composer-loading.png') });
         releaseThread();
         await expect(input).toBeEnabled();
-        await expect(emoji).toBeEnabled();
+        await expect(tools).toBeEnabled();
         await expect(photo).toBeDisabled();
         releaseImage();
         await expect(photo).toBeEnabled();
-        expect((await emoji.boundingBox()).x).toBeCloseTo(emojiX, 1);
+        expect((await tools.boundingBox()).x).toBeCloseTo(toolsX, 1);
         await page.locator('.reserve-messenger').screenshot({ path: testInfo.outputPath('chat-composer-ready.png') });
     } finally {
         releaseThread();
@@ -695,7 +789,7 @@ test('photo-only messages use multipart upload and an authenticated preview', as
     await page.getByRole('button', { name: '메시지 열기' }).click();
     await page.getByRole('navigation', { name: '메신저 화면' }).getByRole('button', { name: '대화' }).click();
     await supportConversation(page).click();
-    await expect(page.getByRole('button', { name: '사진 첨부' })).toBeEnabled();
+    await expect(page.getByLabel('첨부할 사진 선택')).toBeEnabled();
     await page.getByLabel('첨부할 사진 선택').setInputFiles({ name: 'test.png', mimeType: 'image/png', buffer: png });
     const draft = page.locator('.reserve-chat-draft-photo');
     await expect(draft.getByAltText('첨부 사진')).toBeVisible();
@@ -704,7 +798,7 @@ test('photo-only messages use multipart upload and an authenticated preview', as
     const photo = page.getByAltText('대화에 첨부한 사진');
     await expect(photo).toBeVisible();
     await expect(photo).toHaveJSProperty('naturalWidth', 1600);
-    expect((await photo.boundingBox()).width).toBeLessThanOrEqual(77);
+    expect((await photo.boundingBox()).width).toBeCloseTo(112, 0);
     expect(await photo.getAttribute('src')).toMatch(/^blob:/);
     expect(upload.method()).toBe('POST');
     expect(upload.headers()['content-type']).toContain('multipart/form-data; boundary=');

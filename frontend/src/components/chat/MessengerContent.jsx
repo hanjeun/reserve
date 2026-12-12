@@ -16,7 +16,8 @@ import useMemberPlan from '../../hooks/useMemberPlan';
 import { API_ENDPOINTS } from '../../constants';
 import useChatImageDraft from '../../hooks/useChatImageDraft';
 import { chatAttachmentKind } from '../../utils/chatAttachments';
-import useChatThread, { newClientMessageId } from '../../hooks/useChatThread';
+import useChatThread from '../../hooks/useChatThread';
+import { canReplyToMessage } from './chatReply';
 import useChatNotifications from '../../hooks/useChatNotifications';
 import useChatRetentionNotice from '../../hooks/useChatRetentionNotice';
 import useNotificationConversationVisibility from '../../hooks/useNotificationConversationVisibility';
@@ -148,11 +149,19 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const focusedMessageId = Number.isSafeInteger(selection.messageId) && selection.messageId > 0 ? selection.messageId : null;
     const threadKey = showThread ? selectionKey + (focusedMessageId ? ':message:' + focusedMessageId : '') : null;
     const imageDraft = useChatImageDraft(selection.kind === 'direct' ? null : threadKey);
-    const batchRef = useRef(null);
-    const [batchScope, setBatchScope] = useState(null);
+    const sendRef = useRef(null);
     const sendScope = `${sessionIdentity}:${threadKey}`;
-    useLayoutEffect(() => () => { storeLoadRef.current = null; }, [sessionIdentity, threadKey]);
-    useEffect(() => () => { batchRef.current = null; }, []);
+    const replyInput = useRef(null);
+    const [replyId, setReplyId] = useState(null);
+    const [replyScope, setReplyScope] = useState(sendScope);
+    if (replyScope !== sendScope) {
+        setReplyScope(sendScope);
+        setReplyId(null);
+    }
+    useLayoutEffect(() => () => {
+        storeLoadRef.current = null;
+        sendRef.current = null;
+    }, [sessionIdentity, threadKey]);
     const readScopeRef = useRef(/** @type {{threadKey: string | null, identity: string, loading: boolean, roomId: number | null, viewerRole: string} | null} */ (null));
     const notificationTargetRef = useRef(null);
     const openNotifiedConversation = useCallback(roomId => {
@@ -207,11 +216,17 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
             : chatService.pollRoom(roomId, afterId),
         [selection.kind, focusedMessageId],
     );
-    const sendFn = useCallback((_roomId, content, clientMessageId, file, config) => {
-        if (selection.kind === 'direct') return chatService.sendDirect(selection.roomId, content, clientMessageId, config);
+    const sendFn = useCallback((_roomId, content, clientMessageId, file, config, replyToMessageId) => {
+        if (selection.kind === 'direct' && !replyToMessageId)
+            return chatService.sendDirect(selection.roomId, content, clientMessageId, config);
         if (file) {
             const sendAttachment = chatAttachmentKind(file) === 'document' ? chatService.sendFile : chatService.sendImage;
-            return sendAttachment(_roomId, file, content, clientMessageId, config);
+            return replyToMessageId ? sendAttachment(_roomId, file, content, clientMessageId, config, replyToMessageId)
+                : sendAttachment(_roomId, file, content, clientMessageId, config);
+        }
+        if (replyToMessageId) {
+            const role = readScopeRef.current?.viewerRole ?? viewerRoleOf(selection);
+            return chatService.sendReply(_roomId, content, clientMessageId, replyToMessageId, role, config);
         }
         if (selection.kind === 'admin') {
             return chatService.sendAdminSupportRoom(selection.roomId, content, clientMessageId, config);
@@ -223,7 +238,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
             return chatService.sendStoreInbox(selection.roomId, content, clientMessageId, config);
         }
         return chatService.sendSupport(content, clientMessageId, config);
-    }, [selection.kind, selection.roomId, selection.storeId]);
+    }, [selection]);
 
     const clearUnreadCaches = useCallback((readCount = 0) => {
         queryClient.setQueryData(
@@ -296,7 +311,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     }, [isWide, notify, onSent, selection, threadKey, focusedMessageId]);
 
     const {
-        messages, thread, loading, loadError, sending: messageSending, send, reload, captureHistory, prepend, cancelSend, updateMessage,
+        messages, thread, loading, loadError, sending, sendAttachments, reload, captureHistory, prepend, cancelSend, updateMessage,
     } = useChatThread({
         threadKey,
         myRole: viewerRoleOf(selection),
@@ -312,7 +327,6 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         onError,
         pollMs: POLL_THREAD_MS,
     });
-    const sending = messageSending || batchScope === sendScope;
     useLayoutEffect(() => {
         const readScope = { threadKey, identity: sessionIdentity, loading, roomId: thread?.roomId ?? null,
             viewerRole: thread?.viewerRole ?? viewerRoleOf(selection) };
@@ -491,41 +505,38 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         const timer = setTimeout(finishConversationList, THREAD_BACK_FALLBACK_MS);
         return () => clearTimeout(timer);
     }, [finishConversationList, returningToList]);
+    const repliesSupported = selection.kind === 'admin' ? selectedRow?.messageRepliesEnabled === true : thread?.messageRepliesEnabled === true;
+    const replyEnabled = repliesSupported && thread?.canSend === true && !focusedMessageId && !loading && !loadError;
+    const selectedReply = replyId == null ? null : messages.find(item => item.id === replyId);
+    const beginReply = useCallback(id => {
+        if (!replyEnabled || sending || !canReplyToMessage(messages.find(item => item.id === id))) return;
+        setReplyId(id);
+        replyInput.current?.focus({ preventScroll: true });
+    }, [messages, replyEnabled, sending]);
     const handleSend = async () => {
         const { drafts, sessionIdentity: identity } = useMessengerStore.getState();
         if (identity !== sessionIdentity) return;
         const text = (drafts[selectionKey] ?? '').trim();
         const files = imageDraft.files;
-        if ((!text && !files.length) || sending || batchRef.current?.scope === sendScope || thread?.canSend === false) return;
-        const batch = { scope: sendScope, cancelled: false };
-        batchRef.current = batch;
-        setBatchScope(sendScope);
+        if ((!text && !files.length) || sending || sendRef.current?.scope === sendScope || thread?.canSend === false) return;
+        if (replyId != null && (!replyEnabled || !canReplyToMessage(selectedReply))) {
+            message.warning('답장할 메시지를 확인할 수 없어요. 답장을 취소한 뒤 다시 보내주세요.');
+            return;
+        }
+        const request = { scope: sendScope };
+        sendRef.current = request;
         setDraft(selectionKey, '', identity);
         imageDraft.clear();
         try {
-            // 첫 첨부에만 본문을 싣고, 실패하면 미전송분부터 복원한다.
-            const queue = files.length ? files : [null];
-            const attachmentGroup = files.length > 1 ? newClientMessageId() : null;
-            for (let index = 0; index < queue.length; index++) {
-                if (batchRef.current !== batch || batch.cancelled || useMessengerStore.getState().sessionIdentity !== identity) return;
-                const caption = index === 0 ? text : '';
-                const ok = await send(caption, queue[index], attachmentGroup ? `attachments_${attachmentGroup}_${index}` : undefined);
-                if (ok !== true) {
-                    if (ok === false) {
-                        if (files.length) imageDraft.restore(files.slice(index));
-                        // 늦은 실패로 새 초안이나 다른 계정의 입력을 덮지 않는다.
-                        if (index === 0 && !useMessengerStore.getState().drafts[selectionKey]) setDraft(selectionKey, text, identity);
-                    }
-                    return;
-                }
-            }
+            const confirmed = await sendAttachments(text, files, undefined, replyId ?? undefined);
+            const current = useMessengerStore.getState();
+            if (confirmed === null || sendRef.current !== request || current.sessionIdentity !== identity) return;
+            if (confirmed > 0) setReplyId(value => value === replyId ? null : value);
+            if (confirmed < files.length) imageDraft.restore(files.slice(confirmed));
+            if (confirmed === 0 && !current.drafts[selectionKey]) setDraft(selectionKey, text, identity);
         } finally {
-            if (batchRef.current === batch) { batchRef.current = null; setBatchScope(null); }
+            if (sendRef.current === request) sendRef.current = null;
         }
-    };
-    const handleCancelSend = () => {
-        if (batchRef.current) batchRef.current.cancelled = true;
-        cancelSend();
     };
 
     const hideDirectIdentity = selection.kind === 'direct' && (!thread || loadError);
@@ -534,7 +545,6 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const { title, threadKind, emptyText } = threadCopyOf({
         selection, thread: headingThread, selectedRow: headingRow, supportName: supportIdentity.name,
     });
-    // 고객지원·가게 문의의 첫 안내는 해당 관리 설정을 사용한다.
     const lastMessage = messages.at(-1);
     const pendingReply = !loading && !loadError && !focusedMessageId && Number.isSafeInteger(lastMessage?.id)
         && lastMessage?.senderRole === 'MEMBER' && !lastMessage.hidden && !lastMessage.retracted && !lastMessage.expired
@@ -716,6 +726,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                             history: currentHistory,
                             onLoadOlder: loadOlderMessages,
                             onRetracted: updateMessage,
+                            onReply: replyEnabled && !sending ? beginReply : undefined,
                         },
                     }}
                     composerAreaProps={{
@@ -723,11 +734,14 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                         disabledMessage: focusedMessageId ? '최신 대화로 이동하면 답장할 수 있어요.' : disabledMessageOf(thread?.sendDisabledReason),
                         showOwnerReplies: selection.kind === 'owner' && thread?.viewerRole === 'OWNER',
                         replyDraftTarget,
+                        messageReply: replyId == null ? null : { target: selectedReply },
+                        onCancelReply: () => { setReplyId(null); replyInput.current?.focus({ preventScroll: true }); },
                         draftKey: selectionKey,
                         sending,
                         onDraftChange: changeDraft,
                         composerProps: {
                             onSend: handleSend,
+                            inputRef: replyInput,
                             files: imageDraft.files,
                             onStageFiles: imageDraft.choose,
                             onRemoveFile: imageDraft.remove,
@@ -741,7 +755,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                             imageRetrying: imageDraft.refetching,
                             onImageRetry: imageDraft.refetch,
                             disabled: loading || loadError,
-                            onCancel: handleCancelSend,
+                            onCancel: cancelSend,
                         },
                     }}
                 />

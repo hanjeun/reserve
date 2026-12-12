@@ -12,6 +12,7 @@ import { SpinIndicator } from '../common/Loading';
 import { PictureOutlined } from '../common/icons';
 
 const RETRY_DELAYS_MS = [500, 1500];
+const THUMBNAIL_DISPLAY_EDGE = 112;
 const canRetry = error => {
     if (error?.isSessionExpired || error?.isStaleSession || error?.code === 'CHAT_IMAGE_INVALID'
         || error?.code === 'ERR_CANCELED' || error?.name === 'AbortError') return false;
@@ -41,7 +42,7 @@ function ChatPhoto({ src, original, thumbnail, roomScope, revision, loaded, from
             }
         } catch (error) {
             const status = error?.status ?? error?.response?.status;
-            if (thumbnail && isCurrent() && (status === 404 || canRetry(error))) {
+            if (thumbnail && isCurrent() && !error?.retryAfterSeconds && (status === 404 || canRetry(error))) {
                 const smaller = await requestChatImageBlob(thumbnail, controller.signal, isCurrent, roomScope).catch(() => null);
                 if (smaller && isCurrent()) {
                     handlePreview({ originFileObj: smaller });
@@ -105,7 +106,7 @@ export default function ChatImage({ url, thumbnailUrl, roomId, width, height, co
     const activeRef = useRef(null);
     const { frameRef, near, canLoad } = useChatImageVisibility(scope);
     useLayoutEffect(() => {
-        const active = { failures: 0, finished: false, controller: null, objectUrl: null };
+        const active = { failures: 0, retryAt: 0, finished: false, controller: null, objectUrl: null };
         activeRef.current = active;
         return () => {
             if (activeRef.current === active) activeRef.current = null;
@@ -131,6 +132,12 @@ export default function ChatImage({ url, thumbnailUrl, roomId, width, height, co
             && useAuthStore.getState().sessionRevision === revision && canLoad();
         const attempt = () => {
             if (!isCurrent()) return;
+            // 화면 밖으로 나갔다가 돌아와도 서버가 지정한 대기 시간을 지킨다.
+            const remaining = active.retryAt - Date.now();
+            if (remaining > 0) {
+                timer = setTimeout(attempt, Math.min(remaining, 2_147_483_647));
+                return;
+            }
             const controller = new AbortController();
             active.controller = controller;
             requestChatImageBlob(source, controller.signal, isCurrent, roomScope).then(blob => {
@@ -141,12 +148,17 @@ export default function ChatImage({ url, thumbnailUrl, roomId, width, height, co
             }).catch(error => {
                 if (!isCurrent() || controller.signal.aborted) return;
                 if (canRetry(error) && active.failures < RETRY_DELAYS_MS.length) {
-                    timer = setTimeout(attempt, RETRY_DELAYS_MS[active.failures]);
+                    const delay = Math.max(RETRY_DELAYS_MS[active.failures], (error?.retryAfterSeconds || 0) * 1000);
+                    active.retryAt = Date.now() + delay;
                     active.failures += 1;
+                    attempt();
                     return;
                 }
                 active.finished = true;
-                setResult({ scope, error: true });
+                const status = error?.status ?? error?.response?.status;
+                const denied = error?.isSessionExpired || error?.isStaleSession || [401, 403, 410].includes(status);
+                setResult({ scope, error: true, denied });
+                setLocal(previous => previous.roomScope === roomScope && previous.file ? { roomScope } : previous);
             });
         };
         attempt();
@@ -162,16 +174,16 @@ export default function ChatImage({ url, thumbnailUrl, roomId, width, height, co
     const ratio = pictureWidth > 0 && pictureHeight > 0 ? pictureWidth / pictureHeight : 1;
     const aspectRatio = pictureWidth > 0 && pictureHeight > 0 ? `${pictureWidth} / ${pictureHeight}` : '1';
     const frame = compact
-        ? { width: 76 * Math.min(1, ratio), height: 76 * Math.min(1, 1 / ratio) }
+        ? { width: THUMBNAIL_DISPLAY_EDGE * Math.min(1, ratio), height: THUMBNAIL_DISPLAY_EDGE * Math.min(1, 1 / ratio) }
         : { width: 240, aspectRatio };
     const loaded = current?.loaded === true;
-    const fallback = Boolean(current?.error && thumbnailUrl);
+    const fallback = Boolean(current?.error && !current.denied && thumbnailUrl);
     const settle = (failed, node) => {
         setResult(previous => previous?.scope === scope && previous.src === current?.src
             ? { ...previous, loaded: !failed, error: failed, width: compact ? node?.naturalWidth : undefined,
                 height: compact ? node?.naturalHeight : undefined } : previous);
-        // 서버 사진이 그려질 때까지 같은 위치에서 로컬 미리보기를 유지한다.
-        if (!failed && previewFile) setLocal({ roomScope });
+        // 서버 사진이 표시되거나 최종 실패하면 임시 주소를 해제한다.
+        if (previewFile) setLocal({ roomScope });
     };
     // <output> 은 암묵 role=status 이고 span 과 같은 인라인 요소다.
     return <div ref={frameRef} className={compact ? 'reserve-chat-photo-frame is-thumbnail' : 'reserve-chat-photo-frame'}

@@ -32,6 +32,7 @@ vi.mock('react-router-dom', async importOriginal => ({
 }));
 vi.mock('../../components/common', async () => ({
     Button: (await import('../../components/common/Button')).default,
+    RefreshButton: (await import('../../components/common/RefreshButton')).default,
     FormInput: (await import('../../components/common/FormInput')).default,
     PageContainer: ({ children }) => <main>{children}</main>,
     Avatar: () => null, Bone: () => <span />, SegmentedControl: () => null, FormSelect: () => null,

@@ -45,6 +45,7 @@ const adminConversationRow = (room) => ({
     counterpartBadges: room.memberBadges,
     counterpartProfileImage: room.memberProfileImage,
     viewerRole: 'ADMIN',
+    messageRepliesEnabled: room.messageRepliesEnabled,
     unread: room.adminUnread ?? 0,
     lastMessagePreview: room.lastMessagePreview,
     lastMessageAt: room.lastMessageAt,

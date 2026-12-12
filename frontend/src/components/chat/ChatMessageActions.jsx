@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Dropdown } from 'antd';
-import { DeleteOutlined, DownloadOutlined, FlagOutlined, MoreOutlined, UndoOutlined } from '../common/icons';
+import { DeleteOutlined, DownloadOutlined, FlagOutlined, MoreOutlined, RollbackOutlined, UndoOutlined } from '../common/icons';
 import { useMessage } from '../../hooks';
 import chatService from '../../services/chatService';
 import useAuthStore from '../../store/useAuthStore';
@@ -9,11 +9,12 @@ import ChatReportDialog from './ChatReportDialog';
 import { downloadChatImage } from '../../utils/chatImageTransfer';
 import { requestChatImageBlob } from '../../utils/chatImageRequests';
 import Tooltip from '../common/Tooltip';
+import { canReplyToMessage } from './chatReply';
 
-export default function ChatMessageActions({ message: item, roomId, onRetracted, onHidden = onRetracted, reportRole, timestamp = '' }) {
+export default function ChatMessageActions({ message: item, roomId, onRetracted, onHidden = onRetracted, reportRole, timestamp = '', onReply }) {
     const { message, confirm } = useMessage();
     const sessionRevision = useAuthStore(state => state.sessionRevision);
-    const scope = `${sessionRevision}:${roomId}:${item.id}:${item.imageUrl}:${item.pending}:${item.expired}:${item.retracted}:${item.hidden}`;
+    const scope = `${sessionRevision}:${roomId}:${item.id}:${item.imageUrl}:${item.fileUrl}:${item.pending}:${item.expired}:${item.retracted}:${item.hidden}`;
     const [busyScope, setBusyScope] = useState(null);
     const busy = busyScope === scope;
     const [reportOpen, setReportOpen] = useState(false);
@@ -40,7 +41,8 @@ export default function ChatMessageActions({ message: item, roomId, onRetracted,
     const canDownload = Boolean(item.imageUrl) && !item.retracted && !item.expired;
     const canHide = item.id > 0 && !item.hidden && Boolean(onHidden);
     const canReport = Boolean(reportRole) && !item.expired;
-    if (!roomId || item.pending || item.hidden || (!canRetract && !canReport && !canDownload && !canHide)) {
+    const canReply = Boolean(onReply) && canReplyToMessage(item);
+    if (!roomId || item.pending || item.hidden || (!canReply && !canRetract && !canReport && !canDownload && !canHide)) {
         return timestamp ? <span className="reserve-chat-message-time">{timestamp}</span> : null;
     }
     const changeMessage = action => {
@@ -100,6 +102,7 @@ export default function ChatMessageActions({ message: item, roomId, onRetracted,
         }
     };
     const items = [
+        ...(canReply ? [{ key: 'reply', label: '답장', icon: <RollbackOutlined aria-hidden="true" /> }] : []),
         ...(canDownload ? [{ key: 'download', label: '다운로드', icon: <DownloadOutlined /> }] : []),
         ...(canRetract ? [{ key: 'retract', label: '전송 취소', icon: <UndoOutlined /> }]
             : canReport ? [{ key: 'report', label: '메시지 신고', icon: <FlagOutlined /> }] : []),
@@ -109,7 +112,8 @@ export default function ChatMessageActions({ message: item, roomId, onRetracted,
         <span className="reserve-chat-message-time">{timestamp}</span>
         <Dropdown trigger={['click']} open={menuOpen} onOpenChange={setMenuOpen} menu={{ items, onClick: ({ key }) => {
         setMenuOpen(false);
-        if (key === 'report') setReportOpen(true);
+        if (key === 'reply') onReply(item.id);
+        else if (key === 'report') setReportOpen(true);
         else if (key === 'download') void download();
         else changeMessage(key);
     } }}>
@@ -122,5 +126,5 @@ export default function ChatMessageActions({ message: item, roomId, onRetracted,
 }
 ChatMessageActions.propTypes = {
     message: PropTypes.object.isRequired, roomId: PropTypes.number, onRetracted: PropTypes.func, onHidden: PropTypes.func, reportRole: PropTypes.string,
-    timestamp: PropTypes.string,
+    timestamp: PropTypes.string, onReply: PropTypes.func,
 };

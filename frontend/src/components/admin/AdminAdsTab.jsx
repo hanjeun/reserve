@@ -160,7 +160,7 @@ const AdminAdsTab = () => {
                 initialLoading={loading}
             />
             {adsError && !isBlockingListReadError(adsError, ads) && <DataState compact state="error" kind="advertisement"
-                subject="광고 목록 갱신" error={adsError} onRetry={refetch} retrying={isFetching} />}
+                requestType="refresh" subject="광고 목록" error={adsError} onRetry={refetch} retrying={isFetching} />}
             {renderAdList()}
 
             <SanctionModal

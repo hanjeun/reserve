@@ -5,6 +5,7 @@ import kr.it.reserve.global.redis.RedisNamespace;
 import kr.it.reserve.config.updates.RedisEntityUpdateRelay;
 import kr.it.reserve.config.updates.EntityUpdateRedisConfiguration;
 import kr.it.reserve.global.ratelimit.RedisRequestLimiter;
+import kr.it.reserve.global.ratelimit.RedisResourceRateLimiter;
 import kr.it.reserve.waiting.service.RedisWaitingRelay;
 import kr.it.reserve.waiting.config.WaitingRedisConfiguration;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -56,6 +57,16 @@ class RedisLocalBoundaryTest {
                 assertThat(app).doesNotHaveBean(RedisWaitingRelay.class);
                 assertThat(app).doesNotHaveBean(RedisEntityUpdateRelay.class);
             });
+        }
+    }
+
+    @Test
+    void businessSearchRetainsTheSharedLimiterWhenUploadLimitsAreDisabled() {
+        for (String profile : new String[]{"local", "prod"}) {
+            context.withPropertyValues("spring.profiles.active=" + profile, "reserve.redis.enabled=true",
+                    "reserve.redis.host=" + (profile.equals("local") ? "127.0.0.1" : "redis"),
+                    "reserve.redis.password=" + PASSWORD, "reserve.resource-limits.enabled=false")
+                    .run(app -> assertThat(app).hasSingleBean(RedisResourceRateLimiter.class));
         }
     }
 

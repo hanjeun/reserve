@@ -4,14 +4,17 @@
  */
 import React from 'react';
 import PropTypes from 'prop-types';
+import useSegmentedLens from '../../hooks/useSegmentedLens';
 import useRadioGroupNavigation from '../../hooks/useRadioGroupNavigation';
 
 const SegmentedGrid = ({ options, value, onChange, columns = 4, gap = 4, disabled = false, id, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy }) => {
+    const { groupRef, lensRef } = useSegmentedLens(value);
     const radioProps = useRadioGroupNavigation({ options, value, onChange, disabled });
     return (
     <div
+        ref={groupRef}
         id={id}
-        className="reserve-segmented"
+        className="reserve-segmented reserve-segmented--grid"
         style={{
             display: 'grid',
             gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
@@ -23,6 +26,7 @@ const SegmentedGrid = ({ options, value, onChange, columns = 4, gap = 4, disable
         aria-labelledby={ariaLabelledBy}
         aria-disabled={disabled || undefined}
     >
+        <span ref={lensRef} className="reserve-glass-choice-lens" aria-hidden="true" />
         {options.map((opt, index) => {
             const active = opt.value === value;
             return (

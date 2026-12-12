@@ -18,8 +18,14 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -62,6 +68,95 @@ class BusinessRegistryServiceTest {
         assertThat(request.method()).isEqualTo("GET");
         assertThat(URLDecoder.decode(request.query(), StandardCharsets.UTF_8))
                 .contains("bzmnNm=합성 가게", "ctpvNm=서울특별시", "numOfRows=10", "resultType=json", "serviceKey=" + KEY);
+    }
+
+    @Test
+    void searchesByNameAloneWithoutDisplayingNullFieldsOrLosingValidDuplicates() {
+        stub("/ftc", 200, """
+                {"resultCode":"00","totalCount":4,"items":[
+                  {"bzmnNm":null,"brno":"1234567890"},
+                  {"bzmnNm":"합성 가게","brno":"1234567890","dclrInstNm":null,"ctpvNm":"서울특별시"},
+                  {"bzmnNm":"합성 가게 2호점","brno":"1234567891","dclrInstNm":null,"ctpvNm":null},
+                  {"bzmnNm":"합성 가게 3호점","brno":null}
+                ]}
+                """);
+
+        assertThat(service.search(new SearchRequest(" 합성 ", null))).containsExactly(
+                new Candidate("합성 가게", NUMBER, "서울특별시"),
+                new Candidate("합성 가게 2호점", "1234567891", ""));
+        assertThat(recorded).hasSize(1);
+        assertThat(URLDecoder.decode(recorded.getFirst().query(), StandardCharsets.UTF_8))
+                .contains("bzmnNm=합성").doesNotContain("ctpvNm");
+    }
+
+    @Test
+    void skipsProviderRequestsUntilTheTrimmedNameHasTwoCharacters() {
+        assertThatThrownBy(() -> service.search(new SearchRequest(" ㅇ ", null)))
+                .isInstanceOf(BizVerificationException.class)
+                .hasMessageContaining("2자");
+        assertThat(recorded).isEmpty();
+    }
+
+    @Test
+    void mergesConcurrentSearchesWithTheSameTrimmedNameAndRegion() throws Exception {
+        var admitted = new CountDownLatch(2);
+        var registry = service(KEY, KEY, () -> {
+            admitted.countDown();
+            return System.nanoTime();
+        });
+        server.createContext("/ftc", exchange -> {
+            try {
+                if (!admitted.await(3, TimeUnit.SECONDS)) throw new IOException("Concurrent search timed out");
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException(interrupted);
+            }
+            respond(exchange, 200, """
+                    {"resultCode":"00","items":[{"bzmnNm":"합성 가게","brno":"1234567890"}]}
+                    """);
+        });
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = pool.submit(() -> registry.search(new SearchRequest(" 합성 ", null)));
+            var second = pool.submit(() -> registry.search(new SearchRequest("합성", "")));
+            assertThat(first.get()).containsExactly(new Candidate("합성 가게", NUMBER, ""));
+            assertThat(second.get()).isEqualTo(first.get());
+        }
+        assertThat(recorded).hasSize(1);
+    }
+
+    @Test
+    void separatesPublicSearchKeysAndExpiresEmptyResultsAfterOneMinute() {
+        var time = new AtomicLong();
+        var registry = service(KEY, KEY, time::get);
+        stub("/ftc", 200, """
+                {"resultCode":"00","totalCount":0,"items":[]}
+                """);
+        var search = new SearchRequest("합성", null);
+        assertThat(registry.search(search)).isEmpty();
+        registry.search(new SearchRequest("합성", "서울특별시"));
+        registry.search(new SearchRequest("다른 이름", null));
+        time.set(Duration.ofSeconds(59).toNanos());
+        assertThat(registry.search(search)).isEmpty();
+        assertThat(recorded).hasSize(3);
+        time.set(Duration.ofMinutes(1).toNanos());
+        registry.search(search);
+        assertThat(recorded).hasSize(4);
+    }
+
+    @Test
+    void doesNotCacheProviderFailuresOrRegistrationChecks() {
+        stub("/ftc", 503, "{}");
+        var request = new SearchRequest("합성", null);
+        assertUnavailable(() -> service.search(request));
+        server.removeContext("/ftc");
+        stub("/ftc", 200, """
+                {"resultCode":"00","items":[]}
+                """);
+        assertThat(service.search(request)).isEmpty();
+        stub("/nts/status", 200, nts("b_stt_cd", "02"));
+        assertThat(service.check(INPUT)).isEqualTo(Check.SUSPENDED);
+        assertThat(service.check(INPUT)).isEqualTo(Check.SUSPENDED);
+        assertThat(recorded).hasSize(4);
     }
 
     @Test
@@ -131,9 +226,51 @@ class BusinessRegistryServiceTest {
                 assertThat(URLDecoder.decode(request.query(), StandardCharsets.UTF_8)).contains("serviceKey=" + KEY));
     }
 
+    @Test
+    void onlyRequestsPlacesWhenEnabledAndNoRegistrationMatches() {
+        var local = "http://127.0.0.1:" + server.getAddress().getPort();
+        var combined = new BusinessRegistryService(json, KEY, KEY, local + "/nts", local + "/ftc",
+                System::nanoTime, KEY, local + "/places");
+        stub("/ftc", 200, "{\"resultCode\":\"00\",\"items\":[]}");
+        stub("/places", 200, """
+                {"documents":[
+                  {"place_name":"예시 공방","road_address_name":"서울 예시로","address_name":"구 주소","phone":"000"},
+                  {"place_name":"예시 공방","road_address_name":"서울 예시로"},
+                  {"place_name":"예시 미용실","address_name":"대전 예시동"},
+                  {"place_name":null,"address_name":"오류"}
+                ]}
+                """);
+        assertThat(combined.search(new SearchRequest("예시", null))).isEmpty();
+        var query = new SearchRequest("예시", null, true);
+        var matches = combined.search(query);
+        assertThat(matches).containsExactly(new Candidate("예시 공방", "", "서울 예시로"),
+                new Candidate("예시 미용실", "", "대전 예시동"));
+        assertThat(combined.search(query)).isEqualTo(matches);
+        assertThat(recorded).hasSize(3);
+        assertThat(URLDecoder.decode(recorded.getLast().query(), StandardCharsets.UTF_8))
+                .contains("query=예시", "size=10").doesNotContain(KEY);
+    }
+
+    @Test
+    void skipsPlacesWhenRegistrationMatches() {
+        var local = "http://127.0.0.1:" + server.getAddress().getPort();
+        var combined = new BusinessRegistryService(json, KEY, KEY, local + "/nts", local + "/ftc",
+                System::nanoTime, KEY, local + "/places");
+        stub("/ftc", 200, """
+                {"resultCode":"00","items":[{"bzmnNm":"예시","brno":"1234567890"}]}
+                """);
+        assertThat(combined.search(new SearchRequest("예시", null, true)))
+                .containsExactly(new Candidate("예시", NUMBER, ""));
+        assertThat(recorded).hasSize(1);
+    }
+
     private BusinessRegistryService service(String ntsKey, String ftcKey) {
+        return service(ntsKey, ftcKey, System::nanoTime);
+    }
+
+    private BusinessRegistryService service(String ntsKey, String ftcKey, LongSupplier nanoTime) {
         String local = "http://127.0.0.1:" + server.getAddress().getPort();
-        return new BusinessRegistryService(json, ntsKey, ftcKey, local + "/nts", local + "/ftc");
+        return new BusinessRegistryService(json, ntsKey, ftcKey, local + "/nts", local + "/ftc", nanoTime);
     }
 
     private void stub(String route, int status, String body) {

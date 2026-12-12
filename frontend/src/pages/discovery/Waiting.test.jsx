@@ -59,8 +59,11 @@ it.each([false, true])('keeps view and filters on refresh failure without declar
     expect(screen.getByRole('button', { name: '가게 정렬' })).toHaveTextContent('리뷰순');
     expect(currentParams().get('view')).toBe('list');
     expect(screen.queryByText('접수 가능한 가게가 없어요.')).toBeNull();
-    if (hasRows) expect(screen.getByText('기존 가게')).toBeInTheDocument();
-    else {
+    if (hasRows) {
+        expect(screen.getByText('기존 가게')).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('이전에 불러온 웨이팅 가게 목록을 보여드리고 있어요.');
+        expect(screen.getByRole('alert')).toHaveTextContent('서버에서 요청을 처리하지 못했어요.');
+    } else {
         expect(screen.getByRole('alert')).toHaveTextContent('서버에서 웨이팅 가게를 처리하지 못했어요. 잠시 후 다시 시도해주세요.');
         expect(screen.getAllByRole('alert')).toHaveLength(1);
         expect(screen.getByText('목록 확인 필요')).toBeInTheDocument();

@@ -187,7 +187,10 @@ describe('route chunk loading patterns', () => {
         const css = postcss.parse(readFileSync('src/styles/global/store-listing-toolbar.css', 'utf8'));
         const rule = css.nodes.find(node => node.type === 'rule' && node.selector === '.reserve-list-search');
         expect(Object.fromEntries(rule.nodes.filter(node => node.type === 'decl').map(node => [node.prop, node.value])))
-            .toMatchObject({ flex: '1 1 0', 'min-width': '0', 'max-width': '480px' });
+            .toMatchObject({ flex: '1 1 0', 'min-width': '0', 'max-width': '480px', '--reserve-list-search-height': '44px' });
+        const field = css.nodes.find(node => node.selector === '.reserve-list-search .ant-input-affix-wrapper');
+        expect(field.nodes.find(node => node.prop === 'height').value).toBe('var(--reserve-list-search-height)');
+        expect(row.querySelector('.reserve-list-search .reserve-skeleton-block')).toHaveStyle({ height: 'var(--reserve-list-search-height)' });
         expect(row.querySelector('.reserve-filter-toolbar-refresh > .reserve-icon-tool .reserve-skeleton-block')).toHaveStyle({ width: '32px', height: '32px', borderRadius: '10px' });
         // 골격에서도 실제 보기 도구의 44px 자리를 유지한다.
         expect(container.querySelector('.reserve-explore-filters').firstElementChild).toHaveClass('reserve-icon-tool');
@@ -208,6 +211,7 @@ describe('route chunk loading patterns', () => {
     it('keeps reservations at the real page width, heading and selected card layout', () => {
         const { container } = render(<RouteSkeletonPreview pathname="/my-reservations" search="?view=cards" />);
         expect(container.querySelector('h2')).toHaveTextContent('내 예약 확인');
+        expect(container.querySelector('.reserve-listing-heading .reserve-page-description')).toBeNull();
         expect(container.querySelector('.reserve-page-container')).toHaveStyle({ maxWidth: '1200px', padding: '40px 24px 80px' });
         expect(container.querySelectorAll('.reserve-reservation-card-skeleton')).toHaveLength(4);
     });
@@ -223,6 +227,8 @@ describe('route chunk loading patterns', () => {
     it('uses the same saved view as the data page while the URL has no view parameter', () => {
         sessionStorage.setItem('reserve:view-mode:/my-stores', 'list');
         const { container } = render(<RouteSkeletonPreview pathname="/my-stores" />);
+        expect(container.querySelector('.reserve-listing-heading')).toHaveTextContent('내 가게 관리');
+        expect(container.querySelector('.reserve-listing-heading .reserve-page-description')).toBeNull();
         expect(container.querySelectorAll('.reserve-store-list-row-skeleton')).toHaveLength(4);
         sessionStorage.removeItem('reserve:view-mode:/my-stores');
     });

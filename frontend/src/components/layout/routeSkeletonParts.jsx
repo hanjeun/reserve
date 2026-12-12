@@ -13,10 +13,10 @@ import useLiveUpdatesStatus from '../../hooks/useLiveUpdatesStatus';
 export function ListingHeader({ title, description, marginBottom }) {
     return <div className="reserve-listing-heading" style={{ marginBottom }}>
         <PageTitle>{title}</PageTitle>
-        <PageDescription>{description}</PageDescription>
+        {description && <PageDescription>{description}</PageDescription>}
     </div>;
 }
-ListingHeader.propTypes = { title: PropTypes.string.isRequired, description: PropTypes.string.isRequired, marginBottom: PropTypes.number };
+ListingHeader.propTypes = { title: PropTypes.string.isRequired, description: PropTypes.string, marginBottom: PropTypes.number };
 
 const RESERVATION_FILTERS = reservationSkeletonFilters();
 

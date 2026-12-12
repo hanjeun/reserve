@@ -76,13 +76,6 @@ export const FavoriteListing = ({ embedded = false }) => {
         reviewCount: fav.storeReviewCount ?? 0,
     });
 
-    const headerMessage = () => {
-        if (loading) return '즐겨찾기를 불러오는 중이에요.';
-        if (blockingError) return '즐겨찾기 목록을 확인하지 못했어요.';
-        if (favorites.length > 0) return `총 ${favorites.length}개의 가게를 즐겨찾기했어요.`;
-        return '마음에 드는 가게를 즐겨찾기에 추가해보세요.';
-    };
-
     // 첫 조회만 고정 개수의 골격을 쓰고 오류 재시도는 DataState에서 표시한다.
 
     const renderContent = () => {
@@ -122,10 +115,9 @@ export const FavoriteListing = ({ embedded = false }) => {
     return (
         <Container {...(embedded ? { 'aria-label': '찜' } : { size: 'xl', paddingTop: '40px' })} aria-busy={isFetching}>
             {!embedded && <div className="reserve-listing-heading">
-                <PageTitle loading={loading} style={styles.title}>좋아요</PageTitle>
-                <PageDescription loading={loading}>
-                    {hasContentLikes ? '좋아요한 항목을 한곳에서 볼 수 있어요.' : headerMessage()}
-                </PageDescription>
+                <PageTitle loading={loading}>좋아요</PageTitle>
+                {!hasContentLikes && !blockingError && favorites.length > 0 &&
+                    <PageDescription>가게 {favorites.length.toLocaleString('ko-KR')}곳</PageDescription>}
             </div>}
 
             <FilterToolbar onReload={() => Promise.all([refetch(), client.invalidateQueries({ queryKey: ['feed', 'interactions', 'mine'] }),
@@ -155,10 +147,6 @@ export const FavoriteListing = ({ embedded = false }) => {
             </AnimatedContent>
         </Container>
     );
-};
-
-const styles = {
-    title:  { margin: '0 0 8px', },
 };
 
 FavoriteListing.propTypes = { embedded: PropTypes.bool };

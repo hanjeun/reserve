@@ -10,19 +10,10 @@ const styles = {
     // top 80은 고정 헤더(64) + 여백. alignSelf: flex-start가 없으면 flex가 높이를 늘려 sticky가 안 먹는다.
     pcRight: { flex: '1 1 300px', minWidth: 280, maxWidth: 420, position: 'sticky', top: 80, alignSelf: 'flex-start' },
 
-    // 디자인 섹션 — 라벨(왼쪽)과 컨트롤(오른쪽)이 한 줄. 좁아지면 컨트롤이 아래로 내려간다.
-    designRow: {
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        gap: 12, flexWrap: 'wrap', padding: '4px 0',
-    },
-    designLabel: { minWidth: 0, flex: '1 1 auto' },
-    // 글꼴·포인트 색을 한 줄에 2개. 최소 폭을 두어 좁아지면 자동으로 1열이 된다
-    // (미디어쿼리 없이 auto-fit + minmax 로 처리 — 브레이크포인트를 하나 더 만들 이유가 없다).
+    designChoice: { display: 'grid', justifyItems: 'start', gap: 12, padding: '4px 0' },
+    // 글꼴과 포인트 색은 좁은 화면에서도 두 열을 유지한다.
     designGrid: {
         display: 'grid',
-        // 2열 고정이다. auto-fit + minmax(200px) 로 뒀더니 이 카드 폭에서 최소폭을 못 채워
-        //   1열로 접히고 결과적으로 2줄이 됐다 — "한 줄에 2개, 작게"가 요구사항이므로 고정한다.
-        //   좁아지면 각 칸이 함께 좁아질 뿐 줄이 늘지 않는다(가게 등록 폼도 모바일에서 2열을 유지한다).
         gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
         gap: 12,
         padding: '4px 0',

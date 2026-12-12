@@ -2,17 +2,26 @@ import React, { useReducer, useState, useRef, useEffect, useCallback, useId } fr
 import PropTypes from 'prop-types';
 import { EnvironmentOutlined } from '../../common/icons';
 import api from '../../../api/axios';
-import useDebounce from '../../../hooks/useDebounce';
-import { colors, fontSize, radius, heights } from '../../../styles/tokens';
+import useSearchInput from '../../../hooks/useSearchInput';
+import SearchSuggestions from '../../common/SearchSuggestions';
+import { colors, field, fontSize, radius, heights } from '../../../styles/tokens';
 import { animation } from '../../../styles/tokens/animations';
 import useExitAnimation from '../../../hooks/useExitAnimation';
 import { ArcSpinner } from '../../common/Loading';
 import DataState from '../../common/DataState';
 import { API_ENDPOINTS } from '../../../constants';
 
-// 검색/선택 상태 리듀서
-// 원래 query/detail/zipCode/selected/results/open/loading/activeIdx 8개 useState로
-// 나뉘어 있던 상태를 하나의 리듀서로 통합 (focused/detailFocused는 별도 activeField로 통합)
+function describeAddress(doc) {
+    const road = doc.road_address?.address_name;
+    const jibun = doc.address?.address_name ?? doc.address_name;
+    return {
+        key: road || jibun,
+        title: road || jibun,
+        note: doc.road_address?.zone_no,
+        detail: road && jibun ? '지번 ' + jibun : '',
+    };
+}
+
 const initialState = {
     query: '',
     detail: '',
@@ -23,9 +32,7 @@ const initialState = {
     loading: false,
     searchStatus: 'idle',
     activeIdx: -1,
-    // ② 블록(우편번호+상세주소) 등장 시 slideUpIn 애니메이션을 재생할지.
-    // 사용자가 드롭다운에서 직접 선택했을 때만 true — 마이페이지 처음 열 때의 초기
-    // 프리필(zipCodeProp)에서는 false라 이미 있던 주소가 애니메이션 없이 바로 보인다.
+    // 기존 값은 그대로 표시하고 직접 고른 주소에만 등장 효과를 적용한다.
     animateSection: false,
 };
 
@@ -50,9 +57,7 @@ function reducer(state, action) {
         case 'SEARCH_ERROR':
             return { ...state, results: [], open: false, activeIdx: -1, loading: false, searchStatus: 'error' };
         case 'QUERY_CHANGE':
-            // 선택된 주소를 사용자가 직접 고치기 시작하면(편집 시작) 우편번호/상세주소를 함께 비운다.
-            // 새 주소를 드롭다운에서 다시 선택할 때까지 아래 ② 블록(우편번호+상세주소)이 노출되지
-            // 않도록 — 화면엔 새 주소를 타이핑 중인데 옛 우편번호/상세주소가 남아 어긋나 보이는 걸 막는다.
+            // 주소를 다시 입력할 때 이전 주소의 우편번호와 상세주소도 함께 비운다.
             return {
                 ...state,
                 query: action.value,
@@ -63,7 +68,6 @@ function reducer(state, action) {
         case 'DETAIL_CHANGE':
             return { ...state, detail: action.value };
         case 'SELECT_RESULT':
-            // 사용자가 드롭다운에서 직접 선택 — 이때만 ② 블록이 slideUpIn으로 등장한다.
             return {
                 ...state,
                 query: action.road, zipCode: action.zone, detail: action.building,
@@ -75,10 +79,6 @@ function reducer(state, action) {
             return { ...state, open: false };
         case 'OPEN_IF_RESULTS':
             return state.results.length > 0 ? { ...state, open: true } : state;
-        case 'ARROW_DOWN':
-            return { ...state, activeIdx: state.activeIdx < state.results.length - 1 ? state.activeIdx + 1 : state.activeIdx };
-        case 'ARROW_UP':
-            return { ...state, activeIdx: state.activeIdx > 0 ? state.activeIdx - 1 : -1 };
         case 'SET_ACTIVE_IDX':
             return { ...state, activeIdx: action.idx };
         default:
@@ -89,11 +89,9 @@ function reducer(state, action) {
 // id prop: Form.Item이 label for 연결을 위해 주입 — 메인 input에 전달
 const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetail: addressDetailProp = '', onChange, onMeta, onDetailChange, placeholder = '도로명 또는 지번 주소를 검색하세요' }) => {
     const [state, dispatch] = useReducer(reducer, initialState);
-    // focused/detailFocused 통합 — 동시에 둘 다 포커스될 수 없으므로 하나의 필드로 표현
-    const [activeField, setActiveField] = useState(/** @type {'query' | 'detail' | null} */ (null)); // null | 'query' | 'detail'
+    const [activeField, setActiveField] = useState(/** @type {'query' | 'detail' | null} */ (null));
 
     const containerRef   = useRef(null);
-    const skipBlurRef    = useRef(false);
     const detailRef      = useRef(null);
     const isEditMode     = useRef(false);
     // search()는 useCallback([]) 로 고정되어 클로저가 최초 상태를 캡처하므로,
@@ -102,27 +100,14 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
     const queryRef       = useRef('');
     const searchRequestRef = useRef(0);
     const searchStatusId = useId();
+    const composing = useRef(false);
     const touchState     = useRef({ startX: 0, scrollStart: 0 });
-    const debouncedQuery = useDebounce(state.query, 400);
-
-    // 닫힘 모션이 끝날 때까지 마지막 검색 결과를 보존한다.
-    // 결과 배열이 바뀐 렌더에서만 갱신해 추가 effect 렌더를 피한다.
-    const [prevResultsRef, setPrevResultsRef] = useState(state.results);
-    const [lastResults, setLastResults] = useState(state.results);
-    if (state.results !== prevResultsRef) {
-        setPrevResultsRef(state.results);
-        if (state.results.length > 0) setLastResults(state.results);
-    }
-    const dropdownOpen = state.open && state.results.length > 0;
-    const { shouldRender: dropdownShouldRender, isClosing: dropdownClosing } = useExitAnimation(dropdownOpen, 200);
-
-    // 주소 도구는 퇴장 모션이 끝날 때까지 DOM을 유지한다.
-
+    const setActive = idx => dispatch({ type: 'SET_ACTIVE_IDX', idx });
+    const { debouncedQuery, listId, listRef, moveSelection } = useSearchInput(state.query, state.activeIdx, setActive);
+    const resultsVisible = state.open && state.results.length > 0;
     const sectionOpen = state.selected || !!state.zipCode;
     const { shouldRender: sectionShouldRender, isClosing: sectionClosing } = useExitAnimation(sectionOpen, 200);
-    // 닫히는 200ms 동안 state.zipCode/detail 은 이미 비워져 있다. 그대로 그리면 슬라이드가
-    // 시작되기도 전에 내용이 사라져 "빈 상자만 내려가는" 모양이 된다 —
-    // 위 lastResults 와 같은 패턴으로 마지막 값을 붙잡아 둔다.
+    // 닫힘 모션 중에는 지우기 전 값을 표시한다.
     const [lastSection, setLastSection] = useState({ zipCode: '', detail: '' });
     if (sectionOpen && (lastSection.zipCode !== state.zipCode || lastSection.detail !== state.detail)) {
         setLastSection({ zipCode: state.zipCode, detail: state.detail });
@@ -197,7 +182,6 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
         if (!state.open || !state.results.includes(doc)) return;
         searchRequestRef.current += 1;
         selectedRef.current = true;
-        skipBlurRef.current = false;
         const road     = doc?.road_address?.address_name || doc?.address?.address_name || doc?.address_name;
         const zone     = doc?.road_address?.zone_no || '';
         const building = doc?.road_address?.building_name || '';
@@ -234,18 +218,19 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
 
     const handleKeyDown = (e) => {
         if (e.key === 'Enter') e.preventDefault();
-        if (!state.open) return;
-        if (e.key === 'ArrowDown')                     { e.preventDefault(); dispatch({ type: 'ARROW_DOWN' }); }
-        else if (e.key === 'ArrowUp')                  { e.preventDefault(); dispatch({ type: 'ARROW_UP' }); }
-        else if (e.key === 'Enter' && state.results.length > 0) { handleSelect(state.results[Math.max(state.activeIdx, 0)]); }
-        else if (e.key === 'Escape')                  { dispatch({ type: 'CLOSE_DROPDOWN' }); }
+        if (!state.open || composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            moveSelection(e.key === 'ArrowDown' ? 1 : -1, state.results.length);
+        } else if (e.key === 'Enter' && state.results.length > 0) {
+            handleSelect(state.results[Math.max(state.activeIdx, 0)]);
+        } else if (e.key === 'Escape') dispatch({ type: 'CLOSE_DROPDOWN' });
     };
 
     const boxStyle = (isFocused) => ({
         display: 'flex', alignItems: 'center',
-        background: colors.gray[50],
-        // 포커스 전후 크기가 변하지 않도록 투명 테두리 자리를 유지한다.
-        border: `1px solid ${isFocused ? colors.gray[500] : 'transparent'}`,
+        background: field.bg,
+        border: isFocused ? `1px solid ${colors.gray[500]}` : field.border,
         borderRadius: radius.lg,
         boxSizing: 'border-box',
         padding: '0 12px', height: heights.input,
@@ -260,7 +245,6 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
     return (
         <div ref={containerRef} style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
 
-            {/* ① 도로명 주소 검색창 */}
             <div style={{ position: 'relative' }}>
                 <div className="reserve-store-form-address-box" style={boxStyle(activeField === 'query')}>
                     <EnvironmentOutlined style={{ color: state.selected ? colors.primary.main : colors.text.tertiary, fontSize: 14, marginRight: 8, flexShrink: 0, transition: 'color 0.2s' }} />
@@ -270,23 +254,27 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
                         name={id || 'address'}
                         className="reserve-address-input"
                         autoComplete="off"
+                        aria-label="주소"
+                        aria-autocomplete="list"
+                        aria-controls={resultsVisible ? listId : undefined}
+                        aria-activedescendant={resultsVisible && state.activeIdx >= 0 ? `${listId}-${state.activeIdx}` : undefined}
                         aria-busy={state.loading}
                         aria-describedby={state.searchStatus === 'error' || (state.searchStatus === 'success' && state.results.length === 0) ? searchStatusId : undefined}
                         value={state.query}
                         onChange={handleQueryChange}
                         onKeyDown={handleKeyDown}
+                        onCompositionStart={() => { composing.current = true; }}
+                        onCompositionEnd={() => { composing.current = false; }}
                         onFocus={() => {
-                            // 주소값은 포커스가 아닌 명시적 초기화·재선택에서 변경한다.
-
                             setActiveField('query');
                             if (!selectedRef.current && state.results.length > 0) {
                                 dispatch({ type: 'OPEN_IF_RESULTS' });
                             }
                         }}
                         onBlur={() => {
+                            composing.current = false;
                             setActiveField(null);
-                            if (!skipBlurRef.current) dispatch({ type: 'CLOSE_DROPDOWN' });
-                            skipBlurRef.current = false;
+                            dispatch({ type: 'CLOSE_DROPDOWN' });
                         }}
                         placeholder={placeholder}
                         style={{
@@ -300,71 +288,10 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
                     )}
                 </div>
 
-                {/*
-                 * 닫힘 중에는 마지막 검색 결과를 유지해 퇴장 모션이 끝난 뒤 정리한다.
-                 */}
-                {dropdownShouldRender && (
-                    <div
-                        role="listbox"
-                        tabIndex={-1}
-                        aria-label="주소 검색 결과"
-                        onMouseDown={() => { skipBlurRef.current = true; }}
-                        style={{
-                            position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 1000,
-                            marginTop: 4, background: colors.background.paper,
-                            border: `1px solid ${colors.border.default}`,
-                            borderRadius: radius.lg,
-                            boxShadow: '0 8px 24px rgba(0,0,0,0.08)',
-                            overflow: 'hidden', maxHeight: 280, overflowY: 'auto',
-                            animation: dropdownClosing ? animation.slideUpOut : animation.slideUpIn,
-                            pointerEvents: dropdownClosing ? 'none' : undefined,
-                        }}
-                    >
-                        {lastResults.map((doc, i) => {
-                            const road  = doc.road_address?.address_name;
-                            const jibun = doc.address?.address_name ?? doc.address_name;
-                            const zone  = doc.road_address?.zone_no;
-                            const uniqueKey = doc.road_address?.address_name ?? doc.address_name ?? String(i);
-                            return (
-                                <div
-                                    key={uniqueKey}
-                                    role="option"
-                                    aria-selected={i === state.activeIdx}
-                                    tabIndex={-1}
-                                    onMouseDown={() => handleSelect(doc)}
-                                    onKeyDown={(e) => { if (e.key === 'Enter') handleSelect(doc); }}
-                                    onMouseEnter={() => dispatch({ type: 'SET_ACTIVE_IDX', idx: i })}
-                                    onMouseLeave={() => dispatch({ type: 'SET_ACTIVE_IDX', idx: -1 })}
-                                    style={{
-                                        display: 'flex', alignItems: 'flex-start', gap: 10,
-                                        padding: '10px 14px', cursor: 'pointer',
-                                        background: i === state.activeIdx ? colors.gray[50] : colors.background.paper,
-                                        borderBottom: i < lastResults.length - 1 ? `1px solid ${colors.border.light}` : 'none',
-                                    }}
-                                >
-                                    <EnvironmentOutlined style={{ color: colors.primary.main, marginTop: 3, flexShrink: 0, fontSize: 13 }} />
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                            <span style={{ fontSize: fontSize.sm, color: colors.text.primary, fontWeight: 500 }}>
-                                                {road || jibun}
-                                            </span>
-                                            {zone && (
-                                                <span style={{ fontSize: 11, color: colors.text.tertiary, flexShrink: 0 }}>
-                                                    {zone}
-                                                </span>
-                                            )}
-                                        </div>
-                                        {road && jibun && (
-                                            <div style={{ fontSize: fontSize.xs, color: colors.text.tertiary, marginTop: 2 }}>
-                                                지번 {jibun}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
+                <SearchSuggestions id={listId} label="주소 검색 결과" listRef={listRef}
+                    open={resultsVisible} results={state.results} active={state.activeIdx}
+                    onActive={setActive} onPick={handleSelect} describe={describeAddress}
+                    icon={<EnvironmentOutlined style={{ color: colors.primary.main, marginTop: 3, flexShrink: 0, fontSize: 13 }} />} />
             </div>
 
             {state.searchStatus === 'error' && (
@@ -375,10 +302,8 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
                 <p style={{ margin: 0, fontSize: fontSize.sm, color: colors.text.tertiary }}><output id={searchStatusId}>검색 결과가 없어요. 도로명이나 지번을 확인해 주세요.</output></p>
             )}
 
-            {/* ② 선택 후 — 우편번호 + 상세주소. 사용자가 드롭다운에서 직접 선택했을 때만
-                slideUpIn으로 등장하고, 마이페이지 초기 프리필(이미 있던 주소)에서는 애니메이션 없이 바로 보인다. */}
             {sectionShouldRender && (
-                <div style={{
+                <div inert={!sectionOpen || undefined} style={{
                     display: 'flex', gap: 8, minWidth: 0, width: '100%',
                     animation: sectionAnimation,
                 }}>
@@ -414,6 +339,7 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
                         <input
                             ref={detailRef}
                             className="reserve-address-input"
+                            aria-label="상세주소"
                             autoComplete="off"
                             value={section.detail}
                             onChange={handleDetailChange}

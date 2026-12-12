@@ -8,7 +8,6 @@ import RetryButton from '../common/RetryButton';
 import { CloseOutlined, CommentOutlined } from '../common/icons';
 import FeedCommentRow from './FeedCommentRow';
 import ChatComposer from '../chat/ChatComposer';
-import ChatImagePicker from '../chat/ChatImagePicker';
 import CommentAttachments from './CommentAttachments';
 import FeedMediaStrip from './FeedMediaStrip';
 import ContentLikeButton from './ContentLikeButton';
@@ -296,9 +295,8 @@ function FeedCommentsSession({ postId, postPublicId }) {
                 hasAttachments={images.length > 0}
                 sendText={!user ? '로그인하고 댓글 쓰기' : profile.isSuccess && !profile.data ? '닉네임 설정하고 댓글 쓰기' : target?.edit ? '수정 저장' : target?.parent ? '답글 남기기' : '댓글 남기기'}
                 attachmentError={photoError}
-                attachmentControl={renderPicker => <ChatImagePicker enabled={photosEnabled} disabled={save.isPending || preparing || images.length >= maxImages}
-                    accept="image/jpeg,image/png,image/webp" maxBytes={maxBytes} onChange={file => file && selectPhotos([file])} onFilesChange={selectPhotos}
-                    renderContent={renderPicker} />}
+                imageEnabled={photosEnabled} onFilesChange={selectPhotos}
+                attachmentOptions={{ disabled: images.length >= maxImages, accept: 'image/jpeg,image/png,image/webp', maxBytes }}
                 attachments={images.length > 0 && <CommentAttachments images={images} busy={save.isPending || preparing}
                     onReorder={order => setImages(current => reorderFeedPhotos(current, order))}
                     onRemove={uid => { setPhotoError(''); setImages(current => current.filter(image => { if (image.uid !== uid) return true;

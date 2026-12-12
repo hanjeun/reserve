@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { chatAttachmentKind } from '../utils/chatAttachments';
 import useAuthStore from '../store/useAuthStore';
 import { httpStatusOf } from '../utils/listErrorMessage';
 
@@ -13,18 +12,20 @@ const MAX_FAILURE_DELAY_MS = 60_000;
  * 대화 조회·폴링·전송을 공유한다. 조회 성공만 커서를 전진시키며 전송 응답은 미조회 메시지를 건너뛰지 않는다. 실패한 입력의 복원은 호출부가 맡는다.
  */
 
-/** 서버 id 기준 병합. 이미 있는 id 는 버린다. 새 것이 없으면 **같은 배열을 그대로** 돌려준다. */
-const mergeById = (prev, incoming) => {
-    if (!incoming || incoming.length === 0) return prev;
-    const seen = new Set(prev.map((m) => m.id));
-    const add = incoming.filter((m) => m && !seen.has(m.id));
-    // 참조를 유지하는 게 중요하다 — 매번 새 배열을 만들면 스크롤 이펙트가 헛돈다.
-    return add.length ? [...prev, ...add].sort((first, second) => {
+// 전송 응답과 폴링 중 먼저 온 쪽이 임시 행의 화면 키를 이어받는다.
+const mergeById = (prev, incoming, pending, receipt) => {
+    if (!pending && !incoming?.length) return prev;
+    const existing = pending && prev.some(message => message.id === pending.id)
+        ? prev.filter(message => message.id !== pending.id) : prev;
+    const seen = new Set(existing.map(message => message.id));
+    const add = (incoming ?? []).filter(message => message && !seen.has(message.id))
+        .map(message => message === receipt ? { ...message, localSendId: pending.localSendId } : message);
+    return add.length ? [...existing, ...add].sort((first, second) => {
         if (first.id > 0 && second.id > 0) return first.id - second.id;
         if (first.id > 0) return -1;
         if (second.id > 0) return 1;
         return 0;
-    }) : prev;
+    }) : existing;
 };
 
 const newestServerId = (messages, cursor = 0) => (messages ?? []).reduce(
@@ -50,15 +51,15 @@ const applyChanges = (previous, incoming) => {
         changed = true;
         const merged = { ...message, ...update };
         if (update.hidden) return withoutHiddenContent(merged);
-        return update.retracted || update.expired ? { ...merged, ...CLEARED_ATTACHMENTS } : merged;
+        return update.retracted || update.expired ? { ...merged, ...CLEARED_REFERENCES } : merged;
     });
     return changed ? next : previous;
 };
 
-const CLEARED_ATTACHMENTS = { imageUrl: null,
+const CLEARED_REFERENCES = { replyToMessageId: null, imageUrl: null,
     imageThumbnailUrl: null, imageOriginalFilename: null, imageWidth: null, imageHeight: null,
     fileUrl: null, fileName: null, fileBytes: null };
-const withoutHiddenContent = message => ({ ...message, ...CLEARED_ATTACHMENTS, hidden: true, content: null, canRetract: false });
+const withoutHiddenContent = message => ({ ...message, ...CLEARED_REFERENCES, hidden: true, content: null, canRetract: false });
 
 // 개인 삭제도 읽음·페이지 커서의 ID는 보존한다. 이미 삭제한 내용을 낡은 응답으로 복구하지 않는다.
 const applyHidden = (previous, ids) => {
@@ -80,14 +81,15 @@ export const newClientMessageId = () => {
 };
 
 // 같은 본문·첨부를 다시 보내면 직전 식별자를 재사용한다.
-const reuseOrNewClientMessageId = (retry, text, attachment, requestedId) => (
-    retry?.content === text && retry?.attachment === attachment
+const reuseOrNewClientMessageId = (retry, text, attachment, requestedId, replyToMessageId) => (
+    retry?.content === text && retry?.attachment === attachment && retry?.replyToMessageId === replyToMessageId
         ? retry.clientMessageId
         : requestedId || newClientMessageId()
 );
 
 // 중단 가능하면 signal 을, 사진이 있으면 첨부까지 넘긴다(없는 인자는 넘기지 않는다).
-const callSend = (send, controller, roomId, text, clientMessageId, attachment) => {
+const callSend = (send, controller, roomId, text, clientMessageId, attachment, replyToMessageId) => {
+    if (replyToMessageId) return send(roomId, text, clientMessageId, attachment, { signal: controller?.signal }, replyToMessageId);
     if (controller) return send(roomId, text, clientMessageId, attachment, { signal: controller.signal });
     if (attachment) return send(roomId, text, clientMessageId, attachment);
     return send(roomId, text, clientMessageId);
@@ -146,7 +148,8 @@ export default function useChatThread({
     }
 
     // A → B → A와 같은 방 재조회에서도 이전 응답을 재사용하지 않는다.
-    const activeRef = useRef(/** @type {{ scope: typeof scope, sending: boolean, ready: boolean, invalidated: boolean, pollAfterId: number, changeRevision: number, catchingUp: boolean, pendingPolled: boolean, hiddenCursor: number, requestController?: AbortController | null, pollInFlight?: boolean, accessDenied?: boolean, retryAt?: number, failures?: number, resumePoll?: (() => void) | null } | null} */ (null));
+    const activeRef = useRef(/** @type {{ scope: typeof scope, sending: boolean, ready: boolean, invalidated: boolean, pollAfterId: number, changeRevision: number, catchingUp: boolean, pendingPolled: boolean, hiddenCursor: number, posting?: { pending: { clientMessageId: string }, receipt: object | null } | null, requestController?: AbortController | null, pollInFlight?: boolean, accessDenied?: boolean, retryAt?: number, failures?: number, resumePoll?: (() => void) | null } | null} */ (null));
+    const nextPendingId = useRef(-1);
     // 응답을 받지 못한 전송은 서버에 저장됐을 수도 있다. 같은 본문을 다시 누르면
     // 같은 식별자를 보내 서버가 기존 한 줄을 돌려주게 한다.
     const retryRef = useRef(null);
@@ -217,6 +220,7 @@ export default function useChatThread({
                 // 권한이 사라진 대화의 본문·첨부·늦은 전송 응답은 재로그인이나 명시적 재조회 전까지 폐기한다.
                 active.accessDenied = true;
                 active.ready = false;
+                active.posting = null;
                 retryRef.current = null;
                 active.requestController?.abort();
                 setThread(null);
@@ -243,7 +247,11 @@ export default function useChatThread({
                 if (!current()) return;
                 let changed = Boolean(fresh?.length);
                 active.pollAfterId = newestServerId(fresh, active.pollAfterId);
-                setMessages(previous => mergeById(previous, fresh));
+                const posting = active.posting;
+                const receipt = posting && fresh?.find(message => message?.canRetract === true && message.id > 0
+                    && message.senderRole === myRole && message.clientMessageId === posting.pending.clientMessageId);
+                if (receipt) posting.receipt = receipt;
+                setMessages(previous => mergeById(previous, fresh, receipt ? posting.pending : null, receipt));
                 const wasCatchingUp = active.catchingUp;
                 const caughtUp = (fresh?.length ?? 0) < POLL_BATCH_SIZE;
                 active.catchingUp = !caughtUp;
@@ -298,62 +306,77 @@ export default function useChatThread({
             window.removeEventListener('offline', onWake);
             document.removeEventListener('visibilitychange', onWake);
         };
-    }, [threadKey, scope, roomId, loading, loadError, poll, pollChanges, pollMs, onPolled, onChanged]);
+    }, [threadKey, scope, roomId, loading, loadError, myRole, poll, pollChanges, pollMs, onPolled, onChanged]);
 
-    /**
-     * 전송. 성공하면 서버가 돌려준 것으로 임시 말풍선을 **대체**한다.
-     * 그 사이 폴링이 같은 메시지를 이미 붙였다면 임시 것만 걷어낸다(중복 방지).
-     *
-     * @returns {Promise<boolean|null>} false만 현재 대화 실패다. null은 대화 전환/언마운트로 무시할 응답이다
-     */
-    const submit = useCallback(async (content, attachment = null, requestedId) => {
+    // 전체 첨부를 먼저 표시하고, 서버에 확인된 개수만 반환한다. 대화가 바뀐 응답은 버린다.
+    const sendQueue = useCallback(async (content, attachments, requestedId, replyToMessageId) => {
         const text = String(content ?? '').trim();
         const active = activeRef.current;
-        if (active?.scope !== scope) return null;
-        if ((!text && !attachment) || active.sending || roomId == null || !active.ready || active.invalidated) return false;
-        const clientMessageId = reuseOrNewClientMessageId(retryRef.current, text, attachment, requestedId);
-        if (!clientMessageId) { onError?.('안전한 연결에서 다시 시도해주세요.'); return false; }
+        const isCurrent = () => activeRef.current === active && active?.scope === scope && active.ready && !active.invalidated
+            && useAuthStore.getState().sessionRevision === scope.sessionRevision;
+        if (active?.scope !== scope || useAuthStore.getState().sessionRevision !== scope.sessionRevision) return null;
+        if ((!text && !attachments.length) || active.sending || active.invalidated || roomId == null || !active.ready) return 0;
+        const batch = attachments.length > 1 ? newClientMessageId() : null;
+        const createdAt = new Date().toISOString();
+        const queue = (attachments.length ? attachments : [null]).map((attachment, index) => {
+            const caption = index === 0 ? text : '';
+            const groupedId = batch ? `attachments_${batch}_${index}` : requestedId;
+            const targetId = index === 0 ? replyToMessageId : undefined;
+            const clientMessageId = reuseOrNewClientMessageId(index === 0 ? retryRef.current : null, caption, attachment, groupedId, targetId);
+            return { id: nextPendingId.current--, content: caption, localAttachment: attachment, senderRole: myRole,
+                clientMessageId, localSendId: clientMessageId, createdAt, pending: true, ...(targetId ? { replyToMessageId: targetId } : {}) };
+        });
+        if (queue.some(entry => !entry.clientMessageId)) { onError?.('안전한 연결에서 다시 시도해주세요.'); return 0; }
         active.sending = true;
         const controller = cancellable ? new AbortController() : null;
         active.requestController = controller;
-        retryRef.current = { content: text, attachment, clientMessageId };
-
-        const tempId = -Date.now();
         setSending(true);
-        setMessages((prev) => [...prev, {
-            id: tempId,
-            content: text || (attachment ? (chatAttachmentKind(attachment) === 'document' ? '파일 전송 중' : '사진 전송 중') : ''),
-            senderRole: myRole,
-            clientMessageId,
-            localSendId: clientMessageId,
-            createdAt: new Date().toISOString(),
-            pending: true,
-        }]);
-
+        setMessages(previous => [...previous, ...queue]);
+        let confirmed = 0;
         try {
-            const sent = await callSend(send, controller, roomId, text, clientMessageId, attachment);
-            if (activeRef.current !== active || active.invalidated || !active.ready) return null;
-            // 전송 응답으로 교체해도 처음 그린 말풍선의 화면 키를 유지한다.
-            setMessages((prev) => mergeById(
-                prev.filter((m) => m.id !== tempId),
-                sent ? [{ ...sent, localSendId: clientMessageId }] : [],
-            ));
-            if (retryRef.current?.clientMessageId === clientMessageId) retryRef.current = null;
-            onSent?.(sent);
-            return true;
+            for (const pending of queue) {
+                if (!isCurrent()) return null;
+                controller?.signal.throwIfAborted();
+                const { content: caption, localAttachment: attachment, clientMessageId } = pending;
+                const posting = { pending, receipt: null };
+                active.posting = posting;
+                retryRef.current = { content: caption, attachment, clientMessageId, replyToMessageId: pending.replyToMessageId };
+                let sent;
+                try {
+                    sent = await callSend(send, controller, roomId, caption, clientMessageId, attachment, pending.replyToMessageId);
+                    if (!(sent?.id > 0)) throw new Error('Missing message acknowledgement');
+                } catch (error) {
+                    if (!posting.receipt) throw error;
+                    sent = posting.receipt;
+                }
+                if (!isCurrent()) return null;
+                active.posting = null;
+                setMessages(previous => mergeById(previous, [sent], pending, sent));
+                retryRef.current = null;
+                confirmed += 1;
+                onSent?.(sent);
+            }
+            return confirmed;
         } catch (e) {
-            if (activeRef.current !== active || active.invalidated || !active.ready) return null;
-            setMessages((prev) => prev.filter((m) => m.id !== tempId));
+            if (!isCurrent()) return null;
+            const incomplete = new Set(queue.slice(confirmed).map(message => message.id));
+            setMessages(previous => previous.filter(message => !incomplete.has(message.id)));
             onError?.(sendFailureText(e, controller));
-            return false;
+            return confirmed;
         } finally {
-            if (activeRef.current === active && !active.invalidated && active.ready) {
+            if (isCurrent()) {
                 active.sending = false;
+                active.posting = null;
                 active.requestController = null;
                 setSending(false);
             }
         }
     }, [send, scope, roomId, myRole, onSent, onError, cancellable]);
+
+    const submit = useCallback(async (content, attachment = null, requestedId) => {
+        const confirmed = await sendQueue(content, attachment ? [attachment] : [], requestedId);
+        return confirmed === null ? null : confirmed === 1;
+    }, [sendQueue]);
 
     const cancelSend = useCallback(() => {
         activeRef.current?.requestController?.abort();
@@ -395,6 +418,6 @@ export default function useChatThread({
 
     return {
         messages, roomId, thread, loading, loadError, sending,
-        send: submit, reload, prepend, captureHistory, cancelSend, updateMessage,
+        send: submit, sendAttachments: sendQueue, reload, prepend, captureHistory, cancelSend, updateMessage,
     };
 }

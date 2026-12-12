@@ -240,7 +240,7 @@ function MyWaitingSession({ revision, loggedIn, memberId }) {
             placeholder: '가게명, 대기번호로 검색' }} onReload={reload} loading={refreshing} autoRefreshDomain="WAITING" />
         <AnimatedListingContent motionKey={view} ready={!loading} keepResultsHeight={total > 20} notice={<>
             <p className="reserve-waiting-form-help" role="status">{MY_WAITING_HELP}</p>
-            {mine.error && mine.data && !blockingError && <DataState compact state="error" subject="내 웨이팅 갱신" error={mine.error} onRetry={refresh} retrying={mine.isFetching} />}
+            {mine.error && mine.data && !blockingError && <DataState compact state="error" requestType="refresh" subject="내 웨이팅" error={mine.error} onRetry={refresh} retrying={mine.isFetching} />}
         </>}>
         {blockingError ? <DataState state="error" subject="내 웨이팅" error={mine.error} onRetry={refresh} retrying={mine.isFetching} />
                 : loading ? <LoadingStatus aria-label="내 웨이팅 목록을 불러오는 중"><WaitingListSkeleton view={view} personal /></LoadingStatus>

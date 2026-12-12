@@ -55,6 +55,7 @@ describe('favorites reuse the store card/list view contract', () => {
         const user = userEvent.setup();
         show('/my-favorites?utm_source=yes&page=3');
         const card = await screen.findByTestId('card');
+        expect(screen.getByText('가게 1곳')).toBeInTheDocument();
         const originalStore = card.getAttribute('data-store');
         const toggle = screen.getByRole('button', { name: '목록형 보기로 전환' });
         expect(toggle.querySelector('.anticon-unordered-list')).toBeInTheDocument();

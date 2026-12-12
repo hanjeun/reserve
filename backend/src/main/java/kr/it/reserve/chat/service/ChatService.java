@@ -123,6 +123,12 @@ public class ChatService {
     @Transactional
     public ChatMessageResponse sendAttachment(Member member, Long roomId, String content, String clientMessageId,
                                                Supplier<ChatAttachmentPayload> upload) {
+        return sendAttachment(member, roomId, content, clientMessageId, null, upload);
+    }
+
+    @Transactional
+    public ChatMessageResponse sendAttachment(Member member, Long roomId, String content, String clientMessageId,
+                                               Long replyToMessageId, Supplier<ChatAttachmentPayload> upload) {
         ChatRoom room = findRoomForUpdate(roomId);
         if (room.getType() == ChatRoom.RoomType.DIRECT) {
             requireDirectParticipant(room, member);
@@ -143,10 +149,12 @@ public class ChatService {
         var existing = messageRepository.findByRoomIdAndSenderMemberIdAndClientMessageId(
                 roomId, member.getId(), clientMessageId);
         if (existing.isPresent()) return messageResponses(List.of(existing.get()), member.getId()).getFirst();
+        validateReplyTarget(room, member.getId(), replyToMessageId);
         ChatAttachmentPayload attachment = upload.get();
         String caption = content == null ? "" : content.trim();
         ChatMessage saved = messageRepository.save(ChatMessage.builder().room(room).senderRole(sender)
                 .senderMemberId(member.getId()).clientMessageId(clientMessageId).content(caption)
+                .replyToMessageId(replyToMessageId)
                 .imageKey(attachment.key()).imageContentType(attachment.contentType())
                 .imageOriginalFilename(ChatAttachmentFilename.sanitize(attachment.originalFilename(), attachment.contentType()))
                 .imageWidth(attachment.width()).imageHeight(attachment.height()).imageBytes(attachment.bytes()).build());
@@ -221,12 +229,42 @@ public class ChatService {
     @Transactional
     public ChatMessageResponse sendDirect(Member viewer, Long roomId, String content, String clientMessageId) {
         ChatRoom room = findRoomForUpdate(roomId);
+        return append(room, directWriter(room, viewer), viewer.getId(), content, clientMessageId);
+    }
+
+    @Transactional
+    public ChatMessageResponse sendReply(Member member, Long roomId, SenderRole requestedRole, String content,
+                                         String clientMessageId, Long replyToMessageId) {
+        ChatRoom room = findRoomForUpdate(roomId);
+        if (room.getType() == ChatRoom.RoomType.DIRECT) {
+            if (directWriter(room, member) != requestedRole) throw replyForbidden();
+        } else {
+            switch (requestedRole) {
+                case MEMBER -> {
+                    if (!room.getMember().getId().equals(member.getId())) throw replyForbidden();
+                }
+                case OWNER -> assertStoreOwner(room, member);
+                case ADMIN -> {
+                    if (room.getType() != ChatRoom.RoomType.SUPPORT || !member.isAdmin()) throw replyForbidden();
+                }
+            }
+            if (room.getType() == ChatRoom.RoomType.STORE) findMessageableStore(room.getStoreId());
+            assertNotBlocked(room);
+        }
+        return append(room, requestedRole, member.getId(), content, clientMessageId, replyToMessageId);
+    }
+
+    private static ChatException replyForbidden() {
+        return new ChatException("이 대화에 답장할 권한이 없어요.", HttpStatus.FORBIDDEN);
+    }
+
+    private SenderRole directWriter(ChatRoom room, Member viewer) {
         SenderRole role = requireDirectParticipant(room, viewer);
         Member counterpart = directCounterpart(room, role);
         assertNotBlocked(room);
         if (!messageableMember(viewer) || !messageableMember(counterpart)) throw directUnavailable();
         if (room.getLastMessageAt() == null) profiles.requireDirectMessagePermission(counterpart.getId(), viewer.getId());
-        return append(room, role, viewer.getId(), content, clientMessageId);
+        return role;
     }
 
     @Transactional
@@ -634,6 +672,11 @@ public class ChatService {
      */
     private ChatMessageResponse append(
             ChatRoom room, SenderRole sender, Long senderId, String content, String clientMessageId) {
+        return append(room, sender, senderId, content, clientMessageId, null);
+    }
+
+    private ChatMessageResponse append(ChatRoom room, SenderRole sender, Long senderId, String content,
+                                       String clientMessageId, Long replyToMessageId) {
         String trimmed = content == null ? "" : content.trim();
         if (trimmed.isEmpty()) {
             throw new ChatException("내용을 입력해주세요.");
@@ -647,17 +690,27 @@ public class ChatService {
             if (existing.isPresent()) return messageResponses(List.of(existing.get()), senderId).getFirst();
         }
 
+        validateReplyTarget(room, senderId, replyToMessageId);
         ChatMessage saved = messageRepository.save(ChatMessage.builder()
                 .room(room)
                 .senderRole(sender)
                 .senderMemberId(senderId)
                 .clientMessageId(normalizedClientId)
+                .replyToMessageId(replyToMessageId)
                 .content(trimmed)
                 .build());
 
         room.onMessageSent(sender, LocalDateTime.now(Clock.systemDefaultZone()), trimmed);
         log.info("Chat message sent: roomId={}, sender={}", room.getId(), sender);
         return messageResponses(List.of(saved), senderId).getFirst();
+    }
+
+    private void validateReplyTarget(ChatRoom room, Long senderId, Long messageId) {
+        if (messageId == null) return;
+        // 방 잠금 아래에서 원문 상태를 확인하고 답장에는 ID만 남긴다.
+        var target = messageRepository.findByIdAndRoomId(messageId, room.getId());
+        if (target.isEmpty() || target.get().isRetracted() || target.get().isPurged() || isMessageHidden(senderId, messageId))
+            throw new ChatException("답장할 메시지를 찾을 수 없어요.", HttpStatus.NOT_FOUND);
     }
 
     /** 한 메시지 창의 발신 역할만 표시한다. 지원 담당자의 개인 계정 정보는 조회하지 않는다. */

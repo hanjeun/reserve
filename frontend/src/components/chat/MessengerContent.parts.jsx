@@ -10,6 +10,7 @@ import { ArrowLeftOutlined, CloseOutlined, DownOutlined, MessageOutlined } from 
 import { Bone, Button, DataState, Tooltip } from '../common';
 import { Link } from 'react-router-dom';
 import IdentityBadges from '../common/IdentityBadges';
+import IconTool from '../common/IconTool';
 import ConversationListSkeleton from './ConversationListSkeleton';
 import SegmentedControl from '../common/SegmentedControl';
 import MessengerThreadSkeleton from './MessengerThreadSkeleton';
@@ -22,6 +23,7 @@ import MessengerAvatar from './MessengerAvatar';
 import { SupportAvatar, SupportBadge } from './SupportIdentity';
 import ChatBubbleList from './ChatBubbleList';
 import ChatComposer from './ChatComposer';
+import ChatReplyQuote from './ChatReplyQuote';
 import useMessengerStore from '../../store/useMessengerStore';
 import ChatModerationMenu from './ChatModerationMenu';
 import ChatRetentionNotice from './ChatRetentionNotice';
@@ -310,7 +312,7 @@ function ThreadAvatar({ selection, thread, selectedRow }) {
     return <MessengerAvatar imageSrc={thread?.storeImageUrl || selectedRow?.storeImageUrl} variant="store" className="reserve-messenger-thread-avatar" />;
 }
 
-function ThreadMessages({ messages, thread, selection, history, onLoadOlder, onRetracted, emptyText, searchMessageId }) {
+function ThreadMessages({ messages, thread, selection, history, onLoadOlder, onRetracted, emptyText, searchMessageId, onReply }) {
     return (
         <div>
             {history.hasMore && (
@@ -327,7 +329,7 @@ function ThreadMessages({ messages, thread, selection, history, onLoadOlder, onR
             )}
             <ChatBubbleList messages={messages} initialMessages={thread?.messages} thumbnailReadStartedAt={thread?.thumbnailReadStartedAt}
                 mine={thread?.viewerRole || viewerRoleOf(selection)}
-                searchMessageId={searchMessageId}
+                searchMessageId={searchMessageId} onReply={onReply}
                 roomId={thread?.roomId} onRetracted={onRetracted} emptyText={emptyText}
                 reportRole={thread?.type === 'STORE' ? thread.viewerRole : undefined} />
         </div>
@@ -388,7 +390,7 @@ function OwnerReplies({ draft, sending, onInsert }) {
     );
 }
 
-function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, replyDraftTarget, draftKey, sending, onDraftChange, composerProps }) {
+function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, replyDraftTarget, messageReply, onCancelReply, draftKey, sending, onDraftChange, composerProps }) {
     const draft = useMessengerStore(state => closed ? '' : state.drafts[draftKey] ?? '');
     if (closed) {
         return (
@@ -399,6 +401,10 @@ function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, replyDr
     }
     return (
         <div className="reserve-messenger-composer-wrap">
+            {messageReply && <div className="reserve-chat-reply-draft">
+                <ChatReplyQuote target={messageReply.target} draft />
+                <IconTool label="답장 취소" icon={<CloseOutlined aria-hidden="true" />} onClick={onCancelReply} disabled={sending} />
+            </div>}
             {replyDraftTarget && (
                 <SupportReplyDraft key={`${draftKey}:${replyDraftTarget.messageId}`} path={replyDraftTarget.path}
                     messageId={replyDraftTarget.messageId} canInsert={!sending && !draft.trim()} onInsert={onDraftChange} />

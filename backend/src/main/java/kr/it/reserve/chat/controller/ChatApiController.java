@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import kr.it.reserve.chat.dto.ChatMessageResponse;
 import kr.it.reserve.chat.dto.ChatHistoryResponse;
 import kr.it.reserve.chat.dto.SendMessageRequest;
+import kr.it.reserve.chat.dto.SendChatReplyRequest;
 import kr.it.reserve.chat.dto.ConversationSummaryResponse;
 import kr.it.reserve.chat.dto.ConversationThreadResponse;
 import kr.it.reserve.chat.dto.ChatReportResponse;
@@ -31,12 +32,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.data.domain.Page;
 
-/**
- * 손님용 채팅 API.
- *
- * <p>방 ID 를 클라이언트가 고르지 않는다 — 손님에게는 방이 하나뿐이고,
- * 서버가 회원으로부터 찾거나 만든다. ID 를 받으면 "남의 방 번호"를 넣어볼 여지가 생긴다.
- */
+/** 대화 유형과 요청 회원으로 접근 권한을 확인하는 채팅 API. */
 @RestController
 @RequestMapping("/api/chat")
 @RequiredArgsConstructor
@@ -87,6 +83,16 @@ public class ChatApiController {
         if (!canSend(me, httpRequest)) return tooManyRequests();
         return ResponseEntity.ok(ApiResponse.success(
                 chatService.sendAsMember(me, request.getContent(), request.getClientMessageId()), SEND_SUCCESS_MESSAGE));
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/rooms/{roomId}/replies")
+    public ResponseEntity<ApiResponse<ChatMessageResponse>> sendReply(@PathVariable Long roomId,
+            @Valid @RequestBody SendChatReplyRequest request, HttpServletRequest httpRequest) {
+        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        if (!canSend(me, httpRequest)) return tooManyRequests();
+        return ResponseEntity.ok(ApiResponse.success(chatService.sendReply(me, roomId, request.getViewerRole(),
+                request.getContent(), request.getClientMessageId(), request.getReplyToMessageId()), SEND_SUCCESS_MESSAGE));
     }
 
     @PreAuthorize("isAuthenticated()")

@@ -54,13 +54,19 @@ public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecific
 
     boolean existsByIdAndOwnerIdAndDeletedAtIsNull(Long id, Long ownerId);
 
+    boolean existsByIdAndOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalse(Long id, Long ownerId);
+
+    @Query("SELECT s FROM Store s JOIN FETCH s.owner o WHERE s.id = :storeId AND o.id = :ownerId "
+            + "AND s.deletedAt IS NULL AND s.personalRegistration = true")
+    Optional<Store> findOwnedPersonalSpace(@Param("storeId") Long storeId, @Param("ownerId") Long ownerId);
+
     // 사업자 — 본인 가게 목록 (소프트 삭제된 가게 제외)
     List<Store> findByOwnerAndDeletedAtIsNullOrderByCreatedAtDesc(Member owner);
     List<Store> findByOwnerOrderByCreatedAtDesc(Member owner); // 내부 로직용
     List<Store> findByOwnerId(Long ownerId);
     @Override
     long countByOwnerIdAndDeletedAtIsNull(Long ownerId);
-    List<Store> findByOwnerIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(Long ownerId, Pageable pageable);
+    List<Store> findByOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalseOrderByCreatedAtDescIdDesc(Long ownerId, Pageable pageable);
     Page<Store> findByOwnerIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(Long ownerId, StoreStatus status, Pageable pageable);
 
     @Override

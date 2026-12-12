@@ -21,8 +21,11 @@ public final class StoreNewsPolicy {
     public static boolean active(Member member) {
         return member != null && !member.isDeleted() && !member.isSuspended() && member.isTermsAgreed();
     }
+    public static boolean businessStore(Store store) {
+        return store != null && !store.isPersonalRegistration();
+    }
     public static boolean usable(Store store) {
-        return store != null && !store.isDeleted() && !store.isSuspended() && active(store.getOwner());
+        return businessStore(store) && !store.isDeleted() && !store.isSuspended() && active(store.getOwner());
     }
     public static boolean newsWriter(Member member) {
         return active(member) && (member.getRole() == Role.BUSINESS || member.getRole() == Role.ADMIN);
@@ -76,7 +79,8 @@ public final class StoreNewsPolicy {
             var approved = cb.equal(root.get("benefitState"), Promotion.BenefitState.APPROVED);
             var exposure = approved;
             var predicate = cb.and(cb.equal(root.get("state"), Promotion.State.PUBLISHED), cb.isNull(root.get("deletedAt")), exposure,
-                    cb.isNull(store.get("deletedAt")), cb.isNull(owner.get("deletedAt")), cb.isTrue(owner.get("termsAgreed")),
+                    cb.isFalse(store.get("personalRegistration")), cb.isNull(store.get("deletedAt")),
+                    cb.isNull(owner.get("deletedAt")), cb.isTrue(owner.get("termsAgreed")),
                     cb.isNull(member.get("deletedAt")), cb.isTrue(member.get("termsAgreed")),
                     member.get("role").in(Role.BUSINESS, Role.ADMIN),
                     cb.equal(owner.get("id"), member.get("id")),

@@ -13,6 +13,7 @@ import kr.it.reserve.reservation.dto.ReservationResponse;
 import kr.it.reserve.reservation.dto.ReservationRequestResult;
 import kr.it.reserve.reservation.dto.ReservationUpdateRequest;
 import kr.it.reserve.reservation.dto.CalendarDayResponse;
+import kr.it.reserve.reservation.dto.PersonalSpaceSlotResponse;
 import kr.it.reserve.reservation.dto.SlotAvailabilityResponse;
 import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.protection.ReservationSubmissionProtection;
@@ -106,6 +107,19 @@ public class ReservationApiController {
     public ResponseEntity<ApiResponse<Map<String, String>>> getQrCheckinToken(@PathVariable Long id) {
         String token = reservationService.generateQrCheckinToken(id, SecurityUtil.getCurrentMember());
         return ResponseEntity.ok(ApiResponse.success(Map.of("token", token), "QR 토큰 발급 성공"));
+    }
+
+    @GetMapping("/personal-space")
+    public ResponseEntity<ApiResponse<List<PersonalSpaceSlotResponse>>> getPersonalSpaceSlots(
+            @RequestParam Long storeId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        Member owner = SecurityUtil.getCurrentMember();
+        if (!rateLimiter.tryConsume("personal-space:" + owner.getId(), RateLimiter.Policy.PROFILE_READ)) {
+            throw new ReservationException("예약 현황을 잠시 후 다시 확인해주세요.", HttpStatus.TOO_MANY_REQUESTS);
+        }
+        var slots = reservationService.getPersonalSpaceSlots(storeId, date, owner);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())
+                .body(ApiResponse.success(slots, "공간 예약 현황을 확인했어요."));
     }
 
     // 예약 날짜 선택 시 실시간 시간대별 가능 여부 조회 (공개 API — 로그인 불필요)

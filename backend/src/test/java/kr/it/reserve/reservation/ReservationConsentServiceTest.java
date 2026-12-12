@@ -39,6 +39,20 @@ class ReservationConsentServiceTest {
     private ReservationConsentService.Proof proof(ReservationConsentService.Notice notice) {
         return new ReservationConsentService.Proof(true, true, notice.version(), notice.hash());
     }
+    @Test void personalSpaceRequiresBothChecksWithNoDisclosureToOperator() {
+        store.setNoShowDeposit(0);
+        var merchantNotice = service.notice(7L);
+        ReflectionTestUtils.setField(store, "personalRegistration", true);
+        var notice = service.notice(7L);
+        assertThat(notice.enabled()).isTrue();
+        assertThat(notice.details()).containsEntry("personalRegistration", true)
+                .containsEntry("items", java.util.List.of()).containsEntry("attendanceRefundEnabled", false);
+        assertThatThrownBy(() -> service.validate(store, proof(merchantNotice))).isInstanceOf(ReservationException.class);
+        assertThatThrownBy(() -> service.validate(store, new ReservationConsentService.Proof(true, false, notice.version(), notice.hash())))
+                .isInstanceOf(ReservationException.class);
+        assertThat(service.validate(store, proof(notice)).hash()).isEqualTo(notice.hash());
+    }
+
     @Test void activatedSchemaMustContainAllReceiptFields() {
         assertThatCode(() -> ReflectionTestUtils.invokeMethod(service, "checkEnabledSchema")).doesNotThrowAnyException();
         var incomplete = new ReservationConsentService(new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:missing-consent", "sa", "")), new ObjectMapper(), stores, true, "합성 보유기간");

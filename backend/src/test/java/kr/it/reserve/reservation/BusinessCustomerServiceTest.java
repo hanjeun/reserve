@@ -30,7 +30,7 @@ class BusinessCustomerServiceTest {
 
     @Test
     void customerReviewsKeepTheirFieldsAndPageAfterTheOwnerAndPrivacyScopeChecks() {
-        when(stores.existsByIdAndOwnerIdAndDeletedAtIsNull(11L, 7L)).thenReturn(true);
+        when(stores.existsByIdAndOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalse(11L, 7L)).thenReturn(true);
         when(customers.hasVisibleCustomer(eq(7L), eq(11L), eq(23L), any())).thenReturn(1);
         var row = mock(BusinessCustomerRepository.ReviewRow.class);
         LocalDateTime created = LocalDateTime.of(2026, 11, 1, 12, 0);
@@ -50,7 +50,7 @@ class BusinessCustomerServiceTest {
         assertThat(page.getTotalElements()).isEqualTo(3);
         var bounds = ArgumentCaptor.forClass(Pageable.class);
         var order = inOrder(stores, customers);
-        order.verify(stores).existsByIdAndOwnerIdAndDeletedAtIsNull(11L, 7L);
+        order.verify(stores).existsByIdAndOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalse(11L, 7L);
         order.verify(customers).hasVisibleCustomer(eq(7L), eq(11L), eq(23L), any());
         order.verify(customers).reviews(eq(11L), eq(23L), bounds.capture());
         assertThat(bounds.getValue().getPageNumber()).isEqualTo(1);
@@ -74,7 +74,7 @@ class BusinessCustomerServiceTest {
 
     @Test
     void aCustomerOutsideTheVisibleReservationScopeCannotExposeReviews() {
-        when(stores.existsByIdAndOwnerIdAndDeletedAtIsNull(11L, 7L)).thenReturn(true);
+        when(stores.existsByIdAndOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalse(11L, 7L)).thenReturn(true);
         assertThatThrownBy(() -> service.reviews(owner, 11L, 23L, 0, 20))
                 .isInstanceOfSatisfying(ReservationException.class, failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
         verify(customers).hasVisibleCustomer(eq(7L), eq(11L), eq(23L), any());

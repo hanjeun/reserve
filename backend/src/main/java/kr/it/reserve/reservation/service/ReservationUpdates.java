@@ -40,7 +40,9 @@ public class ReservationUpdates {
     public void changed(Reservation reservation, EntityUpdates.Operation operation) {
         var recipients = new HashSet<Long>();
         if (reservation.getMember() != null) recipients.add(reservation.getMember().getId());
-        if (reservation.getStore().getOwner() != null) recipients.add(reservation.getStore().getOwner().getId());
+        if (!reservation.getStore().isPersonalRegistration() && reservation.getStore().getOwner() != null) {
+            recipients.add(reservation.getStore().getOwner().getId());
+        }
         recipients.remove(null);
         updates.publish(EntityUpdates.Domain.RESERVATION, reservation.getId(), null, reservation.getStore().getId(),
                 operation, false, recipients, true);

@@ -4,6 +4,7 @@ import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.member.dto.MemberBadges;
 import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.service.ReservationNoShowPolicy;
+import kr.it.reserve.reservation.service.ReservationRemovalPolicy;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -27,6 +28,8 @@ public class ReservationResponse {
     private String storePublicId;
     private String storeName;
     private boolean verifiedBusiness;
+    private boolean personalRegistration;
+    private boolean personalUseEnded;
     private String storeMainImageUrl;
     private Long memberId;
     private String memberName;
@@ -109,7 +112,9 @@ public class ReservationResponse {
                 .storeId(reservation.getStore().getId())
                 .storePublicId(reservation.getStore().getPublicId())
                 .storeName(reservation.getStore().getName())
-                .verifiedBusiness(MemberBadges.hasVisibleBusinessVerification(reservation.getStore().getOwner()))
+                .personalRegistration(reservation.getStore().isPersonalRegistration())
+                .personalUseEnded(ReservationRemovalPolicy.personalUseEnded(reservation))
+                .verifiedBusiness(MemberBadges.hasVisibleStoreVerification(reservation.getStore()))
                 .storeMainImageUrl(reservation.getStore().getMainImageUrl())
                 .memberId(reservation.getMember().getId())
                 .memberName(reservation.getMember().getName())

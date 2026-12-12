@@ -64,7 +64,7 @@ class StoreDirectoryWaitingTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(value = WaitingIntakeMode.class, names = {"OFF", "BOTH"})
     void expiredSuspensionNeverExposesInternalReasonsToPublicVisitors(WaitingIntakeMode mode) {
-        var owner = kr.it.reserve.member.entity.Member.builder().id(7L).build();
+        var owner = kr.it.reserve.member.entity.Member.builder().id(7L).role(kr.it.reserve.member.entity.Role.BUSINESS).build();
         var store = Store.builder().id(31L).owner(owner).status(StoreStatus.SUSPENDED)
                 .suspendedUntil(LocalDateTime.now().minusDays(1)).suspendReason("synthetic internal moderation note")
                 .waitingIntakeMode(mode).build();

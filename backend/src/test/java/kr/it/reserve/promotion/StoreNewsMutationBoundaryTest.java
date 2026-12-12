@@ -104,6 +104,20 @@ class StoreNewsMutationBoundaryTest {
     }
 
     @Test
+    void businessOwnerCannotSelectOrPublishNewsForAPersonalStore() {
+        Store personal = Store.builder().id(4L).owner(owner).personalRegistration(true).build();
+        when(members.findByIdAndDeletedAtIsNull(7L)).thenReturn(Optional.of(owner));
+        when(stores.findByOwnerId(7L)).thenReturn(List.of(personal, store));
+        writable();
+        when(stores.findByIdForUpdate(4L)).thenReturn(Optional.of(personal));
+
+        assertThat(service.stores(7L)).extracting(StoreNewsDto.StoreChoice::id).containsExactly(3L);
+        assertStatus(() -> service.create(7L, request(4L, "NEWS", null, null, List.of(), false, null)), HttpStatus.FORBIDDEN);
+        verify(promotions, never()).saveAndFlush(any());
+        verify(posts, never()).saveAndFlush(any());
+    }
+
+    @Test
     void regularMemberAndAdministratorOfAnotherStoreCannotBypassOwnership() {
         owner.setRole(Role.USER);
         when(feeds.activeWriter(7L)).thenReturn(owner);

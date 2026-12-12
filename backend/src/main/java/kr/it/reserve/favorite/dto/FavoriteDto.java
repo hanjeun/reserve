@@ -34,7 +34,7 @@ public class FavoriteDto {
                     .storeId(favorite.getStore().getId())
                     .storePublicId(favorite.getStore().getPublicId())
                     .storeName(favorite.getStore().getName())
-                    .verifiedBusiness(MemberBadges.hasVisibleBusinessVerification(favorite.getStore().getOwner()))
+                    .verifiedBusiness(MemberBadges.hasVisibleStoreVerification(favorite.getStore()))
                     .storeDescription(favorite.getStore().getDescription())
                     .storeMainImageUrl(favorite.getStore().getMainImageUrl())
                     .squareListImage(favorite.getStore().isSquareListImage())

@@ -29,6 +29,7 @@ public class StoreResponse {
     private Long id;
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String publicId;
+    private boolean personalRegistration;
     private String name;
     private String description;
     private String address;
@@ -182,6 +183,7 @@ public class StoreResponse {
         return StoreResponse.builder()
                 .id(store.getId())
                 .publicId(store.getPublicId())
+                .personalRegistration(store.isPersonalRegistration())
                 .name(store.getName())
                 .description(store.getDescription())
                 .address(store.getAddress())
@@ -235,7 +237,7 @@ public class StoreResponse {
                 .bookingOpening(BookingOpeningResponse.of(store))
                 .createdAt(store.getCreatedAt())
                 .ownerId(store.getOwner() != null ? store.getOwner().getId() : null)
-                .verifiedBusiness(MemberBadges.hasVisibleBusinessVerification(store.getOwner()))
+                .verifiedBusiness(MemberBadges.hasVisibleStoreVerification(store))
                 .status(store.getStatus() != null ? store.getStatus().name() : "ACTIVE")
                 .suspendedUntil(store.getSuspendedUntil() != null ? store.getSuspendedUntil().toLocalDate().toString() : null)
                 .suspendReason(store.getSuspendReason())

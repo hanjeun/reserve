@@ -1,6 +1,7 @@
 package kr.it.reserve.reservation;
 
 import jakarta.persistence.EntityManager;
+import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.reservation.entity.Reservation;
@@ -105,6 +106,33 @@ class ReservationManagementPaginationTest {
         assertThat(issues.existsOpenForReservation(reservation.getId())).isTrue();
         issue.resolve(LocalDateTime.now()); entityManager.flush();
         assertThat(issues.existsOpenForReservation(reservation.getId())).isFalse();
+    }
+
+    @Test
+    void personalSpaceStaysPrivateAfterOwnerUpgradeAndOnlyFreeEndedUseStopsBlockingClosure() {
+        Member owner = member("space@example.test", Role.BUSINESS);
+        Member customer = member("guest@example.test", Role.USER);
+        Store space = Store.builder().name("개인 공간").owner(owner).personalRegistration(true).build();
+        entityManager.persist(space);
+        LocalDateTime now = ServiceTime.now();
+        Reservation reservation = Reservation.builder().store(space).member(customer)
+                .reservationDate(now.minusHours(1).toLocalDate()).reservationTime(now.minusHours(1).toLocalTime())
+                .guestCount(1).specialRequest("개인 메모").status(Reservation.ReservationStatus.UNCONFIRMED)
+                .autoCompletionEnabled(true).usageEndsAt(now.plusMinutes(5)).build();
+        entityManager.persist(reservation);
+        entityManager.flush();
+
+        assertThat(repository.searchForStoreOwner(owner, "", null, null, PageRequest.of(0, 15))).isEmpty();
+        assertThat(repository.searchForStoreOwner(owner, "개인 메모", null, space.getId(), PageRequest.of(0, 15))).isEmpty();
+        assertThat(repository.countLifecycleBlockingByStoreId(space.getId())).isOne();
+        assertThat(repository.countLifecycleBlockingByMemberId(customer.getId())).isOne();
+
+        reservation.setUsageEndsAt(now.minusMinutes(5));
+        assertThat(repository.countLifecycleBlockingByStoreId(space.getId())).isZero();
+        assertThat(repository.countLifecycleBlockingByMemberId(customer.getId())).isZero();
+        reservation.setDepositAmount(1000);
+        assertThat(repository.countLifecycleBlockingByStoreId(space.getId())).isOne();
+        assertThat(repository.countLifecycleBlockingByMemberId(customer.getId())).isOne();
     }
 
     private Fixture fixture(int count) {

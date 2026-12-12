@@ -53,6 +53,13 @@ class ReservationMyPageControllerTest {
         verify(service, never()).removeReservation(anyLong(), any());
     }
 
+    @Test void personalSpaceReadsShareTheMemberQuotaBeforeQuerying() throws Exception {
+        mvc.perform(get("/api/reservations/personal-space").param("storeId", "13").param("date", "2030-01-02"))
+                .andExpect(status().isTooManyRequests());
+        verify(limiter).tryConsume("personal-space:7", RateLimiter.Policy.PROFILE_READ);
+        verifyNoInteractions(service);
+    }
+
     @Test void removalRateLimitDoesNotReachTheCoordinator() throws Exception {
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/reservations/31/remove"))
                 .andExpect(status().isTooManyRequests());

@@ -58,6 +58,17 @@ class WaitingServiceTest {
     }
 
     @Test
+    void personalRegistrationCannotEnableIntakeOrCreateStaffTickets() {
+        Store personal = Store.builder().id(31L).owner(owner).personalRegistration(true).status(StoreStatus.ACTIVE).build();
+        when(stores.findByIdForUpdate(31L)).thenReturn(Optional.of(personal));
+        assertThatThrownBy(() -> service.updateIntake(owner, 31L, false)).isInstanceOf(WaitingException.class)
+                .extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        assertThatThrownBy(() -> service.create(owner, 31L, new CreateWaitingRequest("팀", 2, "request-1")))
+                .isInstanceOf(WaitingException.class).extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        verifyNoInteractions(entries);
+    }
+
+    @Test
     void intakeLocksTheStoreBeforeAllocatingTheKoreanDayNumberAndPersistsUtc() {
         when(stores.findByIdForUpdate(31L)).thenReturn(Optional.of(store));
         when(entries.findByStoreIdAndClientRequestId(31L, "request-1")).thenReturn(Optional.empty());

@@ -3,6 +3,7 @@ package kr.it.reserve.member.dto;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.PublicBadgePreference;
 import kr.it.reserve.member.entity.Role;
+import kr.it.reserve.store.entity.Store;
 
 import java.time.Instant;
 
@@ -28,6 +29,11 @@ public record MemberBadges(boolean administrator, boolean verifiedBusiness, bool
         if (member.getRole() != Role.BUSINESS || !member.hasPro(now)) return null;
         return member.getPublicBadgePreference() == null ? PublicBadgePreference.VERIFIED_BUSINESS
                 : member.getPublicBadgePreference();
+    }
+
+    // 회원이 나중에 사업자로 전환해도 개인 공간에 사업자 배지를 붙이지 않는다.
+    public static boolean hasVisibleStoreVerification(Store store) {
+        return store != null && !store.isPersonalRegistration() && hasVisibleBusinessVerification(store.getOwner());
     }
 
     public static boolean hasVisibleBusinessVerification(Member owner) {

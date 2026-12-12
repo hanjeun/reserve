@@ -182,12 +182,12 @@ public class ReservationNoShowRestriction {
     }
 
     private static void requireOwner(Member owner, Store store) {
-        if (store == null || store.isDeleted() || !owner.getId().equals(store.getOwner().getId())) throw ownerError();
+        if (store == null || store.isDeleted() || store.isPersonalRegistration() || !owner.getId().equals(store.getOwner().getId())) throw ownerError();
     }
 
     private void requireOwnedStore(Member owner, Long storeId) {
         requireOwnerRole(owner);
-        if (!stores.existsByIdAndOwnerIdAndDeletedAtIsNull(storeId, owner.getId())) throw ownerError();
+        if (!stores.existsByIdAndOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalse(storeId, owner.getId())) throw ownerError();
     }
 
     private static void requireOwnerRole(Member owner) {

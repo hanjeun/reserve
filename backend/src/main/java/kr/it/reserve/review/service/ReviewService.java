@@ -159,6 +159,9 @@ public class ReviewService {
         if (store.isDeleted() || store.getOwner() == null || !owner.getId().equals(store.getOwner().getId())) {
             throw new ReviewException("본인 가게의 리뷰에만 답변할 수 있어요.", HttpStatus.FORBIDDEN);
         }
+        if (store.isPersonalRegistration()) {
+            throw new ReviewException("개인 공간에는 사업자 답변을 남길 수 없어요.", HttpStatus.FORBIDDEN);
+        }
         review.setOwnerReply(reply.strip());
         review.setOwnerRepliedAt(kr.it.reserve.global.common.ServiceTime.now());
         if (updates != null) updates.changed(review, EntityUpdates.Operation.UPDATED);

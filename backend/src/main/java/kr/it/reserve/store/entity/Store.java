@@ -57,6 +57,12 @@ public class Store {
     @JoinColumn(name = "owner_id")
     private Member owner;
 
+    // 소유자의 사업자 자격이 바뀌어도 등록 당시의 이용 조건을 유지한다.
+    @Setter(AccessLevel.NONE)
+    @Column(name = "personal_registration", nullable = false, updatable = false)
+    @ColumnDefault("false")
+    private boolean personalRegistration;
+
     @Column(name = "store_name", nullable = false)
     private String name;
 

@@ -5,6 +5,7 @@ import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { DataState, ReviewCardSkeleton } from '../common';
 import { StarFilled } from '../common/icons';
 import LoadingStatus from '../common/LoadingStatus';
+import ReviewEditorSkeleton from './ReviewEditorSkeleton';
 import Pagination from '../common/Pagination';
 import ReviewEditor from './ReviewEditor';
 import ReviewRows from './ReviewRows';
@@ -173,7 +174,7 @@ const ReviewList = ({
             {unavailableWrite && <p ref={unavailable} tabIndex={-1} className="reserve-review-scroll-target reserve-store-section-target reserve-review-muted">
                 {completedReservation?.reviewWritten ? '이미 리뷰를 작성한 예약이에요.' : '이 예약의 리뷰 작성 가능 상태를 내 예약에서 확인해주세요.'}
             </p>}
-            {showEditor && profileLoading && <LoadingStatus aria-label="리뷰 작성 정보를 불러오는 중" aria-busy="true" />}
+            {showEditor && profileLoading && <ReviewEditorSkeleton />}
             {showEditor && !profileLoading && <ReviewEditor key={draftKey} profile={reviewProfile} editorRef={editor}
                 reservationDate={completedReservation?.reservationDate}
                 submitting={createMutation.isPending} onCancel={() => setDismissed(draftKey)}

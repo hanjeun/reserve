@@ -36,6 +36,8 @@ export const SEARCH_CATALOG = [
     { id: 'favorites', group: 'menu', title: '찜', path: '/my-activity?tab=favorites', authenticated: true, aliases: ['즐겨찾기', '좋아요', '좋아하는 가게', '/my-favorites'] },
     { id: 'messages', group: 'menu', title: '메시지', path: '/messages', authenticated: true, aliases: ['채팅', '문의', '고객지원', '대화', '내 대화'] },
     { id: 'my-page', group: 'menu', title: '마이페이지', path: '/my-page', authenticated: true, aliases: ['내 계정', '프로필', '비밀번호', '로그인 관리'] },
+    { id: 'my-stores', group: 'menu', title: '내 공간', path: '/my-stores', roles: ['USER'], aliases: ['내 가게', '공간 수정'] },
+    { id: 'register', group: 'menu', title: '무료 공간 등록', path: '/store/register', roles: ['USER'], aliases: ['가게 등록', '공간 만들기'] },
     { id: 'my-stores', group: 'menu', title: '내 가게', path: '/my-stores', roles: ['BUSINESS', 'ADMIN'], aliases: ['내 가게 관리', '가게 수정', '매장 관리'] },
     { id: 'register', group: 'menu', title: '새 가게 등록', path: '/store/register', roles: ['BUSINESS', 'ADMIN'], aliases: ['가게 만들기', '매장 등록'] },
     ...workspaceEntries(BUSINESS_WORKSPACE_GROUPS, 'business', ['BUSINESS', 'ADMIN']),

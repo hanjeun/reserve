@@ -77,3 +77,19 @@
     .reserve-workspace-layout.ant-layout,
     .reserve-workspace-sider.ant-layout-sider { transition: none !important; }
 }
+
+.reserve-space-date { max-width: 186px; }
+.reserve-space-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+.reserve-space-summary, .reserve-space-table { font-variant-numeric: tabular-nums; }
+.reserve-space-table .ant-table-cell { white-space: nowrap; }
+.reserve-space-table td:first-child { font-weight: 600; }
+.reserve-space-table .ant-tag { min-width: 56px; margin-inline: 0; text-align: center; font-weight: 600; }
+.reserve-space-table .ant-table-cell .ant-tag.ant-tag-success {
+    background: var(--c-success-light);
+    color: color-mix(in srgb, var(--c-success) 38%, var(--c-text-primary));
+}
+@media (max-width: 575px) {
+    .reserve-space-toolbar .reserve-management-toolbar { margin-bottom: 12px; }
+    .reserve-space-date { max-width: none; }
+    .reserve-space-summary { gap: 12px; margin-bottom: 16px; }
+}

@@ -1,4 +1,5 @@
 import { Form } from 'antd';
+import CollapsibleContent from '../../common/CollapsibleContent';
 import { FormDatePicker, FormSelect, FormTimePicker } from '../../common';
 import { onboardingFieldRules } from '../../../utils/storeOnboarding';
 
@@ -12,7 +13,7 @@ export default function BookingOpeningFields() {
         <Form.Item label="예약 오픈" name="bookingOpeningMode">
             <FormSelect options={OPTIONS} />
         </Form.Item>
-        {bookingOpeningMode === 'SCHEDULED' && <>
+        <CollapsibleContent open={bookingOpeningMode === 'SCHEDULED'} data-onboarding-fields="bookingOpening">
             <Form.Item label="오픈 날짜" name="bookingOpeningDate" rules={onboardingFieldRules('bookingOpeningDate', values)}>
                 <FormDatePicker />
             </Form.Item>
@@ -24,6 +25,6 @@ export default function BookingOpeningFields() {
                 rules={onboardingFieldRules('bookingOpeningPeriod', values)}>
                 <FormDatePicker.RangePicker />
             </Form.Item>
-        </>}
+        </CollapsibleContent>
     </>;
 }

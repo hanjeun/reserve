@@ -138,6 +138,20 @@ describe('route chunk loading patterns', () => {
         expect(container.querySelector('.reserve-my-page-skeleton-grid')).toHaveStyle({ flexDirection: 'column' });
         expect(container.querySelector('input,button,a')).toBeNull();
     });
+    it.each([
+        ['/account-recovery', '', '잠긴 계정 복구'],
+        ['/account-recovery', '?type=withdrawn', '탈퇴한 계정'],
+        ['/withdrawal-recovery', '', '탈퇴 자료 복구'],
+        ['/qr/check-in', '', '방문 체크인'],
+        ['/qr/approve', '', '다른 기기 로그인 승인'],
+        ['/reservation-notice/42', '', '예약 안내'],
+    ])('uses the destination layout for %s%s before the page module arrives', (pathname, search, heading) => {
+        const { container } = render(<RouteSkeletonPreview pathname={pathname} search={search} />);
+        expect(container.querySelector('.reserve-page-title')).toHaveTextContent(heading);
+        expect(container.querySelectorAll('.reserve-skeleton-block').length).toBeGreaterThan(2);
+        expect(container.querySelector('.reserve-route-skeleton--not-found, input, button, a')).toBeNull();
+    });
+
     it.each(Object.entries(routes))('covers %s without mounting interactive controls', (path, kind) => {
         expect(getRouteSkeletonKind(path)).toBe(kind);
         const { container } = render(<RouteSkeletonPreview pathname={path} />);

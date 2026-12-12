@@ -10,6 +10,20 @@ const defaults = values => ({ ...STORE_ONBOARDING_DEFAULTS, ...values });
 const validated = values => onboardingSteps(defaults(values), 'edit').flatMap(step => step.fields);
 
 describe('onboarding domain policy and compatibility', () => {
+    it('일반 공간의 제출 시점에 초안의 유료 옵션과 웨이팅을 차단해요', () => {
+        const draft = defaults({ reservationEnabled: false, waitingIntakeMode: 'REMOTE', noShowDeposit: 35000,
+            allowLatePayment: true, _depositEnabled: true, emailNotificationEnabled: true, bookingType: 'SESSION' });
+        const steps = onboardingSteps(draft, 'create', true);
+        expect(steps.map(step => step.key)).toEqual(['booking', 'operation', 'booking-policy', 'identity', 'review']);
+        expect(steps.flatMap(step => step.fields)).toContain('sessionTimes');
+        expect(onboardingPreviewDestination('예약 승인', draft, 'edit', true)).toBeNull();
+        expect(onboardingPreviewDestination('노쇼 예약금', draft, 'edit', true)).toBeNull();
+        expect(normalizeOnboardingSubmission(draft, 'edit', true)).toMatchObject({ reservationEnabled: true,
+            serviceDomain: 'POPUP', category: '공간', waitingIntakeMode: 'OFF', noShowDeposit: 0, _depositEnabled: false,
+            allowLatePayment: false, autoApprovalEnabled: true, autoCompletionEnabled: true, emailNotificationEnabled: false });
+        expect(normalizeOnboardingSubmission(draft, 'edit')).toMatchObject({ noShowDeposit: 35000, allowLatePayment: true });
+    });
+
     it('has nine domains and assigns each field to exactly one owner', () => {
         expect(STORE_ONBOARDING_DOMAINS).toHaveLength(9);
         const names = STORE_ONBOARDING_DOMAINS.flatMap(domain => domain.fields.map(field => field.name));

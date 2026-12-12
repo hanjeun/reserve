@@ -136,3 +136,21 @@ it('reads a favorites page once and uses its confirmed status for each row', asy
         expect(feedService.profileFavorite).not.toHaveBeenCalled();
     } finally { unmount(); client.clear(); }
 });
+
+it.each(['cards', 'list'])('좋아요한 사람을 불러올 때 %s 보기의 프로필과 하트 자리를 유지해요', view => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    feedService.favoriteProfiles.mockReturnValueOnce(new Promise(() => {}));
+    const { unmount, container } = render(<QueryClientProvider client={client}><MemoryRouter>
+        <FavoriteProfiles view={view} showEmpty />
+    </MemoryRouter></QueryClientProvider>);
+    try {
+        expect(screen.getByRole('status', { name: '좋아요한 사람을 불러오는 중' })).toHaveAttribute('aria-busy', 'true');
+        expect(container.querySelectorAll('.reserve-liked-profile')).toHaveLength(4);
+        expect(container.querySelector('.reserve-liked-profile').classList.contains('is-card')).toBe(view === 'cards');
+        expect(container.querySelector('.reserve-identity-link .reserve-skeleton-block')).toHaveStyle({ width: '40px', height: '40px' });
+        expect(container.querySelector('button,a')).toBeNull();
+    } finally {
+        unmount();
+        client.clear();
+    }
+});

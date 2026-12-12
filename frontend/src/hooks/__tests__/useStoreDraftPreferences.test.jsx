@@ -33,19 +33,24 @@ describe('account-scoped store draft preference', () => {
         expect(first.result.current.autoSaveEnabled).toBe(false);
     });
 
-    it('synchronizes another tab and prevents normal or signed-out accounts from changing the preference', () => {
+    it('synchronizes another tab, isolates personal spaces and rejects signed-out writes', () => {
         const hook = renderHook(usePreference);
         act(() => {
             localStorage.setItem(settingKey(7), 'false');
             window.dispatchEvent(new StorageEvent('storage', { key: settingKey(7), storageArea: localStorage }));
         });
         expect(hook.result.current.autoSaveEnabled).toBe(false);
-        for (const user of [{ id: 7, role: 'USER' }, null]) {
-            act(() => useAuthStore.setState({ user }));
-            expect(hook.result.current.autoSaveEnabled).toBe(false);
-            act(() => hook.result.current.setAutoSaveEnabled(true));
-            expect(localStorage.getItem(settingKey(7))).toBe('false');
-        }
+        act(() => useAuthStore.setState({ user: { id: 7, role: 'USER' } }));
+        expect(hook.result.current.autoSaveEnabled).toBe(false);
+        act(() => hook.result.current.setAutoSaveEnabled(true));
+        expect(hook.result.current.autoSaveEnabled).toBe(true);
+        expect(localStorage.getItem(settingKey(7))).toBe('false');
+        const personalSetter = hook.result.current.setAutoSaveEnabled;
+        act(() => useAuthStore.setState({ user: null }));
+        expect(hook.result.current.autoSaveEnabled).toBe(false);
+        expect(personalSetter(false)).toBe(false);
+        expect(hook.result.current.setAutoSaveEnabled(true)).toBe(false);
+        expect(localStorage.getItem(settingKey(7))).toBe('false');
     });
 
     it('honors a disabled preference in memory when browser writes are unavailable', () => {

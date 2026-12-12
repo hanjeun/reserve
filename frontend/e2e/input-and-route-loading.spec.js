@@ -51,11 +51,18 @@ test('guide links share footer neutral, hover, keyboard focus, and current state
     await page.mouse.move(0, 0);
     await expect(next).toHaveCSS('color', neutral);
     await expect(next).toHaveCSS('text-decoration-line', 'none');
+    const withIcon = page.getByRole('link', { name: '가게 탐색하기', exact: true });
+    await expect(withIcon.locator('svg')).toHaveCount(1);
+    await withIcon.hover();
+    await expect(withIcon).toHaveCSS('color', primary);
+    await expect(withIcon).toHaveCSS('text-decoration-line', 'none');
     await current.focus();
     await current.press('Tab');
     await expect(next).toBeFocused();
     await expect(next).toHaveCSS('color', primary);
     await expect(next).toHaveCSS('text-decoration-line', 'underline');
+    await withIcon.focus();
+    await expect(withIcon).toHaveCSS('text-decoration-line', 'underline');
     await next.click();
     const selected = nav.getByRole('link', { name: '사업자 이용안내' });
     await expect(selected).toHaveAttribute('aria-current', 'page');

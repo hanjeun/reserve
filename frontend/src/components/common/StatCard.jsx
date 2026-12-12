@@ -1,7 +1,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import { colors, radius, shadows, fontSize, fontWeight, withAlpha } from '../../styles/tokens';
-import { Bone } from './Skeletons';
+import Bone from './Bone';
 import SkeletonText from './SkeletonText';
 
 /*
@@ -10,8 +10,8 @@ import SkeletonText from './SkeletonText';
 /*
  * 통계 아이콘은 중립 색을 사용하고 경고는 의미별 상태로 구분한다.
  */
-const StatCard = ({ icon, label, value, suffix, trend, loading = false }) => (
-    <div style={styles.card}>
+const StatCard = ({ icon, label, value, suffix, trend, loading = false, className }) => (
+    <div className={className} style={styles.card}>
         <div style={styles.iconBadge}>
             {loading ? <Bone width={20} height={20} /> : icon}
         </div>
@@ -99,6 +99,7 @@ StatCard.propTypes = {
     value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     suffix: PropTypes.string,
     trend: PropTypes.number,
+    className: PropTypes.string,
     loading: PropTypes.bool,
 };
 

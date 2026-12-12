@@ -376,11 +376,11 @@ export const ReservationPanel = ({
                         })]}>
                         <GuestCountInput aria-labelledby={`${labelPrefix}-guests`} max={maxGuests} disabled={preview} />
                     </Form.Item>
-                    <Form.Item className="reserve-booking-request" label="요청 사항" name="specialRequest"
+                    <Form.Item className="reserve-booking-request" label={store?.personalRegistration ? '메모' : '요청 사항'} name="specialRequest"
                         rules={VALIDATION_RULES.specialRequest.map(rule => ({
                             ...rule, transform: value => value === editingReservation?.specialRequest ? undefined : value,
                         }))}>
-                        <FormTextArea rows={3} placeholder="요청 사항을 입력하세요." maxLength={MAX_RESERVATION_REQUEST_LENGTH} disabled={preview} />
+                        <FormTextArea rows={3} placeholder={store?.personalRegistration ? '공간 운영자에게 전달되지 않아요.' : '요청 사항을 입력하세요.'} maxLength={MAX_RESERVATION_REQUEST_LENGTH} disabled={preview} />
                     </Form.Item>
                     {!isEditMode && <ReservationConsentField storeId={store?.id} disabled={preview} />}
                     </FieldsContainer>

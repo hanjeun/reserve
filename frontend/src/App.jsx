@@ -123,6 +123,7 @@ function AppContent() {
     const presentation = useRouteLoadingPresentation(location, useNavigationType());
     const initializeAuth = useAuthStore(state => state.initializeAuth);
     const sessionRevision = useAuthStore(state => state.sessionRevision);
+    const workspaceRole = useAuthStore(state => state.user?.role);
     const browserRegistrationReference = useAuthStore(state => state.browserRegistrationReference);
     const [loading, setLoading] = useState(true);
 
@@ -154,7 +155,7 @@ function AppContent() {
         return (
             <LoadingPresentationContext.Provider value={presentation}>
             <Layout className={appLayoutClassName(pending.pathname) + ' reserve-boot-shell'} style={appLayoutStyle}>
-                {!isSearchPath(pending.pathname) && !isMessagesPath(pending.pathname) && <HeaderPlaceholder discoveryRoot={discoveryRoot} workspace={isWorkspacePath(pending.pathname)} />}
+                {!isSearchPath(pending.pathname) && !isMessagesPath(pending.pathname) && <HeaderPlaceholder discoveryRoot={discoveryRoot} workspace={isWorkspacePath(pending.pathname, workspaceRole)} />}
                 {discoveryRoot && <DiscoveryNav pendingPathname={pending.pathname} />}
                 <Content>
                     <RouteLoadingSkeleton />
@@ -289,10 +290,7 @@ function AppRoutes() {
 
                     {/* OWNER / ADMIN 전용 */}
                     <Route element={<PrivateRoute allowedRoles={['ADMIN', 'BUSINESS']} />}>
-                        <Route path="/my-stores" element={<MyStores />} />
                         <Route path="/profile/chat/:roomId" element={<ChatParticipantProfile />} />
-                        <Route path="/store/register" element={<StoreRegister />} />
-                        <Route path="/store/:id/edit" element={<StoreEdit />} />
                         <Route path="/business" element={<BusinessPanel />} />
                     </Route>
 
@@ -305,6 +303,9 @@ function AppRoutes() {
                     <Route element={<PrivateRoute />}>
                         <Route path="/reservation-notice/:storeId" element={<ReservationNotice />} />
                         <Route path="/feed/notifications" element={<FeedNotifications />} />
+                        <Route path="/my-stores" element={<MyStores />} />
+                        <Route path="/store/register" element={<StoreRegister />} />
+                        <Route path="/store/:id/edit" element={<StoreEdit />} />
                         <Route path="/my-reservations" element={<MyReservations />} />
                         <Route path="/my-activity" element={<MyActivity />} />
                         <Route path="/my-favorites" element={<MyActivity legacyFavorites />} />

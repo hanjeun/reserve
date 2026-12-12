@@ -97,7 +97,7 @@ const HeaderAccountMenu = () => {
 
         const isAdmin = user?.role === 'ADMIN';
         const canManageStores = hasOwnerAccess(user?.role);
-        if (isAdmin || canManageStores) items.push({ type: 'divider' });
+        if (isAdmin || canManageStores || user?.role === 'USER') items.push({ type: 'divider' });
         if (isAdmin) {
             items.push({ key: 'admin', icon: <SettingOutlined />, label: '관리자 패널', onClick: () => navigate('/admin') });
         }
@@ -108,6 +108,11 @@ const HeaderAccountMenu = () => {
                 { type: 'divider' },
                 { key: 'my-stores', icon: <ShopOutlined />, label: '내 가게', onClick: () => navigate('/my-stores') },
                 { key: 'store-register', icon: <PlusOutlined />, label: '새 가게 등록', onClick: () => navigate('/store/register') },
+            );
+        } else if (user?.role === 'USER') {
+            items.push(
+                { key: 'my-stores', icon: <ShopOutlined />, label: '내 공간 관리', onClick: () => navigate('/my-stores') },
+                { key: 'store-register', icon: <PlusOutlined />, label: '무료 공간 등록', onClick: () => navigate('/store/register') },
             );
         }
 

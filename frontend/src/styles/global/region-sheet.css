@@ -145,9 +145,8 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 6px;
 }
-.reserve-region-sheet-popular-placeholder .ant-skeleton-input { width: 64px !important; min-width: 0 !important; }
 .reserve-region-sheet-popular-empty { margin: 12px 0 0; color: var(--c-text-secondary); font-size: 13px; }
 .reserve-region-sheet-popular-item {
     display: flex;
@@ -217,6 +216,7 @@
 }
 .reserve-region-sheet-groups { background: var(--c-bg-subtle); }
 .reserve-region-sheet-groups button,
+.reserve-region-sheet-loading > div,
 .reserve-region-sheet-areas button {
     display: flex;
     width: 100%;
@@ -254,7 +254,7 @@
 .reserve-region-sheet-country { padding: 20px 0 0; }
 .reserve-region-sheet-country > strong { display: block; padding-inline: 20px; font-size: 15px; line-height: 22px; }
 .reserve-region-sheet-country p { margin: 6px 0 12px; padding-inline: 20px; }
-.reserve-region-sheet-loading { margin: 20px; }
+.reserve-region-sheet-loading > div { cursor: default; }
 .reserve-region-sheet-actions {
     display: flex;
     flex: none;
@@ -369,7 +369,7 @@
     .reserve-region-sheet-popular-placeholder:nth-of-type(n + 5) { display: none; }
     .reserve-region-sheet-regions { grid-template-columns: minmax(116px, 35%) minmax(0, 1fr); }
     .reserve-region-sheet-groups button,
-    .reserve-region-sheet-areas button { padding-inline: 14px; }
+    .reserve-region-sheet-areas button, .reserve-region-sheet-loading > div { padding-inline: 14px; }
     .reserve-region-sheet-country > strong,
     .reserve-region-sheet-country p { padding-inline: 14px; }
     .reserve-region-sheet-actions { padding-inline: 20px; }

@@ -9,7 +9,7 @@ import { requestRegistrationStepBack } from '../../utils/storeRegistrationNaviga
 import { createLoadingPresentation, LoadingPresentationContext } from '../layout/loadingPresentation';
 
 vi.mock('../../hooks', () => ({ useWindowWidth: () => 1100 }));
-vi.mock('./StoreDetailPreview', () => ({ default: ({ store, infoContent, device }) => <section aria-label="가게 상세 미리보기" data-device={device}>
+vi.mock('./StoreDetailPreview', () => ({ default: ({ store, infoContent, device }) => <section aria-label={store.personalRegistration ? '공간 상세 미리보기' : '가게 상세 미리보기'} data-device={device}>
     <p>상세 미리보기: {store.name}</p>{infoContent}
 </section> }));
 vi.mock('./StoreForm/AddressSearch', () => ({ default: ({ id, value, onChange }) => <input id={id} value={value || ''} onChange={onChange} /> }));
@@ -24,14 +24,64 @@ const complete = {
     serviceDomain: 'FOOD', category: '한식', name: '예약 가게', address: '서울특별시 강남구 테헤란로 1', phone: '02-1234-5678',
     times: [dayjs('2026-10-08T09:00:00'), dayjs('2026-10-08T18:00:00')], mainImage: 'uploaded',
 };
-function Harness({ restored, mode = 'create', initialValues }) {
+function Harness({ restored, mode = 'create', initialValues, personalRegistration = false }) {
     const [form] = Form.useForm();
     useEffect(() => { if (restored) form.setFieldsValue(restored); }, [form, restored]);
-    return <StoreOnboarding mode={mode} form={form} initialValues={initialValues} onSubmit={submit} onSaveDraft={draft} onValuesChange={changes} />;
+    return <StoreOnboarding mode={mode} personalRegistration={personalRegistration} form={form} initialValues={initialValues} onSubmit={submit} onSaveDraft={draft} onValuesChange={changes} />;
 }
 beforeEach(() => { submit.mockReset(); draft.mockReset(); changes.mockReset(); });
 const currentQuestion = () => within(document.querySelector('.reserve-onboarding-step:not([hidden])'));
 const actions = () => within(document.querySelector('.reserve-store-form-actions'));
+
+it('일반 회원의 사업자 초안에서 유료 질문을 건너뛰고 무료 예약 조건만 제출해요', async () => {
+    const restored = { ...complete, _onboardingStep: 'deposit', _onboardingHistory: ['industry', 'service'],
+        reservationEnabled: false, waitingIntakeMode: 'BOTH', noShowDeposit: 5000, _depositEnabled: true,
+        allowLatePayment: true, emailNotificationEnabled: true, autoApprovalEnabled: false, autoCompletionEnabled: false };
+    render(<Harness personalRegistration restored={restored} />);
+    await screen.findByRole('heading', { name: '손님이 무엇을 선택하면 되나요?' });
+    expect(screen.getByText('일반 회원은 무료 예약을 받는 공간 한 곳만 등록할 수 있어요.')).toBeInTheDocument();
+    expect(currentQuestion().getByRole('button', { name: '시간대' })).toBeVisible();
+    expect(requestRegistrationStepBack()).toBe(false);
+    const advance = async title => {
+        fireEvent.click(actions().getByRole('button', { name: '다음' }));
+        await screen.findByRole('heading', { level: 1, name: title });
+    };
+    await advance('언제 공간을 운영하시나요?');
+    await advance('예약을 어떤 규칙으로 받을까요?');
+    for (const field of ['예약 자동 승인', '이용 자동 완료', '예약 알림 메일']) {
+        expect(currentQuestion().queryByLabelText(field)).toBeNull();
+    }
+    await advance('손님에게 공간을 소개해주세요.');
+    expect(currentQuestion().getByText('주소와 연락처는 공간 상세에 공개돼요.')).toBeInTheDocument();
+    await advance('손님에게 이렇게 보여요.');
+    const preview = within(await screen.findByRole('region', { name: '공간 상세 미리보기' }));
+    expect(preview.getByText('공간')).toBeInTheDocument();
+    expect(preview.getByRole('button', { name: '공간 이름 수정' })).toBeInTheDocument();
+    for (const field of ['업종', '접수 방식', '웨이팅', '노쇼 예약금', '예약 승인', '이용 완료', '예약 알림 메일']) {
+        expect(preview.queryByRole('button', { name: field + ' 수정' })).toBeNull();
+    }
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(actions().getByRole('button', { name: '등록 완료' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0][0]).toMatchObject({
+        serviceDomain: 'POPUP', category: '공간', reservationEnabled: true, waitingIntakeMode: 'OFF', noShowDeposit: 0,
+        allowLatePayment: false, autoApprovalEnabled: true, autoCompletionEnabled: true, emailNotificationEnabled: false,
+    });
+});
+
+it('일반 회원이 수정할 때 예약·일정·규칙·소개만 선택하고 유료 초안을 복원하지 않아요', async () => {
+    render(<Harness personalRegistration mode="edit" initialValues={{ ...complete, _onboardingStep: 'refund', noShowDeposit: 5000 }} />);
+    await screen.findByRole('heading', { name: '무엇을 수정하시겠어요?' });
+    expect(currentQuestion().getAllByRole('button')).toHaveLength(4);
+    for (const name of ['예약 방식', '영업 일정', '예약 접수 규칙', '소개·사진']) {
+        expect(currentQuestion().getByRole('button', { name })).toBeVisible();
+    }
+    fireEvent.click(actions().getByRole('button', { name: '미리보기' }));
+    await screen.findByRole('region', { name: '공간 상세 미리보기' });
+    fireEvent.click(actions().getByRole('button', { name: '수정 완료' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0][0]).toMatchObject({ serviceDomain: 'POPUP', noShowDeposit: 0, emailNotificationEnabled: false });
+});
 
 it('서비스 분야를 오른쪽·왼쪽으로 바꾸면 업종 글자의 전환 방향도 뒤집어요', async () => {
     const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
@@ -270,7 +320,9 @@ it('routes a cutoff preview edit to booking rules and returns without losing a h
     render(<Harness mode="edit" initialValues={{ ...complete, _onboardingStep: 'review', operatingPeriod: period, closedDates: holidays }} />);
     const preview = await screen.findByRole('region', { name: '가게 상세 미리보기' });
     fireEvent.click(within(preview).getByRole('button', { name: '예약 마감 수정' }));
-    await screen.findByRole('heading', { level: 1, name: '예약을 어떤 규칙으로 받을까요?' });
+    const heading = await screen.findByRole('heading', { level: 1, name: '예약을 어떤 규칙으로 받을까요?' });
+    expect(heading).toHaveFocus();
+    expect(heading.closest('.reserve-onboarding-page')).not.toHaveAttribute('data-step-motion', 'false');
     act(() => { expect(requestRegistrationStepBack()).toBe(true); });
     await screen.findByRole('region', { name: '가게 상세 미리보기' });
     fireEvent.click(actions().getByRole('button', { name: '수정 완료' }));
@@ -278,4 +330,50 @@ it('routes a cutoff preview edit to booking rules and returns without losing a h
     const data = buildStoreFormData(submit.mock.calls[0][0]);
     expect(data.get('closeDate')).toBe('2026-12-31');
     expect(data.getAll('closedDates')).toEqual(['2026-11-01']);
+});
+
+it('내 공간의 일정 수정은 기존 편집 단계에서 열리고 뒤로 가면 수정 목록으로 돌아가요', async () => {
+    render(<Harness personalRegistration mode="edit" initialValues={{ ...complete,
+        _onboardingStep: 'operation', _onboardingHistory: ['selection'] }} />);
+    await screen.findByRole('heading', { name: '언제 공간을 운영하시나요?' });
+    act(() => { expect(requestRegistrationStepBack()).toBe(true); });
+    await screen.findByRole('heading', { name: '무엇을 수정하시겠어요?' });
+    expect(currentQuestion().getAllByRole('button')).toHaveLength(4);
+    expect(submit).not.toHaveBeenCalled();
+});
+
+it('지정 시각의 하위 입력은 닫는 동안 조작을 막고 다시 열면 날짜를 유지해요', async () => {
+    const initialValues = { ...complete, _onboardingStep: 'booking-policy', bookingOpeningDate: dayjs('2027-04-19') };
+    const question = opening => <Harness personalRegistration mode="edit" initialValues={initialValues}
+        restored={{ bookingOpeningMode: opening }} />;
+    const { rerender } = render(question('IMMEDIATE'));
+    expect(screen.queryByLabelText('오픈 날짜')).toBeNull();
+    rerender(question('SCHEDULED'));
+    const date = await screen.findByLabelText('오픈 날짜');
+    const fields = date.closest('[data-onboarding-fields="bookingOpening"]');
+    expect(fields).toHaveClass('reserve-collapse-motion');
+    expect(fields).not.toHaveAttribute('inert');
+    expect(fields).toHaveTextContent('적용할 방문일');
+    const text = date.textContent;
+    expect(text).toContain('2027');
+    rerender(question('IMMEDIATE'));
+    await waitFor(() => expect(fields).toHaveAttribute('inert'));
+    expect(fields).toHaveAttribute('data-closing');
+    await waitFor(() => expect(fields).not.toBeInTheDocument());
+    rerender(question('SCHEDULED'));
+    expect(await screen.findByLabelText('오픈 날짜')).toHaveTextContent(text);
+});
+
+it('시간대와 회차 전환은 입력을 그대로 유지하고 접힌 필드는 초점을 받지 않아요', async () => {
+    render(<Harness personalRegistration initialValues={{ ...complete, bookingType: 'SLOT' }} />);
+    const interval = await screen.findByLabelText('시간 선택 간격');
+    const fields = interval.closest('[data-onboarding-fields="slotInterval"]');
+    fireEvent.click(currentQuestion().getByRole('button', { name: '회차제' }));
+    await waitFor(() => expect(fields).toHaveAttribute('inert'));
+    await waitFor(() => expect(fields).toHaveAttribute('hidden'));
+    expect(screen.getByLabelText('회차 시각')).toBeVisible();
+    fireEvent.click(currentQuestion().getByRole('button', { name: '시간대' }));
+    expect(screen.getByLabelText('시간 선택 간격')).toBe(interval);
+    await waitFor(() => expect(fields).not.toHaveAttribute('inert'));
+    expect(interval).toBeVisible();
 });

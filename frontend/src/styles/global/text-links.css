@@ -22,6 +22,11 @@ button.reserve-search-recent-clear:enabled:not([aria-disabled="true"]):is(:hover
     text-decoration: underline;
 }
 
+/* 아이콘과 함께 표시하는 동작은 포인터에서 색만 바꾸고 키보드 초점과 현재 위치 표시는 유지한다. */
+:is(a, button).reserve-text-link:hover:not(:focus-visible, [aria-current="page"]):has(.anticon, svg) {
+    text-decoration: none;
+}
+
 button.reserve-btn.reserve-text-link:enabled:not([aria-disabled="true"]):is(:hover, :focus-visible, :active) {
     opacity: 1;
 }

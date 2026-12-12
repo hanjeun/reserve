@@ -21,7 +21,7 @@ const SORT_OPTIONS = [{ value: 'recent', label: '최신 예약순' }, { value: '
 export default function NoShowTab() {
     const [params, setParams] = useSearchParams();
     const section = params.get('noShowSection') === 'members' ? 'members' : 'reservations';
-    const stores = useMyStores();
+    const stores = useMyStores({ businessOnly: true });
     return <section aria-label="노쇼 관리 내역">
         <div style={{ marginBottom: 20 }}><SegmentedControl block={false} value={section}
             options={[{ value: 'reservations', label: '노쇼 예약' }, { value: 'members', label: '노쇼 인원' }]}

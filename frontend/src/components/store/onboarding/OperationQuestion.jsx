@@ -6,8 +6,8 @@ import { onboardingFieldRules, reservationApplies } from '../../../utils/storeOn
 import { usePolicyValues } from './questionValues';
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
-export function OperationQuestion({ mode = 'create' }) {
-    const values = usePolicyValues();
+export function OperationQuestion({ mode = 'create', personalRegistration = false }) {
+    const values = usePolicyValues(personalRegistration);
     const slot = reservationApplies(values) && values.bookingType === 'SLOT';
     return <>
         <Form.Item label="영업 시간" name="times" rules={onboardingFieldRules('times', values)}

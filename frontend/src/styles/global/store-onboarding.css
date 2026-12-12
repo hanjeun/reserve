@@ -10,15 +10,28 @@
 .reserve-onboarding-help { color: var(--c-text-secondary); line-height: 1.7; margin: 16px 0 24px; }
 .reserve-onboarding-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .reserve-onboarding-advanced { margin: 24px 0; border-block: 1px solid var(--c-border-light); }
-.reserve-onboarding-advanced summary { cursor: pointer; padding: 20px 0; font-weight: 600; display: flex; align-items: center; gap: 8px; list-style: none; }
-.reserve-onboarding-advanced summary::-webkit-details-marker { display: none; }
-.reserve-onboarding-advanced[open] summary .reserve-filter-menu-chevron { transform: rotate(180deg); }
-.reserve-onboarding-advanced > div { padding-bottom: 12px; }
+.reserve-onboarding-edit-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 20px 0;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    background: none;
+    border: 0;
+}
+.reserve-onboarding-edit-toggle:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 3px; }
+.reserve-onboarding-edit-toggle[aria-expanded="true"] .reserve-filter-menu-chevron { transform: rotate(180deg); }
+.reserve-onboarding-edit-body { padding-bottom: 12px; }
 .reserve-onboarding-review { display: flex; flex-direction: column; gap: 32px; }
 .reserve-onboarding-summary { width: 100%; max-width: 640px; }
 .reserve-onboarding-edit-selection .reserve-service-domain-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 16px; }
 .reserve-onboarding-preview { display: flex; flex-direction: column; gap: 20px; }
 .reserve-onboarding-preview-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; line-height: 24px; }
+.reserve-onboarding-preview-toolbar > :only-child { margin-inline-start: auto; }
 .reserve-onboarding-preview-help { margin: 0; color: var(--c-text-secondary); font-size: 14px; line-height: 1.7; }
 .reserve-onboarding-preview-header { display: contents; }
 .reserve-onboarding-preview-edits { margin: 0; }

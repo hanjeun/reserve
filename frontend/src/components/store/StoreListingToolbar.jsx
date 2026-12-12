@@ -12,7 +12,7 @@ import { formatRegionLabel } from '../../constants/regions';
 export default function StoreListingToolbar({
     view, onViewChange, region, regionOpen, onRegionOpen,
     domain, onDomainChange, sort, onSortChange, sortOptions,
-    count, countUnavailable = false, disabled = false, initialLoading = false, sortDisabled = false, sortLoading = false,
+    count, countLabel = '가게', countUnavailable = false, disabled = false, initialLoading = false, sortDisabled = false, sortLoading = false,
     label = '가게 목록 필터', className = '', onAnimationEnd,
 }) {
     const regionLabel = region ? formatRegionLabel(region) : '전체 지역';
@@ -30,7 +30,7 @@ export default function StoreListingToolbar({
         >
             <StoreListViewToggle view={view} onChange={onViewChange} disabled={disabled} />
             {(count != null || countUnavailable) && <ListingCount>
-                {countUnavailable ? '목록 확인 필요' : `${count.toLocaleString('ko-KR')}개 가게`}
+                {countUnavailable ? '목록 확인 필요' : `${count.toLocaleString('ko-KR')}개 ${countLabel}`}
             </ListingCount>}
             <div className="reserve-explore-filter-controls">
                 {onRegionOpen && <Tooltip title={`지역 필터, ${regionLabel}`} disabled={regionOpen}><button
@@ -81,6 +81,7 @@ StoreListingToolbar.propTypes = {
     onSortChange: PropTypes.func.isRequired,
     sortOptions: PropTypes.arrayOf(PropTypes.shape({ value: PropTypes.string.isRequired, label: PropTypes.node.isRequired })).isRequired,
     count: PropTypes.number,
+    countLabel: PropTypes.string,
     countUnavailable: PropTypes.bool,
     disabled: PropTypes.bool,
     initialLoading: PropTypes.bool,

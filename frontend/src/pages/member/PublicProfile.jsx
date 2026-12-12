@@ -52,7 +52,8 @@ function ActivityCards({ items, active }) {
                     <time dateTime={comment.createdAt}>{feedDate(comment.createdAt, { dateOnly: true })}</time>
                     {path && <TextLink to={path}>댓글 보기</TextLink>}
                 </header>
-                <p>{comment.content || '사진 댓글'}</p>
+                <p>{comment.replyMention?.nickname && <span className="reserve-feed-reply-mention">@{comment.replyMention.nickname} </span>}
+                    {comment.content || '사진 댓글'}</p>
             </article>;
         }) : items.map(review => {
             const path = storeDetailPath({ publicId: review.storePublicId });

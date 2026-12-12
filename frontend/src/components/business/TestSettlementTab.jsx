@@ -42,7 +42,7 @@ const STATES = {
 const canSimulate = row => !row.held && row.balance > 0 && (row.state == null || row.state === 'READY');
 export default function TestSettlementTab() {
     const isMobile = useWindowWidth() < MOBILE_PAGINATION_BREAKPOINT;
-    const { stores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores();
+    const { stores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores({ businessOnly: true });
     const revision = useAuthStore(state => state.sessionRevision);
     const memberId = useAuthStore(state => state.user?.id);
     const queryClient = useQueryClient();

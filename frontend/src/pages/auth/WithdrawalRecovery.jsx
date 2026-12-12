@@ -4,6 +4,9 @@ import { Flex } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import PropTypes from 'prop-types';
 import { Button, DataState, FormField, FormInput, PageContainer, RefreshButton } from '../../components/common';
+import Bone from '../../components/common/Bone';
+import LoadingStatus from '../../components/common/LoadingStatus';
+import WithdrawalRecoverySkeleton from './WithdrawalRecoverySkeleton';
 import { PageDescription, PageTitle } from '../../components/common/PageTypography';
 import TextLink from '../../components/common/TextLink';
 import UnderlinedTextButton from '../../components/common/UnderlinedTextButton';
@@ -107,7 +110,9 @@ function Requests({ memberId, revision, canRegister, retentionDays }) {
                 <h2>내 복구 신청</h2>
                 <RefreshButton onReload={requests.refetch} loading={requests.isFetching} aria-label="내 복구 신청 새로고침" />
             </Flex>
-            {requests.isPending ? <p role="status">복구 신청을 불러오고 있어요…</p> :
+            {requests.isPending ? <LoadingStatus aria-label="복구 신청을 불러오고 있어요…" aria-busy="true">
+                <Bone width="74%" height={16} style={{ marginBlock: 16 }} />
+            </LoadingStatus> :
                 requests.isError ? <DataState state="error" compact subject="내 복구 신청" error={requests.error} onRetry={requests.refetch} /> :
                     requests.data.length ? <ul>{requests.data.map(request => <li key={request.id}>
                         <Flex gap={8} align="center" wrap>
@@ -120,7 +125,10 @@ function Requests({ memberId, revision, canRegister, retentionDays }) {
         </section>
         {selected && <section aria-label="승인된 복구 자료">
             <h2>승인된 복구 자료</h2>
-            {detail.isPending ? <p role="status">복구 자료를 불러오고 있어요…</p> :
+            {detail.isPending ? <LoadingStatus aria-label="복구 자료를 불러오고 있어요…" aria-busy="true">
+                <Bone width="70%" height={16} style={{ marginBlock: 16 }} pageLoading={false} />
+                <Bone width="58%" height={16} pageLoading={false} />
+            </LoadingStatus> :
                 detail.isError ? <DataState state="error" compact subject="복구 자료" error={detail.error} onRetry={detail.refetch} /> : <>
                     <p>내 예약 이용 완료 {detail.data.completedReservations}건 · 취소·거절·노쇼 {detail.data.otherClosedReservations}건</p>
                     <p>내 피드 공개 글 {detail.data.publishedPosts}건 · 임시저장 {detail.data.draftPosts}건</p>
@@ -151,7 +159,9 @@ export default function WithdrawalRecovery() {
         staleTime: 60_000, retry: false });
     return <PageContainer size="sm" paddingTop="60px">
         <PageTitle>탈퇴 자료 복구</PageTitle>
-        {policy.isPending ? <p role="status">복구 정책을 확인하고 있어요…</p> :
+        {policy.isPending ? <LoadingStatus aria-label="복구 정책을 확인하고 있어요…" aria-busy="true">
+            <WithdrawalRecoverySkeleton />
+        </LoadingStatus> :
             policy.isError ? <DataState state="error" compact subject="복구 정책" error={policy.error} onRetry={policy.refetch} /> :
                 policy.data?.enabled && user ? <Requests key={`${user.id}:${revision}`} memberId={user.id} revision={revision}
                     canRegister={hasOwnerAccess(user.role)} retentionDays={policy.data.retentionDays} /> :

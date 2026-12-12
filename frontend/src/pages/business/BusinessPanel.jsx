@@ -144,7 +144,7 @@ const ReservationTab = () => {
     // 광고·통계 탭과 같은 키를 쓰므로, 같은 사업자 패널 안에서 이미 받은 가게 목록은
     // 다시 기다리지 않는다. 예약 데이터와 별개 요청인 점은 아래의 부분 오류 처리로 유지한다.
     const { stores: myStores, loading: myStoresLoading, error: myStoresError, refetch: refetchStores,
-        hasData: hasMyStoresData = myStores.length > 0 || !myStoresLoading && !myStoresError } = useMyStores();
+        hasData: hasMyStoresData = myStores.length > 0 || !myStoresLoading && !myStoresError } = useMyStores({ businessOnly: true });
     const page = positivePageOrOne(reservationParams.reservationPage);
     const isMobile = useWindowWidth() < MOBILE_PAGINATION_BREAKPOINT;
     const { reservations, total, totalPages, error, loading, refetching, actionLoading, approve, reject, storeCancel, complete, noShow, refetch,
@@ -290,7 +290,7 @@ const BusinessPanel = () => {
         { key: 'analytics', label: '통계 · 분석', children: <StatisticsTab /> },
         { key: 'settlements', label: 'TEST 가상 정산', children: <TestSettlementTab /> },
         { key: 'chat-intro', label: '채팅 관리', children: <ChatIntroTab /> },
-        { key: 'ai-support', label: '가게 FAQ 답변', children: <Suspense fallback={<AdminTableSkeleton />}><BusinessAiSupportTab /></Suspense> },
+        { key: 'ai-support', label: '가게 AI 답변', children: <Suspense fallback={<AdminTableSkeleton />}><BusinessAiSupportTab /></Suspense> },
     ];
 
     return <WorkspaceLayout title="사업자 파트너 패널"

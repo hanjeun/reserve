@@ -8,7 +8,7 @@ import { useStoreForm } from '../useStoreForm';
 import useStoreDraftPreferences from '../useStoreDraftPreferences';
 import useAuthStore from '../../store/useAuthStore';
 import { readStoreDraft, saveStoreDraft } from '../../utils/storeDraftStorage';
-import { readRegistrationNavigation } from '../../utils/storeRegistrationNavigation';
+import { readRegistrationNavigation, rememberRegistrationNavigation } from '../../utils/storeRegistrationNavigation';
 import { storeService } from '../../services';
 
 const confirmDraft = vi.hoisted(() => vi.fn());
@@ -38,6 +38,7 @@ vi.mock('../../utils/form', () => ({ buildStoreFormData: vi.fn(() => new FormDat
 vi.mock('../../utils/storeRegistrationNavigation', async importOriginal => ({
     ...(await importOriginal()),
     readRegistrationNavigation: vi.fn(),
+    rememberRegistrationNavigation: vi.fn(),
 }));
 
 vi.mock('../../services', async (importOriginal) => ({
@@ -194,6 +195,18 @@ describe('useStoreForm draft scheduling', () => {
         }));
         expect(readStoreDraft.mock.calls).toHaveLength(diskReads);
         expect(result.current.draftState).toMatchObject({ status: 'saved', savedAt: 123, autoSaveEnabled: false });
+    });
+
+    it('입력 전 무료 공간의 고정값을 복원할 작성 내역으로 보관하지 않아요', async () => {
+        useAuthStore.setState({ user: { id: 7, role: 'USER' } });
+        const space = { ...form, getFieldsValue: () => ({ serviceDomain: 'POPUP', category: '공간', _onboardingStep: 'booking' }) };
+        rememberRegistrationNavigation.mockClear();
+        const { result, unmount } = renderHook(() => useStoreForm({ form: space }), { wrapper, reactStrictMode: true });
+        await act(async () => { await Promise.resolve(); });
+        expect(rememberRegistrationNavigation).not.toHaveBeenCalled();
+        act(() => result.current.handleValuesChange({ bookingType: 'DAY' }));
+        unmount();
+        expect(rememberRegistrationNavigation).toHaveBeenCalledTimes(1);
     });
 
     it('opens the selected saved draft immediately from the draft list', async () => {

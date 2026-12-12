@@ -59,6 +59,52 @@ async function theme(page, mode, colorScheme = 'light') {
     }, mode);
 }
 
+test('리퀴드 글래스는 아이콘 면과 선택 도구에만 적용하고 다른 입력과 카드의 스타일은 유지해요', async ({ page }) => {
+    const { requests } = await mockUiApi(page);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/my-page');
+    const mode = page.getByRole('radiogroup', { name: '표면 스타일' });
+    const icon = page.getByRole('link', { name: '통합 검색', exact: true });
+    const card = page.locator('.reserve-settings-card').filter({ hasText: '내 정보 수정' });
+    await expect(card).toBeVisible();
+    const style = element => {
+        const { backgroundImage, boxShadow, borderRadius } = getComputedStyle(element);
+        return { backgroundImage, boxShadow, borderRadius };
+    };
+    const input = card.locator('input:visible').first();
+    const original = [await card.evaluate(style), await input.evaluate(style)];
+    await mode.getByRole('radio', { name: '리퀴드 글래스' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-surface', 'glass');
+    await expect.poll(() => icon.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        const face = getComputedStyle(element, '::before');
+        return { width: box.width, height: box.height, inner: [face.width, face.height], radius: face.borderRadius,
+            reflected: face.backgroundImage.includes('gradient') && Number(face.opacity) >= 0.8 };
+    })).toEqual({ width: 44, height: 44, inner: ['32px', '32px'], radius: '50%', reflected: true });
+    expect([await card.evaluate(style), await input.evaluate(style)]).toEqual(original);
+
+    const accent = page.getByRole('combobox', { name: '포인트 색' });
+    await expect(accent).toBeVisible();
+    await page.evaluate(() => {
+        document.addEventListener('animationstart', event => {
+            if (event.animationName === 'reserve-glass-select-in' && event.target.matches('.ant-select-dropdown')) {
+                event.target.dataset.testOpened = 'true';
+            }
+        });
+    });
+    await accent.click();
+    const choices = page.locator('.ant-select-dropdown:visible');
+    await expect(choices).toHaveAttribute('data-test-opened', 'true');
+    await expect(choices).toHaveCSS('border-radius', '20px');
+    await expect(page.locator('.reserve-appearance-section .ant-select').last()).toHaveCSS('background-image', /gradient/);
+    await page.keyboard.press('Escape');
+    await expect(choices).toHaveCount(0);
+    await mode.getByRole('radio', { name: '기본', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-surface', 'standard');
+    expect(await icon.evaluate(element => getComputedStyle(element, '::before').backgroundImage)).toBe('none');
+    expect(requests.writes).toBe(0);
+});
+
 test('chat settings reuse the exact account profile crop and image request policy', async ({ page }, testInfo) => {
     const { requests } = await mockUiApi(page);
     await theme(page, 'dark');

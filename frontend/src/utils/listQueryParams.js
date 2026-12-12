@@ -7,6 +7,7 @@ import { hasDistanceCoordinates } from './distanceSort';
 import { WAITING_STORE_STATUSES, WAITING_STORE_SORTS } from '../components/waiting/waitingDirectoryFilters';
 import { STORE_NEWS_TYPES } from './storeNews';
 import { feedRegion, FEED_DIRECTORY_VIEWS } from './feed';
+import { normalizePublicId } from './publicAddress';
 import { spaceSortOptions } from '../components/store/spaceColumns';
 import { VIEW_MODES } from './viewMode';
 import { readQuerySelection, writeQuerySelection } from './querySelection';
@@ -53,7 +54,9 @@ const schemas = {
         period: new Set(['ONGOING', 'ALL']), page: value => isPage(value) && Number(value) <= 10_000 },
     '/feed': { view: valuesOf(FEED_DIRECTORY_VIEWS), region: value => value === 'all' || feedRegion(value) !== null,
         page: value => isPage(value) && Number(value) <= 10_000 },
-    '/profile/:publicId': { tab: new Set(['posts', 'comments', 'stores', 'reviews']),
+    '/profile/:publicId': { tab: new Set(['posts', 'comments', 'stores', 'reviews', 'favorites']),
+        view: VIEW_MODES, store: value => normalizePublicId(value) !== null,
+        kind: new Set(['all', 'stores', 'posts', 'news', 'comments', 'people']),
         page: value => isPage(value) && Number(value) <= 10_000 },
     '/feed/notifications': { view: new Set(['all', 'unread']), page: value => isPage(value) && Number(value) <= 10_000 },
 };
@@ -74,14 +77,20 @@ const isAttribution = key => /^(utm_(source|medium|campaign|term|content|id)|gcl
 export function normalizeListQueryParams(pathname, searchParams) {
     const next = new URLSearchParams(searchParams);
     const normalizedPath = pathname.replace(/\/+$/, '').toLowerCase();
-    const path = /^\/(?:profile|feed\/u)\/[^/]+$/.test(normalizedPath) ? '/profile/:publicId' : normalizedPath;
+    const path = normalizedPath === '/profile' || /^\/(?:profile|feed\/u)\/[^/]+$/.test(normalizedPath) ? '/profile/:publicId' : normalizedPath;
     const schema = schemas[path];
     if (!schema) return next;
     const defaultValues = { ...defaults[path] };
+    if (normalizedPath === '/profile') delete defaultValues.page;
     if (path === '/my-activity' && next.get('tab') === 'favorites') {
         next.delete('page');
         defaultValues.kind = 'all';
     }
+    if (path === '/profile/:publicId' && next.get('tab') === 'favorites') {
+        next.delete('page');
+        delete defaultValues.page;
+        defaultValues.kind = 'all';
+    } else if (path === '/profile/:publicId') next.delete('kind');
     if (path === '/my-reservations') {
         Object.assign(defaultValues, next.get('tab') === 'waiting'
             ? { waitingStatus: 'ALL', waitingSort: 'recent', waitingPage: '1' }

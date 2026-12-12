@@ -43,6 +43,7 @@ public class RateLimiter {
         PAYMENT_VERIFY(30, Duration.ofMinutes(1)),
         PAYMENT_RECEIPT(12, Duration.ofMinutes(1)),
         PAYMENT_RECEIPT_VERIFY(30, Duration.ofMinutes(1)),
+        PRO_TEST_CHECKOUT(20, Duration.ofMinutes(1)),
         WAITING_JOIN(5, Duration.ofMinutes(1)),         // 회원·IP별 고객 웨이팅 접수 제한
         SIGNUP(5, Duration.ofMinutes(10)),              // 10분에 5회 회원가입
         /**
@@ -220,7 +221,7 @@ public class RateLimiter {
     }
 
     private boolean usesSharedRequestLimits(Policy policy) {
-        return policy == Policy.WAITING_JOIN || policy == Policy.QR_CHECKIN
+        return policy == Policy.WAITING_JOIN || policy == Policy.QR_CHECKIN || policy == Policy.PRO_TEST_CHECKOUT
                 || policy == Policy.ADMIN_ANNOUNCEMENT_SEND || policy == Policy.ADMIN_ANNOUNCEMENT_PREVIEW
                 || shareReservationLimits && (policy == Policy.RESERVATION_MEMBER_CREATE || policy == Policy.RESERVATION_CHALLENGE_THRESHOLD);
     }

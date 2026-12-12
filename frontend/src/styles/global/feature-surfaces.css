@@ -1954,6 +1954,18 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
 .reserve-store-list-row-body { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
 .reserve-store-list-row-title-line { display: flex; align-items: center; min-width: 0; min-height: 24px; gap: 6px; }
 .reserve-store-list-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 24px; font-weight: 600; }
+.reserve-plan-registration {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    border: 1px solid var(--c-border-default);
+    border-radius: 14px;
+    background: var(--c-bg-paper);
+    padding: 12px;
+    margin-block: 12px;
+}
 .reserve-plan-comparison-panel {
     display: grid;
     gap: 12px;
@@ -2046,11 +2058,122 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
     font-size: 14px;
     line-height: 1;
 }
-.reserve-plan-description { margin: 4px 0 0; color: var(--c-text-secondary); }
-.reserve-plan-badge-preference { margin-block-start: 8px; }
-.reserve-plan-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.reserve-plan-card { padding: 12px; border: 1px solid var(--c-border-light); border-radius: 12px; }
-.reserve-plan-card h3, .reserve-plan-card p { margin: 0; }
+.reserve-plan-modal .ant-modal-container,
+.reserve-plan-card--pro {
+    position: relative;
+    isolation: isolate;
+}
+.reserve-plan-management { scroll-margin-top: 96px; }
+.reserve-plan-description {
+    margin: 4px 0 0;
+    color: var(--c-text-secondary);
+    font-size: 14px;
+}
+.reserve-plan-modal .ant-modal-header { background: transparent; }
+.reserve-plan-modal--checkout .ant-modal-title { padding-inline-start: 40px; }
+.reserve-plan-back {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: calc(var(--reserve-modal-title-top, 20px) + (24px - var(--reserve-icon-target-size)) / 2);
+    inset-inline-start: var(--reserve-modal-close-end, 12px);
+}
+.reserve-plan-stage { display: grid; gap: 16px; min-width: 0; }
+.reserve-plan-consent { margin-top: 16px; }
+.reserve-plan-modal--checkout .reserve-plan-stage { width: min(100%, 520px); margin-inline: auto; }
+.reserve-plan-modal .reserve-payment-overview { --c-text-tertiary: var(--c-text-secondary); }
+.reserve-plan-modal .reserve-payment-total { background: color-mix(in srgb, var(--c-bg-paper) 82%, transparent); }
+.reserve-plan-stage :is(.reserve-payment-total, .reserve-payment-selection) h3 { margin: 0 0 16px; font-size: 16px; line-height: 1.5; }
+.reserve-plan-comparison {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin: 0;
+}
+.reserve-plan-card {
+    min-width: 0;
+    padding: 18px;
+    border: 1px solid var(--c-border-default);
+    border-radius: 16px;
+    background: var(--c-bg-paper);
+}
+.reserve-plan-card--pro {
+    border-color: color-mix(in srgb, var(--c-primary) 32%, var(--c-border-default));
+}
+.reserve-plan-card-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+}
+.reserve-plan-card-heading h3 { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 18px; }
+.reserve-plan-card-heading > span:not(.reserve-plan-card-icon) { color: var(--c-text-secondary); font-size: 12px; }
+.reserve-plan-card-heading > .reserve-plan-card-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    font-size: var(--reserve-icon-glyph-size);
+}
+.reserve-plan-card-action {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    cursor: pointer;
+}
+.reserve-plan-card-action:focus-visible { outline: var(--reserve-focus-ring); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) {
+    .reserve-plan-card:has(.reserve-plan-card-action:hover) { box-shadow: 0 4px 16px color-mix(in srgb, var(--c-text-primary) 10%, transparent); }
+}
+.reserve-plan-card--pro h3 .anticon { color: var(--c-primary); }
+.reserve-plan-billing { margin-top: 10px; padding-top: 16px; border-top: 1px solid var(--c-border-default); }
+.reserve-plan-history {
+    max-height: 20rem;
+    overflow-y: auto;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    color: var(--c-text-secondary);
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+.reserve-plan-history li + li { border-top: 1px solid var(--c-border-light); margin-top: 12px; padding-top: 12px; }
+.reserve-plan-badge-preference { container-type: inline-size; margin-top: 8px; }
+/* 좁은 설정 열에서도 배지 네 개의 클릭 영역을 유지한다. */
+@container (max-width: 350px) {
+    .reserve-plan-badge-preference .reserve-segmented { gap: 2px !important; }
+    .reserve-plan-badge-preference .reserve-segmented-btn {
+        flex: auto !important;
+        min-width: 44px;
+        padding: 3px 2px;
+        line-height: 18px;
+        white-space: normal;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+    }
+}
+.reserve-plan-billing-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.reserve-plan-price { margin: 8px 0 14px; font-size: 26px; font-weight: 700; }
+.reserve-plan-price small { color: var(--c-text-secondary); font-size: 13px; font-weight: 400; white-space: nowrap; }
+.reserve-plan-card ul {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 14px 0 0;
+    border-top: 1px solid var(--c-border-default);
+    list-style: none;
+}
+.reserve-plan-card li { display: flex; align-items: baseline; gap: 8px; color: var(--c-text-secondary); }
+.reserve-plan-card li .anticon { flex: none; }
+@media (max-width: 560px) {
+    .reserve-plan-comparison { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
 .reserve-store-identity-category { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .reserve-store-identity-category > .reserve-identity-badges { margin-inline-start: 0; }
 
@@ -2108,12 +2231,12 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
     }
 }
 @media (max-width: 767px) {
-    .reserve-explore-page { padding: 12px 20px 44px !important; }
+    .reserve-explore-page, .reserve-profile-store-page { padding: 12px 20px 44px !important; }
     .reserve-explore-filters { width: 100%; }
     .reserve-explore-count { display: none; }
 }
 @media (max-width: 359px) {
-    .reserve-explore-page { padding-inline: 16px !important; }
+    .reserve-explore-page, .reserve-profile-store-page { padding-inline: 16px !important; }
 }
 
 /* 홈 바로가기는 화면 폭에 맞추고 사진·물체의 원래 윤곽을 유지한다. */
@@ -3410,7 +3533,8 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-review-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .reserve-review-author { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 .reserve-review-author .reserve-review-stars { display: block; margin-top: 3px; }
-.reserve-reviews .reserve-review-stars { font-size: 15px; color: var(--c-warning); }
+.reserve-reviews .reserve-review-stars,
+.reserve-feed-post .reserve-review-stars { font-size: 15px; color: var(--c-warning); }
 .reserve-review-muted { margin: 0; color: var(--c-text-tertiary); font-size: 13px; }
 .reserve-review-editor-meta { text-align: end; }
 .reserve-review-editor-meta time { display: block; }

@@ -86,6 +86,15 @@ QR에는 무작위 문서번호를 포함한 확인 주소가 들어가요. 운�
 
 가게의 이용 시간은 1~1,440분으로 설정해요. 기존 가게의 미설정 값인 0·null은 조회와 새 예약에서 기본 60분으로 해석하고, 새 설정의 0분은 거부해요. 이 처리는 기존 DB 값이나 예약을 보정하지 않아요.
 
+## 프로 TEST 결제와 내역
+
+일반 회원·사업자·관리자는 요금제 관리에서 본인의 혜택과 배지를 확인해요. 프로 TEST는 지정한 한 계정에만 열려요. 9,900원으로 한 달을 시험하고 자동 갱신하지 않아요. 일반 회원의 무료 공간은 한 곳으로 유지하고, 사업자의 가게 등록 한도는 무료 5곳·프로 20곳이에요. 관리자는 등록 한도가 없어요. 고객 자동 답변은 프로를 이용하는 사업자가 본인 가게의 문답을 등록하고 직접 켜야 해요.
+
+- 배포용 DB에 `db/manual/business-plan-gateway-test.sql`을 한 번 적용해요. 로컬 모의 주문과 환불 테이블은 운영에 만들지 않아요.
+- 빌드에는 저장소 변수 `VITE_PORTONE_PAYMENT_ENV=TEST`와 전용 채널 `VITE_PORTONE_KCP_TEST_CHANNEL_KEY`를 사용해요. 선택 사항은 `VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY`와 `VITE_PORTONE_KCP_TEST_EASY_PAY_PROVIDERS`예요. 브라우저에서 사용하는 채널 식별자는 공개돼요. API Secret은 서버에서만 사용해요.
+- 두 슬롯에 호환 이미지가 준비되면 `production`에 지정 계정 `RESERVE_BUSINESS_PLAN_TEST_MEMBER_ID`를 설정하고 `RESERVE_BUSINESS_PLAN_ENABLED`와 `RESERVE_BUSINESS_PLAN_GATEWAY_TEST_ENABLED`를 켜요. 실제 결제 채널은 사용하지 않아요.
+- 주문 준비·결제창 전달·결과 검증은 같은 회원과 주문번호로 이어져요. 포트원에서 상점·주문·금액·KRW·TEST 채널·수단·승인 시각·취소 상태를 대조한 뒤 한 번만 권한을 부여해요. 승인 이력은 본인에게 최근 20건만 보여줘요. 영수증은 요청할 때 승인 내역을 다시 확인해요.
+
 ## TEST 가상 정산
 
 `reserve.settlement.test-enabled=true`에서 사업자 패널의 TEST 가상 정산을 사용해요. 준비 상태를 먼저 조회하며 비활성일 때는 목록·모의 지급을 요청하지 않아요. 수수료는 모두 0원이며 실제 송금 API를 호출하지 않아요.

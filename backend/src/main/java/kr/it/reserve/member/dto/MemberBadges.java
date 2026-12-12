@@ -17,17 +17,22 @@ public record MemberBadges(boolean administrator, boolean verifiedBusiness, bool
         boolean admin = member.getRole() == Role.ADMIN;
         boolean business = member.getRole() == Role.BUSINESS;
         boolean pro = member.hasPro(now);
-        if (business && pro) {
-            boolean showPro = preferenceFor(member, now) == PublicBadgePreference.PRO;
-            return new MemberBadges(false, !showPro, showPro);
+        if ((business || admin) && pro) {
+            var preference = preferenceFor(member, now);
+            return new MemberBadges(admin && preference != PublicBadgePreference.PRO,
+                    business && preference != PublicBadgePreference.PRO,
+                    preference == PublicBadgePreference.PRO || preference == PublicBadgePreference.BOTH);
         }
         return admin || business || pro ? new MemberBadges(admin, business, pro) : null;
     }
 
     public static PublicBadgePreference preferenceFor(Member member, Instant now) {
-        if (member.getRole() != Role.BUSINESS || !member.hasPro(now)) return null;
-        return member.getPublicBadgePreference() == null ? PublicBadgePreference.VERIFIED_BUSINESS
-                : member.getPublicBadgePreference();
+        var role = member.getRole();
+        if ((role != Role.BUSINESS && role != Role.ADMIN) || !member.hasPro(now)) return null;
+        var preference = member.getPublicBadgePreference();
+        if (preference == PublicBadgePreference.PRO || preference == PublicBadgePreference.BOTH) return preference;
+        if (role == Role.ADMIN) return preference == PublicBadgePreference.ADMINISTRATOR ? preference : PublicBadgePreference.BOTH;
+        return PublicBadgePreference.VERIFIED_BUSINESS;
     }
 
     // 회원이 나중에 사업자로 전환해도 개인 공간에 사업자 배지를 붙이지 않는다.

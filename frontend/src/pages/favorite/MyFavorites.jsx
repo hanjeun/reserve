@@ -36,7 +36,7 @@ export const FavoriteListing = ({ embedded = false }) => {
     const hasContentLikes = interactions.data?.enabled === true || interactions.data?.newsEnabled === true;
     const showStores = !hasContentLikes || kind === 'all' || kind === 'stores';
     const client = useQueryClient();
-    const resultClassName = view === 'list' ? 'reserve-store-list-rows' : 'rsv-fav-grid';
+    const resultClassName = view === 'list' ? 'reserve-store-list-rows reserve-liked-list' : 'rsv-fav-grid';
     const ResultSkeleton = view === 'list' ? StoreListRowSkeleton : StoreCardSkeleton;
 
     const { data, isLoading: loading, isFetching, error, refetch } = useQuery({
@@ -113,7 +113,7 @@ export const FavoriteListing = ({ embedded = false }) => {
 
     const Container = embedded ? 'section' : PageContainer;
     return (
-        <Container {...(embedded ? { 'aria-label': '찜' } : { size: 'xl', paddingTop: '40px' })} aria-busy={isFetching}>
+        <Container {...(embedded ? { 'aria-label': '찜', className: 'reserve-profile-favorites' } : { size: 'xl', paddingTop: '40px' })} aria-busy={isFetching}>
             {!embedded && <div className="reserve-listing-heading">
                 <PageTitle loading={loading}>좋아요</PageTitle>
                 {!hasContentLikes && !blockingError && favorites.length > 0 &&

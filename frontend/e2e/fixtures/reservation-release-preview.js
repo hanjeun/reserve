@@ -26,13 +26,14 @@ const svg = (avatar, second) => avatar
 
 /* 모든 API는 합성 응답을 사용하고 외부 출처 요청은 차단한다. */
 export async function installReleasePreview(page, { port = '4173', theme = 'light' } = {}) {
+    const member = { ...account, profileImageUrl: `http://127.0.0.1:${port}/__release-preview__/avatar.svg` };
     const state = { admissionState: 'WAITING', admissionPosition: 3, admissionDate: null, statusErrors: 0, cancelErrors: 0, joins: 0, polls: 0, cancels: 0,
         reservations: [], roomOpens: 0, writes: [], external: [], unknown: [], errors: [], lastProfileSave: null,
         ticket: TICKET, admittedExpiresAt: 0, storeListError: 0, waitingListError: 0,
         serviceMode: 'OFF', serviceState: 'BYPASS', servicePosition: 7, servicePolls: 0, serviceJoins: 0,
         storeListCalls: 0, storeThrottleErrors: 0, storeThrottleAt: 0, favorite: false, favoriteToggles: 0,
         profile: { publicId: PUBLIC_ID, nickname: '흙빛 산책', bio: '천천히 만드는 시간을 좋아해요.',
-            avatarSource: 'ACCOUNT', useAccountAvatar: true, avatarUrl: account.profileImageUrl } };
+            visibility: 'PUBLIC', avatarSource: 'ACCOUNT', useAccountAvatar: true, avatarUrl: member.profileImageUrl } };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.addInitScript(theme => {
         localStorage.setItem('reserve:theme', theme);
@@ -79,8 +80,8 @@ export async function installReleasePreview(page, { port = '4173', theme = 'ligh
             if (method === 'DELETE') state.serviceState = 'CANCELLED';
             return ok(route, serviceStatus());
         }
-        if (pathname === '/api/auth/session') return ok(route, { member: account, refreshPossible: false });
-        if (pathname === '/api/member/me') return ok(route, account);
+        if (pathname === '/api/auth/session') return ok(route, { member, refreshPossible: false });
+        if (pathname === '/api/member/me') return ok(route, member);
         if (pathname === '/api/member/login-methods') return ok(route, { memberId: account.id, email: account.email,
             passwordEnabled: true, socialProvider: 'GOOGLE', linkableSocialProvider: 'GOOGLE', socialProofFresh: true });
         if (pathname === '/api/auth/refresh') return ok(route, null);
@@ -191,12 +192,13 @@ export async function installReleasePreview(page, { port = '4173', theme = 'ligh
         if (pathname === '/api/feed/me/profile') {
             if (method === 'PUT') {
                 state.lastProfileSave = request.postDataJSON();
+                if (state.lastProfileSave.resetPhoto === true) member.profileImageUrl = null;
                 state.profile = { ...state.profile, ...state.lastProfileSave,
-                    avatarUrl: state.lastProfileSave.avatarSource === 'NONE' ? null : account.profileImageUrl };
+                    avatarUrl: state.lastProfileSave.avatarSource === 'NONE' ? null : member.profileImageUrl };
             }
             return ok(route, state.profile);
         }
-        if (pathname === `/api/profiles/${PUBLIC_ID}`) return ok(route, state.profile);
+        if (pathname === `/api/profiles/${PUBLIC_ID}` || pathname === `/api/feed/authors/${PUBLIC_ID}`) return ok(route, state.profile);
         if (pathname === '/api/feed/posts' || pathname === '/api/feed/me/posts' || pathname.endsWith(`/authors/${PUBLIC_ID}/posts`)) return ok(route, pageOf([post()]));
         if (pathname === '/api/feed/posts/501' || pathname === '/api/feed/posts/' + POST_PUBLIC_ID) return ok(route, post());
         if (pathname === '/api/feed/media/501') return route.fulfill({ contentType: 'image/svg+xml', body: svg(false, false) });

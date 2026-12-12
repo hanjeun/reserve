@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, lstatSync, readlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { resolveBin } from './resolve-bin.mjs';
 
@@ -14,7 +14,9 @@ if (process.argv.length > 3 || !/^[A-Za-z0-9][A-Za-z0-9/_.-]*$/.test(base)) {
 const root = git('rev-parse', '--show-toplevel').trim();
 const baseSha = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`).trim();
 const baseline = new Map(git('ls-tree', '-rz', baseSha).split('\0').filter(Boolean).map(row => {
-    const [metadata, path] = row.split('\t');
+    const tab = row.indexOf('\t');
+    const metadata = row.slice(0, tab);
+    const path = row.slice(tab + 1);
     return [path, metadata.split(' ')[2]];
 }));
 const groupOf = path => {
@@ -27,26 +29,43 @@ const groupOf = path => {
     return 'shared-ui-docs-review';
 };
 const records = [];
-const rows = git('status', '--porcelain=v1', '-z', '--untracked-files=all').split('\0');
+const changed = new Map();
+const rows = git('--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all').split('\0');
 for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];
     if (!row) continue;
     const status = row.slice(0, 2);
     const path = row.slice(3);
     const oldPath = /[RC]/.test(status) ? rows[++index] : undefined;
+    changed.set(path, { status, ...(oldPath ? { oldPath } : {}) });
+}
+// 오래된 프리뷰에서 수정하지 않은 파일도 기준 브랜치와 다를 수 있어요.
+const current = new Set(git('-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--full-name')
+    .split('\0').filter(Boolean));
+const objectFormat = git('rev-parse', '--show-object-format').trim();
+// Git 객체 ID는 비교에만 쓰고 보고용 무결성 값은 별도로 계산해요.
+const blobId = bytes => createHash(objectFormat).update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
+const totals = { added: 0, modified: 0, missing: 0, unchanged: 0 };
+for (const path of new Set([...baseline.keys(), ...current, ...changed.keys()])) {
     const absolute = resolve(root, path);
-    const bytes = existsSync(absolute) ? readFileSync(absolute) : null;
-    // Git 객체 ID는 메타데이터이며 보안용 무결성 검사는 SHA-256으로 수행한다.
-    // --no-filters로 원본 바이트를 비교하며 -w 없이 Git 객체를 쓰지 않는다.
-    const blob = bytes && execFileSync(gitBinary, ['hash-object', '--stdin', '--no-filters'],
-        { input: bytes, encoding: 'utf8', windowsHide: true }).trim();
-    records.push({ path, status, ...(oldPath ? { oldPath } : {}), group: groupOf(path),
+    const stat = current.has(path) ? lstatSync(absolute, { throwIfNoEntry: false }) : null;
+    const bytes = stat?.isSymbolicLink() ? readlinkSync(absolute, { encoding: 'buffer' })
+        : stat?.isFile() ? readFileSync(absolute) : null;
+    const baseBlob = baseline.get(path) ?? null;
+    const identicalBytesToDev = bytes !== null && baseBlob === blobId(bytes);
+    const sameContent = identicalBytesToDev || (bytes !== null && baseBlob && !bytes.includes(0) && bytes.includes('\r\n')
+        && baseBlob === blobId(Buffer.from(bytes.toString('latin1').replaceAll('\r\n', '\n'), 'latin1')));
+    const difference = sameContent || (!bytes && !baseBlob) ? 'unchanged' : !baseBlob ? 'added' : bytes ? 'modified' : 'missing';
+    if (baseBlob || bytes) totals[difference]++;
+    if (sameContent && !changed.has(path)) continue;
+    records.push({ path, ...(changed.get(path) ?? { status: '  ' }), difference, group: groupOf(path),
         sha256: bytes ? createHash('sha256').update(bytes).digest('hex') : null,
-        bytes: bytes?.length ?? 0, baseBlob: baseline.get(path) ?? null,
-        identicalBytesToDev: !!blob && blob === baseline.get(path) });
+        bytes: bytes?.length ?? 0, baseBlob, identicalBytesToDev });
 }
 const groups = {};
-for (const record of records) groups[record.group] = (groups[record.group] ?? 0) + 1;
+for (const record of records) {
+    if (record.difference !== 'unchanged') groups[record.group] = (groups[record.group] ?? 0) + 1;
+}
 const manifest = { createdAt: new Date().toISOString(), root, head: git('rev-parse', 'HEAD').trim(),
-    branch: git('branch', '--show-current').trim(), base, baseSha, groups, records };
+    branch: git('branch', '--show-current').trim(), base, baseSha, totals, groups, records };
 process.stdout.write(`${JSON.stringify(manifest, null, 2)}\n`);

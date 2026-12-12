@@ -2,6 +2,7 @@ package kr.it.reserve.feed.controller;
 
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.feed.FeedException;
+import kr.it.reserve.feed.service.FeedCommentService;
 import kr.it.reserve.feed.service.FeedService;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import org.junit.jupiter.api.Test;
@@ -23,7 +24,8 @@ import static org.mockito.Mockito.when;
 class FeedProfileReadRateLimitTest {
     private final FeedService feeds = mock(FeedService.class);
     private final RateLimiter limiter = mock(RateLimiter.class);
-    private final PublicProfileController controller = new PublicProfileController(feeds, limiter);
+    private final FeedCommentService comments = mock(FeedCommentService.class);
+    private final PublicProfileController controller = new PublicProfileController(feeds, limiter, comments);
 
     @Test
     void anonymousProfileAndPostsShareTheIpQuotaAcrossAuthors() {
@@ -54,7 +56,7 @@ class FeedProfileReadRateLimitTest {
 
             assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
             assertLimited(() -> controller.authorReviews("second-author", 0, 12, request("203.0.113.9")));
-            verify(feeds).authorComments("first-author", 1, 12, null);
+            verify(comments).authorComments("first-author", 1, 12, null);
             verify(feeds, never()).authorReviews("second-author", 0, 12, null);
         }
     }

@@ -39,6 +39,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
@@ -234,7 +235,8 @@ public class FeedService implements ReviewAuthorReader {
 
     private boolean canStartDirectMessage(FeedProfile profile, Long viewerId) {
         return profileControlsEnabled && viewerId != null && !viewerId.equals(profile.getMember().getId()) && profile.isConfigured()
-                && !profile.isHidden() && readableMember(profile.getMember()) && profile.isAcceptsDirectMessages()
+                && !profile.isHidden() && readableMember(profile.getMember()) && !profile.getMember().isAccountProtected()
+                && profile.isAcceptsDirectMessages()
                 && (profile.getVisibility() == Visibility.PUBLIC || profile.getVisibility() == Visibility.MEMBERS);
     }
 
@@ -341,34 +343,42 @@ public class FeedService implements ReviewAuthorReader {
                 .map(post -> postDto(post, viewer));
     }
 
-    public Page<FeedDto.ProfileComment> authorComments(String publicId, int page, int size, Long viewer) {
+    Page<FeedComment> authorComments(String publicId, int page, int size, Long viewer) {
         policy.requireEnabled();
         FeedProfile profile = profileForActivity(publicId, viewer, Activity.COMMENTS);
-        return comments.publishedByProfile(profile.getId(), now(), PageRequests.bounded(page, size))
-                .map(comment -> new FeedDto.ProfileComment(comment.getPost().getPublicId(), comment.getPublicId(),
-                        comment.getContent(), comment.getCreatedAt().atOffset(ZoneOffset.UTC),
-                        replyMention(comment.getReplyTo(), viewer)));
-    }
-
-    FeedInteractionDto.ReplyMention replyMention(FeedComment target, Long viewer) {
-        if (target == null || target.getState() == FeedComment.State.HIDDEN || target.getProfile() == null
-                || target.getProfile().isHidden() || !readableMember(target.getProfile().getMember())) return null;
-        var profile = profileDto(target.getProfile(), viewer);
-        return new FeedInteractionDto.ReplyMention(profile.nickname(), profile.publicId());
+        return comments.publishedByProfile(profile.getId(), now(), PageRequests.bounded(page, size));
     }
 
     public Page<FeedDto.ProfileReview> authorReviews(String publicId, int page, int size, Long viewer) {
         FeedProfile profile = profileForActivity(publicId, viewer, Activity.REVIEWS);
         Long memberId = profile.getMember().getId();
-        return profileReviews.findPublished(memberId, Objects.equals(viewer, memberId), now(), PageRequests.bounded(page, size));
+        boolean mine = Objects.equals(viewer, memberId);
+        Member reader = mine ? profile.getMember() : viewer == null ? null : members.findById(viewer).orElse(null);
+        var author = reviewAuthors(List.of(memberId), reader).get(memberId);
+        return profileReviews.findPublished(memberId, mine, now(), PageRequests.bounded(page, size), author, viewer);
     }
 
     public Page<FeedDto.ProfileStore> authorStores(String publicId, int page, int size, Long viewer) {
+        return authorStores(publicId, page, size, viewer, null);
+    }
+
+    public Page<FeedDto.ProfileStore> authorStores(String publicId, int page, int size, Long viewer, String selected) {
         Member owner = profileForActivity(publicId, viewer, Activity.STORES).getMember();
+        var request = PageRequests.bounded(page, size);
+        if (selected != null) {
+            var store = stores.findByPublicIdAndOwnerIdAndStatusAndDeletedAtIsNull(selected, owner.getId(), StoreStatus.ACTIVE);
+            return new PageImpl<>(request.getPageNumber() == 0
+                    ? store.map(item -> List.of(profileStore(item, owner))).orElseGet(List::of) : List.of(), request, store.isPresent() ? 1 : 0);
+        }
         return stores.findByOwnerIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(owner.getId(), StoreStatus.ACTIVE,
-                PageRequests.bounded(page, size)).map(store -> new FeedDto.ProfileStore(store.getPublicId(), store.getName(),
-                        store.getCategory(), store.getMainImageUrl(), MemberBadges.hasVisibleStoreVerification(store.getOwner(), store.isPersonalRegistration()),
-                        store.isSquareListImage()));
+                request).map(store -> profileStore(store, owner));
+    }
+
+    private FeedDto.ProfileStore profileStore(Store store, Member owner) {
+        return new FeedDto.ProfileStore(store.getPublicId(), store.getName(), store.getCategory(), store.getMainImageUrl(),
+                MemberBadges.hasVisibleStoreVerification(owner, store.isPersonalRegistration()),
+                store.isSquareListImage(), store.getId(), store.getDescription(),
+                store.getRating(), store.getReviewCount(), store.getMainImageWidth(), store.getMainImageHeight());
     }
 
     @Override

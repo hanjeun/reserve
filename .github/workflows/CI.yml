@@ -521,6 +521,10 @@ jobs:
         working-directory: frontend
         env:
           VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+          VITE_PORTONE_PAYMENT_ENV: ${{ vars.VITE_PORTONE_PAYMENT_ENV == 'TEST' && 'TEST' || '' }}
+          VITE_PORTONE_KCP_TEST_CHANNEL_KEY: ${{ secrets.VITE_PORTONE_KCP_TEST_CHANNEL_KEY }}
+          VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY: ${{ secrets.VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY }}
+          VITE_PORTONE_KCP_TEST_EASY_PAY_PROVIDERS: ${{ vars.VITE_PORTONE_KCP_TEST_EASY_PAY_PROVIDERS }}
           VITE_PORTONE_CHANNEL_KEY: ${{ secrets.VITE_PORTONE_CHANNEL_KEY }}
           VITE_PORTONE_NAVERPAY_CHANNEL_KEY: ${{ secrets.VITE_PORTONE_NAVERPAY_CHANNEL_KEY }}
           VITE_PORTONE_TOSS_CHANNEL_KEY: ${{ secrets.VITE_PORTONE_TOSS_CHANNEL_KEY }}
@@ -534,9 +538,21 @@ jobs:
             false) VITE_APP_ORIGIN=https://reserve.it.kr ;;
             *) echo 'RESERVE_DOMAIN_SPLIT must be true or false'; exit 1 ;;
           esac
+          if [ "$VITE_PORTONE_PAYMENT_ENV" = TEST ]; then
+            [[ "$VITE_PORTONE_KCP_TEST_CHANNEL_KEY" =~ ^channel-key-[0-9a-fA-F-]{36}$ ]] || exit 1
+            for key in "$VITE_PORTONE_KCP_TEST_CHANNEL_KEY" "$VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY"; do
+              [ -z "$key" ] && continue
+              [[ "$key" =~ ^channel-key-[0-9a-fA-F-]{36}$ ]] || exit 1
+              [[ "$key" != "$VITE_PORTONE_CHANNEL_KEY" && "$key" != "$VITE_PORTONE_NAVERPAY_CHANNEL_KEY" && "$key" != "$VITE_PORTONE_TOSS_CHANNEL_KEY" ]] || exit 1
+            done
+          fi
           cat > .env.production << EOF
           VITE_API_BASE_URL=$VITE_API_BASE_URL
           VITE_API_VERSION=v1
+          VITE_PORTONE_PAYMENT_ENV=$VITE_PORTONE_PAYMENT_ENV
+          VITE_PORTONE_KCP_TEST_CHANNEL_KEY=$VITE_PORTONE_KCP_TEST_CHANNEL_KEY
+          VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY=$VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY
+          VITE_PORTONE_KCP_TEST_EASY_PAY_PROVIDERS=$VITE_PORTONE_KCP_TEST_EASY_PAY_PROVIDERS
           VITE_PORTONE_CHANNEL_KEY=$VITE_PORTONE_CHANNEL_KEY
           VITE_PORTONE_NAVERPAY_CHANNEL_KEY=$VITE_PORTONE_NAVERPAY_CHANNEL_KEY
           VITE_PORTONE_TOSS_CHANNEL_KEY=$VITE_PORTONE_TOSS_CHANNEL_KEY

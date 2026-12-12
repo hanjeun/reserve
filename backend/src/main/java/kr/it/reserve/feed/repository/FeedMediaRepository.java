@@ -12,6 +12,7 @@ import java.util.Optional;
 public interface FeedMediaRepository extends JpaRepository<FeedMedia, Long> {
     List<FeedMedia> findByPost_IdOrderByPositionAscIdAsc(Long postId);
     List<FeedMedia> findByComment_IdOrderByPositionAscIdAsc(Long commentId);
+    List<FeedMedia> findByComment_IdInOrderByComment_IdAscPositionAscIdAsc(List<Long> commentIds);
     List<FeedMedia> findByComment_Post_IdOrderByIdAsc(Long postId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM FeedMedia m WHERE m.id = :id")

@@ -1,5 +1,5 @@
 import { CalendarOutlined, ClockCircleOutlined, FileTextOutlined, HeartOutlined, InfoCircleOutlined,
-    MessageOutlined, NotificationOutlined, PlusOutlined, SearchOutlined, SettingOutlined, ShopOutlined } from '../components/common/icons';
+    MessageOutlined, NotificationOutlined, PlusOutlined, SearchOutlined, SettingOutlined, ShopOutlined, UserOutlined } from '../components/common/icons';
 import { ADMIN_WORKSPACE_GROUPS, BUSINESS_WORKSPACE_GROUPS } from './workspaces';
 import { GUIDE_PAGES } from '../pages/legal/GuidePageMetadata';
 
@@ -22,7 +22,7 @@ const workspaceEntries = (groups, base, roles) => groups.flatMap(group => group.
 // 실제 경로만 등록하며 권한은 라우트 관문과 서버에서 검증한다.
 const entryIcons = { stores: ShopOutlined, benefits: NotificationOutlined, waiting: ClockCircleOutlined,
     feed: NotificationOutlined, reservations: CalendarOutlined, 'my-waiting': ClockCircleOutlined,
-    'my-activity': FileTextOutlined, favorites: HeartOutlined, messages: MessageOutlined, 'my-page': SettingOutlined,
+    profile: UserOutlined, favorites: HeartOutlined, messages: MessageOutlined, 'my-page': SettingOutlined,
     'my-stores': ShopOutlined, register: PlusOutlined, sources: InfoCircleOutlined };
 export const SEARCH_CATALOG = [
     { id: 'stores', group: 'menu', title: '가게 탐색', path: '/stores', aliases: ['가게 찾기', '매장', '지역', '서비스'] },
@@ -31,9 +31,9 @@ export const SEARCH_CATALOG = [
     { id: 'feed', group: 'menu', title: '피드', path: '/feed', aliases: ['게시물', '소식'] },
     { id: 'reservations', group: 'menu', title: '내 예약', path: '/my-reservations', authenticated: true, aliases: ['예약 내역', '예약 확인', 'QR', '예약 변경', '예약 취소', '내가 예약한', '예약한 내역', '내 예약 확인'] },
     { id: 'my-waiting', group: 'menu', title: '내 웨이팅', path: '/my-reservations?tab=waiting', authenticated: true, aliases: ['대기 내역', '대기 번호', '내가 접수한 웨이팅'] },
-    { id: 'my-activity', group: 'menu', title: '내 활동', path: '/my-activity', authenticated: true, aliases: ['내 게시글', '내 게시물', '작성한 글'] },
-    { id: 'my-reviews', group: 'menu', title: '내 리뷰', path: '/my-activity?tab=reviews', authenticated: true, icon: FileTextOutlined, aliases: ['작성한 리뷰', '내 후기'] },
-    { id: 'favorites', group: 'menu', title: '찜', path: '/my-activity?tab=favorites', authenticated: true, aliases: ['즐겨찾기', '좋아요', '좋아하는 가게', '/my-favorites'] },
+    { id: 'profile', group: 'menu', title: '프로필', path: '/profile', authenticated: true, aliases: ['내 활동', '/my-activity', '내 게시글', '내 게시물', '작성한 글'] },
+    { id: 'my-reviews', group: 'menu', title: '내 리뷰', path: '/profile?tab=reviews', authenticated: true, icon: FileTextOutlined, aliases: ['작성한 리뷰', '내 후기'] },
+    { id: 'favorites', group: 'menu', title: '찜', path: '/profile?tab=favorites', authenticated: true, aliases: ['즐겨찾기', '좋아요', '좋아하는 가게', '/my-favorites'] },
     { id: 'messages', group: 'menu', title: '메시지', path: '/messages', authenticated: true, aliases: ['채팅', '문의', '고객지원', '대화', '내 대화'] },
     { id: 'my-page', group: 'menu', title: '마이페이지', path: '/my-page', authenticated: true, aliases: ['내 계정', '프로필', '비밀번호', '로그인 관리'] },
     { id: 'my-stores', group: 'menu', title: '내 공간', path: '/my-stores', roles: ['USER'], aliases: ['내 가게', '공간 수정'] },

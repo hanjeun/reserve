@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -7,19 +7,17 @@ import IconTool from '../common/IconTool';
 import CollapsibleContent from '../common/CollapsibleContent';
 import AnimatedContent from '../common/AnimatedContent';
 import RetryButton from '../common/RetryButton';
-import { CloseOutlined, CommentOutlined } from '../common/icons';
-import FeedCommentRow from './FeedCommentRow';
+import { CloseOutlined } from '../common/icons';
+import FeedCommentRow, { FeedCommentContent } from './FeedCommentRow';
 import ChatComposer from '../chat/ChatComposer';
 import CommentAttachments from './CommentAttachments';
-import FeedMediaStrip from './FeedMediaStrip';
-import ContentLikeButton from './ContentLikeButton';
 import { interactionKeys, invalidateInteractions, useFeedInteractions } from '../../hooks/feedInteractionQueries';
 import { useFeedProfile } from '../../hooks/feedQueries';
 import service from '../../services/feedInteractionService';
 import feedService from '../../services/feedService';
 import useAuthStore from '../../store/useAuthStore';
 import useMessage from '../../hooks/useMessage';
-import { feedMediaUrl, feedTotal } from '../../utils/feed';
+import { feedTotal } from '../../utils/feed';
 import { prepareFeedPhoto, reorderFeedPhotos } from '../../utils/feedPhoto';
 import useExitAnimation from '../../hooks/useExitAnimation';
 import useReducedMotion from '../../hooks/useReducedMotion';
@@ -92,19 +90,12 @@ function CommentReplies({ parent, focusedReply, submittedReplyId, onReply, onEdi
 CommentReplies.propTypes = { parent: PropTypes.object.isRequired, focusedReply: PropTypes.object, submittedReplyId: PropTypes.number, onReply: PropTypes.func, onEdit: PropTypes.func, onDelete: PropTypes.func, onReport: PropTypes.func };
 
 function CommentItem({ item, focusedReply, submittedReply, onReply, onEdit, onDelete, onReport }) {
-    const actions = item.mine ? [
-        { key: 'edit', label: '댓글 수정', icon: 'edit', onClick: () => onEdit(item) },
-        { key: 'delete', label: '댓글 삭제', icon: 'delete', danger: true, onClick: () => onDelete(item) },
-    ] : [{ key: 'report', label: '댓글 신고', icon: 'report', onClick: () => onReport(item) }];
-    return <FeedCommentRow item={item} actions={actions}
+    const actions = { edit: onEdit, delete: onDelete, report: onReport };
+    return <FeedCommentRow item={item} onAction={action => actions[action](item)}
         replies={!item.parentId && <CommentReplies parent={item} focusedReply={focusedReply}
             submittedReplyId={submittedReply?.parentId === item.id ? submittedReply.id : undefined}
             onReply={onReply} onEdit={onEdit} onDelete={onDelete} onReport={onReport} />}>
-        <FeedMediaStrip label="댓글" images={(item.images || []).map(image => ({ ...image, src: feedMediaUrl(image.url) })).filter(image => image.src)} />
-        <div className="reserve-feed-comment-actions">
-            <ContentLikeButton type="COMMENT" targetId={item.id} initialStatus={{ liked: Boolean(item.liked), likeCount: item.likeCount || 0, commentCount: 0 }} />
-            {onReply && <IconTool label="답글" icon={<CommentOutlined aria-hidden="true" />} onClick={() => onReply(item)} />}
-        </div>
+        <FeedCommentContent item={item} onReply={onReply ? () => onReply(item) : undefined} />
     </FeedCommentRow>;
 }
 CommentItem.propTypes = { item: PropTypes.object.isRequired, focusedReply: PropTypes.object, submittedReply: PropTypes.object, onReply: PropTypes.func, onEdit: PropTypes.func, onDelete: PropTypes.func, onReport: PropTypes.func };
@@ -340,6 +331,24 @@ function FeedCommentsSession({ postId, postPublicId }) {
         confirm({ title: '댓글을 삭제할까요?', content: '댓글과 첨부 사진이 공개 화면에서 삭제돼요. 삭제한 댓글은 복원할 수 없어요.',
             onOk: () => { confirmOpen.current = false; remove.mutate({ id: item.id, session }); }, onCancel: () => { confirmOpen.current = false; } });
     }, onReport: item => { if (!user) login(); else { setReportMounted(true); setReportId(item.id); } } };
+    const openedProfileAction = useRef(null);
+    const runProfileAction = useEffectEvent((item, action) => {
+        if (action === 'edit' && item.mine) actions.onEdit(item);
+        if (action === 'delete' && item.mine) actions.onDelete(item);
+        if (action === 'report' && !item.mine) actions.onReport(item);
+    });
+    const profileAction = location.state?.profileCommentAction;
+    useEffect(() => {
+        if (!enabled || unavailable || !focusedRoot || focusedComment?.state !== 'PUBLISHED'
+            || !profileAction || openedProfileAction.current === location.key) return;
+        const { epoch } = currentSession();
+        const frame = requestAnimationFrame(() => {
+            if (!isCurrentSession(epoch)) return;
+            openedProfileAction.current = location.key;
+            runProfileAction(focusedComment, profileAction);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [enabled, unavailable, focusedRoot, focusedComment, profileAction, location.key]);
     if (config.isError && (!config.data || [401, 403].includes(httpStatusOf(config.error)))) {
         return <DataState compact state="error" title="댓글 상태를 불러오지 못했어요." error={config.error} onRetry={retryReads} retrying={retrying} />;
     }

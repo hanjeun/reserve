@@ -27,6 +27,7 @@ public class ConversationThreadResponse {
     private String counterpartProfileImage;
     private String viewerRole;
     private boolean canSend;
+    private boolean messageRepliesEnabled;
     private boolean blocked;
     private boolean blockedByMe;
     private String sendDisabledReason;
@@ -70,6 +71,7 @@ public class ConversationThreadResponse {
                         ? support ? ConversationSummaryResponse.SUPPORT_BADGES : null : MemberBadges.visibleFor(room.getMember()))
                 .viewerRole(viewerRole)
                 .canSend(canSend && !blocked)
+                .messageRepliesEnabled(true)
                 .blocked(blocked)
                 .blockedByMe(blockedByMe)
                 .sendDisabledReason(disabledReason(canSend, blocked, blockedByMe))

@@ -27,7 +27,7 @@ export function IndustryQuestion({ change }) {
             <ServiceDomainPicker selectedValue={values.category === selectedLabel ? values.serviceDomain : null} onChange={selectIndustry} />
         </Form.Item>
         <Form.Item label="업종" name="category" rules={onboardingFieldRules('category', values)}
-            extra="조금 더 구체적으로 알려주세요. 예: 필라테스, 네일샵, 한식">
+            extra="필라테스, 네일샵, 한식 등">
             <CategoryInput replacementKey={replacementKey} placeholder="업종" maxLength={30} />
         </Form.Item>
     </>;

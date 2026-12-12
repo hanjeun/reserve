@@ -71,7 +71,7 @@ export default function Waiting() {
     };
     const reload = async () => {
         setRefreshing(true);
-        try { await result.refetch(); } finally { setRefreshing(false); }
+        try { await result.refetch({ cancelRefetch: false }); } finally { setRefreshing(false); }
     };
     const stores = result.data?.content || [];
     const blockingError = isBlockingListReadError(result.error, stores);
@@ -99,9 +99,9 @@ export default function Waiting() {
             onRegionOpen={() => setRegionOpen(true)} status={status} onStatusChange={value => change('status', value)}
             sort={sort} onSortChange={value => change('sort', value)} disabled={false} sortLoading={Boolean(previousOrder)} />
         <FilterToolbar search={{ value: keyword, onSubmit: value => change('keyword', value),
-            placeholder: '웨이팅 가게 검색' }} onReload={reload} loading={refreshing} />
+            placeholder: '웨이팅 가게 검색' }} onReload={reload} loading={refreshing || (result.isFetching && result.isError)} />
         <AnimatedListingContent motionKey={view} ready={!loading} keepResultsHeight={total > PAGE_SIZE}
-            notice={result.error && result.data && !blockingError && <DataState compact state="error" subject="웨이팅 가게 갱신" error={result.error} onRetry={reload} retrying={result.isFetching} />}>
+            notice={result.error && result.data && !blockingError && <DataState compact state="error" requestType="refresh" subject="웨이팅 가게 목록" error={result.error} onRetry={reload} retrying={result.isFetching} />}>
         {loading ? <LoadingStatus aria-label="웨이팅 가게를 불러오는 중" aria-busy="true">
             <WaitingStoresContentSkeleton view={view} />
         </LoadingStatus> : blockingError ? <DataState state="error" subject="웨이팅 가게" error={result.error} onRetry={reload} retrying={result.isFetching} />

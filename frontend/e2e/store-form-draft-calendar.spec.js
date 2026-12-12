@@ -127,7 +127,7 @@ test('store photo autoplay has a compact control matching its loading placeholde
     expect(await control.evaluate(el => el.getBoundingClientRect().height)).toBe(22);
     await control.click();
     await expect(control).not.toBeChecked();
-    await expect(page.getByText('휴대폰에서는 사진을 길게 누른 뒤 끌어주세요.', { exact: false })).toBeVisible();
+    await expect(page.getByText('누르면 확대하고, 끌면 순서를 바꿔요. 휴대폰에서는 길게 눌러 끌고, 휴지통에 놓으면 삭제돼요.', { exact: false })).toBeVisible();
 });
 
 test('store editing keeps a local draft and warns when the server base changed', async ({ page }) => {

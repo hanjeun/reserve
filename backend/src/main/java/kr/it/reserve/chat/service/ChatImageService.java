@@ -44,7 +44,7 @@ public class ChatImageService {
 
     public ChatMessageResponse send(Member member, Long roomId, MultipartFile file, SendChatImageRequest request) {
         cipher.requireKey();
-        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(),
+        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(), request.getReplyToMessageId(),
                 () -> storeNewAttachment(member, file, () -> {
                     var image = ImageFileValidator.inspect(file);
                     String prefix = FileStoragePaths.chatImage(member.getId(), roomId);
@@ -61,7 +61,7 @@ public class ChatImageService {
 
     public ChatMessageResponse sendDocument(Member member, Long roomId, MultipartFile file, SendChatImageRequest request) {
         cipher.requireKey();
-        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(),
+        return bounded(() -> chatService.sendAttachment(member, roomId, request.getContent(), request.getClientMessageId(), request.getReplyToMessageId(),
                 () -> storeNewAttachment(member, file, () -> {
                     var document = ChatDocumentValidator.inspect(file);
                     String prefix = FileStoragePaths.chatDocument(member.getId(), roomId);

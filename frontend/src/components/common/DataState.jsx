@@ -79,7 +79,7 @@ const DataState = ({
         ? (ERROR_ICON_BY_KIND[errorKind] ?? ERROR_ICON_BY_KIND.unknown)
         : (EMPTY_ICON_BY_KIND[kind] ?? InboxOutlined);
     const message = title ?? (isError ? listRequestErrorMessage(error, subject ?? '목록', requestType) : '표시할 항목이 없어요.');
-    const reason = isError && title ? listRequestErrorDescription(error, requestType) : undefined;
+    const reason = isError && (title || requestType === 'refresh') ? listRequestErrorDescription(error, requestType) : undefined;
     const detail = [...new Set([reason, description].filter(Boolean))].join(' ');
     const errorImages = { forbidden: 'access-restricted', missing: 'not-found', offline: 'network-offline',
         rateLimited: 'rate-limited', retry: 'retry', unavailable: 'server-unavailable', unknown: 'unknown-error' };
@@ -128,7 +128,7 @@ const DataState = ({
 
 DataState.propTypes = {
     state: PropTypes.oneOf(['empty', 'error']),
-    requestType: PropTypes.oneOf(['list', 'detail']),
+    requestType: PropTypes.oneOf(['list', 'detail', 'refresh']),
     kind: PropTypes.oneOf(['advertisement', 'comment', 'favorite', 'feed', 'generic', 'mail', 'member', 'message', 'news', 'notification', 'payment', 'reservation', 'review', 'store', 'waiting']),
     subject: PropTypes.string,
     // Axios 오류뿐 아니라 훅이 정규화한 문자열도 받을 수 있다.

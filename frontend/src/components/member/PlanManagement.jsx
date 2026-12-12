@@ -2,7 +2,7 @@ import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { Switch, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
-import { RefreshButton, SegmentedControl } from '../common';
+import { Bone, RefreshButton, SegmentedControl } from '../common';
 import PlanDialog, { PlanViewButton } from './PlanDialog';
 import styles from './myPageStyles';
 import memberService from '../../services/memberService';
@@ -16,7 +16,7 @@ const expiryDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeZ
 const badgeOptions = [{ value: 'VERIFIED_BUSINESS', label: '인증 사업자' }, { value: 'PRO', label: '프로' }];
 
 export default function PlanManagement({ query }) {
-    const { data: plan, isFetching, isError, refetch } = query;
+    const { data: plan, isPending, isFetching, isError, refetch } = query;
     const [pending, setPending] = useState(null);
     const [failure, setFailure] = useState(null);
     const [dialogOpen, setDialogOpen] = useState(false);
@@ -47,13 +47,15 @@ export default function PlanManagement({ query }) {
         }
     };
 
-    if (!plan && !isError) return null;
-    return <section id="plan" aria-label="요금제 관리" style={styles.notificationSection}>
+    return <section id="plan" className="reserve-plan-management" aria-label="요금제 관리" style={styles.notificationSection}>
         <div style={{ ...styles.notifRow, padding: 0, marginBottom: 12 }}>
             <Text strong style={{ ...styles.sectionTitle, marginBottom: 0 }}>요금제 관리</Text>
             <RefreshButton label="요금제 새로고침" onReload={refetch} loading={isFetching} />
         </div>
-        {isError && !plan && <p role="status">요금제를 불러오지 못했어요.</p>}
+        {isPending && <Bone height={44} width="100%" pageLoading={false} />}
+        {!isPending && !plan && <p role="status" className="reserve-plan-description">
+            {isError ? '요금제를 불러오지 못했어요.' : '현재 요금제 관리를 이용할 수 없어요.'}
+        </p>}
         {plan && <>
             <div style={styles.notifRow}>
                 <div>
@@ -65,7 +67,7 @@ export default function PlanManagement({ query }) {
             </div>
             {(plan.business || plan.pro || admin) && <div style={styles.notifRow}>
                 <div><strong>배지 공개</strong><p className="reserve-plan-description">{plan.business ? '내 계정과 등록한 가게에 배지를 표시해요.' : '내 계정에 배지를 표시해요.'}</p></div>
-                <Switch size="small" aria-label="배지 공개" checked={plan.publicBadgesVisible}
+                <Switch className="reserve-preference-switch" size="small" aria-label="배지 공개" checked={plan.publicBadgesVisible}
                     loading={pending === 'visibility'} disabled={Boolean(pending)}
                     onChange={visible => void update('visibility', id => memberService.setBadgeVisibility(id, visible))} />
             </div>}

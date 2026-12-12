@@ -141,7 +141,7 @@ export default function StoreNewsTab() {
     if (config.isError && (!config.data || isReadAccessDenied(config.error))) return <DataState state="error" title="가게 소식 상태를 불러오지 못했어요." error={config.error} onRetry={retryReads} retrying={retrying} />;
     if (!enabled) return <>
         {config.isError && <DataState state="error" compact title="가게 소식 상태를 갱신하지 못했어요." error={config.error} onRetry={retryReads} retrying={retrying} />}
-        <DataState state="empty" kind="news" title="가게 소식 작성을 준비하고 있어요." description="작성 기능이 준비되면 이 화면에서 소식을 작성하고 관리할 수 있어요." />
+        <DataState state="empty" kind="news" title="가게 소식 작성을 준비하고 있어요." />
     </>;
     const writeUnavailable = stores.isPending ? '내 가게를 불러오고 있어요.'
         : stores.isError ? '내 가게를 불러오지 못했어요. 다시 불러온 뒤 작성해주세요.'

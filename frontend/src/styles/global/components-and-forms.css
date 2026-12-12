@@ -1242,6 +1242,14 @@ input:disabled {
     text-align: left;
 }
 .reserve-data-state--compact .reserve-data-state__body { align-items: flex-start; gap: 8px; }
+.reserve-listing-content__notice > .reserve-data-state--compact {
+    padding-block: 0;
+    align-items: start;
+}
+.reserve-listing-content__notice > .reserve-data-state--compact .reserve-data-state__body {
+    max-width: none;
+    align-self: center;
+}
 .reserve-data-state--compact .reserve-data-state__actions { justify-content: flex-start; }
 
 .reserve-rolling-field-value[data-rolling="true"] {

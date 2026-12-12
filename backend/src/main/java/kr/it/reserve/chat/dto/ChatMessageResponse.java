@@ -1,5 +1,6 @@
 package kr.it.reserve.chat.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import kr.it.reserve.chat.entity.ChatMessage;
 import kr.it.reserve.chat.entity.ChatRoom;
 import kr.it.reserve.chat.entity.ChatReportEvidence;
@@ -22,6 +23,8 @@ public class ChatMessageResponse {
     private String senderProfileImage;
     private String content;
     private String clientMessageId;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Long replyToMessageId;
     private String imageUrl;
     private String imageThumbnailUrl;
     private String imageOriginalFilename;
@@ -84,6 +87,7 @@ public class ChatMessageResponse {
                 .senderName(supportAdmin ? ConversationSummaryResponse.SUPPORT_NAME : null)
                 .content(resolveContent(m, reportContext))
                 .clientMessageId(m.getClientMessageId())
+                .replyToMessageId(!reportContext && !m.isRetracted() && !m.isPurged() ? m.getReplyToMessageId() : null)
                 .imageUrl(imageUrl)
                 .imageThumbnailUrl(reportContext || imageUrl == null ? null : imageUrl + "/thumbnail")
                 .imageOriginalFilename(imageUrl == null ? null : m.getImageOriginalFilename())

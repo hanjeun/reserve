@@ -39,6 +39,7 @@ const withObjectParticle = subject => {
 export const listRequestErrorMessage = (error, subject = '목록', requestType = 'list') => {
     const status = httpStatusOf(error);
     const object = withObjectParticle(subject);
+    if (requestType === 'refresh') return `이전에 불러온 ${object} 보여드리고 있어요.`;
     if (status === 400 || status === 422) return `${subject} 요청을 처리할 수 없어요. 화면을 새로고침한 뒤 다시 시도해주세요.`;
     if (status === 401) return `${object} 보려면 다시 로그인해주세요.`;
     if (status === 403) return `${object} 볼 권한이 없어요. 로그인한 계정을 확인해주세요.`;

@@ -41,6 +41,7 @@
 | [store-list-image-shape.sql](../../backend/src/main/resources/db/manual/store-list-image-shape.sql) | 가게 목록 사진의 정사각형 표시 설정. 기존 가게는 원래 비율을 사용하고, 설정을 생략한 수정은 저장값을 유지해요. |
 | [reservation-notifications.sql](../../backend/src/main/resources/db/manual/reservation-notifications.sql) | 예약 알림 발송 대기·전달·회원별 읽음 기록 |
 | [chat-conversation-leave.sql](../../backend/src/main/resources/db/manual/chat-conversation-leave.sql) | 채팅 나가기의 참가자별 목록 상태 |
+| [chat-message-replies.sql](../../backend/src/main/resources/db/manual/chat-message-replies.sql) | 같은 방의 원본 메시지 ID를 저장하는 답장 참조. 기존 메시지는 빈 값으로 유지돼요. |
 | [inquiry-inbound-email.sql](../../backend/src/main/resources/db/manual/inquiry-inbound-email.sql) | 지원 이메일 발신 주소 길이와 Resend의 수신 식별자 고유 제약 |
 | [inquiry-trash.sql](../../backend/src/main/resources/db/manual/inquiry-trash.sql) | 받은 문의 휴지통 이동 시각 |
 | [inquiry-ai-handoff.sql](../../backend/src/main/resources/db/manual/inquiry-ai-handoff.sql) | 동의한 AI 문의 접수의 요청 ID와 회원별 중복 차단 |

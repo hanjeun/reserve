@@ -2,6 +2,9 @@ import { getImageUrl } from '../../utils/image';
 
 export const MESSENGER_COVER_IMAGE = `/og-image.png?v=${import.meta.env.VITE_MESSENGER_COVER_REVISION}`;
 export const MESSENGER_BRAND_AVATAR = '/icons/RESERVE_logo.png';
+const darkRevision = import.meta.env.VITE_MESSENGER_DARK_REVISION;
+export const MESSENGER_DARK_COVER_IMAGE = `/images/messenger-cover-dark.png?v=${darkRevision}`;
+export const MESSENGER_DARK_BRAND_AVATAR = `/icons/RESERVE_logo_dark.png?v=${darkRevision}`;
 
 // 표시용 사진만 허용한다. 이미지 값으로 탐색/스크립트를 실행하지 않는다.
 export function getMessengerImageUrl(value, fallback = null) {

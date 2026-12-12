@@ -58,6 +58,18 @@ it('keeps a local preview until the confirmed server image finishes decoding', a
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:first');
 });
 
+it.each([401, 403, 404, 410])('clears the local preview when the confirmed thumbnail fails with %s', async status => {
+    const file = new File(['png'], 'photo.png', { type: 'image/png' });
+    const view = render(<ChatImage localFile={file} roomId={3} compact />);
+    const preview = await screen.findByAltText('전송한 사진 미리보기');
+    chatService.getImage.mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status }));
+    view.rerender(<ChatImage roomId={3} url="/api/chat/images/48" thumbnailUrl="/api/chat/images/48/thumbnail" compact />);
+    await waitFor(() => expect(preview).not.toBeInTheDocument());
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:first');
+    expect(chatService.getImage).toHaveBeenCalledTimes(1);
+    if (status !== 404) expect(screen.queryByRole('button', { name: '사진 크게 보기' })).toBeNull();
+});
+
 it('revokes the old account photo, closes its preview and aborts its request on account change', async () => {
     URL.createObjectURL.mockReset().mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:preview').mockReturnValueOnce('blob:second');
     const { rerender, unmount } = render(<ChatImage url="/api/chat/images/1" />);
@@ -131,7 +143,7 @@ it('only fetches the original on click and reuses it after an access check', asy
     fireEvent.load(await screen.findByAltText('대화에 첨부한 사진'));
     expect(chatService.getImage.mock.calls.map(([url]) => url)).toEqual([thumbnail]);
     const button = screen.getByRole('button', { name: '사진 크게 보기' });
-    expect(button.closest('.reserve-chat-photo-frame')).toHaveStyle({ width: '38px', height: '76px' });
+    expect(button.closest('.reserve-chat-photo-frame')).toHaveStyle({ width: '56px', height: '112px' });
 
     fireEvent.click(button);
     expect(screen.getByLabelText('원본 사진을 불러오는 중')).toBeInTheDocument();
@@ -224,6 +236,21 @@ it('recovers from a network error and a server error within two automatic retrie
     await act(async () => vi.advanceTimersByTimeAsync(1500));
     expect(chatService.getImage).toHaveBeenCalledTimes(3);
     expect(screen.getByAltText('대화에 첨부한 사진')).toHaveAttribute('src', 'blob:first');
+});
+
+it.each([429, 503])('honors the server delay after a %s even when the image re-enters the viewport', async status => {
+    vi.useFakeTimers();
+    chatService.getImage.mockRejectedValueOnce(Object.assign(new Error('busy'), { status, retryAfterSeconds: 12 }));
+    const view = render(<ChatImage roomId={3} url="/api/chat/images/49" />);
+    await flush();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    intersect(false);
+    intersect(true);
+    await act(async () => vi.advanceTimersByTimeAsync(10999));
+    expect(chatService.getImage).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(chatService.getImage).toHaveBeenCalledTimes(2);
+    view.unmount();
 });
 
 it('stops repeated 429 responses after two retries even after leaving and re-entering', async () => {

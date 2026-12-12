@@ -59,7 +59,7 @@ const NotificationSection = ({ user }) => {
         setMarketingLoading, checked ? '이메일 마케팅 수신에 동의했어요.' : '이메일 마케팅 수신 동의를 철회했어요.');
 
     return (
-        <div style={styles.notificationSection}>
+        <div className="reserve-settings-card" style={styles.notificationSection}>
             <Text strong style={styles.sectionTitle}>알림 설정</Text>
 
             {/* 예약 알림 */}
@@ -68,7 +68,7 @@ const NotificationSection = ({ user }) => {
                     <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>예약 알림 메일</Text>
                     <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>예약 승인/거절 시 이메일로 알림 받기</Text>
                 </div>
-                <Switch size="small" aria-label="예약 알림 메일" checked={notiEnabled} loading={notiLoading} onChange={handleNotiToggle} />
+                <Switch className="reserve-preference-switch" size="small" aria-label="예약 알림 메일" checked={notiEnabled} loading={notiLoading} onChange={handleNotiToggle} />
             </div>
 
             {/* 구분선 */}
@@ -80,7 +80,7 @@ const NotificationSection = ({ user }) => {
                     <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>이메일 마케팅 수신</Text>
                     <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>프로모션·신기능 안내 메일 받기 (선택 동의)</Text>
                 </div>
-                <Switch size="small" aria-label="이메일 마케팅 수신" checked={marketingAgreed} loading={marketingLoading} onChange={handleMarketingToggle} />
+                <Switch className="reserve-preference-switch" size="small" aria-label="이메일 마케팅 수신" checked={marketingAgreed} loading={marketingLoading} onChange={handleMarketingToggle} />
             </div>
         </div>
     );
@@ -93,24 +93,31 @@ const StoreDraftSection = ({ user }) => {
         if (setAutoSaveEnabled(checked)) showStoreDraftAutoSaveNotice(message, checked);
     };
     return (
-        <div style={styles.notificationSection}>
+        <div className="reserve-settings-card" style={styles.notificationSection}>
             <Text strong style={styles.sectionTitle}>가게 작성 설정</Text>
             <div style={styles.notifRow}>
                 <div>
                     <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>자동 임시저장</Text>
                 </div>
-                <Switch size="small" aria-label="가게 자동 임시저장" checked={autoSaveEnabled} onChange={handleToggle} />
+                <Switch className="reserve-preference-switch" size="small" aria-label="가게 자동 임시저장" checked={autoSaveEnabled} onChange={handleToggle} />
             </div>
         </div>
     );
 };
 
-// 디자인 설정
+function AppearanceSelect({ label, ...props }) {
+    return <div>
+        <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block', marginBottom: 8 }}>{label}</Text>
+        <FormSelect {...props} aria-label={label} popupMatchSelectWidth={false} />
+    </div>;
+}
+
 /*
  * 모양·글꼴 설정은 기기별로 저장하며 공통 선택 도구를 사용한다.
  */
 const AppearanceSection = () => {
-    const { theme, setTheme, font, setFont, accent, setAccent, resolvedTheme } = useTheme();
+    const { theme, setTheme, font, setFont, accent, setAccent, resolvedTheme, surface, setSurface,
+        modalMotion, setModalMotion } = useTheme();
     const [seasonEffectEnabled, setSeasonEffectEnabled] = useSeasonEffectPreference();
     const { message } = useMessage();
     const handleSeasonEffectToggle = checked => {
@@ -119,18 +126,14 @@ const AppearanceSection = () => {
     };
 
     return (
-        <div style={styles.notificationSection}>
+        <div className="reserve-appearance-section" style={styles.notificationSection}>
             <Text strong style={styles.sectionTitle}>디자인</Text>
 
-            <div style={styles.designRow}>
-                <div style={styles.designLabel}>
-                    <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>모양</Text>
-                    <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>
-                        시스템을 고르면 기기 설정을 따라가요
-                    </Text>
-                </div>
+            <div style={styles.designChoice}>
+                <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary }}>모양</Text>
                 <SegmentedControl
                     block={false}
+                    aria-label="모양"
                     value={theme}
                     onChange={setTheme}
                     options={[
@@ -143,58 +146,48 @@ const AppearanceSection = () => {
 
             <div style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
 
-            {/*
-             * PC는 두 열, 모바일은 한 열로 글꼴·색 선택 너비를 정한다.
-             */}
+            <div style={styles.designChoice}>
+                <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary }}>표면 스타일</Text>
+                <SegmentedControl block={false} value={surface} onChange={setSurface} aria-label="표면 스타일"
+                    options={[{ value: 'standard', label: '기본' }, { value: 'glass', label: '리퀴드 글래스' }]} />
+            </div>
+            <div style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
+
             <div style={styles.designGrid}>
-                <div>
-                    <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>글꼴</Text>
-                    <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary, display: 'block', marginBottom: 8 }}>
-                        앱 전체에 적용돼요
-                    </Text>
-                    <FormSelect
-                        value={font}
-                        onChange={setFont}
-                        /*
-                         * 각 옵션을 해당 글꼴로 표시해 선택 전에 비교할 수 있게 한다.
-                         */
-                        options={FONT_OPTIONS.map(o => ({
-                            value: o.value,
-                            label: <span style={{ fontFamily: o.stack }}>{o.label}</span>,
-                        }))}
-                    />
-                </div>
+                <AppearanceSelect
+                    label="글꼴"
+                    value={font}
+                    onChange={setFont}
+                    options={FONT_OPTIONS.map(o => ({
+                        value: o.value,
+                        label: <span style={{ fontFamily: o.stack }}>{o.label}</span>,
+                    }))}
+                />
+                <AppearanceSelect
+                    label="포인트 색"
+                    value={accent}
+                    onChange={setAccent}
+                    options={ACCENT_OPTIONS.map(o => ({
+                        value: o.value,
+                        label: (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, verticalAlign: 'middle' }}>
+                                <span aria-hidden="true" style={{
+                                    width: 12, height: 12, borderRadius: '50%', flexShrink: 0,
+                                    background: (resolvedTheme === 'dark' ? o.darkMode : o.light).main,
+                                }} />
+                                {o.label}
+                            </span>
+                        ),
+                    }))}
+                />
+            </div>
 
-                <div>
-                    <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>포인트 색</Text>
-                    <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary, display: 'block', marginBottom: 8 }}>
-                        버튼·강조 표시에 쓰여요
-                    </Text>
-                    {/*
-                     * 옵션의 색 점은 현재 테마의 실제 적용색을 보여준다.
-                     */}
-                    <FormSelect
-                        value={accent}
-                        onChange={setAccent}
-                        options={ACCENT_OPTIONS.map(o => ({
-                            value: o.value,
-                            label: (
-                                // 색 점이 포함된 inline-flex의 기준선이 입력 높이를 늘리지 않도록 세로 중앙에 맞춘다.
+            <div style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
 
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, verticalAlign: 'middle' }}>
-                                    <span
-                                        aria-hidden="true"
-                                        style={{
-                                            width: 12, height: 12, borderRadius: '50%', flexShrink: 0,
-                                            background: (resolvedTheme === 'dark' ? o.darkMode : o.light).main,
-                                        }}
-                                    />
-                                    {o.label}
-                                </span>
-                            ),
-                        }))}
-                    />
-                </div>
+            <div style={styles.designChoice}>
+                <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary }}>모달 등장 효과</Text>
+                <SegmentedControl block={false} aria-label="모달 등장 효과" value={modalMotion} onChange={setModalMotion}
+                    options={[{ value: 'fade', label: '서서히' }, { value: 'scale', label: '커지기' }]} />
             </div>
 
             <div style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
@@ -204,7 +197,7 @@ const AppearanceSection = () => {
                     <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>계절 효과</Text>
                     <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>이 브라우저의 홈 화면에 적용돼요</Text>
                 </div>
-                <Switch size="small" aria-label="계절 효과" checked={seasonEffectEnabled} onChange={handleSeasonEffectToggle} />
+                <Switch className="reserve-preference-switch" size="small" aria-label="계절 효과" checked={seasonEffectEnabled} onChange={handleSeasonEffectToggle} />
             </div>
         </div>
     );

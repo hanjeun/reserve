@@ -5,11 +5,12 @@ import { resolve } from 'node:path';
 import { cwd } from 'node:process';
 import postcss from 'postcss';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, renderHook, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App as AntApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import useTheme from '../../hooks/useTheme';
 import MessengerAvatar from './MessengerAvatar';
 import MessengerBrandCover from './MessengerBrandCover';
 import MessengerListHeading from './MessengerListHeading';
@@ -19,7 +20,7 @@ import MessengerContent from './MessengerContent';
 import api from '../../api/axios';
 import ChatBubbleList from './ChatBubbleList';
 import { conversationTitle, SUPPORT_LABEL } from './messengerIdentity';
-import { getMessengerImageUrl, MESSENGER_BRAND_AVATAR, MESSENGER_COVER_IMAGE } from './messengerImages';
+import { getMessengerImageUrl, MESSENGER_BRAND_AVATAR, MESSENGER_COVER_IMAGE, MESSENGER_DARK_BRAND_AVATAR, MESSENGER_DARK_COVER_IMAGE } from './messengerImages';
 import { getImageUrl } from '../../utils/image';
 import { chatService } from '../../services';
 import useAuthStore from '../../store/useAuthStore';
@@ -105,6 +106,22 @@ describe('messenger image display boundary', () => {
             .digest('hex').slice(0, 12);
         expect(MESSENGER_COVER_IMAGE).toBe(`/og-image.png?v=${revision}`);
         expect(getMessengerImageUrl(MESSENGER_COVER_IMAGE)).toBe(MESSENGER_COVER_IMAGE);
+    });
+
+    it('switches the brand cover and default support avatar with the app theme', () => {
+        const { result } = renderHook(() => useTheme());
+        const initialTheme = result.current.theme;
+        const photo = 'https://images.example.invalid/operator.png';
+        const { container } = render(<><MessengerBrandCover /><MessengerAvatar /><MessengerAvatar imageSrc={photo} /></>);
+        const sources = () => [...container.querySelectorAll('img')].map(img => img.getAttribute('src'));
+        try {
+            act(() => result.current.setTheme('dark'));
+            expect(sources()).toEqual([MESSENGER_DARK_COVER_IMAGE, MESSENGER_DARK_BRAND_AVATAR, photo]);
+            act(() => result.current.setTheme('light'));
+            expect(sources()).toEqual([MESSENGER_COVER_IMAGE, MESSENGER_BRAND_AVATAR, photo]);
+        } finally {
+            act(() => result.current.setTheme(initialTheme));
+        }
     });
 
     it('keeps local brand assets, HTTPS profiles and same-origin development photos displayable', () => {

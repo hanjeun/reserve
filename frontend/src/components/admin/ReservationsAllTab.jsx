@@ -237,7 +237,7 @@ const ReservationsAllTab = () => {
             {/* 본문 스켈레톤은 첫 조회·쿼리 전환에만 표시한다. 수동 새로고침은 기존 행을 유지하고
                 툴바의 진행 상태만 바뀌므로, 읽던 목록과 페이지 위치가 사라지지 않는다. */}
             {resError && !blockingError && <DataState compact state="error" kind="reservation"
-                subject="예약 목록 갱신" error={resError} onRetry={loadReservations} retrying={isFetching} />}
+                requestType="refresh" subject="예약 목록" error={resError} onRetry={loadReservations} retrying={isFetching} />}
             <AnimatedContent motionKey={viewMode} ready={!resultsLoading} keepResultsHeight={totalElements > PAGE_SIZE}>
                 <div ref={resultRef} aria-busy={isFetching}>
                     {viewMode === 'cards' ? <ListingContent>{listContent}</ListingContent> : listContent}

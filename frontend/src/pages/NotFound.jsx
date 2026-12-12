@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { FileUnknownOutlined } from '../components/common/icons';
-import { Button, PageStatus } from '../components/common';
+import { Button, PageStatus, RefreshButton } from '../components/common';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import useGoBack from '../hooks/useGoBack';
 
@@ -21,6 +21,7 @@ export default function NotFound() {
             actions={<>
                 <Button variant="primary" size="md" onClick={() => navigate('/')}>홈으로</Button>
                 <Button variant="secondary" size="md" onClick={goBack}>뒤로가기</Button>
+                <RefreshButton onReload={() => window.location.reload()} />
             </>}
         />
     );

@@ -423,7 +423,7 @@ const BusinessVerificationTab = ({ mode = 'pending' }) => {
             />
 
             {error && !isBlockingListReadError(error, items) && <DataState compact state="error" kind="member"
-                subject="사업자 인증 신청 갱신" error={error} onRetry={refetch} retrying={isFetching} />}
+                requestType="refresh" subject="사업자 인증 신청" error={error} onRetry={refetch} retrying={isFetching} />}
             {tableBody}
 
             {/* 사업자 인증 상세 */}

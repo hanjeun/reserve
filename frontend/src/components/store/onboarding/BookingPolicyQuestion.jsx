@@ -14,11 +14,11 @@ export function BookingPolicyQuestion({ onEdit }) {
         {!enabled && <InactiveReservationNotice onEdit={onEdit} />}
         <div hidden={!enabled}>
             <Form.Item label="최대 예약 인원" name="maxCapacityPerSlot" rules={onboardingFieldRules('maxCapacityPerSlot', values)}
-                extra={`${unit}에 받는 인원 합계예요. 비워두면 제한 없이 받아요.`}>
+                extra={`${unit}의 총인원이에요. 비워두면 제한이 없어요.`}>
                 <FormInput type="number" min={1} max={999} precision={0} suffix="명" placeholder="제한 없음" />
             </Form.Item>
             <Form.Item label="예약 가능 기간" name="maxAdvanceBookingDays" rules={onboardingFieldRules('maxAdvanceBookingDays', values)}
-                extra="오늘부터 며칠 뒤까지 받을지 정해요. 비워두면 제한이 없어요.">
+                extra="오늘부터 계산해요. 비워두면 제한이 없어요.">
                 <FormInput type="number" min={1} max={365} precision={0} suffix="일" placeholder="제한 없음" />
             </Form.Item>
             <Form.Item label="예약 마감" name="bookingDeadlineHours" rules={onboardingFieldRules('bookingDeadlineHours', values)}>
@@ -29,7 +29,7 @@ export function BookingPolicyQuestion({ onEdit }) {
             <Form.Item label="이용 자동 완료" name="autoCompletionEnabled" valuePropName="checked"
                 extra="QR 체크인한 예약을 이용 종료 후 완료하고 보증금을 전액 환불해요. 끄면 직접 완료해요."><Switch /></Form.Item>
             {values.bookingType !== 'DAY' && <Form.Item label="이용 시간" name="serviceDurationMinutes"
-                rules={onboardingFieldRules('serviceDurationMinutes', values)} extra="예약 시간부터 이용하는 시간이에요.">
+                rules={onboardingFieldRules('serviceDurationMinutes', values)} extra="예약 시각부터 계산해요.">
                 <FormInput type="number" min={1} max={1440} precision={0} suffix="분" />
             </Form.Item>}
             {values.bookingType === 'DAY' && <p>날짜 예약은 예약일 영업 종료 시각에 이용이 끝나요.</p>}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { DeleteOutlined, FileTextOutlined, PaperClipOutlined } from '../common/icons';
 import { animation } from '../../styles/tokens';
@@ -50,24 +50,28 @@ AnimatedAttachment.propTypes = { file: PropTypes.object.isRequired, active: Prop
 export default function ChatImagePicker({ file, onChange, disabled, enabled, onFilesChange,
     files, onRemoveFile, onMovePhoto, maxFiles = 3, renderContent,
     accept = CHAT_PHOTO_ACCEPT, maxBytes = 8 * 1024 * 1024,
-    allowDocuments = false, onStageFiles, draftScope }) {
+    allowDocuments = false, onStageFiles, draftScope, toolsRef }) {
     const sessionRevision = useAuthStore(state => state.sessionRevision);
     const revision = draftScope ?? sessionRevision;
     const input = useRef(null);
-    const attach = useRef(null);
+    const inputId = useId();
+    const ownButton = useRef(null);
+    const attach = toolsRef ?? ownButton;
     const restoreAttachFocus = useRef(false);
     const selecting = useRef(false);
     const [error, setError] = useState('');
     const selectedFiles = files ?? (file ? [file] : EMPTY_FILES);
     const limitReached = Boolean(files && files.length >= maxFiles);
+    const attachDisabled = disabled || limitReached;
     useLayoutEffect(() => {
         if (!restoreAttachFocus.current || disabled || limitReached) return;
         restoreAttachFocus.current = false;
         attach.current?.focus({ preventScroll: true });
-    }, [disabled, limitReached, selectedFiles.length]);
+    }, [attach, disabled, limitReached, selectedFiles.length]);
     const [retained, setRetained] = useState(() => ({ revision, files: selectedFiles,
         entries: selectedFiles.map((image, key) => ({ file: image, key })), next: selectedFiles.length }));
     if (revision !== retained.revision) {
+        setError('');
         setRetained({ revision, files: selectedFiles, entries: selectedFiles.map((image, key) => ({ file: image, key })), next: selectedFiles.length });
     } else if (selectedFiles.length !== retained.files.length || selectedFiles.some((image, index) => image !== retained.files[index])) {
         let next = retained.next;
@@ -98,12 +102,12 @@ export default function ChatImagePicker({ file, onChange, disabled, enabled, onF
     if (!enabled) return renderContent ? renderContent(null, null) : null;
     const attachmentLabel = allowDocuments ? '파일' : '사진';
     const control = <>
-        <input ref={input} type="file" accept={allowDocuments ? accept + ',' + CHAT_DOCUMENT_ACCEPT : accept}
-            multiple={Boolean(onStageFiles || onFilesChange)} onChange={select} disabled={disabled || limitReached}
+        {/* 대화나 로그인 세션이 바뀌면 이전 선택 창의 결과를 받지 않는다. */}
+        <input key={revision} ref={input} id={inputId} type="file" accept={allowDocuments ? accept + ',' + CHAT_DOCUMENT_ACCEPT : accept}
+            multiple={Boolean(onStageFiles || onFilesChange)} onChange={select} disabled={attachDisabled}
             hidden aria-label={`첨부할 ${attachmentLabel} 선택`} />
-        <button ref={attach} type="button" className="reserve-chat-tool" aria-label={`${attachmentLabel} 첨부`}
-            disabled={disabled || limitReached}
-            onClick={() => input.current?.click()}><PaperClipOutlined aria-hidden="true" /></button>
+        {!toolsRef && <button ref={attach} type="button" className="reserve-chat-tool" aria-label={`${attachmentLabel} 첨부`}
+            disabled={attachDisabled} onClick={() => input.current?.click()}><PaperClipOutlined aria-hidden="true" /></button>}
     </>;
     const entries = retained.entries.map(entry => ({ ...entry, id: `${revision}:${entry.key}`,
         active: selectedFiles.includes(entry.file), photo: chatAttachmentKind(entry.file) === 'photo' }));
@@ -133,7 +137,8 @@ export default function ChatImagePicker({ file, onChange, disabled, enabled, onF
         </SortablePhotoList>
         {error && <span role="alert" className="reserve-chat-attachment-error">{error}</span>}
     </> : null;
-    if (renderContent) return renderContent(control, previews, Boolean(selectedFiles.length || error));
+    if (renderContent) return renderContent(control, previews, Boolean(selectedFiles.length || error),
+        { id: inputId, label: `${attachmentLabel} 선택`, disabled: attachDisabled });
     return <div className="reserve-chat-picker">
         {control}{previews}
     </div>;
@@ -144,5 +149,5 @@ ChatImagePicker.propTypes = {
     allowDocuments: PropTypes.bool, onStageFiles: PropTypes.func, draftScope: PropTypes.string,
     onFilesChange: PropTypes.func, accept: PropTypes.string, maxBytes: PropTypes.number,
     files: PropTypes.arrayOf(PropTypes.object), onRemoveFile: PropTypes.func, onMovePhoto: PropTypes.func,
-    maxFiles: PropTypes.number, renderContent: PropTypes.func,
+    maxFiles: PropTypes.number, renderContent: PropTypes.func, toolsRef: PropTypes.shape({ current: PropTypes.any }),
 };

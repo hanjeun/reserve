@@ -214,7 +214,7 @@ const MembersTab = () => {
                 initialLoading={memberLoading}
             />
             {membersError && !isBlockingListReadError(membersError, members) && <DataState compact state="error" kind="member"
-                subject="회원 목록 갱신" error={membersError} onRetry={refetch} retrying={isFetching} />}
+                requestType="refresh" subject="회원 목록" error={membersError} onRetry={refetch} retrying={isFetching} />}
             {tableBody}
 
             {/*

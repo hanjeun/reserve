@@ -8,7 +8,7 @@ const deferred = () => { let resolve, reject; const promise = new Promise((yes, 
 describe('chat response ownership', () => {
     it('preserves message/read cursors while removing private contents and never restores them through stale changes', async () => {
         const load = vi.fn().mockResolvedValue({ roomId: 1, messages: [
-            { id: 2, content: '삭제할 내용', imageUrl: '/api/chat/images/2', canRetract: true },
+            { id: 2, content: '삭제할 내용', imageUrl: '/api/chat/images/2', canRetract: true, replyToMessageId: 1 },
             { id: 99, content: '최근 메시지' }, { id: 100, hidden: true },
         ] });
         const poll = vi.fn().mockResolvedValue([]);
@@ -20,7 +20,7 @@ describe('chat response ownership', () => {
             send: vi.fn(), pollChanges, pollMs: 60000 }));
         await waitFor(() => expect(hook.result.current.messages[0].hidden).toBe(true));
         expect(hook.result.current.messages.map(message => message.id)).toEqual([2, 99, 100]);
-        expect(hook.result.current.messages[0]).toMatchObject({ content: null, imageUrl: null, canRetract: false });
+        expect(hook.result.current.messages[0]).toMatchObject({ content: null, imageUrl: null, canRetract: false, replyToMessageId: null });
         await act(async () => window.dispatchEvent(new Event('focus')));
         await waitFor(() => expect(pollChanges).toHaveBeenLastCalledWith(1, 0, 8));
         expect(poll).toHaveBeenLastCalledWith(1, 100);
@@ -64,8 +64,77 @@ describe('chat response ownership', () => {
         expect(send.mock.calls[1][2]).toBe(send.mock.calls[0][2]);
     });
 
+    it('keeps a file acknowledged by polling when its upload response is lost', async () => {
+        const response = deferred();
+        const load = vi.fn().mockResolvedValue({ roomId: 1, messages: [] });
+        const poll = vi.fn().mockResolvedValue([]);
+        const send = vi.fn().mockReturnValue(response.promise);
+        const onError = vi.fn();
+        const file = new File(['내용'], 'note.txt', { type: 'text/plain' });
+        const hook = renderHook(() => useChatThread({ threadKey: 'A', myRole: 'MEMBER', load, poll, send, onError, pollMs: 60000 }));
+        await waitFor(() => expect(poll).toHaveBeenCalledOnce());
+        let request;
+        act(() => { request = hook.result.current.sendAttachments('', [file]); });
+        expect(hook.result.current.messages[0]).toMatchObject({ pending: true, localAttachment: file });
+        const clientMessageId = send.mock.calls[0][2];
+        const receipt = { id: 5, senderRole: 'MEMBER', canRetract: true, clientMessageId,
+            fileUrl: '/api/chat/files/5', fileName: file.name };
+        poll.mockResolvedValueOnce([receipt]);
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        expect(hook.result.current.messages).toEqual([{ ...receipt, localSendId: clientMessageId }]);
+        await act(async () => { response.reject(new Error('response lost')); expect(await request).toBe(1); });
+        expect(hook.result.current.messages).toHaveLength(1);
+        expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('keeps a queued attachment unconfirmed when a different sender echoes its id', async () => {
+        const response = deferred();
+        const load = vi.fn().mockResolvedValue({ roomId: 1, messages: [] });
+        const poll = vi.fn().mockResolvedValue([]);
+        const send = vi.fn().mockReturnValue(response.promise);
+        const files = ['one', 'two'].map(name => new File([name], name + '.txt', { type: 'text/plain' }));
+        const hook = renderHook(() => useChatThread({ threadKey: 'A', myRole: 'ADMIN', load, poll, send, pollMs: 60000 }));
+        await waitFor(() => expect(poll).toHaveBeenCalledOnce());
+        let request;
+        act(() => { request = hook.result.current.sendAttachments('설명', files); });
+        const other = { id: 8, senderRole: 'ADMIN', canRetract: false, clientMessageId: send.mock.calls[0][2] };
+        poll.mockResolvedValueOnce([other]);
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        expect(hook.result.current.messages.slice(1).map(item => item.localAttachment)).toEqual(files);
+        await act(async () => { response.resolve(null); expect(await request).toBe(0); });
+        expect(hook.result.current.messages).toEqual([other]);
+        expect(send).toHaveBeenCalledOnce();
+    });
+
+    it.each(['room', 'session'])('stops remaining uploads after a %s change', async change => {
+        const revision = useAuthStore.getState().sessionRevision;
+        const response = deferred();
+        const load = vi.fn().mockResolvedValue({ roomId: 1, messages: [] });
+        const poll = vi.fn().mockResolvedValue([]);
+        const send = vi.fn().mockReturnValue(response.promise);
+        const files = ['one', 'two'].map(name => new File([name], name + '.png', { type: 'image/png' }));
+        const hook = renderHook(({ key }) => useChatThread({ threadKey: key, myRole: 'MEMBER', load, poll, send, cancellable: true }),
+            { initialProps: { key: 'A' } });
+        try {
+            await waitFor(() => expect(hook.result.current.roomId).toBe(1));
+            let request;
+            act(() => { request = hook.result.current.sendAttachments('사진', files); });
+            expect(hook.result.current.messages.map(item => item.content)).toEqual(['사진', '']);
+            if (change === 'room') hook.rerender({ key: 'B' });
+            else act(() => useAuthStore.setState({ sessionRevision: revision + 1 }));
+            expect(send.mock.calls[0][4].signal.aborted).toBe(true);
+            await act(async () => { response.resolve({ id: 10 }); expect(await request).toBeNull(); });
+            expect(send).toHaveBeenCalledOnce();
+            expect(hook.result.current.messages).toEqual([]);
+            expect(hook.result.current.sending).toBe(false);
+        } finally {
+            hook.unmount();
+            if (change === 'session') useAuthStore.setState({ sessionRevision: revision });
+        }
+    });
+
     it('updates old message ids through a separate cursor without appending unseen history or issuing new-message notifications', async () => {
-        const load = vi.fn().mockResolvedValue({ roomId: 1, messages: [{ id: 2, content: '원문' }, { id: 99, content: '최신' }] });
+        const load = vi.fn().mockResolvedValue({ roomId: 1, messages: [{ id: 2, content: '원문', replyToMessageId: 1 }, { id: 99, content: '최신' }] });
         const poll = vi.fn().mockResolvedValue([]);
         const pollChanges = vi.fn().mockResolvedValueOnce({ messages: [
             { id: 1, retracted: true, content: '취소' }, { id: 2, retracted: true, content: '취소', imageUrl: null },
@@ -73,6 +142,7 @@ describe('chat response ownership', () => {
         const onPolled = vi.fn(), onChanged = vi.fn();
         const hook = renderHook(() => useChatThread({ threadKey: 'A', myRole: 'MEMBER', load, poll, send: vi.fn(), pollChanges, onPolled, onChanged, pollMs: 60000 }));
         await waitFor(() => expect(hook.result.current.messages[0].retracted).toBe(true));
+        expect(hook.result.current.messages[0].replyToMessageId).toBeNull();
         expect(hook.result.current.messages.map(message => message.id)).toEqual([2, 99]);
         await act(async () => { window.dispatchEvent(new Event('focus')); });
         await waitFor(() => expect(pollChanges).toHaveBeenLastCalledWith(1, 9, 0));

@@ -128,9 +128,26 @@ describe('app route table fallbacks', () => {
         expect(await screen.findByRole('heading', { level: 1, name: '페이지를 찾을 수 없어요' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '홈으로' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '뒤로가기' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '새로고침' })).toBeEnabled();
         expect(screen.getByText('푸터')).toBeInTheDocument();
         expect(document.querySelector('meta[name="robots"]').getAttribute('content')).toMatch(/^noindex/);
         expect(document.title).toBe('페이지를 찾을 수 없어요 | RESERVE');
+    });
+
+    it('reloads an unknown URL only on request and ignores repeat clicks', async () => {
+        const reload = vi.fn();
+        window.history.replaceState(null, '', '/missing');
+        vi.stubGlobal('location', { ...window.location, reload });
+        try {
+            render(<App />);
+            const refresh = await screen.findByRole('button', { name: '새로고침' });
+            expect(reload).not.toHaveBeenCalled();
+            fireEvent.click(refresh);
+            fireEvent.click(refresh);
+            expect(reload).toHaveBeenCalledOnce();
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it.each([

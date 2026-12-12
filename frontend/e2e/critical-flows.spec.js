@@ -560,8 +560,11 @@ test('messenger: message actions, private photo preview and motion settle withou
     await page.keyboard.press('Escape');
     await expect(page.locator('.reserve-image-preview')).toBeHidden();
     await expect(surface.locator('.reserve-messenger-thread')).toBeVisible();
-    await surface.getByRole('button', { name: '이모지 선택', exact: true }).click();
-    if (isMobile) await expect(page.getByRole('searchbox', { name: '이모지 검색' })).not.toBeFocused();
+    await surface.getByRole('button', { name: '채팅 입력 도구', exact: true }).click();
+    await page.getByRole('menuitem', { name: '이모지 선택', exact: true }).click();
+    const emojiSearch = page.getByRole('searchbox', { name: '이모지 검색' });
+    await expect(emojiSearch).toBeVisible();
+    if (isMobile) await expect(emojiSearch).not.toBeFocused();
     await page.keyboard.press('Escape');
     await surface.getByLabel('첨부할 사진 선택').setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png });
     await surface.getByRole('button', { name: '첨부 사진 크게 보기' }).click();

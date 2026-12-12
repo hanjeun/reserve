@@ -107,6 +107,7 @@
 .reserve-filter-toolbar-secondary--spread { width: 100%; }
 
 .reserve-list-search {
+    --reserve-list-search-height: 44px;
     flex: 1 1 0;
     width: 100%;
     min-width: 0;
@@ -114,7 +115,9 @@
     margin: 0;
 }
 .reserve-list-search .ant-input-affix-wrapper {
-    min-height: 44px;
+    width: 100%;
+    height: var(--reserve-list-search-height);
+    box-sizing: border-box;
     padding-block: 0;
     padding-inline-start: 4px;
 }

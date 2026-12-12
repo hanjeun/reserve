@@ -1,7 +1,7 @@
 import { useCallback, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { Popover } from 'antd';
-import { ArrowRightOutlined, ReloadOutlined, SmileOutlined, StopOutlined } from '../common/icons';
+import { Menu, Popover } from 'antd';
+import { ArrowRightOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SmileOutlined, StopOutlined } from '../common/icons';
 import { SpinIndicator } from '../common/Loading';
 import DataState from '../common/DataState';
 import ChatImagePicker from './ChatImagePicker';
@@ -79,28 +79,41 @@ ComposerSurface.propTypes = {
     above: PropTypes.node, attachment: PropTypes.node, onPaste: PropTypes.func,
 };
 
-/** 고객·사업자·관리자 입력의 IME/길이/도구/전송 규칙을 한 관문에 둔다. */
-export default function ChatComposer({ value, onChange, onSend, sending = false, disabled = false,
-    file, onFileChange, imageEnabled = false, imageLoading = false, onCancel, cancelText, onRestart,
-    imageError, imageRetrying = false, onImageRetry,
-    files, onFilesChange, onRemoveFile, onMovePhoto, onStageFiles, allowDocuments, draftScope,
-    maxLength = 2000, placeholder = '메시지를 입력하세요', inputLabel = '메시지 입력', sendText = '보내기',
-    inputRef, attachmentControl, attachments, attachmentError, modeControl, hasAttachments = Boolean(files?.length || file) }) {
-    const input = useRef(null);
-    useImperativeHandle(inputRef, () => input.current, []);
-    const trigger = useRef(null);
+function ComposerTools({ input, trigger, value, onChange, maxLength, blocked, draftScope, fileAction }) {
+    const tools = useRef(null);
+    const keyboardEntry = useRef(null);
     const searchInput = useRef(null);
     const id = useId();
-    const [emojiOpen, setEmojiOpen] = useState(false);
+    const [panel, setPanel] = useState(null);
     const [query, setQuery] = useState('');
-    const blocked = disabled || sending;
+    const open = Boolean(panel) && !blocked;
+    const previousScope = useRef(draftScope);
+    useLayoutEffect(() => {
+        if (blocked || previousScope.current !== draftScope) setPanel(null);
+        previousScope.current = draftScope;
+    }, [blocked, draftScope]);
+    const focusPanel = useCallback(() => {
+        if (panel === 'tools' && keyboardEntry.current) {
+            const list = tools.current?.menu?.list;
+            if (!list || list.contains(list.ownerDocument.activeElement)) return;
+            const items = list.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])');
+            items[keyboardEntry.current === 'last' ? items.length - 1 : 0]?.focus({ preventScroll: true });
+        }
+        if (panel === 'emoji' && !usesTouchInput()) searchInput.current?.focus({ preventScroll: true });
+    }, [panel]);
+    // 포털의 메뉴는 작성창보다 늦게 마운트될 수 있다.
+    const attachMenu = useCallback(menu => {
+        tools.current = menu;
+        if (menu) focusPanel();
+    }, [focusPanel]);
+    useLayoutEffect(focusPanel, [focusPanel]);
     const emojis = EMOJI.filter(([emoji, keywords]) => `${emoji} ${keywords}`.includes(query.trim().toLowerCase()));
     const selectEmoji = emoji => {
         const start = input.current?.selectionStart ?? value.length;
         const end = input.current?.selectionEnd ?? start;
         if (value.length - (end - start) + emoji.length > maxLength) return;
         onChange(`${value.slice(0, start)}${emoji}${value.slice(end)}`);
-        setEmojiOpen(false);
+        setPanel(null);
         requestAnimationFrame(() => {
             if (usesTouchInput()) trigger.current?.focus();
             else input.current?.focus();
@@ -108,11 +121,24 @@ export default function ChatComposer({ value, onChange, onSend, sending = false,
         });
     };
     const closePickerOnEscape = event => {
-        if (event.key === 'Escape') { setEmojiOpen(false); trigger.current?.focus(); }
+        if (event.key !== 'Escape' || !panel) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setPanel(null);
+        trigger.current?.focus({ preventScroll: true });
     };
-    // Escape는 포커스 가능한 검색·이모지 버튼에서 처리한다.
+    const handleMenuKey = event => {
+        if (event.key === ' ' && event.target.getAttribute('role') === 'menuitem') {
+            event.preventDefault();
+            if (!event.repeat) event.target.click();
+        } else if (event.key === 'Tab') {
+            // 포털 밖의 원래 입력 순서에서 Tab 이동을 이어 간다.
+            setPanel(null);
+            trigger.current?.focus({ preventScroll: true });
+        } else closePickerOnEscape(event);
+    };
     const picker = <section className="reserve-chat-emoji-picker" id={id} aria-label="이모지 선택">
-        <input ref={searchInput} type="search" value={query} onChange={event => setQuery(event.target.value)}
+        <input ref={searchInput} type="search" name="emoji-search" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)}
             onKeyDown={closePickerOnEscape}
             placeholder="이모지 검색" aria-label="이모지 검색" />
         <div className="reserve-chat-emoji-grid">
@@ -122,7 +148,66 @@ export default function ChatComposer({ value, onChange, onSend, sending = false,
         </div>
         {emojis.length === 0 && <p><output>검색 결과가 없어요.</output></p>}
     </section>;
-    // 전송 버튼: 보내는 중이면 (중단 가능 시) 중단 · 아니면 로딩, 평소에는 보내기.
+    const showTools = panel !== 'emoji';
+    return <Popover trigger="click" placement="topLeft" open={open} arrow={!showTools}
+        classNames={{ container: showTools ? 'reserve-chat-tools-popover' : undefined }}
+        content={showTools ? <Menu ref={attachMenu} id={id} aria-label="채팅 입력 도구" className="reserve-chat-tools-menu" selectable={false}
+            onKeyDown={handleMenuKey} items={[
+                ...(fileAction ? [{ key: 'file', label: fileAction.label, disabled: fileAction.disabled, icon: <PaperClipOutlined aria-hidden="true" /> }] : []),
+                { key: 'emoji', label: '이모지 선택', icon: <SmileOutlined aria-hidden="true" /> },
+            ]} onClick={({ key, domEvent }) => {
+                domEvent.preventDefault();
+                domEvent.stopPropagation();
+                if (panel !== 'tools' || blocked || (key === 'file' && fileAction?.disabled)) return;
+                if (key === 'emoji') {
+                    setPanel('emoji');
+                    if (usesTouchInput()) trigger.current?.focus({ preventScroll: true });
+                } else {
+                    setPanel(null);
+                    trigger.current?.focus({ preventScroll: true });
+                    if (fileAction) trigger.current?.ownerDocument.getElementById(fileAction.id)?.click();
+                }
+            }} /> : picker}
+        onOpenChange={next => {
+            setPanel(next ? 'tools' : null);
+            if (next) { setQuery(''); if (usesTouchInput()) input.current?.blur(); }
+        }}
+        afterOpenChange={visible => { if (visible) focusPanel(); }}>
+        <button ref={trigger} type="button" className="reserve-chat-tool" aria-label="채팅 입력 도구"
+            onClickCapture={event => { keyboardEntry.current = event.detail === 0 ? 'first' : null; }}
+            onKeyDown={event => {
+                if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && panel !== 'emoji') {
+                    event.preventDefault();
+                    keyboardEntry.current = event.key === 'ArrowUp' ? 'last' : 'first';
+                    if (panel === 'tools') focusPanel();
+                    else { setQuery(''); setPanel('tools'); }
+                } else if (event.key === 'Tab') setPanel(null);
+                else closePickerOnEscape(event);
+            }} aria-haspopup="menu"
+            aria-expanded={open} aria-controls={open ? id : undefined} disabled={blocked}>
+            <span className="reserve-chat-attach-glyph" data-open={open} aria-hidden="true"><PlusOutlined /></span>
+        </button>
+    </Popover>;
+}
+ComposerTools.propTypes = {
+    input: PropTypes.shape({ current: PropTypes.any }).isRequired, trigger: PropTypes.shape({ current: PropTypes.any }).isRequired,
+    value: PropTypes.string.isRequired, onChange: PropTypes.func.isRequired, maxLength: PropTypes.number.isRequired,
+    blocked: PropTypes.bool.isRequired, draftScope: PropTypes.string,
+    fileAction: PropTypes.shape({ id: PropTypes.string.isRequired, label: PropTypes.string.isRequired, disabled: PropTypes.bool }),
+};
+
+/** 고객·사업자·관리자 입력의 IME/길이/도구/전송 규칙을 한 관문에 둔다. */
+export default function ChatComposer({ value, onChange, onSend, sending = false, disabled = false,
+    file, onFileChange, imageEnabled = false, imageLoading = false, onCancel, cancelText, onRestart,
+    imageError, imageRetrying = false, onImageRetry,
+    files, onFilesChange, onRemoveFile, onMovePhoto, onStageFiles, allowDocuments, draftScope,
+    maxLength = 2000, placeholder = '메시지를 입력하세요', inputLabel = '메시지 입력', sendText = '보내기',
+    inputRef, attachmentOptions, attachments, attachmentError, hasAttachments = Boolean(files?.length || file),
+    modeControl }) {
+    const input = useRef(null);
+    useImperativeHandle(inputRef, () => input.current, []);
+    const trigger = useRef(null);
+    const blocked = disabled || sending;
     const canCancel = sending && Boolean(onCancel);
     const stopAnswer = canCancel && Boolean(cancelText);
     const canRestart = !blocked && Boolean(onRestart) && !value.trim() && !hasAttachments;
@@ -151,19 +236,6 @@ export default function ChatComposer({ value, onChange, onSend, sending = false,
                 if (!blocked && (value.trim() || hasAttachments)) onSend();
             }
         }} placeholder={placeholder} aria-label={inputLabel} maxLength={maxLength} rows={1} disabled={disabled} />;
-    const emoji = <Popover trigger="click" placement="topLeft" content={picker} open={emojiOpen && !blocked}
-        onOpenChange={open => {
-            setEmojiOpen(open);
-            if (open) { setQuery(''); if (usesTouchInput()) input.current?.blur(); }
-        }}
-        afterOpenChange={open => { if (open && !usesTouchInput()) searchInput.current?.focus(); }}>
-        <button ref={trigger} type="button" className="reserve-chat-tool" aria-label="이모지 선택"
-            onKeyDown={event => { if (event.key === 'Escape' && emojiOpen) { event.stopPropagation(); setEmojiOpen(false); } }}
-            aria-expanded={emojiOpen && !blocked} aria-controls={emojiOpen && !blocked ? id : undefined} disabled={blocked}>
-            <SmileOutlined />
-        </button>
-    </Popover>;
-
     const send = <button type="button" className="reserve-chat-send reserve-messenger-send" onClick={event => {
         if (canCancel) onCancel();
         else if (canRestart) onRestart();
@@ -171,29 +243,26 @@ export default function ChatComposer({ value, onChange, onSend, sending = false,
         if (stopAnswer && (!usesTouchInput() || event.detail === 0)) input.current?.focus({ preventScroll: true });
     }} disabled={!stopAnswer && (disabled || (sending ? !canCancel : (!canRestart && !value.trim() && !hasAttachments)))}
         aria-label={sendLabel} aria-busy={sending && !stopAnswer || undefined}>{sendIcon}</button>;
-    const renderComposer = (control, previews, expanded = false) => {
-        const above = (previews || imageError || attachmentError) && <>
-            {previews && <div className="reserve-chat-composer-attachments" data-expanded={expanded || undefined}>
-                <div className="reserve-chat-composer-attachments-clip">{previews}</div>
+    const renderComposer = (control, previews, expanded, fileAction) => {
+        const tools = <ComposerTools input={input} trigger={trigger} value={value} onChange={onChange} maxLength={maxLength}
+            blocked={blocked} draftScope={draftScope} fileAction={fileAction} />;
+        const above = (previews || attachments || imageError || attachmentError) && <>
+            {(previews || attachments) && <div className="reserve-chat-composer-attachments" data-expanded={expanded || hasAttachments || undefined}>
+                <div className="reserve-chat-composer-attachments-clip">{previews}{attachments}</div>
             </div>}
             {imageError && <DataState compact state="error" title={onStageFiles ? '첨부 설정을 불러오지 못했어요.' : '사진 첨부 설정을 불러오지 못했어요.'}
                 error={imageError} onRetry={onImageRetry} retrying={imageRetrying} />}
             {attachmentError && <span role="alert" className="reserve-chat-attachment-error">{attachmentError}</span>}
         </>;
-        return <ComposerSurface value={value} above={above} attachment={<>{control}{emoji}</>} editor={editor}
+        return <ComposerSurface value={value} above={above} attachment={<>{control}{tools}</>} editor={editor}
             onPaste={onStageFiles ? pasteFiles : undefined} actions={<>{modeControl}{send}</>} />;
     };
-    if (typeof attachmentControl === 'function') {
-        return attachmentControl((control, previews, expanded) => {
-            const content = previews && attachments ? <>{previews}{attachments}</> : previews || attachments;
-            return renderComposer(control, content, expanded || hasAttachments);
-        });
-    }
-    if (attachmentControl != null) return renderComposer(attachmentControl, attachments, hasAttachments);
     return <ChatImagePicker file={file} onChange={onFileChange} files={files} onFilesChange={onFilesChange} onRemoveFile={onRemoveFile}
-        enabled={imageEnabled || imageLoading || Boolean(imageError)} disabled={blocked || imageLoading || Boolean(imageError)}
+        enabled={imageEnabled || imageLoading || Boolean(imageError)}
+        disabled={blocked || imageLoading || Boolean(imageError) || Boolean(attachmentOptions?.disabled)}
+        accept={attachmentOptions?.accept} maxBytes={attachmentOptions?.maxBytes}
         allowDocuments={allowDocuments} onStageFiles={onStageFiles} onMovePhoto={onMovePhoto} draftScope={draftScope}
-        renderContent={(control, previews, expanded) => renderComposer(control, attachments ?? previews, expanded)} />;
+        toolsRef={trigger} renderContent={renderComposer} />;
 }
 
 ChatComposer.propTypes = {
@@ -203,8 +272,10 @@ ChatComposer.propTypes = {
     imageError: PropTypes.any, imageRetrying: PropTypes.bool, onImageRetry: PropTypes.func,
     onCancel: PropTypes.func, cancelText: PropTypes.string, onRestart: PropTypes.func, maxLength: PropTypes.number, placeholder: PropTypes.string, inputLabel: PropTypes.string,
     sendText: PropTypes.string, inputRef: PropTypes.oneOfType([PropTypes.func, PropTypes.shape({ current: PropTypes.any })]),
-    attachmentControl: PropTypes.oneOfType([PropTypes.node, PropTypes.func]), attachments: PropTypes.node,
-    attachmentError: PropTypes.string, hasAttachments: PropTypes.bool, modeControl: PropTypes.node,
+    attachmentOptions: PropTypes.shape({ disabled: PropTypes.bool, accept: PropTypes.string, maxBytes: PropTypes.number }),
+    attachments: PropTypes.node,
+    attachmentError: PropTypes.string, hasAttachments: PropTypes.bool,
     files: PropTypes.arrayOf(PropTypes.object), onFilesChange: PropTypes.func, onRemoveFile: PropTypes.func, onMovePhoto: PropTypes.func,
     onStageFiles: PropTypes.func, allowDocuments: PropTypes.bool, draftScope: PropTypes.string,
+    modeControl: PropTypes.node,
 };

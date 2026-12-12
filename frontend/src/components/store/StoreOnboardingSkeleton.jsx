@@ -36,7 +36,7 @@ export default function StoreOnboardingSkeleton({ mode = 'create' }) {
                     </div>
                     <div className="reserve-store-form-skeleton-label"><SkeletonText>업종</SkeletonText></div>
                     <Bone height={controlHeight} />
-                    <p className="reserve-onboarding-help"><SkeletonText>조금 더 구체적으로 알려주세요. 예: 필라테스, 네일샵, 한식</SkeletonText></p>
+                    <p className="reserve-onboarding-help"><SkeletonText>필라테스, 네일샵, 한식 등</SkeletonText></p>
                 </>}
                 {edit && <Bone width="80%" height={19} style={{ marginTop: 32, marginBottom: 10 }} />}
                 <div style={{ display: 'flex', gap: 12, marginTop: edit ? 0 : 32 }} aria-hidden="true">

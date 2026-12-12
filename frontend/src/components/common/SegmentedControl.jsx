@@ -3,12 +3,15 @@
  */
 import React from 'react';
 import PropTypes from 'prop-types';
+import useSegmentedLens from '../../hooks/useSegmentedLens';
 import useRadioGroupNavigation from '../../hooks/useRadioGroupNavigation';
 
 const SegmentedControl = ({ options, value, onChange, block = true, disabled = false, id, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy }) => {
+    const { groupRef, lensRef } = useSegmentedLens(value);
     const radioProps = useRadioGroupNavigation({ options, value, onChange, disabled });
     return (
     <div
+        ref={groupRef}
         id={id}
         className="reserve-segmented"
         // 여러 줄 선택지는 열 수를 고정하는 SegmentedGrid를 사용한다.
@@ -18,6 +21,7 @@ const SegmentedControl = ({ options, value, onChange, block = true, disabled = f
         aria-labelledby={ariaLabelledBy}
         aria-disabled={disabled || undefined}
     >
+        <span ref={lensRef} className="reserve-glass-choice-lens" aria-hidden="true" />
         {options.map((opt, index) => {
             const active = opt.value === value;
             return (

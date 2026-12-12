@@ -19,6 +19,7 @@ public class ChatRoomResponse {
     private String memberEmail;
     private String memberProfileImage;
     private int adminUnread;
+    private boolean messageRepliesEnabled;
     private String lastMessagePreview;
     private LocalDateTime lastMessageAt;
 
@@ -37,6 +38,7 @@ public class ChatRoomResponse {
                 .memberEmail(r.getMember().getEmail())
                 .memberProfileImage(r.getMember().getProfileImage())
                 .adminUnread(r.getAdminUnread())
+                .messageRepliesEnabled(true)
                 .lastMessagePreview(preview)
                 .lastMessageAt(r.getLastMessageAt())
                 .build();

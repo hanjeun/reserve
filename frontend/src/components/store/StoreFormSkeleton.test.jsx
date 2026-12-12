@@ -89,7 +89,7 @@ describe('StoreOnboardingSkeleton used by registration and editing', () => {
     });
 
     it('keeps the fixed question and editing help identical to their real consumers', () => {
-        const industryHelp = '조금 더 구체적으로 알려주세요. 예: 필라테스, 네일샵, 한식';
+        const industryHelp = '필라테스, 네일샵, 한식 등';
         const { container, rerender } = render(<StoreOnboardingSkeleton />);
         expect(container.querySelector('.reserve-onboarding-help')).toHaveTextContent(industryHelp);
         expect(questionSource).toContain(industryHelp);

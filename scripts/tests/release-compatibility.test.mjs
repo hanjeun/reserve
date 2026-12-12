@@ -72,6 +72,10 @@ source('kr.it.reserve.feed.FeedPolicy', 'public final class FeedPolicy {public F
 for (const name of ['kr.it.reserve.feed.FeedException', 'kr.it.reserve.global.error.ReviewException']) {
     source(name, `import org.springframework.http.HttpStatus; public class ${name.split('.').at(-1)} extends RuntimeException {private final HttpStatus status; public ${name.split('.').at(-1)}(HttpStatus status){this.status=status;} public HttpStatus getStatus(){return status;} }`);
 }
+source('kr.it.reserve.feed.FeedInteractionPolicy', 'public class FeedInteractionPolicy {}');
+source('kr.it.reserve.feed.service.FeedCommentService', `import org.springframework.data.domain.Page;
+public class FeedCommentService {private final FeedService feeds; public FeedCommentService(FeedService feeds){this.feeds=feeds;}
+public Page authorComments(String id,int page,int size,Long viewer){return feeds.authorComments(id,page,size,viewer);} }`);
 source('kr.it.reserve.feed.service.FeedService', `import java.util.*; import kr.it.reserve.feed.*; import kr.it.reserve.feed.entity.FeedProfile; import kr.it.reserve.feed.repository.*; import kr.it.reserve.member.entity.Member; import kr.it.reserve.member.repository.MemberRepository; import org.springframework.data.domain.Page; import org.springframework.http.HttpStatus;
 public class FeedService {private final FeedProfileRepository profiles; private final FeedPostRepository posts; private final FeedCommentRepository comments; private final ProfileReviewReader reviews;
 public FeedService(FeedPolicy policy,FeedProfileRepository profiles,FeedPostRepository posts,FeedCommentRepository comments,ProfileReviewReader reviews,MemberRepository members){this.profiles=profiles;this.posts=posts;this.comments=comments;this.reviews=reviews;}
@@ -144,7 +148,7 @@ test('the actual JAR passes metadata and executable privacy, visibility and cons
     assert.equal(readdirSync(root).some(name => name.startsWith('reserve-release-contract-')), false);
 });
 test('each optional contract rejects a base-only JAR while the base contract still passes', () => {
-    for (const contract of ['business-plan', 'profile-controls']) {
+    for (const contract of ['business-plan', 'profile-controls', 'plan-badges-v2']) {
         const result = verify(validJar, true, ['--' + contract]);
         assert.notEqual(result.status, 0);
         assert.ok(result.stderr.includes('boundary=' + contract));
@@ -168,6 +172,7 @@ test('a representative v2.16.6 JAR fails even when compatible classes exist in t
 });
 for (const [name, filename, replace] of [
     ['an alias that still exposes a profile', 'kr/it/reserve/review/dto/ReviewResponse.java', text => text.replace('result.authorPublicId=review.authorAlias!=null||author==null?null:author.publicId()', 'result.authorPublicId=author==null?null:author.publicId()')],
+    ['a comment reader bypassing profile visibility', 'kr/it/reserve/feed/service/FeedCommentService.java', text => text.replace('return feeds.authorComments(id,page,size,viewer);', 'return null;')],
     ['a private profile that remains readable', 'kr/it/reserve/feed/service/FeedService.java', text => text.replace('if(p.visibility==FeedProfile.Visibility.PRIVATE)throw new FeedException(HttpStatus.NOT_FOUND);', '')],
     ['a private profile exposed to other logged-in members', 'kr/it/reserve/feed/service/FeedService.java', text => text.replace('if(p.visibility==FeedProfile.Visibility.PRIVATE)throw', 'if(p.visibility==FeedProfile.Visibility.PRIVATE&&viewer==null)throw')],
     ['a review that is writable again after deletion', 'kr/it/reserve/review/service/ReviewService.java', text => text.replace('return !reservations.findById(id).orElseThrow().reviewWritten&&', 'return ')],
@@ -203,7 +208,7 @@ ${wrapper}`, '_', ...args], { encoding: 'utf8', timeout: 5000, env: { ...environ
     assert.equal(run([image, recovery]).status, 0);
     assert.equal(run([image, recovery], recovery).status, 42);
     for (const business of [false, true]) for (const profile of [false, true]) {
-        const contracts = [...(business ? ['--business-plan'] : []), ...(profile ? ['--profile-controls'] : [])];
+        const contracts = [...(business ? ['--business-plan', '--plan-badges-v2'] : []), ...(profile ? ['--profile-controls'] : [])];
         const args = [image, recovery, '--business-plan=' + business, '--profile-controls=' + profile];
         const result = run(args, '', contracts);
         assert.equal(result.status, 0, result.stderr);

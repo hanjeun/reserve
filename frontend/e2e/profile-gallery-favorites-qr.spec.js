@@ -253,7 +253,7 @@ test('an empty favorites cache shows only the refresh error and can recover with
 });
 
 for (const [label, path, menu, destination] of [
-    ['favorites', '/api/favorites/my', '내 활동', '/my-activity'],
+    ['favorites', '/api/favorites/my', '프로필', '/profile'],
     ['owned stores', '/api/stores/my', '내 가게', '/my-stores'],
     ['reservations', '/api/reservations/my/page', '내 예약 확인', '/my-reservations'],
 ]) {
@@ -292,7 +292,7 @@ for (const [label, path, menu, destination] of [
         }, { targetPath: destination, loadingSelector });
         try {
             await page.getByRole('menuitem', { name: new RegExp(menu) }).click();
-            if (label === 'favorites') await page.getByRole('radio', { name: '찜', exact: true }).click();
+            if (label === 'favorites') await page.getByRole('tab', { name: '찜', exact: true }).click();
             const root = page.locator('.ant-layout-content > .reserve-page-container:not(.reserve-route-skeleton)');
             await expect(root.locator(loadingSelector).first()).toBeVisible();
             // API 응답을 보류해 골격 화면을 3초 동안 관찰한다.

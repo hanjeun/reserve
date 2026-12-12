@@ -3,11 +3,12 @@ import IdentityBadges from '../../components/common/IdentityBadges';
 import useMemberPlan from '../../hooks/useMemberPlan';
 import useMemberWithdrawal from '../../hooks/useMemberWithdrawal';
 import WithdrawalRecoveryDialog from '../../components/member/WithdrawalRecoveryDialog';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Typography, Divider, Tabs } from 'antd';
 import { UserOutlined, ShopOutlined, EnvironmentOutlined, IdcardOutlined } from '../../components/common/icons';
 import { PageContainer, Button, Avatar } from '../../components/common';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import useAnchorScroll from '../legal/useTermsAnchorScroll';
 import { useWindowWidth } from '../../hooks';
 
 import useDocumentTitle from '../../hooks/useDocumentTitle';
@@ -35,8 +36,12 @@ const MyPage = () => {
     const planSession = useAuthStore(state => state.sessionRevision);
     useDocumentTitle('마이페이지');
     const plan = useMemberPlan();
+    // 화면 폭에 따라 결제 카드가 다시 마운트돼도 같은 복귀 주문을 중복 조회하지 않아요.
+    const planReturnRef = useRef(null);
     const { handleDeleteAccount, withdrawChecking, recoveryMounted, recoveryOpen, closeRecovery, finishWithdrawal } = useMemberWithdrawal();
     const [params, setParams] = useSearchParams();
+    const { hash } = useLocation();
+    useAnchorScroll(['plan']);
 
     // 마이페이지 진입 시 항상 최신 user 정보를 서버에서 재조회 (localStorage 캐시 신뢰하지 않음)
     useEffect(() => { void checkAuth(true); }, [checkAuth]);
@@ -44,7 +49,7 @@ const MyPage = () => {
     const tabItems = [
         {
             key: 'name',
-            label: <span style={styles.tabLabel}><UserOutlined style={{ marginRight: 6 }} />이름</span>,
+            label: <span style={styles.tabLabel}><UserOutlined aria-hidden="true" style={{ marginRight: 6 }} />이름</span>,
             children: <NameTab user={user} />,
         },
         {
@@ -54,12 +59,12 @@ const MyPage = () => {
         },
         {
             key: 'location',
-            label: <span style={styles.tabLabel}><EnvironmentOutlined style={{ marginRight: 6 }} />위치</span>,
+            label: <span style={styles.tabLabel}><EnvironmentOutlined aria-hidden="true" style={{ marginRight: 6 }} />위치</span>,
             children: <LocationTab user={user} />,
         },
         ...(!hasAdminAccess(user?.role) ? [{
             key: 'business',
-            label: <span style={styles.tabLabel}><ShopOutlined style={{ marginRight: 6 }} />사업자</span>,
+            label: <span style={styles.tabLabel}><ShopOutlined aria-hidden="true" style={{ marginRight: 6 }} />사업자</span>,
             children: <BusinessTab user={user} />,
         }] : []),
     ];
@@ -74,9 +79,9 @@ const MyPage = () => {
         </AnimatedContent>,
     }));
     useEffect(() => {
-        if (requestedTab === activeTab) return;
+        if (requestedTab === activeTab || hash === '#plan' && !requestedTab) return;
         setParams(previous => { const next = new URLSearchParams(previous); next.set('tab', activeTab); return next; }, { replace: true });
-    }, [requestedTab, activeTab, setParams]);
+    }, [requestedTab, activeTab, setParams, hash]);
     const selectTab = key => setParams(previous => { const next = new URLSearchParams(previous); next.set('tab', key); return next; });
 
     // 마이페이지는 태블릿부터 두 열로 배치하고 모바일은 한 열을 사용한다.
@@ -97,6 +102,7 @@ const MyPage = () => {
                     탈퇴하기
                 </Button>
             </div>
+            {recoveryMounted && <WithdrawalRecoveryDialog open={recoveryOpen} onClose={closeRecovery} onWithdrawn={finishWithdrawal} />}
         </LoginSecuritySection>
     );
 
@@ -106,9 +112,11 @@ const MyPage = () => {
             <div className="reserve-settings-card" style={styles.profileHeader}>
                 <Avatar src={user?.profileImageUrl || user?.profileImage} size={56} />
                 <div>
-                    <Text strong style={styles.userName}>{user?.name}<IdentityBadges badges={plan.data?.badges} /></Text>
+                    <div className="reserve-account-badged-name" style={{ fontSize: styles.userName.fontSize, lineHeight: styles.userName.lineHeight }}>
+                        <Text strong style={styles.userName}>{user?.name}</Text><IdentityBadges badges={plan.data?.badges} />
+                    </div>
                     <Text style={styles.userEmail}>{user?.email}</Text>
-                    {user?.role !== 'USER' && (
+                    {hasOwnerAccess(user?.role) && (
                         <Text style={styles.userRole}>
                             {user?.role === 'BUSINESS' ? '파트너 사장님' : '시스템 관리자'}
                         </Text>
@@ -117,11 +125,11 @@ const MyPage = () => {
             </div>
 
             {/* 정보 수정 탭 */}
-            <div className="reserve-settings-card" style={styles.tabsCard}>
+            <section className="reserve-settings-card" style={styles.tabsCard} aria-label="내 정보 수정">
                 <Text strong style={styles.sectionTitle}>내 정보 수정</Text>
-                <Tabs activeKey={activeTab} onChange={selectTab} items={animatedTabs} className="reserve-pill-tabs" tabBarGutter={8} animated={{ inkBar: true, tabPane: false }} />
-            </div>
-            <PlanManagement key={`${user?.id}:${planSession}`} query={plan} />
+                <Tabs activeKey={activeTab} onChange={selectTab} items={animatedTabs} className="reserve-pill-tabs reserve-member-edit-tabs" tabBarGutter={8} animated={{ inkBar: true, tabPane: false }} />
+            </section>
+            <PlanManagement key={`${user?.id}:${planSession}`} query={plan} planReturnRef={planReturnRef} returnedPaymentId={params.get('paymentId')} />
             {isPC && securitySection}
         </>
     );
@@ -146,8 +154,6 @@ const MyPage = () => {
         </>
     );
 
-    // 모바일: 같은 카드들을 세로 1열(size="sm", 420px)로 배치한다.
-    // 프로필 → 내 정보 수정 → 디자인 → 알림·가게 설정 → 로그인 및 보안·탈퇴.
     if (!isPC) {
         return (
             <PageContainer size="sm" paddingTop="48px">
@@ -160,15 +166,12 @@ const MyPage = () => {
         );
     }
 
-    // PC: 왼쪽은 프로필·정보수정·계정 보안, 오른쪽은 앱 설정.
-    // 오른쪽을 sticky로 두면 왼쪽 탭 내용이 길어져도 설정이 따라온다(StoreDetail과 같은 패턴).
     return (
         <PageContainer size="lg" paddingTop="48px">
             <div style={styles.pcGrid}>
                 <div style={styles.pcLeft}>{leftColumn}</div>
                 <div style={styles.pcRight}>{rightColumn}</div>
             </div>
-            {recoveryMounted && <WithdrawalRecoveryDialog open={recoveryOpen} onClose={closeRecovery} onWithdrawn={finishWithdrawal} />}
         </PageContainer>
     );
 };

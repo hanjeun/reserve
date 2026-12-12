@@ -47,6 +47,16 @@ public interface FeedCommentRepository extends JpaRepository<FeedComment, Long> 
     List<PostCommentCount> countVisibleByPostIds(@Param("postIds") List<Long> postIds, @Param("now") LocalDateTime now);
     @Query("SELECT COUNT(c) FROM FeedComment c LEFT JOIN c.profile author LEFT JOIN author.member member WHERE c.parent.id = :parent AND " + PUBLIC_COMMENT)
     long countReplies(@Param("parent") Long parent, @Param("now") LocalDateTime now);
+
+    interface ReplyCount {
+        Long getParentId();
+        long getReplyCount();
+    }
+
+    @Query("SELECT c.parent.id AS parentId, COUNT(c) AS replyCount FROM FeedComment c "
+            + "LEFT JOIN c.profile author LEFT JOIN author.member member WHERE c.parent.id IN :parentIds AND "
+            + PUBLIC_COMMENT + " GROUP BY c.parent.id")
+    List<ReplyCount> countRepliesByParentIds(List<Long> parentIds, LocalDateTime now);
     Optional<FeedComment> findByProfile_Member_IdAndClientRequestId(Long member, String requestId);
     @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("SELECT c FROM FeedComment c WHERE c.id = :id")
     Optional<FeedComment> findForUpdate(@Param("id") Long id);

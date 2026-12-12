@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { Avatar } from '../common';
 import CollapsibleContent from '../common/CollapsibleContent';
 import InterfaceIcon from '../common/InterfaceIcon';
+import TextLink from '../common/TextLink';
 import IdentityBadges from '../common/IdentityBadges';
 import { StarFilled } from '../common/icons';
 import FeedItemMenu from '../feed/FeedItemMenu';
@@ -26,6 +27,7 @@ function ReviewCardView({ review, cardRef, showStore = false, actions, children,
     const avatar = <Avatar src={authorAlias ? undefined : authorAvatarUrl} size={36} referrerPolicy="no-referrer" />;
     const storePath = showStore && !review.moderationHidden && Number.isSafeInteger(review.id) && review.id > 0
         && storeDetailPath({ publicId: review.storePublicId });
+    const reviewPath = storePath && storePath + '?reviewId=' + review.id;
     const text = <>
         {review.title && <p className="reserve-feed-post-text reserve-review-title">{review.title}</p>}
         <p className="reserve-feed-post-text">{review.content}</p>
@@ -41,6 +43,7 @@ function ReviewCardView({ review, cardRef, showStore = false, actions, children,
                             : <span className="reserve-feed-post-name"><strong>{name}</strong></span>}
                         {!authorAlias && <IdentityBadges badges={review.authorBadges} />}
                     </span>
+                    {reviewPath && review.profileStoreName && <TextLink to={reviewPath}>{review.profileStoreName}</TextLink>}
                     <time dateTime={review.createdAt}>{formatRelativeTime(review.createdAt)}</time>
                     {showStore && review.moderationHidden && <span className="reserve-feed-post-meta">관리자 숨김</span>}
                 </div>
@@ -48,7 +51,7 @@ function ReviewCardView({ review, cardRef, showStore = false, actions, children,
                     value={review.rating} className="reserve-review-stars" />
                 {actions && <FeedItemMenu label="리뷰 메뉴" actions={actions} />}
             </header>
-            {storePath ? <Link className="reserve-feed-post-body-link" to={storePath + '?reviewId=' + review.id}
+            {reviewPath ? <Link className="reserve-feed-post-body-link" to={reviewPath}
                 aria-label={'가게에서 이 리뷰 보기 · ' + (review.title?.trim() || review.content?.trim().slice(0, 60) || review.id + '번 리뷰')}>{text}</Link> : text}
             {review.photos?.length > 0 && <div className="reserve-feed-gallery"><ReviewPhotos photos={review.photos} /></div>}
             {review.ownerReply && <div className="reserve-review-reply">

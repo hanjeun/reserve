@@ -17,6 +17,7 @@ import kr.it.reserve.review.dto.ReviewInteractionResponse.Summary;
 import kr.it.reserve.review.entity.Review;
 import kr.it.reserve.review.repository.ReviewRepository;
 import kr.it.reserve.review.service.ReviewInteractions;
+import kr.it.reserve.review.service.ReviewInteractionSummaries;
 import kr.it.reserve.review.service.ReviewPhotos;
 import kr.it.reserve.review.service.ReviewService;
 import kr.it.reserve.review.service.ReviewMutationGuard;
@@ -48,7 +49,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 @DataJpaTest(showSql = false, properties = "spring.datasource.driver-class-name=org.h2.Driver")
-@Import({ReviewInteractions.class, ReviewService.class, ReviewMutationGuard.class})
+@Import({ReviewInteractions.class, ReviewInteractionSummaries.class, ReviewService.class, ReviewMutationGuard.class})
 class ReviewInteractionQueryTest {
     @Autowired ReviewRepository reviews;
     @Autowired MemberRepository members;
@@ -107,6 +108,7 @@ class ReviewInteractionQueryTest {
         assertThat(comment.authorName()).isEqualTo("땅을 파는 두더지");
         assertThat(comment.authorPublicId()).isNull();
         assertThat(comment.authorAvatarUrl()).isNull();
+        assertThat(comment.authorBadges()).isNull();
         assertThat(comment.mine()).isFalse();
         assertThatThrownBy(() -> interactions.deleteComment(id, comment.id(), reader))
                 .isInstanceOfSatisfying(ReviewException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
@@ -137,6 +139,7 @@ class ReviewInteractionQueryTest {
             assertThat(row.authorName()).isEqualTo("익명");
             assertThat(row.authorPublicId()).isNull();
             assertThat(row.authorAvatarUrl()).isNull();
+            assertThat(row.authorBadges()).isNull();
         });
         assertThat(thread).filteredOn(row -> row.id().equals(other.commentId())).singleElement().satisfies(row -> {
             assertThat(row.authorName()).isEqualTo(profile.nickname());

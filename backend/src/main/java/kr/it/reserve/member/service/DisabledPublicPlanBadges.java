@@ -20,7 +20,8 @@ public class DisabledPublicPlanBadges extends SimpleModule {
             @Override
             public List<BeanPropertyWriter> changeProperties(SerializationConfig config, BeanDescription bean,
                                                               List<BeanPropertyWriter> properties) {
-                if (bean.getBeanClass().getPackageName().startsWith("kr.it.reserve.")) {
+                if (bean.getBeanClass() != MemberPlanService.Plan.class && bean.getBeanClass() != MemberBadges.class
+                        && bean.getBeanClass().getPackageName().startsWith("kr.it.reserve.")) {
                     properties.removeIf(property -> property.getType().getRawClass() == MemberBadges.class
                             || "verifiedBusiness".equals(property.getName()));
                 }

@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.feed.FeedException;
 import kr.it.reserve.feed.dto.FeedDto;
+import kr.it.reserve.feed.service.FeedCommentService;
 import kr.it.reserve.feed.service.FeedService;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.ratelimit.IpExtractor;
@@ -14,6 +15,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.UUID;
+
 import static kr.it.reserve.feed.controller.FeedController.response;
 
 @RestController
@@ -22,6 +25,7 @@ import static kr.it.reserve.feed.controller.FeedController.response;
 public class PublicProfileController {
     private final FeedService feeds;
     private final RateLimiter limiter;
+    private final FeedCommentService comments;
 
     @GetMapping("/{publicId}")
     public ResponseEntity<ApiResponse<FeedDto.Profile>> author(@PathVariable String publicId, HttpServletRequest http) {
@@ -38,7 +42,7 @@ public class PublicProfileController {
     @GetMapping("/{publicId}/comments")
     public ResponseEntity<ApiResponse<Page<FeedDto.ProfileComment>>> authorComments(@PathVariable String publicId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "12") int size, HttpServletRequest http) {
-        return response(feeds.authorComments(publicId, page, size, reader(http)), "작성한 댓글 조회 성공");
+        return response(comments.authorComments(publicId, page, size, reader(http)), "작성한 댓글 조회 성공");
     }
 
     @GetMapping("/{publicId}/reviews")
@@ -49,8 +53,9 @@ public class PublicProfileController {
 
     @GetMapping("/{publicId}/stores")
     public ResponseEntity<ApiResponse<Page<FeedDto.ProfileStore>>> authorStores(@PathVariable String publicId,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "12") int size, HttpServletRequest http) {
-        return response(feeds.authorStores(publicId, page, size, reader(http)), "프로필 가게 조회 성공");
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "12") int size,
+            @RequestParam(required = false) UUID store, HttpServletRequest http) {
+        return response(feeds.authorStores(publicId, page, size, reader(http), store == null ? null : store.toString()), "프로필 가게 조회 성공");
     }
 
     private Long reader(HttpServletRequest request) {

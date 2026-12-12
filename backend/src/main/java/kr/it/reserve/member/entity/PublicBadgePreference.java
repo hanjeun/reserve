@@ -2,5 +2,7 @@ package kr.it.reserve.member.entity;
 
 public enum PublicBadgePreference {
     VERIFIED_BUSINESS,
-    PRO
+    PRO,
+    BOTH,
+    ADMINISTRATOR
 }

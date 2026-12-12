@@ -5,6 +5,7 @@ import kr.it.reserve.review.dto.ReviewResponse;
 import kr.it.reserve.review.entity.Review;
 import kr.it.reserve.review.entity.ReviewPhoto;
 import kr.it.reserve.review.repository.ReviewRepository;
+import kr.it.reserve.review.service.ReviewInteractionSummaries;
 import kr.it.reserve.store.entity.Store;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
@@ -24,7 +25,8 @@ class FeedProfileReviewReaderTest {
     @Test
     void profileReviewPortKeepsPageMetadataAndTheExistingPublicPhotoJson() throws Exception {
         var repository = mock(ReviewRepository.class);
-        var reader = new FeedProfileReviewReader(repository);
+        var summaries = mock(ReviewInteractionSummaries.class);
+        var reader = new FeedProfileReviewReader(repository, summaries);
         var now = LocalDateTime.of(2026, 11, 18, 1, 0);
         var page = PageRequest.of(1, 2);
         var store = Store.builder().id(20L).publicId("synthetic-store").name("합성 가게").build();
@@ -36,7 +38,9 @@ class FeedProfileReviewReaderTest {
         when(repository.findPublishedProfileReviews(7L, false, now, page))
                 .thenReturn(new PageImpl<>(List.of(review), page, 7));
 
-        var result = reader.findPublished(7L, false, now, page);
+        var summary = new kr.it.reserve.review.dto.ReviewInteractionResponse.Summary(true, 2L, 3L);
+        when(summaries.read(List.of(30L), 42L)).thenReturn(java.util.Map.of(30L, summary));
+        var result = reader.findPublished(7L, false, now, page, null, 42L);
 
         assertThat(result.getTotalElements()).isEqualTo(7);
         assertThat(result.getTotalPages()).isEqualTo(4);
@@ -47,6 +51,8 @@ class FeedProfileReviewReaderTest {
         assertThat(item.storePublicId()).isEqualTo(store.getPublicId());
         assertThat(item.storeName()).isEqualTo(store.getName());
         assertThat(item.createdAt()).isEqualTo(now.atOffset(ZoneOffset.UTC));
+        assertThat(item.review().getInteractions()).isEqualTo(summary);
+        assertThat(item.review().getMemberId()).isNull();
         var mapper = new ObjectMapper();
         String photoJson = mapper.writeValueAsString(item.photos().getFirst());
         assertThat(photoJson).isEqualTo(mapper.writeValueAsString(ReviewResponse.photoList(review).getFirst()));

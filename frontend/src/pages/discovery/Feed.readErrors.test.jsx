@@ -18,13 +18,24 @@ vi.mock('@tanstack/react-query', () => ({
             state.activityReads.set(key[3], enabled);
             return state.activities[key[3]] ?? state.list;
         }
+        if (key[0] === 'reviews' && key[1] === 'mine') {
+            state.activityReads.set('reviews', enabled);
+            return state.activities.reviews ?? state.list;
+        }
         return state.list;
     },
     keepPreviousData: data => data,
     useQueryClient: () => ({ invalidateQueries: vi.fn() }),
     useMutation: () => ({ mutate: vi.fn(), isPending: false }),
+    useInfiniteQuery: () => ({ isError: false, isFetching: false, hasNextPage: false }),
 }));
-vi.mock('../../store/useAuthStore', () => ({ default: selector => selector({ isLoggedIn: true, user: { id: 7 }, sessionRevision: 1 }) }));
+vi.mock('../../store/useAuthStore', () => {
+    const account = { isLoggedIn: true, user: { id: 7 }, sessionRevision: 1 };
+    return { default: Object.assign(selector => selector(account), {
+        getState: () => account,
+        subscribe: () => () => {},
+    }) };
+});
 vi.mock('../../hooks/useDocumentTitle', () => ({ default: () => {} }));
 vi.mock('../../hooks/useListRefreshAnchor', () => ({ default: () => {} }));
 vi.mock('../../hooks/useGoBack', () => ({ default: () => vi.fn() }));
@@ -39,10 +50,15 @@ vi.mock('../../components/common', async () => ({
     PageTitle: ({ children }) => <h1>{children}</h1>,
     FilterMenu: () => null,
     Avatar: () => null,
-    Card: Object.assign(({ children }) => <div>{children}</div>, { Body: ({ children }) => <div>{children}</div> }),
+    FavoriteButton: () => null,
+    Card: Object.assign(({ children }) => <div>{children}</div>, {
+        Body: ({ children }) => <div>{children}</div>,
+        Cover: () => null,
+    }),
 }));
 vi.mock('../../components/common/AnimatedContent', () => ({ default: ({ children }) => children }));
-vi.mock('../../components/common/IconTool', () => ({ default: ({ label, unavailableReason }) => <button disabled={Boolean(unavailableReason)}>{label}</button> }));
+vi.mock('../../components/common/IconTool', () => ({ default: ({ label, to, unavailableReason }) => to
+    ? <a href={to}>{label}</a> : <button disabled={Boolean(unavailableReason)}>{label}</button> }));
 vi.mock('../../components/common/Pagination', () => ({ default: () => null }));
 vi.mock('../../components/feed/FeedPostCard', () => ({ default: ({ post }) => <article>{post?.title}</article> }));
 vi.mock('../../components/feed/FeedSkeleton', () => ({ default: () => null, FeedPageSkeleton: () => null, FeedNotificationsPageSkeleton: () => null }));
@@ -99,6 +115,7 @@ describe('feed read failure ownership', () => {
     it('does not retry author posts until the failed author has been recovered', async () => {
         state.config = query(state.config.data, offline);
         state.author = query(undefined, offline);
+        state.profile = query({ publicId: '22222222-2222-4222-8222-222222222222' });
         state.list = query(state.list.data, offline);
         show(<PublicProfile />, `/feed/authors/${publicId}`, '/feed/authors/:publicId');
         expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -146,7 +163,7 @@ describe('feed read failure ownership', () => {
         fireEvent.click(screen.getByRole('tab', { name: '리뷰', exact: true }));
         expect(screen.getByRole('tab', { name: '리뷰', selected: true })).toBeInTheDocument();
         expect(screen.getByText('공개 리뷰')).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: '합성 가게' })).toHaveAttribute('href', '/store/' + post + '?reviewId=50');
+        expect(screen.getByRole('link', { name: '가게에서 이 리뷰 보기 · 공개 리뷰' })).toHaveAttribute('href', '/store/' + post + '?reviewId=50');
         expect(screen.queryByText('공개 댓글')).toBeNull();
     });
 
@@ -190,7 +207,7 @@ describe('feed read failure ownership', () => {
         show(<PublicProfile />, `/profile/${publicId}?tab=reviews`, '/profile/:publicId');
         expect(screen.getByRole('tab', { name: '리뷰', selected: true })).toBeInTheDocument();
         expect(state.activityReads.get('reviews')).toBe(true);
-        expect(screen.getByText('공개한 리뷰가 없어요.')).toBeInTheDocument();
+        expect(screen.getByText('아직 작성한 리뷰가 없어요.')).toBeInTheDocument();
         expect(screen.getByText('가게·댓글·리뷰의 공개 범위는 프로필 수정에서 정할 수 있어요.')).toBeInTheDocument();
     });
 

@@ -2,9 +2,6 @@ import { useState } from 'react';
 import { LockOutlined, UserOutlined } from '../common/icons';
 import { useDocumentEntry, useSkeletonShown } from './loadingPresentation';
 import StoreCardSkeleton from '../common/StoreCardSkeleton';
-import FeedSkeleton from '../feed/FeedSkeleton';
-import { activityTab } from '../../constants/myActivity';
-import MyActivityLayout from '../../pages/member/MyActivityLayout';
 import { PageStatusSkeleton } from '../common/PageStatus';
 import BenefitListSkeleton from '../common/BenefitListSkeleton';
 import FeedRouteSkeleton from '../feed/FeedRouteSkeleton';
@@ -440,21 +437,6 @@ function DraftsRouteSkeleton({ search = '' }) {
 }
 DraftsRouteSkeleton.propTypes = { search: PropTypes.string };
 
-function ActivitySkeleton({ pathname, search = '' }) {
-    const params = new URLSearchParams(search);
-    const tab = pathname === '/my-favorites' ? 'favorites' : activityTab(params.get('tab'));
-    const isList = resolveViewMode(pathname, params, 'cards') === 'list';
-    return <MyActivityLayout tab={tab} loading>
-        {tab === 'favorites' ? <>
-            <RefreshToolbarSkeleton viewControl />
-            <div className={isList ? 'reserve-store-list-rows' : 'rsv-fav-grid'}>
-                {isList ? <StoreListRowSkeleton count={8} /> : <StoreCardSkeleton count={8} />}
-            </div>
-        </> : <FeedSkeleton />}
-    </MyActivityLayout>;
-}
-ActivitySkeleton.propTypes = { pathname: PropTypes.string.isRequired, search: PropTypes.string };
-
 function CardsSkeleton({ pathname = '', search = '' }) {
     const personal = useAuthStore(state => state.user?.role === 'USER');
     const params = new URLSearchParams(search);
@@ -566,7 +548,6 @@ const KINDS = {
     // 가게 상세 페이지가 데이터 로딩 때 쓰는 것과 같은 틀·스켈레톤
     detail: StoreDetailLoading,
     cards: CardsSkeleton,
-    activity: ActivitySkeleton,
     drafts: DraftsRouteSkeleton,
     'store-list': StoreListRouteSkeleton,
     waiting: WaitingRouteSkeleton,

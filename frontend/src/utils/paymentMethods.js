@@ -1,6 +1,8 @@
 const easyProviders = Object.freeze({
     NAVERPAY: '네이버페이', KAKAOPAY: '카카오페이', TOSSPAY: '토스페이', SAMSUNGPAY: '삼성페이', APPLEPAY: 'Apple Pay',
 });
+export const paymentBrandLabel = brand => brand === 'CARD' ? '카드결제'
+    : Object.hasOwn(easyProviders, brand) ? easyProviders[brand] : '기타 결제 수단';
 const validKey = value => typeof value === 'string' && /^channel-key-[0-9a-f-]{36}$/i.test(value);
 const providerCodes = value => (value || '').split(',').map(code => code.trim().toUpperCase()).filter(code => Object.hasOwn(easyProviders, code));
 export const CARD_COMPANIES = Object.freeze([
@@ -14,11 +16,16 @@ export const cardCompanySupported = (code, provider) => Boolean(cardCompanyLabel
 const kcpOrderCompatible = value => typeof value === 'string' && /^[A-Za-z0-9]{1,40}$/.test(value);
 const kcpOrderRestriction = prepared => prepared && !kcpOrderCompatible(prepared.merchantUid)
     ? { disabledReason: '기존 주문번호는 KCP TEST에서 사용할 수 없어요. 다른 결제 수단을 선택해주세요.' } : {};
+const naverProductUid = prepared => {
+    if (prepared?.paymentMethod?.brand === 'NAVERPAY' && /^PRO[a-zA-Z0-9]{1,37}$/.test(prepared.merchantUid ?? '')) return 'reserve-pro-month';
+    const id = prepared?.reservationId ?? prepared?.adId;
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    return prepared.reservationId != null ? 'reservation-' + id : 'advertisement-' + id;
+};
 const naverOrderRestriction = prepared => {
     if (!Number.isSafeInteger(prepared?.amount) || prepared.amount < 100)
         return { disabledReason: '네이버페이는 100원 이상 결제할 수 있어요.' };
-    const id = prepared.reservationId ?? prepared.adId;
-    if (!Number.isSafeInteger(id) || id <= 0 || typeof prepared.productName !== 'string' || !prepared.productName.trim())
+    if (!naverProductUid(prepared) || typeof prepared.productName !== 'string' || !prepared.productName.trim())
         return { disabledReason: '네이버페이 주문 정보를 확인하지 못했어요. 내역에서 다시 시도해주세요.' };
     return {};
 };
@@ -37,21 +44,26 @@ export function tossMerchantUnavailable(result, method) {
 }
 
 export function configuredPaymentMethods(env = import.meta.env, prepared) {
+    return methodsForChannels(env, prepared, env.DEV === true && env.VITE_PORTONE_PAYMENT_ENV === 'TEST');
+}
+
+function methodsForChannels(env, prepared, testEnabled) {
     const methods = [];
     const toss = env.VITE_PORTONE_TOSS_CHANNEL_KEY;
-    const localTest = env.DEV === true && env.VITE_PORTONE_PAYMENT_ENV === 'TEST';
-    const naverTest = localTest && validKey(env.VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY) ? env.VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY : null;
-    const kcp = env.DEV === true && env.VITE_PORTONE_PAYMENT_ENV === 'TEST' && validKey(env.VITE_PORTONE_KCP_TEST_CHANNEL_KEY)
+    const naverTest = testEnabled && validKey(env.VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY) ? env.VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY : null;
+    const kcp = testEnabled && validKey(env.VITE_PORTONE_KCP_TEST_CHANNEL_KEY)
         ? env.VITE_PORTONE_KCP_TEST_CHANNEL_KEY : null;
+    const testCard = kcp && { id: 'CARD', brand: 'CARD', label: '카드결제', payMethod: 'CARD', channelKey: kcp, pgProvider: 'kcp_v2', testOnly: true,
+        ...kcpOrderRestriction(prepared) };
+    if (prepared?.testCardChannelKey) return testCard && kcp === prepared.testCardChannelKey ? [testCard] : [];
     const kcpProviders = kcp ? providerCodes(env.VITE_PORTONE_KCP_TEST_EASY_PAY_PROVIDERS)
         .filter(provider => ['NAVERPAY', 'SAMSUNGPAY', 'APPLEPAY'].includes(provider)) : [];
     const directChannels = { NAVERPAY: naverTest || env.VITE_PORTONE_NAVERPAY_CHANNEL_KEY, KAKAOPAY: env.VITE_PORTONE_CHANNEL_KEY, TOSSPAY: env.VITE_PORTONE_TOSSPAY_CHANNEL_KEY };
     const directProviders = { NAVERPAY: 'naverpay', KAKAOPAY: 'kakaopay', TOSSPAY: 'tosspay_v2' };
     const enabled = validKey(toss) ? providerCodes(env.VITE_PORTONE_TOSS_EASY_PAY_PROVIDERS) : [];
-    const trials = validKey(toss) && env.DEV === true && env.VITE_PORTONE_PAYMENT_ENV === 'TEST'
+    const trials = validKey(toss) && testEnabled
         ? providerCodes(env.VITE_PORTONE_TOSS_TEST_EASY_PAY_PROVIDERS) : [];
-    if (kcp) methods.push({ id: 'CARD', brand: 'CARD', label: '카드결제', payMethod: 'CARD', channelKey: kcp, pgProvider: 'kcp_v2', testOnly: true,
-        ...kcpOrderRestriction(prepared) });
+    if (testCard) methods.push(testCard);
     else if (validKey(toss)) methods.push({ id: 'CARD', brand: 'CARD', label: '카드결제', payMethod: 'CARD', channelKey: toss, pgProvider: 'tosspayments' });
     for (const [provider, label] of Object.entries(easyProviders)) {
         if (validKey(directChannels[provider])) {
@@ -91,6 +103,28 @@ export function paymentMethodAvailability(method, device = readPaymentDevice()) 
     return { available: true, reason: '' };
 }
 
+export function selectedPaymentMethod(method, cardCompany, device) {
+    if (!method || !paymentMethodAvailability(method, device).available) return null;
+    if (method.payMethod !== 'CARD') return method;
+    return cardCompanySupported(cardCompany, method.pgProvider) ? { ...method, cardCompany } : null;
+}
+
+export function planTestPaymentMethods(allowed, device, env = import.meta.env) {
+    if (env.VITE_PORTONE_PAYMENT_ENV !== 'TEST') return [];
+    // 운영 빌드의 프로 테스트에는 예약·광고용 실결제 채널을 전달하지 않는다.
+    const channels = env.DEV === true ? env : {
+        VITE_PORTONE_KCP_TEST_CHANNEL_KEY: env.VITE_PORTONE_KCP_TEST_CHANNEL_KEY,
+        VITE_PORTONE_KCP_TEST_EASY_PAY_PROVIDERS: env.VITE_PORTONE_KCP_TEST_EASY_PAY_PROVIDERS,
+        VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY: env.VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY,
+    };
+    return methodsForChannels(channels, undefined, true).map(method => {
+        const verified = Array.isArray(allowed) && allowed.some(option => option?.brand === paymentMethodBrand(method)
+            && option.channelKey === method.channelKey);
+        if (verified) return { ...method, testOnly: true };
+        return { ...method, disabledReason: paymentMethodAvailability(method, device).reason || '이 수단의 프로 TEST 채널을 연결해야 해요.' };
+    });
+}
+
 export function paymentMethodRequest(method, prepared) {
     if (!method || !validKey(method.channelKey)) throw new Error('결제 수단을 다시 선택해주세요.');
     const availability = paymentMethodAvailability(method);
@@ -117,7 +151,7 @@ export function paymentMethodRequest(method, prepared) {
     if (method.pgProvider === 'naverpay') {
         const restriction = naverOrderRestriction(prepared);
         if (restriction.disabledReason) throw new Error(restriction.disabledReason);
-        const uid = prepared.reservationId != null ? 'reservation-' + prepared.reservationId : 'advertisement-' + prepared.adId;
+        const uid = naverProductUid(prepared);
         return { channelKey: method.channelKey, payMethod: 'EASY_PAY',
             windowType: { pc: 'POPUP', mobile: 'REDIRECTION' },
             // 범용 예약·광고는 분류 불가 상품의 ETC 규격을 사용해요. 계약별 판매자·이용완료일은 임의로 채우지 않아요.

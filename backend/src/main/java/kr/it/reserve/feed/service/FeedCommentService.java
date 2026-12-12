@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -65,6 +66,35 @@ public class FeedCommentService {
         policy.requireEnabled(); publicPost(post, false);
         return comments.roots(post, LocalDateTime.now(), PageRequests.bounded(page, size)).map(item -> dto(item, viewer));
     }
+
+    public Page<FeedDto.ProfileComment> authorComments(String publicId, int page, int size, Long viewer) {
+        var items = feeds.authorComments(publicId, page, size, viewer);
+        // 상호작용 기능을 꺼도 기존 프로필의 댓글과 멘션은 유지해요.
+        if (!policy.isEnabled() || items.isEmpty()) {
+            return items.map(item -> new FeedDto.ProfileComment(item.getPost().getPublicId(), item.getPublicId(),
+                    item.getContent(), item.getCreatedAt().atOffset(ZoneOffset.UTC), replyMention(item.getReplyTo(), viewer), null));
+        }
+        var ids = items.stream().map(FeedComment::getId).toList();
+        var roots = items.stream().filter(item -> item.getParent() == null).map(FeedComment::getId).toList();
+        Map<Long, Long> replies = new HashMap<>();
+        if (!roots.isEmpty()) {
+            comments.countRepliesByParentIds(roots, LocalDateTime.now()).forEach(row -> replies.put(row.getParentId(), row.getReplyCount()));
+        }
+        Map<Long, ContentLikeRepository.CommentLikeSummary> counts = new HashMap<>();
+        likes.summarizeCommentLikes(ids, viewer).forEach(row -> counts.put(row.getCommentId(), row));
+        Map<Long, List<FeedDto.Image>> photos = new HashMap<>();
+        media.findByComment_IdInOrderByComment_IdAscPositionAscIdAsc(ids).forEach(image ->
+                photos.computeIfAbsent(image.getComment().getId(), key -> new ArrayList<>()).add(feeds.imageDto(image)));
+        return items.map(item -> {
+            Long id = item.getId();
+            var count = counts.get(id);
+            var card = dto(item, viewer, replies.getOrDefault(id, 0L), photos.getOrDefault(id, List.of()),
+                    count != null && count.getViewerLikes() > 0, count == null ? 0 : count.getLikeCount());
+            return new FeedDto.ProfileComment(card.postPublicId(), card.publicId(), card.content(),
+                    card.createdAt(), card.replyMention(), card);
+        });
+    }
+
     public Page<FeedInteractionDto.Comment> replies(Long parentId, Long viewer, int page, int size) {
         policy.requireEnabled(); FeedComment parent = comments.findById(parentId).orElseThrow(FeedException::missing);
         publicPost(parent.getPost().getId(), false);
@@ -227,14 +257,27 @@ public class FeedCommentService {
     private boolean visible(FeedComment item) { return item.getState() == FeedComment.State.PUBLISHED && visibleAuthor(item); }
     private FeedInteractionDto.Comment dto(FeedComment item, Long viewer) {
         boolean publicBody = visible(item);
+        return dto(item, viewer,
+                item.getParent() == null && item.getState() != FeedComment.State.HIDDEN ? comments.countReplies(item.getId(), LocalDateTime.now()) : 0,
+                publicBody ? media.findByComment_IdOrderByPositionAscIdAsc(item.getId()).stream().map(feeds::imageDto).toList() : List.of(),
+                publicBody && viewer != null && likes.findByMember_IdAndComment_Id(viewer, item.getId()).isPresent(),
+                publicBody ? likes.countByComment_Id(item.getId()) : 0);
+    }
+
+    private FeedInteractionDto.Comment dto(FeedComment item, Long viewer, long replyCount, List<FeedDto.Image> images,
+                                            boolean liked, long likeCount) {
+        boolean publicBody = visible(item);
         return new FeedInteractionDto.Comment(item.getId(), item.getPost().getId(), item.getParent() == null ? null : item.getParent().getId(),
             publicBody ? item.getContent() : "", publicBody ? feeds.profileDto(item.getProfile(), viewer) : null, publicBody ? item.getState().name() : "DELETED",
             item.getProfile() != null && Objects.equals(viewer, item.getProfile().getMember().getId()), item.getRevision(),
-            item.getParent() == null && item.getState() != FeedComment.State.HIDDEN ? comments.countReplies(item.getId(), LocalDateTime.now()) : 0,
-            item.getCreatedAt().atOffset(ZoneOffset.UTC), item.getUpdatedAt().atOffset(ZoneOffset.UTC),
-            publicBody ? media.findByComment_IdOrderByPositionAscIdAsc(item.getId()).stream().map(feeds::imageDto).toList() : List.of(),
-            publicBody && viewer != null && likes.findByMember_IdAndComment_Id(viewer, item.getId()).isPresent(), publicBody ? likes.countByComment_Id(item.getId()) : 0,
-            item.getPublicId(), item.getPost().getPublicId(), publicBody ? feeds.replyMention(item.getReplyTo(), viewer) : null);
+            replyCount, item.getCreatedAt().atOffset(ZoneOffset.UTC), item.getUpdatedAt().atOffset(ZoneOffset.UTC),
+            publicBody ? images : List.of(), publicBody && liked, publicBody ? likeCount : 0,
+            item.getPublicId(), item.getPost().getPublicId(), publicBody ? replyMention(item.getReplyTo(), viewer) : null);
+    }
+    private FeedInteractionDto.ReplyMention replyMention(FeedComment target, Long viewer) {
+        if (target == null || target.getState() == FeedComment.State.HIDDEN || !visibleAuthor(target)) return null;
+        var profile = feeds.profileDto(target.getProfile(), viewer);
+        return new FeedInteractionDto.ReplyMention(profile.nickname(), profile.publicId());
     }
     private FeedInteractionDto.CommentReport reportDto(FeedCommentReport item) {
         try {

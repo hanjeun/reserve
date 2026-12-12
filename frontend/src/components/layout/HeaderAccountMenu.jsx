@@ -1,15 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Dropdown, Typography } from 'antd';
 import {
     CalendarOutlined,
     ExclamationCircleOutlined,
     FolderOutlined,
-    FileTextOutlined,
     LogoutOutlined,
     PlusOutlined,
     ScheduleOutlined,
     SettingOutlined,
     ShopOutlined,
+    UserOutlined,
 } from '../common/icons';
 import { useNavigate } from 'react-router-dom';
 import useWorkspaceNavigate from '../../hooks/useWorkspaceNavigate';
@@ -21,8 +21,11 @@ import { API_ENDPOINTS } from '../../constants';
 import { USER_ROLE_LABELS, hasOwnerAccess } from '../../constants/roles';
 import { colors, fontSize, fontWeight, radius } from '../../styles/tokens';
 import Avatar from '../common/Avatar';
+import IdentityBadges from '../common/IdentityBadges';
 import Tooltip from '../common/Tooltip';
 import { SpinIndicator } from '../common/Loading';
+import useMemberPlan from '../../hooks/useMemberPlan';
+import { draftPath } from '../../pages/drafts/draftWorkspace';
 
 const { Text } = Typography;
 
@@ -33,6 +36,8 @@ const HeaderAccountMenu = () => {
     const requestAction = useWorkspaceAction();
     const { user, isLoggingOut, setLoggingOut } = useAuthStore();
     const { message } = useMessage();
+    const [open, setOpen] = useState(false);
+    const { data: plan } = useMemberPlan(open && user?.termsAgreed !== false && !isLoggingOut);
 
     const handleLogout = async () => {
         if (isLoggingOut) return;
@@ -79,7 +84,9 @@ const HeaderAccountMenu = () => {
                 key: 'profile-info',
                 label: (
                     <div style={{ padding: '8px 4px' }}>
-                        <Text strong style={{ fontSize: 15 }}>{user?.name || '사용자'}님</Text>
+                        <span className="reserve-account-badged-name" style={{ fontSize: fontSize.base, columnGap: 5 }}>
+                            <Text strong style={{ fontSize: 'inherit', lineHeight: 'inherit' }}>{user?.name || '사용자'}님</Text><IdentityBadges badges={plan?.badges} />
+                        </span>
                         <div style={{ fontSize: 12, color: colors.text.tertiary, marginTop: 2 }}>{user?.email}</div>
                         <div style={{ fontSize: 11, color: colors.primary.main, marginTop: 3, fontWeight: fontWeight.semibold }}>
                             {USER_ROLE_LABELS[user?.role] || user?.role}
@@ -91,8 +98,8 @@ const HeaderAccountMenu = () => {
             },
             { type: 'divider' },
             { key: 'my-reservations', icon: <CalendarOutlined />, label: '내 예약 확인', onClick: () => navigate('/my-reservations') },
-            { key: 'my-activity', icon: <FileTextOutlined />, label: '내 활동', onClick: () => navigate('/my-activity') },
-            { key: 'drafts', icon: <FolderOutlined />, label: '임시보관함', onClick: () => navigate('/drafts') },
+            { key: 'profile', icon: <UserOutlined />, label: '프로필', onClick: () => navigate('/profile') },
+            { key: 'drafts', icon: <FolderOutlined />, label: '임시보관함', onClick: () => navigate(draftPath('all')) },
         ];
 
         const isAdmin = user?.role === 'ADMIN';
@@ -126,6 +133,8 @@ const HeaderAccountMenu = () => {
     return (
         <Dropdown
             menu={{ items: getMenuItems() }}
+            classNames={{ root: 'reserve-header-account-popup' }}
+            onOpenChange={setOpen}
             placement="bottomRight"
             arrow={{ pointAtCenter: true }}
             trigger={['click']}

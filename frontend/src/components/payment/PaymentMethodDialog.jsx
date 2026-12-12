@@ -13,7 +13,7 @@ import PaymentCheckoutSummary from './PaymentCheckoutSummary';
 import advertisementPaymentRows from './advertisementPaymentRows';
 import { CalendarOutlined, ClockCircleOutlined, FileTextOutlined, TeamOutlined, UserOutlined, CheckCircleOutlined, SafetyCertificateOutlined, DownOutlined, ShopOutlined } from '../common/icons';
 import { formatCurrency } from '../../utils/common';
-import { CARD_COMPANIES, cardCompanyLabel, cardCompanySupported, paymentMethodAvailability, paymentMethodBrand, readPaymentDevice } from '../../utils/paymentMethods';
+import { CARD_COMPANIES, cardCompanyLabel, cardCompanySupported, paymentMethodAvailability, paymentMethodBrand, readPaymentDevice, selectedPaymentMethod } from '../../utils/paymentMethods';
 
 const { Paragraph } = Typography;
 const choiceStyle = { height: 'auto', border: '1px solid var(--reserve-payment-choice-border, transparent)', color: 'var(--reserve-payment-choice-text, var(--c-text-secondary))' };
@@ -50,7 +50,7 @@ function CardCompanyPicker({ selected, onChange, provider }) {
 }
 CardCompanyPicker.propTypes = { selected: PropTypes.string.isRequired, onChange: PropTypes.func.isRequired, provider: PropTypes.string };
 
-function MethodOption({ method, selected, onChange, device }) {
+export function PaymentMethodOption({ method, selected, onChange, device }) {
     const hintId = useId();
     const status = paymentMethodAvailability(method, device);
     return <Tooltip title={status.available ? null : status.reason}>
@@ -60,7 +60,7 @@ function MethodOption({ method, selected, onChange, device }) {
             <Button variant="secondary" size="md" style={choiceStyle} className="reserve-payment-method" disabled={!status.available}
                 aria-label={method.label + (method.testOnly ? ' TEST' : '')} aria-pressed={selected}
                 aria-describedby={!status.available ? hintId : undefined}
-                onClick={event => { event.currentTarget.focus({ preventScroll: true }); onChange(method.id); }}>
+                onClick={event => { event.currentTarget.focus({ preventScroll: true }); onChange?.(method.id); }}>
                 <span className="reserve-payment-method-heading"><span className="reserve-payment-brand-mark"><PaymentBrandIcon brand={paymentMethodBrand(method)} /></span>
                     <span>{method.label}</span>{method.testOnly && <small>TEST</small>}</span>
             </Button>
@@ -68,17 +68,42 @@ function MethodOption({ method, selected, onChange, device }) {
         </span>
     </Tooltip>;
 }
-MethodOption.propTypes = { method: PropTypes.object.isRequired, selected: PropTypes.bool.isRequired, onChange: PropTypes.func.isRequired, device: PropTypes.object.isRequired };
+PaymentMethodOption.propTypes = { method: PropTypes.object.isRequired, selected: PropTypes.bool.isRequired, onChange: PropTypes.func, device: PropTypes.object };
+
+export function PaymentMethodSelection({ methods, selectedId, onChange, cardCompany, onCardCompanyChange, device }) {
+    const selected = methods.find(method => method.id === selectedId);
+    const availability = selected ? paymentMethodAvailability(selected, device) : null;
+    const card = selected?.payMethod === 'CARD';
+    const naverPointsOnly = selected?.testOnly && selected.pgProvider === 'kcp_v2' && paymentMethodBrand(selected) === 'NAVERPAY';
+    return <section aria-label="결제 방법" className="reserve-payment-section reserve-payment-selection">
+        <h3>결제 방법</h3>
+        <div className="reserve-payment-methods" role="group" aria-label="결제 수단 선택">
+            {methods.map(method => <PaymentMethodOption key={method.id} method={method} selected={method.id === selectedId} onChange={onChange} device={device} />)}
+        </div>
+        <AnimatedContent motionKey={selectedId || 'none'} className="reserve-payment-method-detail">
+            <div className={'reserve-payment-expand' + (card ? ' is-open' : '')} aria-hidden={!card} inert={!card ? true : undefined}>
+                <div className="reserve-payment-expand-inner"><CardCompanyPicker selected={cardCompany} onChange={onCardCompanyChange} provider={selected?.pgProvider} /></div>
+            </div>
+            {selected && (!availability.available || selected.testOnly) && <Paragraph type="secondary" className="reserve-payment-method-note">
+                {!availability.available ? availability.reason
+                    : naverPointsOnly ? <>네이버페이 TEST는 테스트 계정의 포인트로만 결제할 수 있어요.{' '}
+                        <TextLink href="https://developers.pay.naver.com/user/sand-box/paypoint" target="_blank" rel="noopener noreferrer">테스트용 포인트 받기</TextLink></>
+                    : 'TEST 연결을 시험하는 수단이에요. 결제사 설정에 따라 제한될 수 있어요.'}
+            </Paragraph>}
+        </AnimatedContent>
+    </section>;
+}
+PaymentMethodSelection.propTypes = { methods: PropTypes.array.isRequired, selectedId: PropTypes.string,
+    onChange: PropTypes.func.isRequired, cardCompany: PropTypes.string.isRequired, onCardCompanyChange: PropTypes.func.isRequired, device: PropTypes.object.isRequired };
 
 export default function PaymentMethodDialog({ open, prepared, summary = {}, methods, selectedId, onChange, onConfirm, onClose, afterClose, paymentDevice, onViewTerms }) {
     const [cardCompany, setCardCompany] = useState('');
     const [acknowledged, setAcknowledged] = useState(false);
     const device = paymentDevice || readPaymentDevice();
     const selected = methods.find(method => method.id === selectedId);
-    const availability = selected ? paymentMethodAvailability(selected, device) : { available: false };
     const card = selected?.payMethod === 'CARD';
-    const naverPointsOnly = selected?.testOnly && selected.pgProvider === 'kcp_v2' && paymentMethodBrand(selected) === 'NAVERPAY';
-    const ready = acknowledged && selected && availability.available && (!card || cardCompanySupported(cardCompany, selected.pgProvider));
+    const payment = selectedPaymentMethod(selected, cardCompany, device);
+    const ready = Boolean(acknowledged && payment);
     const amount = formatCurrency(prepared.amount);
     const reservation = summary.kind === 'RESERVATION';
     const advertisement = summary.kind === 'ADVERTISEMENT';
@@ -89,7 +114,7 @@ export default function PaymentMethodDialog({ open, prepared, summary = {}, meth
         productName: prepared.productName, merchantUid: prepared.merchantUid, buyerName: prepared.buyerName,
     }) : reservationRows(prepared, summary);
     const selectedLabel = card && cardCompanyLabel(cardCompany) ? '카드 · ' + cardCompanyLabel(cardCompany) : selected?.label || '선택해주세요.';
-    const confirm = () => { if (ready) onConfirm(card ? { ...selected, cardCompany } : selected); };
+    const confirm = () => { if (ready) onConfirm(payment); };
     return <FormModal title={reservation ? '예약 및 결제 확인' : advertisement ? '광고 및 결제 확인' : '결제 정보 확인'} open={open}
         rootClassName="reserve-payment-modal" onClose={onClose} afterClose={afterClose}
         onSubmit={confirm} submitText={amount + ' 결제하기'} submitDisabled={!ready} width={820}
@@ -109,23 +134,8 @@ export default function PaymentMethodDialog({ open, prepared, summary = {}, meth
                     <span>QR 체크인 후 이용을 마치면 보증금 전액을 환불해요.</span></p>}
                 <p className="reserve-payment-policy"><SafetyCertificateOutlined aria-hidden="true" /><span>결제 인증은 결제사 화면에서 진행해요.</span></p>
             </PaymentCheckoutSummary>
-            <section aria-label="결제 방법" className="reserve-payment-section reserve-payment-selection">
-                <h3>결제 방법</h3>
-                <div className="reserve-payment-methods" role="group" aria-label="결제 수단 선택">
-                    {methods.map(method => <MethodOption key={method.id} method={method} selected={method.id === selectedId} onChange={onChange} device={device} />)}
-                </div>
-                <AnimatedContent motionKey={selectedId || 'none'} className="reserve-payment-method-detail">
-                    <div className={'reserve-payment-expand' + (card ? ' is-open' : '')} aria-hidden={!card} inert={!card ? true : undefined}>
-                        <div className="reserve-payment-expand-inner"><CardCompanyPicker selected={cardCompany} onChange={setCardCompany} provider={selected?.pgProvider} /></div>
-                    </div>
-                    {(!availability.available && selected || selected?.testOnly) && <Paragraph type="secondary" className="reserve-payment-method-note">
-                        {!availability.available && selected ? availability.reason
-                            : naverPointsOnly ? <>네이버페이 TEST는 테스트 계정의 포인트로만 결제할 수 있어요.{' '}
-                                <TextLink href="https://developers.pay.naver.com/user/sand-box/paypoint" target="_blank" rel="noopener noreferrer">테스트용 포인트 받기</TextLink></>
-                            : 'TEST 연결을 시험하는 수단이에요. 결제사 설정에 따라 제한될 수 있어요.'}
-                    </Paragraph>}
-                </AnimatedContent>
-            </section>
+            <PaymentMethodSelection methods={methods} selectedId={selectedId} onChange={onChange}
+                cardCompany={cardCompany} onCardCompanyChange={setCardCompany} device={device} />
         </div>
     </FormModal>;
 }

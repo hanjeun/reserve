@@ -153,22 +153,6 @@
         box-shadow: none !important;
     }
     :where(html[data-surface="glass"]) .reserve-segmented > .reserve-segmented-btn:focus-visible { outline-offset: -3px; }
-    /* 네 배지는 계정 유형에 따라 이름이 다르다. 열을 유지하고 긴 이름만 줄바꿈한다. */
-    :where(html[data-surface="glass"]) .reserve-plan-badge-preference { container-type: inline-size; }
-    @container (max-width: 350px) {
-        :where(html[data-surface="glass"]) .reserve-plan-badge-preference .reserve-segmented {
-            gap: 2px !important;
-        }
-        :where(html[data-surface="glass"]) .reserve-plan-badge-preference .reserve-segmented-btn {
-            flex: auto !important;
-            min-width: 44px;
-            padding: 3px 2px;
-            line-height: 18px;
-            white-space: normal;
-            word-break: keep-all;
-            overflow-wrap: anywhere;
-        }
-    }
     :where(html[data-surface="glass"]) .reserve-segmented-btn:not(:disabled),
     :where(html[data-surface="glass"]) .reserve-pill-tabs .ant-tabs-tab:not(.ant-tabs-tab-disabled) .ant-tabs-tab-btn {
         color: var(--reserve-glass-choice-label, var(--c-text-secondary)) !important;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configuredPaymentMethods, paymentMethodRequest, paymentMethodAvailability, paymentWasCancelled } from './paymentMethods';
+import { configuredPaymentMethods, paymentMethodRequest, paymentMethodAvailability, paymentWasCancelled, planTestPaymentMethods } from './paymentMethods';
 const toss = 'channel-key-11111111-1111-4111-8111-111111111111';
 const kakao = 'channel-key-22222222-2222-4222-8222-222222222222';
 const tosspay = 'channel-key-33333333-3333-4333-8333-333333333333';
@@ -7,6 +7,44 @@ const kcp = 'channel-key-44444444-4444-4444-8444-444444444444';
 const naver = 'channel-key-55555555-5555-4555-8555-555555555555';
 const naverPrepared = { merchantUid: 'ORDsynthetic7', reservationId: 7, amount: 10000, productName: '합성 가게 예약금' };
 const desktop = { mobile: false, apple: false, safari: false, applePay: false };
+
+it('운영 빌드에서는 서버와 일치한 프로 전용 TEST 채널만 허용하고 예약·광고 설정을 유지해요', () => {
+    const env = { DEV: false, VITE_PORTONE_PAYMENT_ENV: 'TEST', VITE_PORTONE_KCP_TEST_CHANNEL_KEY: kcp,
+        VITE_PORTONE_KCP_TEST_EASY_PAY_PROVIDERS: 'SAMSUNGPAY', VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY: naver,
+        VITE_PORTONE_TOSS_CHANNEL_KEY: toss, VITE_PORTONE_CHANNEL_KEY: kakao, VITE_PORTONE_TOSSPAY_CHANNEL_KEY: tosspay };
+    const allowed = [{ brand: 'CARD', channelKey: kcp }, { brand: 'NAVERPAY', channelKey: naver },
+        { brand: 'KAKAOPAY', channelKey: kakao }, { brand: 'TOSSPAY', channelKey: tosspay }, { brand: 'SAMSUNGPAY', channelKey: toss }];
+    const methods = planTestPaymentMethods(allowed, desktop, env);
+    const available = methods.filter(method => paymentMethodAvailability(method, desktop).available);
+    expect(available.map(method => method.channelKey)).toEqual([kcp, naver]);
+    expect(available.every(method => method.testOnly)).toBe(true);
+    expect(methods.find(method => method.brand === 'SAMSUNGPAY').disabledReason).toBeTruthy();
+    expect(configuredPaymentMethods(env).map(method => method.channelKey)).toEqual(expect.arrayContaining([toss, kakao, tosspay]));
+    expect(configuredPaymentMethods(env).some(method => method.testOnly)).toBe(false);
+    expect(planTestPaymentMethods(allowed, desktop, { ...env, VITE_PORTONE_PAYMENT_ENV: 'LIVE' })).toEqual([]);
+    expect(planTestPaymentMethods(allowed, desktop, { ...env, VITE_PORTONE_KCP_TEST_CHANNEL_KEY: '',
+        VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY: '' })).toEqual([]);
+});
+
+it.each([
+    [desktop, true, false],
+    [{ ...desktop, mobile: true, android: true }, true, false],
+    [{ ...desktop, mobile: true, android: true, nonGalaxy: true }, false, false],
+    [{ ...desktop, mobile: true, apple: true, safari: true, applePay: true }, false, true],
+])('uses reservation wallet availability and blocks unapproved channels in the plan screen', (device, samsung, apple) => {
+    const env = { DEV: true, VITE_PORTONE_PAYMENT_ENV: 'TEST', VITE_PORTONE_KCP_TEST_CHANNEL_KEY: kcp,
+        VITE_PORTONE_TOSS_CHANNEL_KEY: toss, VITE_PORTONE_TOSS_TEST_EASY_PAY_PROVIDERS: 'SAMSUNGPAY,APPLEPAY',
+        VITE_PORTONE_CHANNEL_KEY: kakao, VITE_PORTONE_TOSSPAY_CHANNEL_KEY: tosspay };
+    const allowed = [{ brand: 'CARD', channelKey: kcp }, { brand: 'SAMSUNGPAY', channelKey: toss }, { brand: 'APPLEPAY', channelKey: toss },
+        { brand: 'TOSSPAY', channelKey: tosspay }];
+    const methods = planTestPaymentMethods(allowed, device, env);
+    const available = brand => paymentMethodAvailability(methods.find(method => method.brand === brand), device).available;
+    expect(available('CARD')).toBe(true);
+    expect(available('SAMSUNGPAY')).toBe(samsung);
+    expect(available('APPLEPAY')).toBe(apple);
+    expect(available('KAKAOPAY')).toBe(false);
+    expect(methods.find(method => method.brand === 'TOSSPAY')).toMatchObject({ testOnly: true, channelKey: tosspay });
+});
 describe('결제창 사용자 종료', () => {
     it.each([
         { code: 'PAY_PROCESS_CANCELED' },

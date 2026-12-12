@@ -86,6 +86,54 @@ async function setup(page, role) {
     return state;
 }
 
+test('프로필에서 공개 항목만 표시하고 허용된 개인 대화를 한 번 열어요', async ({ page, isMobile }) => {
+    await setup(page, 'USER');
+    const author = { ...profile, nickname: '공개 프로필 사용자', mine: false, canMessage: true,
+        activityAccess: { stores: true, reviews: true, posts: false, comments: false } };
+    const room = { roomId: 55, type: 'DIRECT', viewerRole: 'MEMBER', title: author.nickname,
+        counterpartPublicProfileId: author.publicId, canSend: true, messages: [] };
+    const respond = (route, data) => route.fulfill({ json: { success: true, data } });
+    const opens = [];
+    const deniedReads = [];
+    await page.route('**/api/profiles/**', route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/api/profiles/' + author.publicId) return respond(route, author);
+        if (!path.endsWith('/stores') && !path.endsWith('/reviews')) deniedReads.push(path);
+        return respond(route, pageData([]));
+    });
+    await page.route('**/api/feed/interactions/config', route => respond(route, { enabled: true }));
+    await page.route('**/api/feed/me/profile-favorites/*', route => respond(route, false));
+    await page.route('**/api/chat/direct/**', route => {
+        const path = new URL(route.request().url()).pathname;
+        expect(route.request().method()).toBe('POST');
+        if (path !== '/api/chat/direct/rooms/55/open') opens.push(path);
+        return respond(route, room);
+    });
+    await page.goto('/profile/' + author.publicId + '?tab=comments');
+    const heading = page.locator('.reserve-profile-heading');
+    const heart = heading.getByRole('button', { name: '프로필 좋아요', exact: true });
+    const chat = heading.getByRole('button', { name: '메시지 보내기' });
+    await expect(heart).toBeVisible();
+    await expect(chat).toBeVisible();
+    await expect(heading.getByRole('tab', { name: '가게', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(heading.getByRole('tab', { name: /댓글|게시물|찜/ })).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready);
+    const [nameBox, heartBox, chatBox, tabsBox] = await Promise.all([
+        heading.getByRole('heading', { name: author.nickname }), heart, chat, heading.getByRole('tablist'),
+    ].map(element => element.boundingBox()));
+    expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(heartBox.x);
+    expect(heartBox.x + heartBox.width).toBeLessThanOrEqual(chatBox.x);
+    expect(chatBox.x + chatBox.width).toBeLessThanOrEqual(page.viewportSize().width);
+    expect(Math.abs(heartBox.y - chatBox.y)).toBeLessThanOrEqual(1);
+    expect(chatBox.y + chatBox.height).toBeLessThanOrEqual(tabsBox.y);
+    expect(deniedReads).toEqual([]);
+    await chat.click();
+    await expect(page.getByRole('textbox', { name: '메시지 입력' })).toBeVisible();
+    if (isMobile) await expect(page).toHaveURL(url => url.pathname === '/messages');
+    else await expect(page.getByRole('dialog', { name: '메시지' })).toBeVisible();
+    expect(opens).toEqual([`/api/chat/direct/profiles/${author.publicId}/open`]);
+});
+
 test('personal activity gives review and feed text and photos the full content column', async ({ page }) => {
     const state = await setup(page, 'MEMBER');
     const photo = { id: 1, url: '/api/feed/media/1', width: 640, height: 480 };
@@ -100,17 +148,19 @@ test('personal activity gives review and feed text and photos the full content c
         data: [{ id: 1, storeId: 12, storePublicId: storeId, storeName: '관심 가게', storeCategory: '카페' }] } }));
 
     await page.goto('/my-activity?tab=reviews');
-    const tabs = page.getByRole('radiogroup', { name: '내 활동 종류' });
+    await expect(page).toHaveURL('/profile?tab=reviews');
+    const column = page.locator('.reserve-feed-page');
+    const tabs = column.getByRole('tablist');
     await expect(tabs).toBeVisible();
-    const { x, width } = await tabs.boundingBox();
+    const { x, width } = await column.boundingBox();
+    const tabBounds = await tabs.boundingBox();
     expect(width).toBeLessThanOrEqual(640);
-    for (const tab of ['내 리뷰', '내 게시글']) {
-        if (tab === '내 게시글') await page.getByRole('radio', { name: tab }).click();
-        const region = page.getByRole('region', { name: tab });
-        const card = region.getByRole('article');
+    for (const tab of ['리뷰', '게시물']) {
+        if (tab === '게시물') await tabs.getByRole('tab', { name: tab, exact: true }).click();
+        const card = column.getByRole('article');
         const body = card.getByText(content, { exact: true });
         await expect(body).toBeVisible();
-        expect(await region.boundingBox()).toMatchObject({ x, width });
+        expect(await column.boundingBox()).toMatchObject({ x, width });
         await expect(card.locator('.reserve-feed-media-item')).toBeVisible();
         const bounds = await body.evaluate(node => {
             const article = node.closest('article');
@@ -121,22 +171,25 @@ test('personal activity gives review and feed text and photos the full content c
             const photo = article.querySelector('.reserve-feed-media-item').getBoundingClientRect();
             return { textLeft: text.left, textRight: text.right, avatarRight: avatar?.right ?? row.right,
                 rightEdge: row.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth),
-                rowWidth: row.width, photoWidth: photo.width, textWidth: text.width };
+                rowWidth: row.width, photoLeft: photo.left, photoWidth: photo.width, photoHeight: photo.height, textWidth: text.width };
         });
         expect(bounds.textLeft).toBeGreaterThan(bounds.avatarRight);
         expect(Math.abs(bounds.rightEdge - bounds.textRight)).toBeLessThanOrEqual(1);
         expect(bounds.textWidth).toBeGreaterThan(bounds.rowWidth / 2);
         expect(bounds.photoWidth).toBeGreaterThan(bounds.textWidth / 2);
-        const link = card.getByRole('link', { name: tab === '내 리뷰' ? '가게에서 이 리뷰 보기 · 방문 후기' : '게시물 상세 보기', exact: true });
-        await expect(link).toHaveAttribute('href', tab === '내 리뷰' ? `/store/${storeId}?reviewId=7` : `/feed/posts/${postId}`);
+        expect(Math.abs(bounds.photoLeft - bounds.textLeft)).toBeLessThanOrEqual(1);
+        expect(bounds.photoWidth).toBeLessThanOrEqual(bounds.textWidth + 1);
+        expect(Math.abs(bounds.photoWidth / bounds.photoHeight - 4 / 3)).toBeLessThan(0.02);
+        const link = card.getByRole('link', { name: tab === '리뷰' ? '가게에서 이 리뷰 보기 · 방문 후기' : '게시물 상세 보기', exact: true });
+        await expect(link).toHaveAttribute('href', tab === '리뷰' ? `/store/${storeId}?reviewId=7` : `/feed/posts/${postId}`);
     }
 
-    await tabs.getByRole('radio', { name: '찜' }).click();
+    await tabs.getByRole('tab', { name: '찜', exact: true }).click();
     const favorites = page.getByRole('region', { name: '찜', exact: true });
     await expect(favorites.getByText('관심 가게', { exact: true })).toBeVisible();
-    expect(await page.getByRole('heading', { name: '내 활동', exact: true }).boundingBox()).toMatchObject({ x });
-    expect(await tabs.boundingBox()).toMatchObject({ x, width });
-    expect(await favorites.boundingBox()).toMatchObject({ x, width });
+    await expect(column.getByRole('heading', { name: '프로필', exact: true })).toBeVisible();
+    expect(await tabs.boundingBox()).toMatchObject({ x: tabBounds.x, width: tabBounds.width });
+    expect(await column.boundingBox()).toMatchObject({ x, width });
     const grid = favorites.locator('.rsv-fav-grid');
     expect(await grid.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length)).toBe(width >= 504 ? 2 : 1);
 });
@@ -168,19 +221,27 @@ test('personal reviews match the store card and use the same keyboard owner menu
     const answer = (route, data) => route.fulfill({ json: { success: true, data } });
     await page.route('**/api/stores/' + storeId, route => answer(route, { ...store, id: 12, publicId: storeId, address: null, reviewCount: 1 }));
     await page.route('**/api/reviews/store/12*', route => answer(route, { content: [row], next: null }));
+    let saves = 0;
+    await page.route('**/api/reviews/7', route => {
+        if (['PUT', 'PATCH'].includes(route.request().method())) saves++;
+        return answer(route, row);
+    });
     await page.goto('/my-activity?tab=reviews');
-    const review = page.getByRole('region', { name: '내 리뷰' }).getByRole('article');
+    const review = page.locator('.reserve-feed-page').getByRole('article');
     await expect(review.getByText('테스트 가게', { exact: true })).toHaveCount(0);
     const menu = review.getByRole('button', { name: '리뷰 메뉴' });
     await menu.focus();
     await menu.press('ArrowDown');
     await expect(page.getByRole('menuitem', { name: '리뷰 삭제' })).toBeVisible();
-    await page.getByRole('menuitem', { name: '리뷰 수정' }).press('Enter');
+    const editAction = page.getByRole('menuitem', { name: '리뷰 수정' });
+    await expect(editAction).toBeFocused();
+    await page.keyboard.press('Enter');
     const form = page.getByRole('form', { name: '리뷰 수정' });
     await expect(form.getByRole('textbox', { name: '리뷰 제목' })).toBeFocused();
     await expect(form.getByRole('checkbox', { name: '내 계정으로 작성' })).not.toBeChecked();
     await form.getByRole('button', { name: '취소' }).press('Enter');
     await expect(menu).toBeFocused();
+    expect(saves).toBe(0);
     const activityAppearance = await reviewAppearance(review);
     expect(activityAppearance.ratingSize).toBe('15px');
     await review.getByRole('link', { name: '가게에서 이 리뷰 보기 · 다시 방문한 후기' }).press('Enter');
@@ -239,7 +300,7 @@ test('personal activity keeps photo and reaction targets independent from card n
     await page.route('**/api/feed/posts/8/comments*', route => answer(route, pageData([])));
 
     await page.goto('/my-activity?tab=reviews');
-    const review = page.getByRole('region', { name: '내 리뷰' }).locator('article.reserve-review-scroll-target');
+    const review = page.locator('.reserve-feed-page article.reserve-review-scroll-target');
     const secondPhoto = review.getByAltText('리뷰 사진 2', { exact: true });
     await secondPhoto.scrollIntoViewIfNeeded();
     await expect(secondPhoto).toHaveAttribute('src', photos[1].thumbnailUrl);
@@ -250,12 +311,12 @@ test('personal activity keeps photo and reaction targets independent from card n
     await expect(viewer.locator('.ant-image-preview-img')).toHaveAttribute('src', photos[1].url);
     await viewer.locator('.ant-image-preview-close').click();
     await expect(viewer).toBeHidden();
-    await expect(page).toHaveURL('/my-activity?tab=reviews');
+    await expect(page).toHaveURL('/profile?tab=reviews');
     await review.getByRole('button', { name: '좋아요', exact: true }).click();
     await expect(review.getByRole('button', { name: '좋아요 취소' })).toHaveText('3');
     await review.getByRole('button', { name: '댓글 보기' }).click();
     await expect(review.getByRole('region', { name: '리뷰 댓글' })).toContainText('이 리뷰에 남긴 댓글이에요.');
-    await expect(page).toHaveURL('/my-activity?tab=reviews');
+    await expect(page).toHaveURL('/profile?tab=reviews');
     await review.getByRole('button', { name: '댓글 접기' }).click();
     const cardPadding = { position: { x: 6, y: 6 } };
     if (isMobile) await review.tap(cardPadding);
@@ -266,14 +327,14 @@ test('personal activity keeps photo and reaction targets independent from card n
     await expect(target).toBeInViewport();
     expect(focusReads).toEqual(['7']);
     await page.goBack();
-    await page.getByRole('radio', { name: '내 게시글' }).click();
+    await page.getByRole('tab', { name: '게시물', exact: true }).click();
 
-    const post = page.getByRole('region', { name: '내 게시글' }).getByRole('article');
+    const post = page.locator('.reserve-feed-page').getByRole('article');
     await expect(post.getByRole('button', { name: '게시물 공유' })).toBeVisible();
     await post.getByRole('button', { name: '좋아요', exact: true }).click();
     await expect(post.getByRole('button', { name: '좋아요 취소' })).toHaveText('5');
     await expect.poll(() => postStatus.liked).toBe(true);
-    await expect(page).toHaveURL('/my-activity?tab=posts');
+    await expect(page).toHaveURL('/profile?tab=posts');
     const postPath = `/feed/posts/${postId}`;
     await post.getByRole('link', { name: '댓글 보기' }).click();
     await expect(page).toHaveURL(`${postPath}#comments`);

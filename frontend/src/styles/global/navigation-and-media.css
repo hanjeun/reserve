@@ -44,6 +44,17 @@
     padding: 9px 15px !important;
     transition: background-color 0.2s ease, border-color 0.2s ease;
 }
+.reserve-member-edit-tabs .reserve-route-panel-tab .reserve-skeleton-text { padding-inline-start: calc(1em + 6px); }
+@media (max-width: 479px) {
+    .reserve-pill-tabs.reserve-member-edit-tabs .ant-tabs-tab,
+    .reserve-member-edit-tabs .reserve-route-panel-tab { padding-inline: 9px !important; }
+}
+@media (max-width: 359px) {
+    .reserve-pill-tabs.reserve-member-edit-tabs .ant-tabs-tab,
+    .reserve-member-edit-tabs .reserve-route-panel-tab { padding-inline: 6px !important; }
+    .reserve-member-edit-tabs .ant-tabs-tab .anticon { display: none; }
+    .reserve-member-edit-tabs .reserve-route-panel-tab .reserve-skeleton-text { padding-inline-start: 0; }
+}
 .reserve-pill-tabs .ant-tabs-tab .ant-tabs-tab-btn {
     color: inherit !important;
     font-weight: 500;
@@ -52,7 +63,8 @@
 .reserve-pill-tabs .ant-tabs-tab:not(.ant-tabs-tab-disabled) .ant-tabs-tab-btn {
     color: var(--c-text-primary) !important;
 }
-.reserve-pill-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
+.reserve-pill-tabs .ant-tabs-tab-active .ant-tabs-tab-btn,
+.reserve-member-edit-tabs .reserve-route-panel-tab.is-active {
     font-weight: 600;
 }
 .reserve-pill-tabs .ant-tabs-tab-disabled {

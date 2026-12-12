@@ -6,7 +6,7 @@ import HeaderAccountMenu from './HeaderAccountMenu';
 import api from '../../api/axios';
 import useMessage from '../../hooks/useMessage';
 
-const { navigate, authState, logout, message, dismissProgress } = vi.hoisted(() => ({
+const { navigate, authState, logout, message, dismissProgress, planQuery } = vi.hoisted(() => ({
     navigate: vi.fn(),
     authState: {
         user: { id: 1, name: '한재은', email: 'han@example.test', role: 'USER' },
@@ -16,6 +16,7 @@ const { navigate, authState, logout, message, dismissProgress } = vi.hoisted(() 
     logout: vi.fn(),
     message: { loading: vi.fn(), success: vi.fn(), warning: vi.fn() },
     dismissProgress: vi.fn(),
+    planQuery: vi.fn(),
 }));
 
 vi.mock('react-router-dom', () => ({ useNavigate: () => navigate }));
@@ -36,6 +37,7 @@ vi.mock('../../store/useAuthStore', () => ({
     default: Object.assign(() => authState, { getState: () => ({ logout }) }),
 }));
 vi.mock('../../hooks/useMessage', () => ({ default: vi.fn() }));
+vi.mock('../../hooks/useMemberPlan', () => ({ default: planQuery }));
 vi.mock('../common/Avatar', () => ({ default: () => <span aria-hidden="true" /> }));
 
 describe('HeaderAccountMenu logout', () => {
@@ -43,6 +45,7 @@ describe('HeaderAccountMenu logout', () => {
         vi.clearAllMocks();
         authState.user = { id: 1, name: '한재은', email: 'han@example.test', role: 'USER' };
         authState.isLoggingOut = false;
+        planQuery.mockReturnValue({});
         message.loading.mockReturnValue(dismissProgress);
         useMessage.mockReturnValue({ message });
     });
@@ -86,8 +89,8 @@ describe('HeaderAccountMenu logout', () => {
     it.each(['USER', 'BUSINESS', 'ADMIN'])('opens personal activity and keeps the store workspace role-gated for %s', async role => {
         authState.user = { ...authState.user, role };
         render(<HeaderAccountMenu />);
-        await userEvent.click(screen.getByRole('button', { name: '내 활동' }));
-        expect(navigate).toHaveBeenCalledWith('/my-activity', undefined);
+        await userEvent.click(screen.getByRole('button', { name: '프로필' }));
+        expect(navigate).toHaveBeenCalledWith('/profile', undefined);
         const stores = screen.queryByRole('button', { name: '내 가게' });
         if (role === 'USER') {
             expect(stores).not.toBeInTheDocument();
@@ -109,5 +112,16 @@ describe('HeaderAccountMenu logout', () => {
         const first = role === 'ADMIN' ? screen.getByRole('button', { name: '관리자 패널' }) : business;
         expect(first.previousElementSibling.tagName).toBe('HR');
         if (role === 'ADMIN') expect(business.previousElementSibling).toBe(first);
+    });
+
+    it('shows a free administrator icon only when returned by the server', () => {
+        authState.user = { ...authState.user, role: 'ADMIN' };
+        planQuery.mockReturnValue({ data: { pro: false, badges: { administrator: true } } });
+        const { rerender } = render(<HeaderAccountMenu />);
+        expect(screen.getByRole('img', { name: '시스템 관리자' })).toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: '프로' })).toBeNull();
+        planQuery.mockReturnValue({ data: { pro: false, badges: null } });
+        rerender(<HeaderAccountMenu />);
+        expect(screen.queryByRole('img', { name: '시스템 관리자' })).toBeNull();
     });
 });

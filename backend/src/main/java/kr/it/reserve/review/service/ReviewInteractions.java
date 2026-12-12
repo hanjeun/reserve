@@ -21,12 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -37,17 +35,10 @@ public class ReviewInteractions {
     private final ReviewCommentRepository comments;
     private final ReviewAuthorReader profiles;
     private final ReviewMutationGuard mutations;
+    private final ReviewInteractionSummaries summaries;
 
     public Map<Long, Summary> summaries(Collection<Long> ids, Member viewer) {
-        if (ids.isEmpty()) return Map.of();
-        var byReview = new HashMap<Long, ReviewLikeRepository.LikeCount>();
-        for (var row : likes.countByReviewIds(ids, viewer == null ? null : viewer.getId())) byReview.put(row.getReviewId(), row);
-        var commentCounts = counts(comments.countVisibleByReviewIds(ids, LocalDateTime.now()));
-        return ids.stream().distinct().collect(Collectors.toMap(id -> id, id -> {
-            var row = byReview.get(id);
-            return new Summary(row != null && row.getViewerLike() == 1, row == null ? 0L : row.getTotal(),
-                    commentCounts.getOrDefault(id, 0L));
-        }));
+        return summaries.read(ids, viewer == null ? null : viewer.getId());
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -74,7 +65,7 @@ public class ReviewInteractions {
             String name = alias != null ? alias : profile == null ? ReviewResponse.FALLBACK_NAME : profile.nickname();
             return new Comment(row.getId(), row.getContent(), row.getCreatedAt().atOffset(ZoneOffset.UTC),
                     viewer != null && memberId.equals(viewer.getId()), name, profile == null ? null : profile.publicId(),
-                    profile == null ? null : profile.avatarUrl());
+                    profile == null ? null : profile.avatarUrl(), profile == null ? null : profile.badges());
         });
     }
 
@@ -98,12 +89,6 @@ public class ReviewInteractions {
             comments.delete(comment);
         });
         return new CommentCount(comments.countVisible(id, LocalDateTime.now()));
-    }
-
-    private static Map<Long, Long> counts(List<ReviewLikeRepository.Count> rows) {
-        Map<Long, Long> result = new HashMap<>();
-        for (var row : rows) result.put(row.getReviewId(), row.getTotal());
-        return result;
     }
 
     private WritableReview writableReview(Long id, Member actor) {

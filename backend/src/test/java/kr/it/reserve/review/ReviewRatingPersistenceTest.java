@@ -18,6 +18,7 @@ import kr.it.reserve.review.dto.ReviewUpdateRequest;
 import kr.it.reserve.review.entity.Review;
 import kr.it.reserve.review.repository.ReviewRepository;
 import kr.it.reserve.review.service.ReviewInteractions;
+import kr.it.reserve.review.service.ReviewInteractionSummaries;
 import kr.it.reserve.review.service.ReviewMutationGuard;
 import kr.it.reserve.review.service.ReviewPhotos;
 import kr.it.reserve.review.service.ReviewService;
@@ -53,7 +54,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "spring.datasource.url=jdbc:h2:mem:review-rating;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
         "spring.datasource.driver-class-name=org.h2.Driver"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({ReviewService.class, ReviewMutationGuard.class, ReviewInteractions.class,
+@Import({ReviewService.class, ReviewMutationGuard.class, ReviewInteractions.class, ReviewInteractionSummaries.class,
         AuditLogService.class, ReviewRatingPersistenceTest.Json.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class ReviewRatingPersistenceTest {

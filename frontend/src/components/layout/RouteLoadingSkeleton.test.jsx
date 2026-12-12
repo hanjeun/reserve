@@ -23,7 +23,7 @@ const routes = {
     '/stores': 'store-list', '/store/12': 'detail', '/terms': 'legal', '/privacy': 'legal', '/content-sources': 'legal',
     '/operation-guide': 'guide', '/guide/user': 'guide', '/guide/business': 'guide', '/guide/common': 'guide',
     '/my-stores': 'cards', '/store/register': 'store-form', '/store/12/edit': 'store-form', '/business': 'business', '/admin': 'admin',
-    '/my-reservations': 'reservations', '/my-favorites': 'activity', '/my-activity': 'activity', '/payment/result': 'payment-result', '/my-page': 'my-page', '/messages': 'messages',
+    '/my-reservations': 'reservations', '/profile': 'feed-author', '/my-favorites': 'feed-author', '/my-activity': 'feed-author', '/payment/result': 'payment-result', '/my-page': 'my-page', '/messages': 'messages',
     '/benefits/abc': 'benefit-detail',
     // App.jsx 의 path="*" — 어떤 라우트에도 맞지 않는 주소
     '/this-does-not-exist': 'not-found', '/,%20https:/reserve.it.kr/login': 'not-found', '/store/12/unknown': 'not-found', '/benefits/1/extra': 'not-found',
@@ -124,7 +124,8 @@ describe('route chunk loading patterns', () => {
     it('mirrors profile, account editing, login security and app settings cards', () => {
         const { container } = render(<RouteSkeletonPreview pathname="/my-page" />);
         expect(container.querySelector('.reserve-page-container')).toHaveStyle({ maxWidth: '1000px', padding: '48px 24px 80px' });
-        expect(container.querySelectorAll('.reserve-my-page-skeleton-card')).toHaveLength(5);
+        expect(container.querySelectorAll('.reserve-my-page-skeleton-card')).toHaveLength(6);
+        expect(screen.getByText('요금제 관리')).toBeInTheDocument();
         expect(screen.getByText('로그인 및 보안')).toBeInTheDocument();
         expect(container.querySelector('.reserve-my-page-skeleton-grid')).toHaveStyle({ flexDirection: 'row' });
         expect(container.querySelector('input,button,a')).toBeNull();
@@ -133,7 +134,8 @@ describe('route chunk loading patterns', () => {
         setWidth(390);
         const { container } = render(<RouteSkeletonPreview pathname="/my-page" />);
         const cards = container.querySelectorAll('.reserve-my-page-skeleton-card');
-        expect(cards).toHaveLength(5);
+        expect(cards).toHaveLength(6);
+        expect(cards[2]).toContainElement(screen.getByText('요금제 관리'));
         expect(cards[cards.length - 1]).toContainElement(screen.getByText('로그인 및 보안'));
         expect(container.querySelector('.reserve-my-page-skeleton-grid')).toHaveStyle({ flexDirection: 'column' });
         expect(container.querySelector('input,button,a')).toBeNull();

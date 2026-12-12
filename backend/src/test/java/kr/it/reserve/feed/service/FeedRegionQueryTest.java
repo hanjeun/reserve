@@ -26,6 +26,9 @@ import kr.it.reserve.promotion.repository.PromotionRepository;
 import kr.it.reserve.review.entity.Review;
 import kr.it.reserve.review.entity.ReviewPhoto;
 import kr.it.reserve.review.repository.ReviewRepository;
+import kr.it.reserve.review.repository.ReviewCommentRepository;
+import kr.it.reserve.review.repository.ReviewLikeRepository;
+import kr.it.reserve.review.service.ReviewInteractionSummaries;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.entity.StoreStatus;
 import kr.it.reserve.store.repository.StoreRepository;
@@ -51,6 +54,8 @@ class FeedRegionQueryTest {
     @Autowired FeedCommentRepository comments;
     @Autowired ContentLikeRepository likes;
     @Autowired ReviewRepository reviews;
+    @Autowired ReviewLikeRepository reviewLikes;
+    @Autowired ReviewCommentRepository reviewComments;
     @Autowired FeedMediaRepository media;
     @Autowired MemberRepository members;
     @Autowired StoreRepository stores;
@@ -60,7 +65,8 @@ class FeedRegionQueryTest {
     private final FeedInteractionPolicy interactions = mock(FeedInteractionPolicy.class);
 
     @BeforeEach void configure() {
-        feeds = new FeedService(new FeedPolicy(true), profiles, posts, comments, new FeedProfileReviewReader(reviews), media, members, stores, promotions,
+        var summaries = new ReviewInteractionSummaries(reviewLikes, reviewComments);
+        feeds = new FeedService(new FeedPolicy(true), profiles, posts, comments, new FeedProfileReviewReader(reviews, summaries), media, members, stores, promotions,
                 mock(FileStorageService.class), mock(FileDeletionOutboxService.class), interactions, likes);
         ReflectionTestUtils.setField(feeds, "entityManager", entityManager);
     }
@@ -252,6 +258,23 @@ class FeedRegionQueryTest {
         assertThatThrownBy(() -> feeds.updateProfile(owner.getId(), request)).isInstanceOf(FeedException.class);
     }
 
+    @Test void selectingAStoreKeepsTheProfileOwnerAndPublicationFilters() {
+        var member = member("store-filter-owner");
+        var author = profile(member);
+        author.setVisibility(FeedProfile.Visibility.PUBLIC);
+        var selected = store(member, "서울 성북구");
+        var deleted = store(member, "서울 송파구");
+        deleted.softDelete();
+        var unrelated = store(member("store-filter-other"), "서울 종로구");
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(feeds.authorStores(author.getPublicId(), 0, 12, null, selected.getPublicId())).singleElement()
+                .satisfies(row -> assertThat(row.id()).isEqualTo(selected.getId()));
+        assertThat(feeds.authorStores(author.getPublicId(), 0, 12, null, unrelated.getPublicId())).isEmpty();
+        assertThat(feeds.authorStores(author.getPublicId(), 0, 12, null, deleted.getPublicId())).isEmpty();
+    }
+
     @Test void profileActivityScopesAreEnforcedOnEveryReadAndPersistIndependently() {
         var member = member("activity-owner");
         var viewer = member("activity-viewer");
@@ -310,14 +333,18 @@ class FeedRegionQueryTest {
 
         assertThat(feeds.authorComments(profile.getPublicId(), 0, 12, null).getContent()).singleElement()
                 .satisfies(comment -> {
-                    assertThat(comment.content()).isEqualTo("공개 댓글");
-                    assertThat(comment.commentPublicId()).isEqualTo(visible.getPublicId());
-                    assertThat(comment.postPublicId()).isEqualTo(visiblePost.getPublicId());
+                    assertThat(comment.getContent()).isEqualTo("공개 댓글");
+                    assertThat(comment.getPublicId()).isEqualTo(visible.getPublicId());
+                    assertThat(comment.getPost().getPublicId()).isEqualTo(visiblePost.getPublicId());
                 });
         assertThat(feeds.authorReviews(profile.getPublicId(), 0, 12, null).getContent()).singleElement()
                 .satisfies(review -> {
                     assertThat(review.storePublicId()).isEqualTo(store.getPublicId());
                     assertThat(review.title()).isEqualTo("공개 리뷰");
+                    assertThat(review.review().isMine()).isFalse();
+                    assertThat(review.review().getMemberId()).isNull();
+                    assertThat(review.review().getReservationId()).isNull();
+                    assertThat(review.review().getAuthorPublicId()).isEqualTo(profile.getPublicId());
                 });
         assertThat(feeds.authorReviews(profile.getPublicId(), 0, 12, author.getId()).getContent())
                 .extracting(FeedDto.ProfileReview::title).containsExactlyInAnyOrder("공개 리뷰", "별칭 리뷰");

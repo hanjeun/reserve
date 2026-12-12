@@ -41,7 +41,7 @@ public final class VerifyReleaseCompatibility {
         try {
             if (args.length == 0) throw new IllegalArgumentException("Missing release JAR");
             List<String> contracts = List.of(args).subList(1, args.length);
-            if (!List.of("--business-plan", "--profile-controls").containsAll(contracts)
+            if (!List.of("--business-plan", "--profile-controls", "--plan-badges-v2").containsAll(contracts)
                     || contracts.stream().distinct().count() != contracts.size()) throw new IllegalArgumentException("Invalid contract");
             Path release = Path.of(args[0]).toRealPath();
             if (!Files.isRegularFile(release) || Files.size(release) > MAX_BYTES) throw new IOException("Invalid JAR");
@@ -62,6 +62,11 @@ public final class VerifyReleaseCompatibility {
                     if (contracts.contains("--business-plan")) {
                         boundary = "business-plan";
                         verifier.businessPlan();
+                    }
+                    if (contracts.contains("--plan-badges-v2")) {
+                        boundary = "plan-badges-v2";
+                        verifier.enumValue("member.entity.PublicBadgePreference", "BOTH");
+                        verifier.enumValue("member.entity.PublicBadgePreference", "ADMINISTRATOR");
                     }
                     if (contracts.contains("--profile-controls")) {
                         boundary = "profile-controls";
@@ -167,6 +172,14 @@ public final class VerifyReleaseCompatibility {
         check(!call(member, "getName").equals(call(privateResponse, "getMemberName")));
     }
 
+    private Object activityReader(Object feeds, String activity) throws Exception {
+        if (!activity.equals("authorComments")) return feeds;
+        Object policy = construct(type("feed.FeedInteractionPolicy"), Map.of(
+                ROOT + "feed.FeedPolicy", type("feed.FeedPolicy").getConstructor(boolean.class).newInstance(true)));
+        return construct(type("feed.service.FeedCommentService"), Map.of(
+                feeds.getClass().getName(), feeds, policy.getClass().getName(), policy));
+    }
+
     private void profileVisibility() throws Exception {
         Object member = member(21L);
         Object otherMember = member(23L);
@@ -181,7 +194,7 @@ public final class VerifyReleaseCompatibility {
             default -> unexpected();
         }));
         dependencies.put(ROOT + "member.repository.MemberRepository", proxy(type("member.repository.MemberRepository"), (method, values) -> {
-            check(method.getName().equals("findByIdAndDeletedAtIsNull"));
+            check(List.of("findByIdAndDeletedAtIsNull", "findById").contains(method.getName()));
             return Optional.of(values[0].equals(21L) ? member : otherMember);
         }));
         for (String repository : List.of("feed.repository.FeedPostRepository", "feed.repository.FeedCommentRepository", "feed.service.ProfileReviewReader")) {
@@ -195,13 +208,14 @@ public final class VerifyReleaseCompatibility {
             check(((Map<?, ?>) authors.invoke(feeds, List.of(21L), null)).isEmpty() == !scope.equals("PUBLIC"));
             check(((Map<?, ?>) authors.invoke(feeds, List.of(21L), otherMember)).isEmpty() == scope.equals("PRIVATE"));
             for (String activity : List.of("authorPosts", "authorComments", "authorReviews")) {
-                Method read = feeds.getClass().getMethod(activity, String.class, int.class, int.class, Long.class);
-                if (scope.equals("PRIVATE")) expectStatus(() -> read.invoke(feeds, address, 0, 12, null), "feed.FeedException", 404);
-                else if (scope.equals("MEMBERS")) expectStatus(() -> read.invoke(feeds, address, 0, 12, null), "feed.FeedException", 403);
-                else check(read.invoke(feeds, address, 0, 12, null) != null);
-                if (scope.equals("PRIVATE")) expectStatus(() -> read.invoke(feeds, address, 0, 12, 23L), "feed.FeedException", 404);
-                else check(read.invoke(feeds, address, 0, 12, 23L) != null);
-                check(read.invoke(feeds, address, 0, 12, 21L) != null);
+                Object reader = activityReader(feeds, activity);
+                Method read = reader.getClass().getMethod(activity, String.class, int.class, int.class, Long.class);
+                if (scope.equals("PRIVATE")) expectStatus(() -> read.invoke(reader, address, 0, 12, null), "feed.FeedException", 404);
+                else if (scope.equals("MEMBERS")) expectStatus(() -> read.invoke(reader, address, 0, 12, null), "feed.FeedException", 403);
+                else check(read.invoke(reader, address, 0, 12, null) != null);
+                if (scope.equals("PRIVATE")) expectStatus(() -> read.invoke(reader, address, 0, 12, 23L), "feed.FeedException", 404);
+                else check(read.invoke(reader, address, 0, 12, 23L) != null);
+                check(read.invoke(reader, address, 0, 12, 21L) != null);
             }
         }
     }
@@ -352,9 +366,10 @@ public final class VerifyReleaseCompatibility {
         // 꺼진 복구 앱도 이미 저장된 공개 범위를 모든 활동 조회에서 지켜야 해요.
         set(feeds, "profileControlsEnabled", false);
         for (String name : List.of("authorPosts", "authorComments", "authorStores", "authorReviews")) {
-            Method read = feeds.getClass().getMethod(name, String.class, int.class, int.class, Long.class);
-            expectStatus(() -> read.invoke(feeds, address, 0, 12, null), "feed.FeedException", 404);
-            expectStatus(() -> read.invoke(feeds, address, 0, 12, 53L), "feed.FeedException", 404);
+            Object reader = activityReader(feeds, name);
+            Method read = reader.getClass().getMethod(name, String.class, int.class, int.class, Long.class);
+            expectStatus(() -> read.invoke(reader, address, 0, 12, null), "feed.FeedException", 404);
+            expectStatus(() -> read.invoke(reader, address, 0, 12, 53L), "feed.FeedException", 404);
         }
         Method permit = feeds.getClass().getMethod("requireDirectMessagePermission", Long.class, Long.class);
         expectStatus(() -> permit.invoke(feeds, 51L, 52L), "feed.FeedException", 403);

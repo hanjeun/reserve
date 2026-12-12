@@ -1,7 +1,7 @@
 {
   "name": "reserve",
   "private": true,
-  "version": "2.24.0",
+  "version": "2.25.0",
   "type": "module",
   "engines": {
     "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
@@ -76,7 +76,7 @@
   },
   "overrides": {
     "follow-redirects": "1.16.2",
-    "minimatch": "11.0.8",
+    "minimatch": "11.0.12",
     "glob": "14.0.6"
   }
 }

@@ -265,7 +265,7 @@ async function observeScroll(wheel, eventName, action) {
     // 조작을 보내기 전에 관측을 준비하고 이벤트가 도착한 시점부터 프레임을 세요.
     const probe = await wheel.evaluateHandle((element, type) => ({
         movement: new Promise(resolve => {
-            element.addEventListener(type, () => {
+            const begin = () => {
                 const positions = [];
                 const start = performance.now();
                 const sample = now => {
@@ -274,11 +274,13 @@ async function observeScroll(wheel, eventName, action) {
                     else requestAnimationFrame(sample);
                 };
                 requestAnimationFrame(sample);
-            }, { capture: true, once: true });
+            };
+            if (type) element.addEventListener(type, begin, { capture: true, once: true });
+            else begin();
         }),
     }), eventName);
     try {
-        await action();
+        if (eventName) await action();
         return await probe.evaluate(({ movement }) => movement);
     } finally {
         await probe.dispose();

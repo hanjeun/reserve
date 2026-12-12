@@ -40,6 +40,9 @@ final class ReservationAttendance {
     String generateQrCheckinToken(Long reservationId, Member member) {
         Reservation reservation = findByIdOrThrow(reservationId);
         ReservationAccess.member(reservation, member);
+        if (reservation.getStore().isPersonalRegistration()) {
+            throw new ReservationException("개인 공간은 방문 QR을 사용하지 않아요.", HttpStatus.BAD_REQUEST);
+        }
         if (!ReservationAccess.approved(reservation)) {
             throw new ReservationException("승인된 예약만 QR 체크인을 사용할 수 있어요.",
                     HttpStatus.BAD_REQUEST);

@@ -8,6 +8,7 @@ import PaymentCountdown from './PaymentCountdown';
 import useReservationPaymentState from '../../hooks/useReservationPaymentState';
 import { filterReservationActions, reservationActionNotice } from './reservationActions';
 import { formatCurrency, formatTime, getThumbnailUrl } from '../../utils';
+import { storeCoverUrl } from '../../utils/storeImages';
 import { colors, fontSize, fontWeight } from '../../styles/tokens';
 import { useWindowWidth } from '../../hooks';
 import LoadingImage from '../common/LoadingImage';
@@ -20,6 +21,8 @@ export function ReservationRowLayout({
     itemKey, storeName, imageUrl, onOpenDetail, detailLabel, isWide, verifiedBusiness,
     titleAccessory, statusLabel, reference, summary, metadata, tools, extraNote,
 }) {
+    const originalImage = getThumbnailUrl(imageUrl);
+    const compactImage = getThumbnailUrl(storeCoverUrl(imageUrl, 'compact'));
     return (
         <div className={summary ? 'reserve-reservation-row reserve-reservation-row--priced' : 'reserve-reservation-row'}
             style={styles.row} data-list-item-id={itemKey}>
@@ -27,7 +30,10 @@ export function ReservationRowLayout({
                 <button type="button" className="reserve-reservation-row-detail" onClick={onOpenDetail} aria-label={detailLabel}>
                     <span className="reserve-reservation-row-detail-content">
                         <span className="reserve-store-list-row-image reserve-reservation-row-image">
-                            <LoadingImage src={getThumbnailUrl(imageUrl)} alt="" />
+                            <LoadingImage src={compactImage} alt="" loading="lazy" decoding="async" onError={event => {
+                                const image = event.currentTarget;
+                                if (image.getAttribute('src') === compactImage && compactImage !== originalImage) image.src = originalImage;
+                            }} />
                         </span>
                         <span className="reserve-reservation-row-copy">
                             <span style={isWide ? styles.line1Wide : styles.line1}>
@@ -68,8 +74,8 @@ const ReservationRow = ({ reservation, onOpenDetail, renderActions, extraNote, s
     const notice = reservationActionNotice(reservation, paymentState.expired, hasActions);
     return <ReservationRowLayout itemKey={'reservation:' + reservation.id} storeName={storeName} imageUrl={storeMainImageUrl} verifiedBusiness={reservation.verifiedBusiness}
         onOpenDetail={onOpenDetail} detailLabel={storeName + ' 예약 상세 보기'} isWide={isWide}
-        titleAccessory={specialRequest && <Tooltip title="요청사항 있음 — 눌러서 확인"><FileTextOutlined style={styles.requestIcon} /></Tooltip>}
-        statusLabel={<ReservationStatusBadge status={status} unpaid={unpaid} />}
+        titleAccessory={specialRequest && <Tooltip title={reservation.personalRegistration ? '메모 있음' : '요청사항 있음 — 눌러서 확인'}><FileTextOutlined style={styles.requestIcon} /></Tooltip>}
+        statusLabel={<ReservationStatusBadge status={status} unpaid={unpaid} reservation={reservation} />}
         reference={reservationCode || '눌러서 상세 보기'}
         summary={<span style={styles.priceGroup}>
             <PaymentCountdown reservation={reservation} state={paymentState} style={styles.timeout} />

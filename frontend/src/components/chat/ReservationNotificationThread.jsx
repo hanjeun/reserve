@@ -6,6 +6,7 @@ import { Button, DataState } from '../common';
 import LoadingImage from '../common/LoadingImage';
 import TextLink from '../common/TextLink';
 import MessengerThreadSkeleton from './MessengerThreadSkeleton';
+import { ChatMessageRow } from './ChatBubbleList';
 import { chatListQueryPolicy } from './chatListQueryPolicy';
 import { afterNotificationRead, chatUnreadCounts } from './chatUnread';
 import { isBlockingListReadError } from '../../hooks/liveUpdateQueries';
@@ -23,7 +24,7 @@ const COPY = {
 const EMPTY = [];
 const sentAt = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Seoul' });
 
-function NotificationAvatar({ thread = false }) {
+export function NotificationAvatar({ thread = false }) {
     const shape = thread ? 'reserve-messenger-thread-avatar' : 'reserve-messenger-row-icon';
     return <span className={shape + ' reserve-messenger-notification-avatar'} aria-hidden="true">
         <LoadingImage src={notificationArt} width={42} height={42} alt="" draggable={false} />
@@ -40,7 +41,7 @@ export function ReservationNotificationEntry({ buttonRef, selected, onSelect, po
         <NotificationAvatar />
         <span className="reserve-messenger-row-copy">
             <span className="reserve-messenger-row-line"><strong>{TITLE}</strong></span>
-            <span className="reserve-messenger-row-preview">예약 상태와 일정 안내</span>
+            <span className="reserve-messenger-row-preview">예약 상태, 일정과 공지</span>
         </span>
         {unread > 0 && <span className="reserve-messenger-unread" aria-label={`읽지 않은 알림 ${unread}개`}>{unread > 99 ? '99+' : unread}</span>}
     </button>;
@@ -71,26 +72,54 @@ ReservationNotificationItem.propTypes = {
     onOpenReservation: PropTypes.func,
 };
 
+export function AnnouncementItem({ item }) {
+    const photos = item.photos?.length ? item.photos : [null];
+    const roomId = `announcement:${item.id}`;
+    const timeTitle = item.createdAt ? sentAt.format(new Date(item.createdAt)) : undefined;
+    return <li className="reserve-messenger-announcement">
+        {photos.map((photo, index) => {
+            const first = index === 0;
+            const position = photo?.position ?? 'text';
+            const message = {
+                id: `${item.id}:${position}`, content: first ? item.content : '', createdAt: item.createdAt,
+                imageUrl: photo?.url, imageThumbnailUrl: photo?.thumbnailUrl, localAttachment: photo?.localFile,
+                imageWidth: photo?.width, imageHeight: photo?.height,
+            };
+            return <ChatMessageRow key={position} message={message} roomId={roomId}
+                first={first} atStart={first} last={index === photos.length - 1} readOnly timeTitle={timeTitle} />;
+        })}
+    </li>;
+}
+
+AnnouncementItem.propTypes = { item: PropTypes.object.isRequired };
+
 export default function ReservationNotificationThread({ onBack, onAnimationEnd, returningToList, onOpenReservation }) {
     const client = useQueryClient();
     const [before, setBefore] = useState(null);
+    const [announcementBefore, setAnnouncementBefore] = useState(null);
     const attemptedRead = useRef(null);
     const heading = useRef(null);
     const scroll = useRef(null);
     const titleId = useId();
     const query = useQuery({
-        queryKey: chatKeys.notifications(before),
-        queryFn: ({ signal }) => chatService.getReservationNotifications(before, signal),
+        queryKey: chatKeys.notifications(before, announcementBefore),
+        queryFn: ({ signal }) => chatService.getReservationNotifications(before, signal, announcementBefore),
         staleTime: 15_000,
     });
     const items = query.data?.items ?? EMPTY;
+    const announcements = query.data?.announcements?.items ?? EMPTY;
     const unreadIds = useMemo(() => items.filter(item => !item.read).map(item => item.id), [items]);
+    const unreadAnnouncements = useMemo(() => announcements.filter(item => !item.read).map(item => item.id), [announcements]);
     const { mutate, isPending: marking, isError: readFailed, variables } = useMutation({
-        mutationFn: ({ ids }) => chatService.readReservationNotifications(ids),
-        onSuccess: async (result, { cursor, ids }) => {
-            client.setQueryData(chatKeys.notifications(cursor), page => page && ({
+        mutationFn: ({ ids, announcementIds }) => announcementIds.length
+            ? chatService.readReservationNotifications(ids, announcementIds) : chatService.readReservationNotifications(ids),
+        onSuccess: async (result, { cursor, announcementCursor, ids, announcementIds }) => {
+            client.setQueryData(chatKeys.notifications(cursor, announcementCursor), page => page && ({
                 ...page,
                 items: page.items.map(item => ids.includes(item.id) ? { ...item, read: true } : item),
+                ...(page.announcements ? { announcements: { ...page.announcements,
+                    items: page.announcements.items.map(item => announcementIds.includes(item.id) ? { ...item, read: true } : item),
+                } } : null),
             }));
             await client.cancelQueries({ queryKey: chatKeys.unread(), exact: true });
             client.setQueryData(chatKeys.unread(), current => afterNotificationRead(current, result));
@@ -100,26 +129,29 @@ export default function ReservationNotificationThread({ onBack, onAnimationEnd, 
 
     useEffect(() => { heading.current?.focus(); }, []);
     useEffect(() => {
-        if (returningToList || !query.isSuccess || marking || !unreadIds.length) return undefined;
-        const batch = unreadIds.join(',');
+        if (returningToList || !query.isSuccess || marking || !unreadIds.length && !unreadAnnouncements.length) return undefined;
+        const batch = `${unreadIds.join(',')}:${unreadAnnouncements.join(',')}`;
         const markVisiblePage = () => {
             if (document.hidden || attemptedRead.current === batch) return;
             attemptedRead.current = batch;
-            mutate({ cursor: before, ids: unreadIds });
+            mutate({ cursor: before, announcementCursor: announcementBefore, ids: unreadIds, announcementIds: unreadAnnouncements });
         };
         markVisiblePage();
         document.addEventListener('visibilitychange', markVisiblePage);
         return () => document.removeEventListener('visibilitychange', markVisiblePage);
-    }, [before, marking, mutate, query.isSuccess, returningToList, unreadIds]);
+    }, [announcementBefore, before, marking, mutate, query.isSuccess, returningToList, unreadAnnouncements, unreadIds]);
 
-    const showPage = cursor => {
+    const showPage = (cursor, announcementCursor = null) => {
         attemptedRead.current = null;
         setBefore(cursor);
+        setAnnouncementBefore(announcementCursor);
         if (scroll.current) scroll.current.scrollTop = 0;
         heading.current?.focus();
     };
     const nextBefore = query.data?.nextBefore;
-    const blockingError = isBlockingListReadError(query.error, items);
+    const nextAnnouncementBefore = query.data?.announcements?.nextBefore;
+    const hasItems = items.length > 0 || announcements.length > 0;
+    const blockingError = isBlockingListReadError(query.error, items.length ? items : announcements);
 
     return <section className="reserve-messenger-thread" aria-labelledby={titleId} onAnimationEnd={onAnimationEnd}>
         <header className="reserve-messenger-thread-heading">
@@ -133,10 +165,17 @@ export default function ReservationNotificationThread({ onBack, onAnimationEnd, 
             {query.isError && <DataState state="error" kind="notification" subject="알림" error={query.error}
                 compact onRetry={query.refetch} retrying={query.isFetching} />}
             {before != null && <Button variant="ghost-sm" onClick={() => showPage(null)}>최신 알림</Button>}
-            {query.isSuccess && !items.length && <DataState kind="notification" compact title="아직 받은 알림이 없어요." />}
-            {readFailed && variables?.cursor === before && unreadIds.length > 0 && !blockingError && (
-                <Button variant="ghost-sm" onClick={() => mutate({ cursor: before, ids: unreadIds })}>읽음 처리 다시 시도</Button>
+            {query.isSuccess && !hasItems && <DataState kind="notification" compact title="아직 받은 알림이 없어요." />}
+            {readFailed && variables?.cursor === before && variables?.announcementCursor === announcementBefore
+                && (unreadIds.length > 0 || unreadAnnouncements.length > 0) && !blockingError && (
+                <Button variant="ghost-sm" onClick={() => mutate({ cursor: before, announcementCursor: announcementBefore,
+                    ids: unreadIds, announcementIds: unreadAnnouncements })}>읽음 처리 다시 시도</Button>
             )}
+            {!blockingError && announcementBefore != null && <Button variant="ghost-sm" onClick={() => showPage(null)}>최신 공지</Button>}
+            {!blockingError && announcements.length > 0 && <ul className="reserve-messenger-notification-list" aria-label="전체 공지">
+                {announcements.map(item => <AnnouncementItem key={item.id} item={item} />)}
+            </ul>}
+            {!blockingError && nextAnnouncementBefore != null && <Button variant="ghost-sm" onClick={() => showPage(null, nextAnnouncementBefore)}>이전 공지</Button>}
             {!blockingError && items.length > 0 && <ul className="reserve-messenger-notification-list">
                 {items.map(item => <ReservationNotificationItem key={item.id} item={item} onOpenReservation={onOpenReservation} />)}
             </ul>}

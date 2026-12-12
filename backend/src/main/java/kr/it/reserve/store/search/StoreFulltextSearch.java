@@ -48,17 +48,17 @@ public class StoreFulltextSearch {
     private volatile Boolean available;
 
     public record Preview(Long id, String publicId, String name, String category, String address, String mainImageUrl,
-                          Role ownerRole, boolean ownerBadgesVisible, boolean squareListImage) {
+                          Role ownerRole, boolean ownerBadgesVisible, boolean squareListImage, boolean personalRegistration) {
         public static CompoundSelection<Preview> selection(CriteriaBuilder builder, Root<Store> store) {
             var owner = store.get("owner");
             return builder.construct(Preview.class, store.get("id"), store.get("publicId"), store.get("name"),
                     store.get("category"), store.get("address"), store.get("mainImageUrl"), owner.get("role"),
-                    owner.get("publicBadgesVisible"), store.get("squareListImage"));
+                    owner.get("publicBadgesVisible"), store.get("squareListImage"), store.get("personalRegistration"));
         }
 
         public boolean verifiedBusiness() {
             // 공개 조건을 통과한 행의 열거형을 읽어 JDBC 문자 비교 없이 같은 배지를 표시한다.
-            return ownerRole == Role.BUSINESS && ownerBadgesVisible;
+            return !personalRegistration && ownerRole == Role.BUSINESS && ownerBadgesVisible;
         }
     }
 

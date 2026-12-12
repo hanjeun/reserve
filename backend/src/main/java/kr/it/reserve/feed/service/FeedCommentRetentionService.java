@@ -43,7 +43,8 @@ public class FeedCommentRetentionService {
         var transactions = new TransactionTemplate(transactionManager);
         transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         var now = FeedService.now(); var bounds = PageRequest.of(0, 100);
-        var ids = transactions.execute(status -> comments.purgeCandidates(now.minusDays(FeedPolicy.DELETE_GRACE_DAYS), bounds));
+        var cutoff = now.minusDays(FeedPolicy.DELETE_GRACE_DAYS);
+        var ids = transactions.execute(status -> comments.purgeCandidates(cutoff, bounds));
         if (ids != null) for (Long id : ids) {
             try { transactions.executeWithoutResult(status -> {
                 var candidate = comments.findById(id).orElse(null);
@@ -55,11 +56,16 @@ public class FeedCommentRetentionService {
                 posts.findForUpdate(candidate.getPost().getId());
                 var item = comments.findForUpdate(id).orElse(null);
                 if (item != null) entityManager.refresh(item, LockModeType.PESSIMISTIC_WRITE);
-                if (item == null || item.getState() != FeedComment.State.DELETED || item.getDeletedAt() == null || !item.getDeletedAt().isBefore(now.minusDays(FeedPolicy.DELETE_GRACE_DAYS))) return;
+                if (item == null || item.getState() != FeedComment.State.DELETED) return;
+                var deletedAt = item.getDeletedAt();
+                if (deletedAt != null && !deletedAt.isBefore(cutoff)) return;
+                boolean referenced = comments.existsByParent_Id(id) || comments.existsByReplyTo_Id(id);
+                if (deletedAt == null && referenced) return;
                 var images = media.findByComment_IdOrderByPositionAscIdAsc(id);
                 media.deleteAll(images); media.flush();
                 for (var image : images) if (!postEvidence.existsByImageKey(image.getImageKey()) && !commentEvidence.existsByImageKey(image.getImageKey())) deletion.enqueue(image.getImageKey(), "feed_comment", id);
-                if (comments.existsByParent_Id(id)) item.eraseOriginal(now); else comments.delete(item);
+                // 원문은 파기하고 답글 구조나 멘션에 필요한 참조만 남겨요.
+                if (referenced) item.eraseOriginal(now); else comments.delete(item);
             }); } catch (RuntimeException error) { log.warn("Comment retention failed: id={}, errorType={}", id, error.getClass().getSimpleName()); }
         }
         var evidence = transactions.execute(status -> reports.purgeCandidates(now.minusDays(FeedPolicy.REPORT_RETENTION_DAYS), bounds));

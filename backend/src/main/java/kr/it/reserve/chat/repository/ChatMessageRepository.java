@@ -13,6 +13,24 @@ import java.util.List;
 import java.util.Collection;
 
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
+    String LATEST_STORE_INQUIRY_MESSAGE = """
+            message.id = (SELECT MAX(recent.id) FROM ChatMessage recent
+             WHERE recent.room.id = message.room.id AND recent.purgedAt IS NULL AND recent.retractedAt IS NULL
+               AND NOT EXISTS (SELECT hidden.id FROM ChatMessageHidden hidden
+                                WHERE hidden.message.id = recent.id AND hidden.member.id = :ownerId))
+            """;
+
+    interface StoreInquiryMessage {
+        Long getRoomId();
+        SenderRole getSenderRole();
+        String getClientMessageId();
+    }
+
+    @Query("""
+            SELECT message.room.id AS roomId, message.senderRole AS senderRole, message.clientMessageId AS clientMessageId
+              FROM ChatMessage message WHERE message.room.id IN :roomIds AND
+            """ + LATEST_STORE_INQUIRY_MESSAGE)
+    List<StoreInquiryMessage> findStoreInquiryMessages(@Param("roomIds") List<Long> roomIds, @Param("ownerId") Long ownerId);
 
     interface RetentionCandidate {
         Long getId();

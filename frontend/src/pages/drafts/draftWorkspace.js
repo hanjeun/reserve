@@ -19,8 +19,12 @@ const groups = [
     ] },
 ];
 
-export function draftWorkspace(tab, canManageStores, canManageMail) {
-    const visibleGroups = groups.filter(group => (group.key !== 'owner' || canManageStores) && (group.key !== 'admin' || canManageMail));
+const spaceDraft = { key: 'stores', label: '공간 등록·수정', icon: ShopOutlined };
+
+export function draftWorkspace(tab, canManageStores, canManageMail, personal = false) {
+    const visibleGroups = groups
+        .filter(group => (group.key !== 'owner' || canManageStores) && (group.key !== 'admin' || canManageMail))
+        .map(group => personal && group.key === 'member' ? { ...group, items: [...group.items, spaceDraft] } : group);
     const items = visibleGroups.flatMap(group => group.items);
     return { groups: visibleGroups, items, activeKey: items.some(item => item.key === tab) ? tab : 'all' };
 }

@@ -4,10 +4,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { advanceSession } from '../../api/sessionScope';
 import LiveUpdatesProvider from './LiveUpdatesProvider';
 
+vi.mock('../../api/entityUpdateStream', () => ({
+    openEntityUpdateStream: (...args) => new globalThis.EventSource(...args),
+}));
+
 const auth = vi.hoisted(() => ({ sessionRevision: 1, isLoggedIn: false, authRestoring: false }));
 vi.mock('../../store/useAuthStore', () => {
     const hook = select => select(auth);
     hook.getState = () => auth;
+    hook.subscribe = () => () => {};
     return { default: hook };
 });
 const streams = [];

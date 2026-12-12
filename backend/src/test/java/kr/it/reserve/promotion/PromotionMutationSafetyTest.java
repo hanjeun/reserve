@@ -27,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -210,6 +211,18 @@ class PromotionMutationSafetyTest {
         assertRejected(mutation, 1L, HttpStatus.NOT_FOUND);
 
         verifyNoInteractions(storeRepository, promotionRepository);
+    }
+
+    @Test
+    void businessOwnerCannotSelectOrPromoteAPersonalStore() {
+        Store personal = Store.builder().id(3L).owner(author).personalRegistration(true).build();
+        Store business = Store.builder().id(4L).owner(author).build();
+        when(storeRepository.findByOwnerId(1L)).thenReturn(List.of(personal, business));
+        stubMutation(Mutation.CREATE, personal);
+
+        assertThat(service.getMyStores(1L)).extracting(PromotionDto.StoreSimpleResponse::getId).containsExactly(4L);
+        assertRejected(Mutation.CREATE, 1L, HttpStatus.FORBIDDEN);
+        verifyNoInteractions(promotionRepository);
     }
 
     @Test

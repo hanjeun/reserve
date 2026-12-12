@@ -34,7 +34,7 @@ const StoreFormActions = ({ mode = 'create', loading = false, onSaveDraft, draft
     return (
         <div className="reserve-store-form-actions" style={{ marginTop: 32 }}>
             {draftState?.toggleAutoSave && <button type="button" className="reserve-text-link reserve-store-draft-toggle"
-                role="switch" aria-label="가게 자동 임시저장" aria-checked={autoSaveEnabled} onClick={draftState.toggleAutoSave}>
+                role="switch" aria-label={draftState.personalDraft ? '공간 자동 임시저장' : '가게 자동 임시저장'} aria-checked={autoSaveEnabled} onClick={draftState.toggleAutoSave}>
                 자동 임시저장 {autoSaveEnabled ? '켜짐' : '꺼짐'}
             </button>}
             {draftStatus && <Text
@@ -84,6 +84,7 @@ StoreFormActions.propTypes = {
         error: PropTypes.string,
         autoSaveEnabled: PropTypes.bool,
         toggleAutoSave: PropTypes.func,
+        personalDraft: PropTypes.bool,
     }),
     onNext: PropTypes.func,
     nextLabel: PropTypes.string,

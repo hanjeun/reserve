@@ -41,7 +41,7 @@
 :is(.reserve-feed-more, .reserve-feed-interaction) {
     --reserve-icon-surface-radius: var(--reserve-icon-tool-radius);
     --reserve-icon-current-scale: 1;
-    --reserve-icon-surface-opacity: 0;
+    --reserve-icon-surface-opacity: var(--reserve-icon-persistent-surface-opacity, 0);
     background: transparent !important;
     isolation: isolate;
 }
@@ -71,6 +71,7 @@
     transform: translate(-50%, -50%) scale(var(--reserve-icon-current-scale));
     border-radius: var(--reserve-icon-surface-radius, var(--reserve-icon-tool-radius));
     background: var(--reserve-icon-surface-color, var(--c-gray-50, #f9fafb));
+    box-shadow: var(--reserve-icon-surface-shadow, none);
     opacity: var(--reserve-icon-surface-opacity);
     z-index: -1;
     pointer-events: none;

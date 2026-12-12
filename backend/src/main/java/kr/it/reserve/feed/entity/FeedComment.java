@@ -16,6 +16,7 @@ import java.util.UUID;
     @UniqueConstraint(name = "uk_feed_comment_public_id", columnNames = "public_id")
 }, indexes = {
     @Index(name = "ix_feed_comment_post", columnList = "post_id,parent_id,created_at,comment_id"),
+    @Index(name = "ix_feed_comment_reply_target", columnList = "reply_to_id"),
     @Index(name = "ix_feed_comment_profile", columnList = "profile_id,state,comment_id"),
     @Index(name = "ix_feed_comment_retention", columnList = "state,deleted_at,comment_id")
 })
@@ -28,6 +29,7 @@ public class FeedComment {
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "profile_id")
     @OnDelete(action = OnDeleteAction.SET_NULL) private FeedProfile profile;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "parent_id") @OnDelete(action = OnDeleteAction.SET_NULL) private FeedComment parent;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "reply_to_id") @OnDelete(action = OnDeleteAction.SET_NULL) private FeedComment replyTo;
     @Column(nullable = false, columnDefinition = "TEXT") private String content;
     @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR) @Column(nullable = false, length = 16) private State state;
     @Version @Column(nullable = false) private long revision;
@@ -39,7 +41,12 @@ public class FeedComment {
     private void assignPublicId() { publicId = UUID.randomUUID().toString(); }
 
     public static FeedComment create(FeedPost post, FeedProfile author, FeedComment parent, String text, String requestId, LocalDateTime now) {
+        return create(post, author, parent, null, text, requestId, now);
+    }
+
+    public static FeedComment create(FeedPost post, FeedProfile author, FeedComment parent, FeedComment replyTo, String text, String requestId, LocalDateTime now) {
         FeedComment item = new FeedComment(); item.post = post; item.profile = author; item.parent = parent; item.content = text;
+        item.replyTo = replyTo;
         item.clientRequestId = requestId; item.state = State.PUBLISHED; item.createdAt = now; item.updatedAt = now; return item;
     }
     public void edit(String text, LocalDateTime now) { content = text; updatedAt = now; }

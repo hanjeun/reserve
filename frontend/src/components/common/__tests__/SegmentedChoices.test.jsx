@@ -4,6 +4,24 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import SegmentedControl from '../SegmentedControl';
 import SegmentedGrid from '../SegmentedGrid';
+import postcss from 'postcss';
+import glassCss from '../../../styles/global/liquid-glass.css?raw';
+
+it('글래스 효과는 둥근 도구와 선택 면에 두고 일반 카드·입력·저장 버튼에는 적용하지 않아요', () => {
+    const sheet = postcss.parse(glassCss);
+    const surfaces = [];
+    sheet.walkRules(rule => {
+        expect(rule.selector).not.toMatch(/\.(?:reserve-(?:settings-card|card|form-field|btn--primary|btn--secondary)|ant-modal-container|ant-input)\b/);
+        rule.walkDecls('--reserve-icon-surface-radius', radius => {
+            expect(rule.selector).toContain('html[data-surface="glass"]');
+            expect(rule.selector).toContain('.reserve-icon-tool');
+            expect(rule.selector).toContain('.reserve-header-back');
+            expect(radius.value).toBe('50%');
+            surfaces.push(rule);
+        });
+    });
+    expect(surfaces).toHaveLength(1);
+});
 
 const options = [
     { value: 'first', label: '첫 항목' },

@@ -30,6 +30,11 @@ public record MemberBadges(boolean administrator, boolean verifiedBusiness, bool
                 : member.getPublicBadgePreference();
     }
 
+    // 회원이 나중에 사업자로 전환해도 개인 공간에 사업자 배지를 붙이지 않는다.
+    public static boolean hasVisibleStoreVerification(Member owner, boolean personalRegistration) {
+        return !personalRegistration && hasVisibleBusinessVerification(owner);
+    }
+
     public static boolean hasVisibleBusinessVerification(Member owner) {
         return canShow(owner) && owner.getRole() == Role.BUSINESS;
     }

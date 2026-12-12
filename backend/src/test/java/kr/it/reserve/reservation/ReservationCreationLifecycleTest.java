@@ -306,6 +306,32 @@ class ReservationCreationLifecycleTest {
         verifyNoInteractions(fixture.payments(), fixture.emails(), fixture.audits());
     }
 
+    @Test
+    void personalBookingConfirmsWithoutExposingCustomerToOperatorEvenWithMailEnabled() {
+        Fixture fixture = fixture();
+        Store space = bookableStore();
+        org.springframework.test.util.ReflectionTestUtils.setField(space, "personalRegistration", true);
+        space.setAutoApprovalEnabled(true);
+        space.setAutoCompletionEnabled(true);
+        space.setEmailNotificationEnabled(true);
+        prepareCreation(fixture, space);
+        when(fixture.reservations().save(any(Reservation.class))).thenAnswer(invocation -> {
+            Reservation saved = invocation.getArgument(0);
+            saved.setId(20L);
+            return saved;
+        });
+        var request = new ReservationCreateRequest(10L, ServiceTime.today().plusDays(1), LocalTime.NOON, 1, "내 메모", false);
+
+        ReservationResponse response = fixture.service().createReservation(request, fixture.member());
+
+        assertThat(response.getStatus()).isEqualTo("CONFIRMED");
+        assertThat(response.getDepositAmount()).isZero();
+        assertThat(response.isPersonalRegistration()).isTrue();
+        assertThat(response.getSpecialRequest()).isEqualTo("내 메모");
+        assertThat(response.getAttendanceRefundEnabled()).isFalse();
+        verifyNoInteractions(fixture.payments(), fixture.emails());
+    }
+
     private static Store bookableStore() {
         return Store.builder()
                 .id(10L).owner(Member.builder().id(2L).email("owner@example.com").build())

@@ -44,6 +44,7 @@ class DirectChatAccessTest {
     @MockitoBean FeedInteractionPolicy interactions;
     @MockitoBean FeedPolicy feedPolicy;
     @MockitoBean ProfileReviewReader profileReviews;
+    @MockitoBean kr.it.reserve.chat.service.ChatIntroService intro;
     @MockitoBean FileStorageService storage;
     @MockitoBean FileDeletionOutboxService fileDeletions;
     @MockitoBean ChatReportAuditService reportAudit;

@@ -417,7 +417,7 @@ describe('MessengerContent', () => {
     it('slides the notification row out and restores it with the same bell control', async () => {
         useMessengerStore.getState().showConversations();
         const { container } = renderMessenger({ surface: 'panel' });
-        const notificationRow = /^RESERVE 알림\s*예약 상태와 일정 안내/;
+        const notificationRow = /^RESERVE 알림\s*예약 상태, 일정과 공지/;
         expect(screen.getByRole('button', { name: notificationRow })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: '알림 대화 숨기기' }));
         const shortcut = screen.getByRole('button', { name: '알림 대화 표시하기' });
@@ -480,6 +480,36 @@ describe('MessengerContent', () => {
         expect(screen.getByRole('button', unread)).toBeInTheDocument();
         expect(screen.queryByRole('button', read)).toBeNull();
         expect(screen.queryByRole('button', { name: '대화 더 보기' })).toBeNull();
+        expect(chatService.listConversations).toHaveBeenCalledExactlyOnceWith(0);
+    });
+
+    it('labels unread store inquiries by reply state and filters them on the server', async () => {
+        useAuthStore.setState({ user: { id: 7, role: 'BUSINESS', name: '사장님' }, isLoggedIn: true });
+        useMessengerStore.setState({ sessionIdentity: messengerIdentityOf(useAuthStore.getState()) });
+        useMessengerStore.getState().showConversations();
+        const rows = [
+            { roomId: 77, storeId: 42, type: 'STORE', viewerRole: 'OWNER', counterpartName: 'AI 안내를 받은 손님', unread: 1, replyState: 'AI_ANSWERED' },
+            { roomId: 78, storeId: 42, type: 'STORE', viewerRole: 'OWNER', counterpartName: '답변을 기다리는 손님', unread: 1, replyState: 'NEEDS_REPLY' },
+        ];
+        chatService.listStoreInbox.mockImplementation((_page, _hidden, state) =>
+            Promise.resolve(page(state ? rows.filter(row => row.replyState === state) : rows)));
+        renderMessenger({ surface: 'panel' });
+
+        const aiLabel = 'AI가 답변한 새 문의 1개';
+        const needsReplyLabel = '답변이 필요한 새 문의 1개';
+        expect(await screen.findByLabelText(aiLabel)).toHaveClass('is-ai-answered');
+        expect(screen.getByLabelText(needsReplyLabel)).not.toHaveClass('is-ai-answered');
+
+        const filters = within(screen.getByRole('radiogroup', { name: '대화 목록 필터' }));
+        fireEvent.click(filters.getByRole('radio', { name: 'AI가 답변한 문의' }));
+        expect(await screen.findByLabelText(aiLabel)).toBeInTheDocument();
+        expect(screen.queryByLabelText(needsReplyLabel)).toBeNull();
+        expect(chatService.listStoreInbox).toHaveBeenCalledWith(0, false, 'AI_ANSWERED');
+
+        fireEvent.click(filters.getByRole('radio', { name: '답변이 필요한 문의' }));
+        expect(await screen.findByLabelText(needsReplyLabel)).toBeInTheDocument();
+        expect(screen.queryByLabelText(aiLabel)).toBeNull();
+        expect(chatService.listStoreInbox).toHaveBeenCalledWith(0, false, 'NEEDS_REPLY');
         expect(chatService.listConversations).toHaveBeenCalledExactlyOnceWith(0);
     });
 

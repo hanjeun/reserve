@@ -61,6 +61,16 @@ class CustomerWaitingServiceTest {
         when(members.findActiveByIdForUpdate(7L)).thenReturn(Optional.of(member));
         when(stores.findByIdForUpdate(31L)).thenReturn(Optional.of(store));
     }
+
+    @Test void personalRegistrationCannotStartAWaitingTicketEvenWithRemoteIntake() {
+        store = Store.builder().id(31L).owner(owner).personalRegistration(true).status(StoreStatus.ACTIVE)
+                .waitingIntakeMode(WaitingIntakeMode.REMOTE).build();
+        intake();
+        assertThatThrownBy(() -> customer.join(member, 31L, request(null))).isInstanceOf(WaitingException.class)
+                .hasMessageContaining("접수를 받을 수 없는 가게");
+        verifyNoInteractions(entries, events);
+    }
+
     private JoinWaitingRequest request(String token) { return new JoinWaitingRequest(2, "retry-one", token, true, Instant.parse("2026-10-07T09:00:00Z")); }
     private WaitingEntry ticket(WaitingStatus status) {
         WaitingEntry entry = WaitingEntry.createForCustomer(31L, LocalDate.of(2026, 10, 8), 4, "손님", 2, "retry-one",

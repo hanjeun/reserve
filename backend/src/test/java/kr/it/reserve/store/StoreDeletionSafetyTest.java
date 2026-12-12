@@ -90,7 +90,7 @@ class StoreDeletionSafetyTest {
     @DisplayName("진행 중인 예약이 있으면 결제와 예약 데이터를 삭제하지 않는다")
     void activeReservationsBlockEveryDestructiveDelete() {
         Long storeId = 7L;
-        Member owner = Member.builder().id(1L).build();
+        Member owner = Member.builder().id(1L).role(kr.it.reserve.member.entity.Role.BUSINESS).build();
         Store store = Store.builder().id(storeId).owner(owner).build();
 
         when(storeRepository.findByIdForUpdate(storeId)).thenReturn(Optional.of(store));
@@ -118,7 +118,7 @@ class StoreDeletionSafetyTest {
     @DisplayName("영업 종료는 거래 원장을 보존하고 공개 연결과 이미지만 정리한다")
     void closurePreservesFinancialAndReservationLedgers() {
         Long storeId = 8L;
-        Member owner = Member.builder().id(1L).build();
+        Member owner = Member.builder().id(1L).role(kr.it.reserve.member.entity.Role.BUSINESS).build();
         Store store = Store.builder()
                 .id(storeId)
                 .owner(owner)

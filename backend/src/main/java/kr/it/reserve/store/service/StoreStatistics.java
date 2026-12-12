@@ -54,7 +54,7 @@ final class StoreStatistics {
                 .orElseThrow(StoreException::notFound);
         boolean isAdmin = member.isAdmin();
         boolean isOwner = store.getOwner() != null && store.getOwner().getId().equals(member.getId());
-        if (!isAdmin && !isOwner) {
+        if (!isAdmin && (!isOwner || !member.isBusiness() || store.isPersonalRegistration())) {
             throw StoreException.forbidden("통계를 조회할 권한이 없어요.");
         }
 

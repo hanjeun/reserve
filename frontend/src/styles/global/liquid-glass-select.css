@@ -1,29 +1,59 @@
+@media not ((prefers-reduced-transparency: reduce) or (forced-colors: active)) {
+    html[data-surface="glass"] { --reserve-glass-menu-radius: 20px; }
+
+    /* 입력과 필터의 크기·키보드 동작은 그대로 두고 선택 면만 공유한다. */
+    html[data-surface="glass"] :is(.ant-select-single, .reserve-feed-region-input, .reserve-filter-menu-surface) {
+        border-radius: 999px;
+    }
+    html[data-surface="glass"] :is(.ant-select-single, .reserve-feed-region-input):not(:disabled, [aria-disabled="true"],
+        .ant-select-disabled, [class*="status-error"], [class*="status-warning"], [aria-invalid="true"]) {
+        background: var(--reserve-glass-lens), var(--reserve-glass-field);
+        box-shadow: var(--reserve-glass-control-edge);
+    }
+    html[data-surface="glass"] :is(.ant-select-single.ant-select-focused, .reserve-feed-region-input:focus-visible) {
+        box-shadow: var(--reserve-glass-focus), var(--reserve-glass-depth);
+    }
+    html[data-surface="glass"] :is(.ant-select-dropdown, .reserve-filter-menu-options.ant-dropdown-menu) {
+        border-radius: var(--reserve-glass-menu-radius);
+        background-image: var(--reserve-glass-pane);
+        box-shadow: var(--reserve-glass-rim), var(--reserve-glass-panel) !important;
+    }
+    html[data-surface="glass"] .ant-select-dropdown .ant-select-item-option-selected .ant-select-item-option-state {
+        color: var(--c-primary);
+    }
+}
+
 @media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
     html[data-surface="glass"] :is(.ant-select-dropdown, .ant-dropdown:has(.reserve-filter-menu-options)) {
+        --reserve-glass-lift: -6px;
         transform-origin: center top !important;
     }
     html[data-surface="glass"] :is(.ant-select-dropdown, .ant-dropdown:has(.reserve-filter-menu-options)):is(
         .ant-select-dropdown-placement-topLeft, .ant-select-dropdown-placement-topRight, .ant-dropdown-placement-top,
         .ant-dropdown-placement-topLeft, .ant-dropdown-placement-topRight) {
+        --reserve-glass-lift: 6px;
         transform-origin: center bottom !important;
     }
     html[data-surface="glass"] :is(.ant-select-dropdown, .ant-dropdown:has(.reserve-filter-menu-options)):is(
         .ant-slide-up-enter-active, .ant-slide-up-appear-active, .ant-slide-down-enter-active, .ant-slide-down-appear-active) {
-        animation: reserve-glass-select-in .2s cubic-bezier(.22, 1, .36, 1) both !important;
+        animation: reserve-glass-select-in .24s cubic-bezier(.22, 1, .36, 1) both !important;
     }
     html[data-surface="glass"] :is(.ant-select-dropdown, .ant-dropdown:has(.reserve-filter-menu-options)):is(
         .ant-slide-up-leave-active, .ant-slide-down-leave-active) {
         animation: reserve-glass-select-out .16s ease-out both !important;
     }
     @keyframes reserve-glass-select-in {
-        from { opacity: 0; transform: scale(.96, .88); }
+        from { opacity: 0; transform: translateY(var(--reserve-glass-lift, 0)) scale(.92, .72); }
+        72% { opacity: 1; transform: scale(1.008, 1.014); }
         to { opacity: 1; transform: scale(1); }
     }
     @keyframes reserve-glass-select-out {
         from { opacity: 1; transform: scale(1); }
-        to { opacity: 0; transform: scale(.96, .88); }
+        to { opacity: 0; transform: translateY(var(--reserve-glass-lift, 0)) scale(.96, .86); }
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    html[data-surface="glass"] .ant-select-dropdown { animation-duration: .01ms !important; }
+    html[data-surface="glass"] :is(.ant-select-dropdown, .ant-dropdown:has(.reserve-filter-menu-options)) {
+        animation-duration: .01ms !important;
+    }
 }

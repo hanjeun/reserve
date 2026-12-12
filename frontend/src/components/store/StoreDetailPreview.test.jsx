@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import StoreDetailPreview from './StoreDetailPreview';
 
@@ -10,15 +10,15 @@ vi.mock('../layout/Header', () => ({ default: () => <header>RESERVE</header> }))
 
 afterEach(() => vi.restoreAllMocks());
 
-function openPreview(device, width, touch) {
+function openPreview(device, width, touch, personalRegistration = false) {
     const matchMedia = window.matchMedia.bind(window);
     vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ ...matchMedia(query), matches: query === '(pointer: coarse)' && touch }));
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
     const onDeviceChange = vi.fn();
-    const renderPreview = value => <StoreDetailPreview device={value} store={{ name: '예시 가게' }} onDeviceChange={onDeviceChange}
+    const renderPreview = value => <StoreDetailPreview device={value} store={{ name: '예시 가게', personalRegistration }} onDeviceChange={onDeviceChange}
         infoContent={<button type="button">수정</button>} />;
     const view = render(renderPreview(device));
-    const frame = screen.getByTitle(`${device === 'pc' ? 'PC' : '모바일'} 가게 상세 미리보기`);
+    const frame = screen.getByTitle(`${device === 'pc' ? 'PC' : '모바일'} ${personalRegistration ? '공간' : '가게'} 상세 미리보기`);
     fireEvent.load(frame);
     const frameDocument = frame.contentDocument;
     const root = frameDocument.documentElement;
@@ -103,4 +103,34 @@ it('leaves drags, multi-touch, mouse input and controls to the preview', () => {
     act(() => host.focus());
     fireEvent.keyDown(host, { key: 'Enter' });
     expect(host).toHaveAttribute('data-zoomed', 'true');
+});
+
+it('공간 미리보기는 접근성 이름을 유지하고 설정을 접는 동안 조작을 막아요', async () => {
+    openPreview('mobile', 360, false, true);
+    expect(screen.getByRole('region', { name: '공간 상세 미리보기' })).toBeInTheDocument();
+    expect(screen.queryByText('공간 상세 미리보기')).toBeNull();
+    const trigger = screen.getByRole('button', { name: '공간 설정 수정' });
+    const panel = document.getElementById(trigger.getAttribute('aria-controls'));
+    expect(panel).toHaveAttribute('hidden');
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(panel).not.toHaveAttribute('inert');
+    expect(panel).toHaveTextContent('수정');
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(panel).toHaveAttribute('inert');
+    expect(panel).toHaveAttribute('data-closing');
+    expect(panel).toHaveTextContent('수정');
+    await waitFor(() => expect(panel).toHaveAttribute('hidden'));
+});
+
+it('화면 아래쪽에서 설정을 펼칠 때만 첫 항목이 보이도록 이동해요', () => {
+    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    openPreview('mobile', 360, true, true);
+    const toggle = screen.getByRole('button', { name: '공간 설정 수정' });
+    vi.spyOn(toggle, 'getBoundingClientRect').mockReturnValue({ bottom: window.innerHeight - 6 });
+    fireEvent.click(toggle);
+    expect(scroll).toHaveBeenCalledWith({ top: 126, behavior: 'smooth' });
+    fireEvent.click(toggle);
+    expect(scroll).toHaveBeenCalledTimes(1);
 });

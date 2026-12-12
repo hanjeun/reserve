@@ -88,7 +88,7 @@ const ReservationSummaryCardSkeleton = ({ count = 4, showPrice = true }) => (
   <div className="reserve-reservation-card-grid">
     {skeletonKeys(count, 'reservation-card').map((key) => (
       <div key={key} className="reserve-reservation-card-skeleton" aria-hidden="true">
-        <div className="reserve-reservation-card-skeleton-cover" />
+        <div className="reserve-reservation-card-skeleton-cover"><Bone height="100%" borderRadius={0} /></div>
         <div className="reserve-reservation-card-skeleton-body">
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
             <Bone width="48%" height={18} />

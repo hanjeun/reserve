@@ -37,7 +37,6 @@ public class StoreApiController {
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<StoreResponse> createStore(@ModelAttribute StoreCreateRequest request) {
         Member member = SecurityUtil.getCurrentMember("가게 등록을 위해 로그인이 필요해요.");
-        validateBusinessAuth(member);
 
         StoreResponse store = storeService.createStore(request, member);
         return ApiResponse.success(store, "가게가 성공적으로 등록됐어요.");
@@ -46,7 +45,7 @@ public class StoreApiController {
     // 내 가게 목록 조회
     // - validateBusinessAuth 없음: 기존 소유 가게는 역할 무관하게 볼 수 있어야 함
     //   (사업자 취소 후에도 자기 가게 확인 + 기존 예약 처리 가능해야 하므로)
-    // - 가게 생성/수정은 여전히 BUSINESS 역할 필요 (validateBusinessAuth 유지)
+    // 수정과 종료는 서비스에서 등록 유형과 소유권을 함께 검사한다.
     @GetMapping("/my")
     public ApiResponse<List<StoreResponse>> getMyStores() {
         Member member = SecurityUtil.getCurrentMember("내 가게 조회를 위해 로그인이 필요해요.");
@@ -102,7 +101,6 @@ public class StoreApiController {
     @GetMapping("/{id}/edit")
     public ApiResponse<StoreResponse> getStoreForEdit(@PathVariable Long id) {
         Member member = SecurityUtil.getCurrentMember(EDIT_LOGIN_REQUIRED_MESSAGE);
-        validateBusinessAuth(member);
         StoreResponse store = storeService.getStoreForEdit(id, member);
         return ApiResponse.success(store, "가게 수정 정보 조회 성공");
     }
@@ -114,7 +112,6 @@ public class StoreApiController {
             @ModelAttribute StoreUpdateRequest request
     ) {
         Member member = SecurityUtil.getCurrentMember(EDIT_LOGIN_REQUIRED_MESSAGE);
-        validateBusinessAuth(member);
 
         StoreResponse store = storeService.updateStore(id, request, member);
         return ApiResponse.success(store, "가게 정보가 수정됐어요.");
@@ -136,7 +133,6 @@ public class StoreApiController {
     @GetMapping("/{id}/active-reservations-count")
     public ApiResponse<Integer> getActiveReservationsCount(@PathVariable Long id) {
         Member member = SecurityUtil.getCurrentMember("로그인이 필요해요.");
-        validateBusinessAuth(member);
         int count = storeService.countActiveReservations(id, member);
         return ApiResponse.success(count, "활성 예약 수 조회 성공");
     }
@@ -144,7 +140,6 @@ public class StoreApiController {
     @GetMapping("/{id}/closure-readiness")
     public ApiResponse<StoreClosureReadiness> getClosureReadiness(@PathVariable Long id) {
         Member member = SecurityUtil.getCurrentMember("로그인이 필요해요.");
-        validateBusinessAuth(member);
         return ApiResponse.success(
                 storeService.getClosureReadiness(id, member),
                 "영업 종료 준비 상태 조회 성공");
@@ -173,7 +168,6 @@ public class StoreApiController {
     @DeleteMapping("/{id}")
     public ApiResponse<Void> deleteStore(@PathVariable Long id) {
         Member member = SecurityUtil.getCurrentMember("가게 영업 종료를 위해 로그인이 필요해요.");
-        validateBusinessAuth(member);
 
         storeService.deleteStore(id, member);
         return ApiResponse.success(null, "가게 영업이 종료됐어요.");

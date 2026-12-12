@@ -12,7 +12,6 @@ vi.mock('../../services', () => ({
 }));
 vi.mock('antd', () => ({
     Modal: ({ open, children }) => open ? <div role="dialog">{children}</div> : null,
-    Skeleton: { Avatar: () => <i />, Input: () => <i /> },
 }));
 vi.mock('../common', () => ({
     Button: ({ children, onClick }) => <button type="button" onClick={onClick}>{children}</button>,
@@ -37,6 +36,10 @@ describe('RegionSheet loading placeholders', () => {
 
         await screen.findByRole('status', { name: '인기 지역을 불러오는 중' });
         expect(container.querySelectorAll('.reserve-region-sheet-popular-placeholder')).toHaveLength(6);
+        const placeholders = container.querySelectorAll('.reserve-region-sheet-popular-placeholder .reserve-skeleton-block--local');
+        expect(placeholders).toHaveLength(12);
+        expect(placeholders[0]).toHaveStyle({ width: '52px', height: '52px', borderRadius: '50%' });
+        expect(placeholders[1]).toHaveStyle({ height: '16px' });
     });
 
     it('keeps six desktop placeholders but hides the fifth and sixth in the phone sheet', () => {

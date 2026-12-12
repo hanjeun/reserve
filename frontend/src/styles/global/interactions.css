@@ -295,7 +295,7 @@
 .reserve-collapse-clip { min-height: 0; overflow: hidden; }
 .reserve-collapse-motion[data-closing] .reserve-collapse-clip > div { min-block-size: var(--reserve-collapse-height, 0px); }
 @media (prefers-reduced-motion: no-preference) {
-    .reserve-collapse-motion:not([hidden]) { animation: reserve-feed-replies-enter 200ms ease-out both; }
+    .reserve-collapse-motion:not([hidden], [data-enter-motion="none"]) { animation: reserve-feed-replies-enter 200ms ease-out both; }
     .reserve-collapse-motion[data-closing]:not([hidden]) { animation: reserve-feed-replies-exit 200ms ease-in both; }
 }
 @media (prefers-reduced-motion: reduce) {

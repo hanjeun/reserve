@@ -72,6 +72,7 @@ afterEach(() => {
 });
 
 it('uses member drafts even when a regular member opens an owner tab address', async () => {
+    listStoreDrafts.mockResolvedValueOnce([{ key: 'member:7:space:create:new', name: '공간 등록 초안', savedAt: Date.parse(savedAt) }]);
     show('USER', '/drafts?tab=news');
     const navigation = screen.getByRole('navigation', { name: '임시보관함 메뉴' });
     expect(within(navigation).getByRole('link', { name: '피드 게시글' })).toBeInTheDocument();
@@ -80,7 +81,9 @@ it('uses member drafts even when a regular member opens an owner tab address', a
     fireEvent.click(await screen.findByRole('button', { name: '피드 초안 1 이어서 작성' }));
     expect(screen.getByText('피드 작성기 1')).toBeInTheDocument();
     expect(screen.queryByText('공개 게시글')).not.toBeInTheDocument();
-    expect(listStoreDrafts).not.toHaveBeenCalled();
+    expect(within(navigation).getByRole('link', { name: '공간 등록·수정' })).toBeInTheDocument();
+    expect(await screen.findByText('공간 등록 초안')).toBeInTheDocument();
+    expect(listStoreDrafts).toHaveBeenCalledWith(7, true);
     expect(listMailDrafts).not.toHaveBeenCalled();
     expect(storeNewsService.config).not.toHaveBeenCalled();
 });
@@ -102,7 +105,7 @@ it('shows bounded previews and reuses the first draft page when a category opens
     expect(await screen.findByText('가게 소식 초안')).toBeInTheDocument();
     expect(await screen.findByText('피드 초안 3')).toBeInTheDocument();
     expect(screen.queryByText('피드 초안 4')).not.toBeInTheDocument();
-    expect(listStoreDrafts).toHaveBeenCalledWith(7);
+    expect(listStoreDrafts).toHaveBeenCalledWith(7, false);
     expect(feedService.myPosts).toHaveBeenCalledWith({ page: 0, size: 12, drafts: true }, expect.anything());
     expect(storeNewsService.mine).toHaveBeenCalledWith({ page: 0, size: 12, state: 'DRAFT' }, expect.anything());
 

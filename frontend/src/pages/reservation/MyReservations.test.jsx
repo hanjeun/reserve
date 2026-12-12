@@ -167,6 +167,20 @@ it('returns to the last existing page after a server-side removal empties the re
     expect(mocks.read.mock.lastCall[0].page).toBe(0);
 });
 
+it.each(['list', 'cards'])('개인 공간은 QR·리뷰를 제공하지 않고 이용이 끝나면 내역을 삭제할 수 있어요 (%s)', view => {
+    const reservations = [
+        { ...row(1, '예약한 공간'), personalRegistration: true },
+        { ...row(2, '이용한 공간'), personalRegistration: true, status: 'UNCONFIRMED', personalUseEnded: true },
+    ];
+    mocks.read.mockReturnValue(reply({ reservations, total: reservations.length, totalPages: 1 }));
+    const { container } = show(`/my-reservations?view=${view}`);
+    const ended = within(container.querySelector('[data-list-item-id="reservation:2"]'));
+    expect(ended.getByText('이용 종료')).toBeInTheDocument();
+    expect(ended.getByRole('button', { name: /삭제$/ })).toBeInTheDocument();
+    expect(screen.queryByText('가게의 이용 확인 대기')).toBeNull();
+    expect(screen.queryByRole('button', { name: /QR|리뷰 작성/ })).toBeNull();
+});
+
 it.each(['list', 'cards'])('일곱 예약 상태의 삭제 버튼과 아이콘을 유지하고 확인 후에만 숨겨요 (%s)', async view => {
     const removable = ['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_SHOW'];
     const statuses = [...removable, 'PENDING', 'CONFIRMED', 'UNCONFIRMED'];

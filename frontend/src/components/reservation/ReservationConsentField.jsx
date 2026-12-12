@@ -12,6 +12,7 @@ import TextLink from '../common/TextLink';
 let pendingReturn;
 
 function ConsentChoice({ value, onChange, notice, pending, failed, retry, storeId, onViewNotice }) {
+    const personal = notice?.details?.personalRegistration;
     const ready = notice?.enabled && !pending && !failed;
     const choice = key => event => onChange?.({
         ...(value?.noticeHash === notice.hash ? value : {}), version: notice.version, noticeHash: notice.hash, [key]: event.target.checked,
@@ -24,10 +25,10 @@ function ConsentChoice({ value, onChange, notice, pending, failed, retry, storeI
         </div> : <>
             <div className="reserve-reservation-consent">
                 <Checkbox checked={matches && Boolean(value?.conditionsAccepted)} disabled={!ready} onChange={choice('conditionsAccepted')}>
-                    [필수] <TextLink to={`/reservation-notice/${storeId}#conditions`} onClick={onViewNotice}>예약·취소·환불 조건</TextLink>을 확인했어요.
+                    [필수] <TextLink to={`/reservation-notice/${storeId}#conditions`} onClick={onViewNotice}>{personal ? '예약·취소 조건' : '예약·취소·환불 조건'}</TextLink>을 확인했어요.
                 </Checkbox>
                 <Checkbox checked={matches && Boolean(value?.privacyAccepted)} disabled={!ready} onChange={choice('privacyAccepted')}>
-                    [필수] <TextLink to={`/reservation-notice/${storeId}#sharing`} onClick={onViewNotice}>가게에 예약 정보를 제공</TextLink>하는 데 동의해요.
+                    [필수] <TextLink to={`/reservation-notice/${storeId}#sharing`} onClick={onViewNotice}>{personal ? '개인정보 처리 안내' : '가게에 예약 정보를 제공'}</TextLink>{personal ? '를 확인했어요.' : '하는 데 동의해요.'}
                 </Checkbox>
             </div>
         </>}
@@ -74,7 +75,8 @@ function ConsentQueryField({ storeId, member, revision }) {
     return <Form.Item name="legalConsent" validateTrigger={[]} rules={[{ validator: (_, value) => {
         if (query.isPending || query.isError || !query.data?.enabled) return Promise.reject(new Error('예약 안내를 먼저 확인해주세요.'));
         if (!value?.privacyAccepted || !value?.conditionsAccepted || value.noticeHash !== query.data.hash)
-            return Promise.reject(new Error('예약 조건과 개인정보 제공 안내를 확인하고 동의해주세요.'));
+            return Promise.reject(new Error(query.data.details?.personalRegistration
+                ? '예약 조건과 개인정보 처리 안내를 확인해주세요.' : '예약 조건과 개인정보 제공 안내를 확인하고 동의해주세요.'));
         return Promise.resolve();
     } }]}>
         <ConsentChoice notice={query.data} pending={query.isPending} failed={query.isError} retry={() => query.refetch()} storeId={storeId} onViewNotice={viewNotice} />

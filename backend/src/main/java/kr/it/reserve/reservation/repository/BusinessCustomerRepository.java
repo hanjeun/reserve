@@ -14,7 +14,7 @@ public interface BusinessCustomerRepository extends Repository<Reservation, Long
     // 레거시 예약은 ReservationPrivacyPolicy와 같은 종료 시각을 복원한다.
     String VISIBLE_RESERVATION = """
             r.deleted_at IS NULL AND m.deleted_at IS NULL AND s.deleted_at IS NULL
-            AND s.owner_id = :ownerId
+            AND s.owner_id = :ownerId AND s.personal_registration = FALSE
             AND COALESCE(r.usage_ends_at, CASE
                 WHEN r.reservation_time IS NULL OR s.booking_type = 'DAY'
                     THEN TIMESTAMP(DATE_ADD(r.reservation_date, INTERVAL 1 DAY))

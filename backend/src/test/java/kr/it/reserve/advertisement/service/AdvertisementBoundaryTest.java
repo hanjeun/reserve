@@ -9,6 +9,7 @@ import kr.it.reserve.advertisement.entity.BannerMotionPreset;
 import kr.it.reserve.advertisement.repository.AdvertisementRepository;
 import kr.it.reserve.file.service.FileStorageService;
 import kr.it.reserve.global.error.AdvertisementException;
+import kr.it.reserve.global.error.StoreException;
 import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
@@ -34,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -106,6 +108,20 @@ class AdvertisementBoundaryTest {
                 () -> AdvertisementService.resolveBannerContent("AVAILABLE_NOW", "제목", longDescription));
         assertThrows(AdvertisementException.class,
                 () -> AdvertisementService.resolveBannerContent("UNTRUSTED_PRESET", "제목", "내용"));
+    }
+
+    @Test
+    void personalRegistrationCannotStartAnAdPaymentAfterBusinessApproval() {
+        Member owner = Member.builder().id(7L).role(Role.BUSINESS).build();
+        Store store = Store.builder().id(11L).owner(owner).personalRegistration(true).status(StoreStatus.ACTIVE).build();
+        when(storeRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(store));
+        AdCreateRequest request = new AdCreateRequest();
+        request.setStoreId(11L);
+        request.setAdType("BANNER");
+
+        StoreException error = assertThrows(StoreException.class, () -> service.createAd(request, owner));
+        assertEquals(org.springframework.http.HttpStatus.FORBIDDEN, error.getStatus());
+        verifyNoInteractions(repository, fileStorageService, portoneService, adPaymentLedgerService);
     }
 
     @Test

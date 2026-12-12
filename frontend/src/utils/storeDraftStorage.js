@@ -17,17 +17,18 @@ const DATE_FIELDS = { bookingOpeningDate: 'YYYY-MM-DD', bookingOpeningTime: 'YYY
 
 const runTransaction = (mode, operation) => runDraftTransaction(OBJECT_STORE, mode, operation);
 
-const storeDraftPrefix = userId => `member:${String(userId)}:store:`;
+// 같은 회원의 사업자 초안과 무료 공간 초안은 역할이 바뀌어도 서로 덮어쓰지 않는다.
+const storeDraftPrefix = (userId, personal = false) => `member:${String(userId)}:${personal ? 'space' : 'store'}:`;
 const recoveredTarget = /^create:recovered-[a-f0-9-]{36}-\d+$/i;
 
-export const makeStoreDraftKey = ({ userId, mode, storeId, recoveryDraftKey }) => {
+export const makeStoreDraftKey = ({ userId, mode, storeId, recoveryDraftKey, personal = false }) => {
     if (userId == null) return null;
-    const prefix = storeDraftPrefix(userId);
+    const prefix = storeDraftPrefix(userId, personal);
     if (mode === 'create' && typeof recoveryDraftKey === 'string' && recoveryDraftKey.startsWith(prefix)
         && recoveredTarget.test(recoveryDraftKey.slice(prefix.length))) return recoveryDraftKey;
     const target = mode === 'edit' ? String(storeId ?? '') : 'new';
     if (mode === 'edit' && !target) return null;
-    return `${storeDraftPrefix(userId)}${mode}:${target}`;
+    return `${prefix}${mode}:${target}`;
 };
 
 export const serializeStoreFormValues = (values = {}) => {
@@ -232,9 +233,9 @@ export const readStoreDraft = async key => {
     return resolved;
 };
 
-export const listStoreDrafts = async userId => {
+export const listStoreDrafts = async (userId, personal = false) => {
     if (userId == null) return [];
-    const prefix = storeDraftPrefix(userId);
+    const prefix = storeDraftPrefix(userId, personal);
     const now = Date.now();
     const drafts = [];
     await runTransaction('readonly', store => {
@@ -261,7 +262,7 @@ export const deleteStoreDraft = async key => {
     return deleteDraftRecord(OBJECT_STORE, key);
 };
 
-export const deleteSavedStoreDraft = (userId, key, expectedSavedAt) => userId != null && key.startsWith(storeDraftPrefix(userId))
+export const deleteSavedStoreDraft = (userId, key, expectedSavedAt, personal = false) => userId != null && key.startsWith(storeDraftPrefix(userId, personal))
     ? deleteDraftRecord(OBJECT_STORE, key, expectedSavedAt) : false;
 
 export const STORE_DRAFT_TTL_DAYS = LOCAL_DRAFT_TTL_MS / (24 * 60 * 60 * 1000);

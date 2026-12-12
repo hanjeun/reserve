@@ -45,11 +45,6 @@ public class ReservationConsentService {
         if (recipientRetention == null || recipientRetention.isBlank() || store.getOwner() == null)
             throw new ReservationException("예약 정보 제공 안내를 준비하고 있어요.", HttpStatus.SERVICE_UNAVAILABLE);
         Map<String, Object> details = new TreeMap<>();
-        details.put("recipient", store.getName() + " 운영자");
-        details.put("purpose", "예약 접수·확인 및 방문 서비스 제공");
-        details.put("items", List.of("예약자 이름", "예약자 이메일", "예약 일시·인원", "요청사항", "예약·결제 상태"));
-        details.put("retention", recipientRetention);
-        details.put("refusal", "동의를 거부할 수 있으며, 거부하면 앱에서 예약을 접수할 수 없어요.");
         details.put("storeId", store.getId());
         details.put("sellerAddress", Objects.toString(store.getAddress(), ""));
         details.put("sellerPhone", Objects.toString(store.getPhone(), ""));
@@ -57,7 +52,21 @@ public class ReservationConsentService {
         details.put("fullRefundDays", store.getFullRefundDays());
         details.put("partialRefundDays", store.getPartialRefundDays());
         details.put("partialRefundRate", store.getPartialRefundRate());
-        details.put("attendanceRefundEnabled", true);
+        details.put("attendanceRefundEnabled", !store.isPersonalRegistration());
+        if (store.isPersonalRegistration()) {
+            details.put("personalRegistration", true);
+            details.put("recipient", "공간 운영자에게 예약자 정보를 제공하지 않아요.");
+            details.put("purpose", "RESERVE가 예약 접수와 변경·취소에 사용해요.");
+            details.put("items", List.of());
+            details.put("retention", "공간 운영자에게 제공하는 정보가 없어요.");
+            details.put("refusal", "안내를 확인하지 않으면 예약할 수 없어요.");
+        } else {
+            details.put("recipient", store.getName() + " 운영자");
+            details.put("purpose", "예약 접수·확인 및 방문 서비스 제공");
+            details.put("items", List.of("예약자 이름", "예약자 이메일", "예약 일시·인원", "요청사항", "예약·결제 상태"));
+            details.put("retention", recipientRetention);
+            details.put("refusal", "동의를 거부할 수 있으며, 거부하면 앱에서 예약을 접수할 수 없어요.");
+        }
         String digest = digest(VERSION + ":" + store.getOwner().getId() + ":" + encoded(details));
         return new Notice(true, VERSION, digest, details, store.getPublicId());
     }
@@ -65,7 +74,9 @@ public class ReservationConsentService {
         if (!enabled) return null;
         Notice notice = notice(lockedStore);
         if (proof == null || !proof.privacyAccepted() || !proof.conditionsAccepted())
-            throw new ReservationException("예약 조건과 개인정보 제공 안내를 확인하고 동의해주세요.", HttpStatus.BAD_REQUEST);
+            throw new ReservationException(lockedStore.isPersonalRegistration()
+                    ? "예약 조건과 개인정보 처리 안내를 확인해주세요."
+                    : "예약 조건과 개인정보 제공 안내를 확인하고 동의해주세요.", HttpStatus.BAD_REQUEST);
         if (!VERSION.equals(proof.version()) || !notice.hash().equals(proof.noticeHash()))
             throw ReservationException.conflict(ReservationException.Code.RESERVATION_NOTICE_CHANGED,
                     "예약 안내가 변경됐어요. 새 내용을 확인한 뒤 다시 신청해주세요.");

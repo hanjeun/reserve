@@ -333,7 +333,9 @@ test('store editing reserves its selection skeleton while the initial data is de
             await expect(media).toHaveCSS('height', '56px');
             await expect(choice.locator('.reserve-service-domain-option__label > .reserve-skeleton-block')).toHaveCSS('height', '20px');
         }
-        const actions = skeleton.locator('..').locator('.reserve-store-form-skeleton > div[aria-hidden="true"] > .reserve-skeleton-block');
+        const footer = skeleton.locator('..').locator('.reserve-store-form-skeleton > .reserve-store-form-actions[aria-hidden="true"]');
+        await expect(footer.locator('.reserve-store-draft-toggle .reserve-skeleton-text')).toContainText('자동 임시저장');
+        const actions = footer.locator('> div:last-child > .reserve-skeleton-block');
         await expect(actions).toHaveCount(2);
         for (let index = 0; index < 2; index += 1) {
             await expect(actions.nth(index)).toBeVisible();

@@ -124,7 +124,7 @@ final class LocalAiMcp implements AutoCloseable {
                     if (!(context.get("member") instanceof Member member)) throw aiUnavailable();
                     var matches = favorites.getRecentPublicStores(member, LIMIT).stream()
                             .map(store -> new StoreMatch(store.getPublicId(), store.getName(), store.getAddress(), store.getMainImageUrl(), null,
-                                    MemberBadges.hasVisibleBusinessVerification(store.getOwner())))
+                                    MemberBadges.hasVisibleStoreVerification(store.getOwner(), store.isPersonalRegistration())))
                             .toList();
                     String message = matches.isEmpty() ? "저장한 공개 가게가 없어요." : "최근 저장한 관심 가게예요.";
                     return result(new TurnResult(false, matches, List.of(), message).forMember());

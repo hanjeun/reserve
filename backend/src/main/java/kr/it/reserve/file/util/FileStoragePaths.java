@@ -1,10 +1,16 @@
 package kr.it.reserve.file.util;
 
+import java.util.regex.Pattern;
+
 /** 저장 경로는 이 클래스에서 조합해 호출부의 경로 불일치를 막는다. */
 public final class FileStoragePaths {
 
     private static final String USER_ROOT = "users/";
     private static final String STORE_SEGMENT = "/stores/";
+    private static final Pattern STORE_THUMBNAIL_PREFIX = Pattern.compile("users/\\d+/stores/\\d+/thumbnails");
+    private static final Pattern STORE_COVER_KEY = Pattern.compile(
+            "(?:[^/]+/)*users/\\d+/stores/\\d+/thumbnails/[0-9a-f-]{36}\\.cover-v[12]\\.(?:jpg|png)");
+    public static final String STORE_COVER_MARKER = ".cover-v2";
 
     private FileStoragePaths() {}
 
@@ -18,6 +24,22 @@ public final class FileStoragePaths {
     /** 가게 메인(썸네일) 이미지: users/{memberId}/stores/{storeId}/thumbnails */
     public static String storeThumbnail(Long memberId, Long storeId) {
         return USER_ROOT + memberId + STORE_SEGMENT + storeId + "/thumbnails";
+    }
+
+    public static boolean isStoreThumbnailPrefix(String prefix) {
+        return prefix != null && STORE_THUMBNAIL_PREFIX.matcher(prefix).matches();
+    }
+
+    public static String storeCoverVariantKey(String originalKey, int side) {
+        if (originalKey == null || !STORE_COVER_KEY.matcher(originalKey).matches()) return null;
+        return originalKey + "." + side;
+    }
+
+    public static String storeCompactCoverKey(String originalKey) {
+        if (originalKey == null) return null;
+        boolean legacy = originalKey.endsWith(".cover-v1.jpg") || originalKey.endsWith(".cover-v1.png");
+        int side = legacy ? 256 : StoreCoverVariants.COMPACT_SIDE;
+        return storeCoverVariantKey(originalKey, side);
     }
 
     /** 가게 상세 이미지: users/{memberId}/stores/{storeId}/images */

@@ -16,7 +16,7 @@ const CHAT_INTRO_QUERY_DEFAULTS = Object.freeze({ chatIntroStore: '' });
  * 가게 채팅은 표시 이름·사진을 읽기 전용 가게 정보에서 가져오고 선택 가게를 URL에 유지한다.
  */
 export default function ChatIntroTab() {
-    const { stores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores();
+    const { stores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores({ businessOnly: true });
     const [{ chatIntroStore }, setParams] = useQueryParamsState(CHAT_INTRO_QUERY_DEFAULTS);
     const store = stores.find(item => String(item.id) === chatIntroStore) ?? stores[0] ?? null;
     useEffect(() => {

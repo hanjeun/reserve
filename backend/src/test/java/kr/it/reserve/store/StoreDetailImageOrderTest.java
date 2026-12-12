@@ -81,7 +81,7 @@ class StoreDetailImageOrderTest {
 
     @BeforeEach
     void setUp() {
-        owner = Member.builder().id(OWNER_ID).name("owner").build();
+        owner = Member.builder().id(OWNER_ID).name("owner").role(kr.it.reserve.member.entity.Role.BUSINESS).build();
         store = Store.builder()
                 .id(STORE_ID)
                 .owner(owner)
@@ -191,6 +191,7 @@ class StoreDetailImageOrderTest {
     @ValueSource(booleans = {true, false})
     @DisplayName("등록한 사진 자동 넘김 설정을 저장한다")
     void createsImageAutoplay(boolean enabled) {
+        when(memberPlans.ownerForRegistration(OWNER_ID)).thenReturn(owner);
         when(storeRepository.save(any(Store.class))).thenAnswer(invocation -> {
             Store saved = invocation.getArgument(0);
             saved.setId(STORE_ID);

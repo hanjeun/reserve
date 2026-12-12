@@ -6,14 +6,18 @@ import useLiveUpdatesStatus from '../../hooks/useLiveUpdatesStatus';
 import LiveUpdatesProvider from './LiveUpdatesProvider';
 
 const state = vi.hoisted(() => ({ sessionRevision: 0, isLoggedIn: true,
-    expireSession: vi.fn(), checkAuth: vi.fn(), refresh: vi.fn() }));
+    expireSession: vi.fn(), checkAuth: vi.fn(), refresh: vi.fn(), observers: new Set() }));
 vi.mock('../../store/useAuthStore', () => {
     const useAuth = selector => selector(state);
     useAuth.getState = () => state;
+    useAuth.subscribe = listener => { state.observers.add(listener); return () => state.observers.delete(listener); };
     return { default: useAuth };
 });
 vi.mock('../../hooks/liveUpdateQueries', async original => ({ ...await original(),
     createLiveQueryRefresh: () => state.refresh }));
+vi.mock('../../api/entityUpdateStream', () => ({
+    openEntityUpdateStream: (...args) => new globalThis.EventSource(...args),
+}));
 
 const connections = [];
 class Stream {
@@ -47,7 +51,7 @@ const tick = async ms => { await act(async () => { await vi.advanceTimersByTimeA
 beforeEach(() => {
     vi.useFakeTimers();
     vi.stubGlobal('EventSource', Stream);
-    state.sessionRevision = 0; state.isLoggedIn = true; state.authRestoring = false;
+    state.sessionRevision = 0; state.isLoggedIn = true; state.authRestoring = false; state.isLoggingOut = false;
     state.refresh.mockReset().mockImplementation((_events, _full, options) => {
         if (options?.periodic && client.getQueryState(readKey)) client.setQueryData(readKey, []);
     });
@@ -79,6 +83,22 @@ it('waits for authentication restoration and keeps anonymous streams credentiall
     expect(connections).toHaveLength(1);
     expect(connections[0].url).toMatch(/updates\/public\/events$/);
     expect(connections[0].options).toEqual({ withCredentials: false });
+});
+
+it('closes the authenticated stream as soon as sign-out starts and does not retry it', async () => {
+    await renderProvider(ui('account'));
+    const stream = connections[0];
+    act(() => ready(stream));
+    act(() => {
+        const previous = { ...state };
+        state.isLoggingOut = true;
+        state.observers.forEach(listener => listener(state, previous));
+        expect(stream.close).toHaveBeenCalledOnce();
+    });
+    stream.onerror();
+    await tick(65_000);
+    expect(connections).toHaveLength(1);
+    expect(state.checkAuth).not.toHaveBeenCalled();
 });
 
 it('opens no stream or fallback timer while login choice is pending and resumes on the same page tree', async () => {
@@ -264,7 +284,7 @@ it.each(['unmount', 'account-switch'])('ignores a late session probe after %s', 
     expect(connections).toHaveLength(count);
 });
 
-it('keeps polling when EventSource construction fails and recovers through the session gate', async () => {
+it('keeps polling when stream construction fails and recovers through the session gate', async () => {
     let blocked = true;
     vi.stubGlobal('EventSource', class extends Stream {
         constructor(...args) {
@@ -289,6 +309,33 @@ it('reconnects anonymously without attempting session renewal', async () => {
     expect(state.checkAuth).not.toHaveBeenCalled();
     expect(connections).toHaveLength(2);
     expect(connections[1].options.withCredentials).toBe(false);
+});
+
+it.each([true, false])('honors a capacity rejection across visibility and route switches (%s)', async signedIn => {
+    state.isLoggedIn = signedIn;
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const view = await renderProvider(ui('limited'));
+    act(() => connections[0].onerror({ status: 429, retryAfter: 45_000 }));
+    view.rerender(ui('limited', { enabled: false }));
+    await tick(10_000);
+    await act(async () => view.rerender(ui('limited')));
+    hidden.mockReturnValue(true);
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    hidden.mockReturnValue(false);
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    await tick(34_999);
+    expect(connections).toHaveLength(1);
+    await tick(1);
+    expect(connections).toHaveLength(2);
+    expect(state.checkAuth).not.toHaveBeenCalled();
+
+    act(() => connections[1].onerror({ status: 429, retryAfter: 5_000 }));
+    await tick(59_999);
+    expect(connections).toHaveLength(2);
+    await tick(1);
+    expect(connections).toHaveLength(3);
+    expect(state.checkAuth).not.toHaveBeenCalled();
 });
 
 it.each([true, false])('keeps the reconnect deadline when the tab returns (%s)', async signedIn => {

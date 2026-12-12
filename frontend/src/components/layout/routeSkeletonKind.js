@@ -19,6 +19,8 @@ const EXACT_SKELETON_KINDS = new Map([
     ['/terms', 'legal'], ['/privacy', 'legal'], ['/content-sources', 'legal'],
     ['/operation-guide', 'guide'], ['/guide/user', 'guide'], ['/guide/business', 'guide'], ['/guide/common', 'guide'],
     ['/payment/result', 'payment-result'], ['/admin', 'admin'], ['/business', 'business'], ['/messages', 'messages'],
+    ['/account-recovery', 'auth'], ['/withdrawal-recovery', 'auth'],
+    ['/qr/approve', 'auth'], ['/qr/check-in', 'auth'],
     ['/oauth2/callback', 'discovery'],
 ]);
 
@@ -38,6 +40,7 @@ export const getRouteSkeletonKind = pathname => {
     const path = normalizeRouteSkeletonPath(pathname);
     const exactKind = EXACT_SKELETON_KINDS.get(path);
     if (exactKind) return exactKind;
+    if (/^\/reservation-notice\/[^/]+$/.test(path)) return 'legal';
     if (/^\/store\/[^/]+\/edit$/.test(path)) return 'store-form';
     if (/^\/store\/[^/]+$/.test(path)) return 'detail';
     if (/^\/benefits\/[^/]+$/.test(path)) return 'benefit-detail';

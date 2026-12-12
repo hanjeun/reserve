@@ -8,7 +8,7 @@ import adService from '../../services/adService';
 
 vi.mock('../common', () => {
     const Card = ({ children, className }) => <article className={className}>{children}</article>;
-    Card.Cover = ({ alt }) => <img alt={alt} />;
+    Card.Cover = ({ alt, src }) => <img alt={alt} src={src} />;
     return {
         Card,
         FavoriteButton: ({ appearance, preview }) => (preview
@@ -83,6 +83,12 @@ describe('photo store card rating summaries', () => {
         expect(details.contains(favorite)).toBe(false);
         expect(favorite.parentElement).toHaveClass('reserve-store-card-favorite');
         expect(favorite).toHaveAttribute('data-appearance', 'plain');
+    });
+
+    it('uses the card-size cover from the versioned public store image', () => {
+        const original = 'https://cdn.reserve.it.kr/users/7/stores/12/thumbnails/00000000-0000-4000-8000-000000000123.cover-v2.png';
+        render(<MemoryRouter><StoreCard store={{ id: 12, name: '카드 가게', mainImageUrl: original }} /></MemoryRouter>);
+        expect(screen.getByRole('img', { name: '카드 가게' })).toHaveAttribute('src', original + '.768');
     });
 
     it('keeps details and favorites as distinct keyboard and click targets', async () => {

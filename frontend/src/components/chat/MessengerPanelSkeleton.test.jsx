@@ -12,10 +12,11 @@ describe('메신저 최초 로딩', () => {
         for (const button of screen.getAllByRole('button')) expect(button).toBeDisabled();
     });
     it('가게 문의를 바로 열 때 목록 대신 대화 골격을 표시해요', () => {
-        render(<MessengerPanelSkeleton view="conversations" thread />);
+        const { container } = render(<MessengerPanelSkeleton view="conversations" thread />);
         expect(screen.getByLabelText('대화를 불러오는 중')).toBeInTheDocument();
         expect(screen.queryByLabelText('대화 목록을 불러오는 중')).toBeNull();
         expect(screen.queryByRole('navigation', { name: '메신저 화면' })).toBeNull();
+        expect(container.querySelector('.reserve-messenger-composer .reserve-chat-composer-toolbar')).toBeInTheDocument();
     });
     it('설정 골격에 대화 목록을 표시하지 않아요', () => {
         const { container } = render(<MessengerPanelSkeleton view="settings" />);
@@ -26,5 +27,9 @@ describe('메신저 최초 로딩', () => {
         const { container } = render(<MessengerPanelSkeleton view="conversations" />);
         expect(screen.getByLabelText('대화 목록을 불러오는 중')).toBeInTheDocument();
         expect(container.querySelector('.reserve-messenger--panel')).toBeInTheDocument();
+        expect(container.querySelector('.reserve-messenger-list-heading .reserve-messenger-list-actions')).toBeInTheDocument();
+        expect(container.querySelector('.reserve-messenger-list-filters .reserve-segmented')).toBeInTheDocument();
+        expect(container.querySelector('.reserve-messenger-list-scroll .reserve-messenger-row')).toBeInTheDocument();
+        expect(container.querySelector('.reserve-messenger-list-scroll + .reserve-messenger-footer')).toBeInTheDocument();
     });
 });

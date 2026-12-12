@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
 
@@ -31,8 +33,17 @@ public class MemberPlanService {
     @org.springframework.beans.factory.annotation.Value("${reserve.business-plan.enabled:false}")
     private boolean enabled;
 
+    // 호환 복구 버전이 준비되기 전에는 신규 등록만 막고 기존 공간 보호는 유지한다.
+    @org.springframework.beans.factory.annotation.Value("${reserve.store.personal-registration-marker:}")
+    private String registrationMarker = "";
+
     public boolean enabled() {
         return enabled;
+    }
+
+    public boolean canPreviewStoreFaq(Member member) {
+        return enabled && member != null && member.isBusiness() && member.hasPro(Instant.now())
+                && !member.isDeleted() && !member.isSuspended() && !member.isAccountProtected();
     }
 
     public record Plan(boolean business, boolean pro, Instant proUntil, long registeredStores, Integer storeLimit,
@@ -69,10 +80,19 @@ public class MemberPlanService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Member ownerForRegistration(Long memberId) {
-        // 동일 사업자의 동시 등록은 회원 행 잠금 뒤에 한도를 읽고 저장한다.
+        // 같은 회원의 동시 등록은 회원 행 잠금 뒤에 한도를 읽고 저장한다.
         Member owner = members.findActiveByIdForUpdate(memberId).orElseThrow(MemberPlanService::unavailable);
-        if (owner.isSuspended() || owner.getRole() != Role.BUSINESS && owner.getRole() != Role.ADMIN) throw unavailable();
-        if (owner.getRole() == Role.BUSINESS) {
+        if (owner.isSuspended() || owner.isAccountProtected() || owner.getRole() == null) throw unavailable();
+        if (owner.isUser()) {
+            if (!owner.isTermsAgreed()) throw unavailable();
+            if (!registrationMarker.isEmpty() && !Files.isRegularFile(Path.of(registrationMarker))) {
+                throw new BusinessException("무료 공간 등록을 준비하고 있어요. 잠시 후 다시 시도해주세요.",
+                        HttpStatus.SERVICE_UNAVAILABLE);
+            }
+            if (stores.countByOwnerIdAndDeletedAtIsNull(memberId) > 0) {
+                throw new BusinessException("일반 회원은 무료 공간을 한 곳만 등록할 수 있어요.", HttpStatus.CONFLICT);
+            }
+        } else if (enabled() && owner.isBusiness()) {
             int limit = owner.hasPro(Instant.now()) ? PRO_STORE_LIMIT : FREE_STORE_LIMIT;
             if (stores.countByOwnerIdAndDeletedAtIsNull(memberId) >= limit) {
                 throw new BusinessException("현재 요금제에서는 가게를 " + limit + "곳까지 등록할 수 있어요.", HttpStatus.CONFLICT);

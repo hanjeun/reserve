@@ -57,7 +57,7 @@ public class ChatIntro {
     @Column(name = "avatar_url", length = 500)
     private String avatarUrl;
 
-    /** 최대 5개라 즉시 읽는다. 순서는 sort_order 로 보존한다. */
+    /** 가게 AI 자료까지 최대 10개라 즉시 읽는다. 순서는 sort_order 로 보존한다. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "chat_intro_item", joinColumns = @JoinColumn(name = "chat_intro_id"))
     @OrderColumn(name = "sort_order")
@@ -88,6 +88,24 @@ public class ChatIntro {
 
     public static String storeScope(Long storeId) {
         return "STORE:" + storeId;
+    }
+
+    public static ChatIntro forStoreAi(Long storeId) {
+        return new ChatIntro(storeAiScope(storeId), storeId);
+    }
+
+    public static String storeAiScope(Long storeId) {
+        return "STORE_AI:" + storeId;
+    }
+
+    public static String storeAutoReplyScope(Long storeId) {
+        return "STORE_AUTO_REPLY:" + storeId;
+    }
+
+    public static ChatIntro enableStoreAutoReply(Long storeId, Long ownerId) {
+        var consent = new ChatIntro(storeAutoReplyScope(storeId), storeId);
+        consent.replace(null, null, null, null, List.of(), ownerId);
+        return consent;
     }
 
     /** 설정은 항상 통째로 바꾼다. 부분 수정 API 를 두지 않아 순서·개수 규칙이 한 곳에서만 검사된다. */

@@ -40,7 +40,12 @@ export function ReservationStatusText({ color, children }) {
     );
 }
 
-const ReservationStatusBadge = ({ status, unpaid = false }) => {
+const ReservationStatusBadge = ({ status, unpaid = false, reservation }) => {
+    if (status === 'UNCONFIRMED' && reservation?.personalRegistration) {
+        return <ReservationStatusText color={reservation.personalUseEnded ? colors.text.tertiary : colors.primary.main}>
+            {reservation.personalUseEnded ? '이용 종료' : '이용 시간'}
+        </ReservationStatusText>;
+    }
     const style = STATUS_STYLE[status] ?? STATUS_STYLE.PENDING;
     return <ReservationStatusText color={style.color}>
         {RESERVATION_STATUS_LABELS[status] ?? '기타'}

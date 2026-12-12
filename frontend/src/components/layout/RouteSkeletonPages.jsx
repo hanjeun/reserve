@@ -10,6 +10,7 @@ import BenefitListSkeleton from '../common/BenefitListSkeleton';
 import FeedRouteSkeleton from '../feed/FeedRouteSkeleton';
 import WaitingRouteSkeleton from '../waiting/WaitingRouteSkeleton';
 import StoreNewsSkeleton, { StoreNewsPublicToolbarSkeleton } from '../store-news/StoreNewsSkeleton';
+import { useLocation } from 'react-router-dom';
 import useAuthStore from '../../store/useAuthStore';
 import BenefitDetailSkeleton from '../common/BenefitDetailSkeleton';
 import StoreListRowSkeleton from '../store/StoreListRowSkeleton';
@@ -33,7 +34,12 @@ import { WaitingTabSkeleton, MyWaitingSkeleton } from '../waiting/WaitingSkeleto
 import { MY_WAITING_STATUSES, MY_WAITING_SORTS } from '../waiting/waitingDirectoryFilters';
 import AdminTabRouteSkeleton, { AdsRouteSkeleton, StatisticsRouteSkeleton, ChatIntroRouteSkeleton } from './WorkspaceRouteSkeletons';
 import WorkspaceLayout from './WorkspaceLayout';
-import { ADMIN_WORKSPACE_GROUPS, BUSINESS_WORKSPACE_GROUPS, resolveAdminTab, resolveBusinessTab } from '../../constants/workspaces';
+import OwnedStoresSkeleton from '../store/OwnedStoresSkeleton';
+import { spaceSort } from '../store/spaceColumns';
+import SpaceReservationsSkeleton from '../store/SpaceReservationsSkeleton';
+import { ADMIN_WORKSPACE_GROUPS, BUSINESS_WORKSPACE_GROUPS, PERSONAL_SPACE_GROUPS, personalSpaceTab, resolveAdminTab, resolveBusinessTab } from '../../constants/workspaces';
+import ReservationNoticeSkeleton from '../../pages/legal/ReservationNoticeSkeleton';
+import WithdrawalRecoverySkeleton from '../../pages/auth/WithdrawalRecoverySkeleton';
 import { normalizeRouteSkeletonPath } from './routeSkeletonKind';
 import { discoveryComingSoonScreen } from '../../constants/discoveryComingSoon';
 import { useWindowWidth } from '../../hooks/useWindowWidth';
@@ -42,7 +48,7 @@ import { readQuerySelection } from '../../utils/querySelection';
 import { agreement, breakpoints, colors, field } from '../../styles/tokens';
 import { StateIllustrationSkeleton } from '../common/StateIllustration';
 import { GUIDE_PAGES, guidePageForPath, guideStyles } from '../../pages/legal/GuidePageMetadata';
-import { hasOwnerAccess } from '../../constants/roles';
+import { hasAdminAccess, hasOwnerAccess } from '../../constants/roles';
 import { DraftListSkeleton } from '../../pages/drafts/DraftList';
 import { DRAFTS_TITLE, draftPath, draftWorkspace } from '../../pages/drafts/draftWorkspace';
 
@@ -171,17 +177,60 @@ function SocialAgreementSkeleton() {
     </PageContainer>;
 }
 
+function AccountRecoverySkeleton({ search }) {
+    const withdrawn = new URLSearchParams(search).get('type') === 'withdrawn';
+    return <PageContainer size="sm" paddingTop="60px" center>
+        <PageTitle style={authTitle}>{withdrawn ? '탈퇴한 계정' : '잠긴 계정 복구'}</PageTitle>
+        <PageDescription style={{ marginBottom: 32 }}>
+            {withdrawn ? '탈퇴가 완료되면 로그인 정보와 이메일을 지워요. 다시 이용하려면 새로 가입해주세요. 새 계정으로 시작해요.'
+                : '잠긴 계정에 등록된 보안 이메일을 입력해주세요.'}
+        </PageDescription>
+        {!withdrawn && <AuthInput />}
+        <div style={centerRow(24)}><Bone width={withdrawn ? 200 : 72} height={14} /></div>
+        <div style={centerRow(24, { marginTop: 20 })}><Bone width={120} height={14} /></div>
+    </PageContainer>;
+}
+AccountRecoverySkeleton.propTypes = { search: PropTypes.string };
+
+function WithdrawalRouteSkeleton() {
+    return <PageContainer size="sm" paddingTop="60px">
+        <PageTitle>탈퇴 자료 복구</PageTitle>
+        <WithdrawalRecoverySkeleton />
+    </PageContainer>;
+}
+
+function QrRouteSkeleton({ pathname }) {
+    const login = pathname === '/qr/approve';
+    return <PageContainer size="sm">
+        <PageTitle>{login ? '다른 기기 로그인 승인' : '방문 체크인'}</PageTitle>
+        <PageDescription>{login ? '직접 연 로그인 화면의 QR을 스캔했다면 화면에 보이는 숫자를 입력해주세요.'
+            : '현장에서 안내받은 QR의 방문을 확인해주세요.'}</PageDescription>
+        {login && <>
+            <TextBone>화면에 표시된 숫자 6자리</TextBone>
+            <Bone height={field.height} borderRadius={field.radius} />
+        </>}
+        {buttonBone}
+        <TextBone>{login ? 'RESERVE 홈' : 'QR 스캐너 열기'}</TextBone>
+    </PageContainer>;
+}
+QrRouteSkeleton.propTypes = { pathname: PropTypes.string.isRequired };
+
 const AUTH_SKELETONS = {
+    '/account-recovery': AccountRecoverySkeleton,
+    '/withdrawal-recovery': WithdrawalRouteSkeleton,
+    '/qr/approve': QrRouteSkeleton,
+    '/qr/check-in': QrRouteSkeleton,
     '/login': LoginSkeleton,
     '/signup': SignupSkeleton,
     '/forgot-password': ForgotPasswordSkeleton,
     '/signup/social': SocialAgreementSkeleton,
 };
-export function AuthRouteSkeleton({ pathname = '/login' }) {
-    const Skeleton = AUTH_SKELETONS[normalizeRouteSkeletonPath(pathname)] ?? LoginSkeleton;
-    return <Skeleton />;
+export function AuthRouteSkeleton({ pathname = '/login', search = '' }) {
+    const path = normalizeRouteSkeletonPath(pathname);
+    const Skeleton = AUTH_SKELETONS[path] ?? LoginSkeleton;
+    return <Skeleton pathname={path} search={search} />;
 }
-AuthRouteSkeleton.propTypes = { pathname: PropTypes.string };
+AuthRouteSkeleton.propTypes = { pathname: PropTypes.string, search: PropTypes.string };
 
 /* 문서 화면 골격 */
 
@@ -193,6 +242,10 @@ const LEGAL_TITLES = {
 // 문단 줄(15px × 1.8 = 27px) — 실제 Section: 제목(h4 28 + 아래 12) → 본문, 섹션 아래 32.
 const LEGAL_SECTIONS = [['a', [100, 92, 64]], ['b', [96, 88, 90, 52]], ['c', [98, 70]]];
 export function LegalRouteSkeleton({ pathname = '' }) {
+    if (pathname.startsWith('/reservation-notice/')) return <PageContainer size="md" paddingTop="60px">
+        <div style={{ marginBottom: 40 }}><PageTitle>예약 안내</PageTitle></div>
+        <ReservationNoticeSkeleton />
+    </PageContainer>;
     const title = LEGAL_TITLES[normalizeRouteSkeletonPath(pathname)];
     return <PageContainer size="md" paddingTop="60px">
         <div style={{ marginBottom: 40 }}>
@@ -367,7 +420,11 @@ MessagesRouteSkeleton.propTypes = { search: PropTypes.string };
 
 /* 가게 등록·수정 — 첫 질문·항목 선택과 같은 PageContainer 를 그린다. ── */
 export function StoreFormRouteSkeleton({ pathname = '' }) {
-    return <StoreOnboardingSkeleton mode={normalizeRouteSkeletonPath(pathname).endsWith('/edit') ? 'edit' : 'create'} />;
+    const personal = useAuthStore(state => state.user?.role === 'USER');
+    const { state } = useLocation();
+    return <StoreOnboardingSkeleton personalRegistration={personal}
+        scheduleType={!state?.storeDraftResume && state?.spaceSchedule}
+        mode={normalizeRouteSkeletonPath(pathname).endsWith('/edit') ? 'edit' : 'create'} />;
 }
 StoreFormRouteSkeleton.propTypes = { pathname: PropTypes.string };
 
@@ -375,8 +432,8 @@ StoreFormRouteSkeleton.propTypes = { pathname: PropTypes.string };
 
 // 모듈·데이터 로딩에서 같은 컴포넌트·개수·보기 배치를 사용한다.
 function DraftsRouteSkeleton({ search = '' }) {
-    const canManageStores = useAuthStore(state => hasOwnerAccess(state.user?.role));
-    const { groups, activeKey } = draftWorkspace(new URLSearchParams(search).get('tab'), canManageStores);
+    const role = useAuthStore(state => state.user?.role);
+    const { groups, activeKey } = draftWorkspace(new URLSearchParams(search).get('tab'), hasOwnerAccess(role), hasAdminAccess(role), role === 'USER');
     return <WorkspaceLayout loading title={DRAFTS_TITLE} groups={groups} activeKey={activeKey} hrefFor={draftPath}>
         <DraftListSkeleton />
     </WorkspaceLayout>;
@@ -399,14 +456,22 @@ function ActivitySkeleton({ pathname, search = '' }) {
 ActivitySkeleton.propTypes = { pathname: PropTypes.string.isRequired, search: PropTypes.string };
 
 function CardsSkeleton({ pathname = '', search = '' }) {
-    const isList = resolveViewMode(pathname, new URLSearchParams(search), 'cards') === 'list';
-    return <PageContainer size="xl" paddingTop="40px" className="reserve-mystore-page">
+    const personal = useAuthStore(state => state.user?.role === 'USER');
+    const params = new URLSearchParams(search);
+    const view = resolveViewMode(pathname, params, 'cards');
+    const listing = <>
+        <ListingToolbarSkeleton className="" filters={storeSkeletonFilters(params, OWNER_STORE_SORT_OPTIONS, 'recent')} />
+        <OwnedStoresSkeleton view={view} personal={personal} />
+    </>;
+    if (!personal) return <PageContainer size="xl" paddingTop="40px" className="reserve-mystore-page">
         <ListingHeader title="내 가게 관리" />
-        <ListingToolbarSkeleton className="" filters={storeSkeletonFilters(new URLSearchParams(search), OWNER_STORE_SORT_OPTIONS, 'recent')} />
-        <div className={isList ? 'reserve-store-list-rows' : 'rsv-mystore-grid'}>
-            {isList ? <StoreListRowSkeleton count={4} /> : <StoreCardSkeleton count={4} withActions />}
-        </div>
+        {listing}
     </PageContainer>;
+    const activeKey = personalSpaceTab(params);
+    return <WorkspaceLayout loading title="내 공간" groups={PERSONAL_SPACE_GROUPS} activeKey={activeKey}
+        hrefFor={key => '/my-stores?tab=' + key}>
+        {activeKey === 'reservations' ? <SpaceReservationsSkeleton sort={spaceSort(params)} /> : <div className="reserve-mystore-page">{listing}</div>}
+    </WorkspaceLayout>;
 }
 CardsSkeleton.propTypes = { pathname: PropTypes.string, search: PropTypes.string };
 

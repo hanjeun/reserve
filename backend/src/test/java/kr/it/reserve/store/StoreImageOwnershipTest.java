@@ -68,7 +68,7 @@ class StoreImageOwnershipTest {
 
     @BeforeEach
     void setUp() {
-        owner = Member.builder().id(OWNER_ID).name("owner").build();
+        owner = Member.builder().id(OWNER_ID).name("owner").role(kr.it.reserve.member.entity.Role.BUSINESS).build();
         store = Store.builder()
                 .id(STORE_ID)
                 .owner(owner)

@@ -86,7 +86,7 @@ const createReservationActions = ({ res, paying, payingReservationId, onPay, onE
                 </Button>,
             );
         }
-        if (res.status === 'CONFIRMED') {
+        if (res.status === 'CONFIRMED' && !res.personalRegistration) {
             actions.push(
                 <Button key="qr" variant="ghost-sm-primary"
                     onClick={(e) => { e.stopPropagation(); onQr(res); }}>
@@ -113,7 +113,7 @@ const createReservationActions = ({ res, paying, payingReservationId, onPay, onE
               </Button>,
         );
     }
-    if (['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_SHOW'].includes(res.status)) {
+    if (res.personalUseEnded || ['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_SHOW'].includes(res.status)) {
         actions.push(<ReservationHistoryDeleteButton key="remove" onClick={() => onRemove(res)} />);
     }
     return actions;

@@ -27,6 +27,8 @@ export const reservationKeys = {
     my:     () => ['reservations', 'my'],
     myPage: (params) => ['reservations', 'my', params],
     manage: () => ['reservations', 'manage'],
+    personalSpaces: () => ['reservations', 'personal-space'],
+    personalSpace: (memberId, session, storeId, date) => [...reservationKeys.personalSpaces(), memberId, session, storeId, date],
     customers: (ownerId, session) => [...reservationKeys.manage(), 'customers', ownerId, session],
     managePage: (params) => ['reservations', 'manage', 'owned', params],
     noShowMembers: (ownerId, storeId, params) => [...reservationKeys.manage(), 'no-show-members', ownerId, storeId, params],
@@ -103,8 +105,10 @@ export const chatKeys = {
     adminInbox:    () => ['chat', 'admin-support-inbox'],
     thread:        (key) => ['chat', 'thread', key],
     unread:        () => ['chat', 'unread'],
-    notifications: (before) => ['chat', 'notifications', before],
+    notifications: (before, announcementBefore) => announcementBefore == null ? ['chat', 'notifications', before]
+        : ['chat', 'notifications', before, announcementBefore],
     // 채팅 첫 안내 — scope: 'support' | 'store:{id}'. 설정 화면과 손님 메신저가 같은 키를 쓴다.
+    storeAiKnowledge: (session, storeId) => ['chat', 'store-ai-knowledge', session, storeId],
     intro:         (scope) => ['chat', 'intro', scope],
 };
 

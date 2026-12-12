@@ -143,6 +143,9 @@ public class WaitingService {
         if (store.getOwner() == null || !actor.getId().equals(store.getOwner().getId())) {
             throw new WaitingException("내 가게의 대기 접수만 처리할 수 있어요.", HttpStatus.FORBIDDEN);
         }
+        if (store.isPersonalRegistration()) {
+            throw new WaitingException("개인 공간에서는 웨이팅을 운영할 수 없어요.", HttpStatus.FORBIDDEN);
+        }
         return store;
     }
 

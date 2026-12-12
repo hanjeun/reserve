@@ -435,7 +435,7 @@
     }
 
     /* 화면 골격이 교체돼도 문서의 강조 위치를 이어서 사용한다. */
-    :root:has(.reserve-skeleton-block:not(.reserve-route-skeleton--auth *, .reserve-login-choice-wait *, [hidden] *)) {
+    :root:has(.reserve-skeleton-block:not([hidden], [hidden] *)) {
         animation: reserve-shimmer 1.8s linear infinite;
     }
 
@@ -459,10 +459,6 @@
 }
 .reserve-skeleton-text > * { visibility: hidden; }
 
-.reserve-route-skeleton--auth .reserve-skeleton-block,
-.reserve-login-choice-wait .reserve-skeleton-block {
-    background-image: none;
-}
 .reserve-loading-image {
     color: transparent;
     border-radius: inherit;

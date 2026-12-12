@@ -9,6 +9,7 @@ import PaymentCountdown from './PaymentCountdown';
 import useReservationPaymentState from '../../hooks/useReservationPaymentState';
 import { filterReservationActions, reservationActionNotice } from './reservationActions';
 import { formatCurrency, formatTime, getThumbnailUrl } from '../../utils';
+import { storeCoverUrl } from '../../utils/storeImages';
 
 export function ReservationSummaryCardLayout({
     itemKey, storeName, imageUrl, onOpenDetail, detailLabel, titleAccessory, verifiedBusiness,
@@ -24,7 +25,7 @@ export function ReservationSummaryCardLayout({
     return <Card hoverable className="reserve-reservation-summary-card" data-list-item-id={itemKey}
         actions={cardActions.length > 0 ? cardActions : undefined}>
         <div className="reserve-tap-card reserve-reservation-summary-card-content">
-            <Card.Cover src={getThumbnailUrl(imageUrl)} alt="" />
+            <Card.Cover src={getThumbnailUrl(storeCoverUrl(imageUrl, 'card'))} fallbackSrc={getThumbnailUrl(imageUrl)} alt="" />
             <div className="reserve-reservation-summary-card-body">
                 <div className="reserve-reservation-summary-card-heading">
                     <button type="button" className="reserve-tap-card__trigger reserve-reservation-summary-card-trigger"
@@ -61,8 +62,8 @@ export default function ReservationSummaryCard({ reservation, onOpenDetail, acti
 
     return <ReservationSummaryCardLayout itemKey={'reservation:' + reservation.id} storeName={storeName} imageUrl={storeMainImageUrl} verifiedBusiness={reservation.verifiedBusiness}
         onOpenDetail={onOpenDetail} detailLabel={storeName + ' 예약 상세 보기'}
-        titleAccessory={specialRequest && <FileTextOutlined className="reserve-reservation-summary-card-request" title="요청사항 있음" />}
-        statusLabel={<ReservationStatusBadge status={status} unpaid={unpaid} />} reference={reservationCode || '예약번호 없음'}
+        titleAccessory={specialRequest && <FileTextOutlined className="reserve-reservation-summary-card-request" title={reservation.personalRegistration ? '메모 있음' : '요청사항 있음'} />}
+        statusLabel={<ReservationStatusBadge status={status} unpaid={unpaid} reservation={reservation} />} reference={reservationCode || '예약번호 없음'}
         actions={availableActions} extraNote={extraNote} actionNotice={paymentState.expired ? null : actionNotice}>
         <div className="reserve-reservation-summary-card-meta reserve-reservation-summary-card-party">
             {showMemberInfo && (memberName || reservation.personalInfoHidden) && <>
@@ -94,6 +95,8 @@ ReservationSummaryCard.propTypes = {
         depositPaid: PropTypes.bool,
         status: PropTypes.string.isRequired,
         specialRequest: PropTypes.string,
+        personalRegistration: PropTypes.bool,
+        personalUseEnded: PropTypes.bool,
         reservationCode: PropTypes.string,
         reservationDate: PropTypes.string,
         reservationTime: PropTypes.string,

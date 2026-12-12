@@ -25,7 +25,8 @@ vi.mock('../../components/reservation/ReservationListingToolbar', () => ({ defau
 vi.mock('../../components/reservation/ReservationDetailModal', () => ({ default: () => null }));
 vi.mock('../../components/reservation/QrCodeModal', () => ({ default: () => null }));
 vi.mock('../../components/common/FilterMenu', () => ({ default: ({ 'aria-label': label, disabled }) => <button type="button" aria-label={label} disabled={disabled} /> }));
-vi.mock('antd', () => ({
+vi.mock('antd', async importOriginal => ({
+    ...await importOriginal(),
     Typography: { Title: ({ children }) => <h2>{children}</h2>, Text: ({ children, role }) => <span role={role}>{children}</span>, Paragraph: ({ children }) => <p>{children}</p> },
     Empty: ({ description }) => <div>{description}</div>,
     Alert: ({ title, action }) => <div role="alert">{title}{action}</div>,

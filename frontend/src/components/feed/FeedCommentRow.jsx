@@ -10,6 +10,8 @@ export default function FeedCommentRow({ item, actions, children, replies }) {
     const publicId = normalizePublicId(item.publicId);
     const profilePath = authorPath(item.author?.publicId);
     const name = item.author?.nickname;
+    const mentionName = item.replyMention?.nickname;
+    const mentionPath = authorPath(item.replyMention?.profilePublicId);
     const avatar = !removed && <Avatar src={item.author?.avatarUrl} size={32} referrerPolicy="no-referrer" />;
     return <div id={publicId ? 'comment-' + publicId : undefined} tabIndex={-1} className="reserve-feed-comment-block">
         <article className="reserve-feed-comment is-thread-comment" data-list-item-id={'comment:' + item.id}
@@ -25,7 +27,10 @@ export default function FeedCommentRow({ item, actions, children, replies }) {
                     </div>
                     {actions.length > 0 && <FeedItemMenu label="댓글 메뉴" actions={actions} />}
                 </header>}
-                <p className={removed ? 'reserve-feed-note' : 'reserve-feed-post-text'}>{removed ? '삭제되거나 숨겨진 댓글이에요.' : item.content}</p>
+                <p className={removed ? 'reserve-feed-note' : 'reserve-feed-post-text'}>{removed ? '삭제되거나 숨겨진 댓글이에요.' : <>
+                    {mentionName && (mentionPath ? <Link className="reserve-feed-reply-mention" to={mentionPath}>@{mentionName}</Link>
+                        : <span className="reserve-feed-reply-mention">@{mentionName}</span>)}{mentionName && item.content ? ' ' : null}{item.content}
+                </>}</p>
                 {!removed && children}
             </div>
         </article>

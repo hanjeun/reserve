@@ -1,6 +1,7 @@
 package kr.it.reserve.notification.controller;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -26,13 +27,14 @@ public class ReservationNotificationController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<ReservationNotificationService.InboxPage>> inbox(
-            @RequestParam(required = false) @Positive Long before) {
+            @RequestParam(required = false) @Positive Long before,
+            @RequestParam(required = false) @Positive Long announcementBefore) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
-                ApiResponse.success(notifications.inbox(SecurityUtil.getCurrentMember(), before), "알림을 불러왔어요."));
+                ApiResponse.success(notifications.inbox(SecurityUtil.getCurrentMember(), before, announcementBefore), "알림을 불러왔어요."));
     }
 
     @PostMapping(value = "/read", params = "!split")
-    public ResponseEntity<ApiResponse<Integer>> read(@Valid @RequestBody ReadRequest request) {
+    public ResponseEntity<ApiResponse<Integer>> read(@Valid @RequestBody LegacyReadRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
                 ApiResponse.success(notifications.read(SecurityUtil.getCurrentMember(), request.ids()), "읽음으로 표시했어요."));
     }
@@ -40,7 +42,7 @@ public class ReservationNotificationController {
     @PostMapping(value = "/read", params = "split")
     public ResponseEntity<ApiResponse<ReservationNotificationService.ReadCount>> readWithCount(@Valid @RequestBody ReadRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
-                ApiResponse.success(notifications.readWithCount(SecurityUtil.getCurrentMember(), request.ids()), "읽음으로 표시했어요."));
+                ApiResponse.success(notifications.readWithCount(SecurityUtil.getCurrentMember(), request.ids(), request.announcementIds()), "읽음으로 표시했어요."));
     }
 
     @GetMapping("/{id}/reservation")
@@ -49,6 +51,15 @@ public class ReservationNotificationController {
                 ApiResponse.success(notifications.reservation(SecurityUtil.getCurrentMember(), id), "예약 상세를 불러왔어요."));
     }
 
-    public record ReadRequest(@NotEmpty @Size(max = ReservationNotificationService.PAGE_SIZE)
+    public record LegacyReadRequest(@NotEmpty @Size(max = ReservationNotificationService.PAGE_SIZE)
                               List<@NotNull @Positive Long> ids) {}
+
+    public record ReadRequest(@Size(max = ReservationNotificationService.PAGE_SIZE) List<@NotNull @Positive Long> ids,
+                              @Size(max = 10) List<@NotNull @Positive Long> announcementIds) {
+        public ReadRequest {
+            if (ids == null) ids = List.of();
+            if (announcementIds == null) announcementIds = List.of();
+        }
+        @AssertTrue public boolean isNonempty() { return !ids.isEmpty() || !announcementIds.isEmpty(); }
+    }
 }

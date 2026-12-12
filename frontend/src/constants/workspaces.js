@@ -45,7 +45,7 @@ export const BUSINESS_WORKSPACE_GROUPS = [
     { key: 'customers', label: '가게 소식·고객 응대', items: [
         { key: 'news', label: '가게 소식', icon: NotificationOutlined },
         { key: 'chat-intro', label: '채팅 관리', icon: MessageOutlined },
-        { key: 'ai-support', label: '가게 FAQ 답변', icon: SparkleOutlined },
+        { key: 'ai-support', label: '가게 AI 답변', icon: SparkleOutlined },
     ] },
     { key: 'growth', label: '광고·통계', items: [
         { key: 'ads', label: '광고 관리', icon: NotificationOutlined },
@@ -62,3 +62,12 @@ export const resolveAdminTab = requested => {
     return adminKeys.has(key) ? key : 'pending';
 };
 export const resolveBusinessTab = requested => businessKeys.has(requested) ? requested : 'reservations';
+
+export const PERSONAL_SPACE_GROUPS = [
+    { key: 'personal-space', label: '내 공간', items: [
+        { key: 'spaces', label: '공간 관리', heading: '내 공간 관리', icon: ShopOutlined },
+        { key: 'reservations', label: '예약 현황', icon: CalendarOutlined },
+    ] },
+];
+
+export const personalSpaceTab = params => params.get('tab') === 'reservations' ? 'reservations' : 'spaces';

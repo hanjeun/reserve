@@ -227,7 +227,7 @@ public class TestSettlementService {
         if (member == null || member.isDeleted() || member.isSuspended()
                 || !(member.isAdmin() || "BUSINESS".equals(member.getRole().name()))) throw invalid("사업자 권한이 필요해요.");
         var store = stores.findById(storeId).orElseThrow(() -> invalid("가게를 찾을 수 없어요."));
-        if (!store.getOwner().getId().equals(member.getId())) throw new PaymentException("본인 가게만 조회할 수 있어요.", HttpStatus.FORBIDDEN);
+        if (store.isPersonalRegistration() || !store.getOwner().getId().equals(member.getId())) throw new PaymentException("본인 사업자 가게만 조회할 수 있어요.", HttpStatus.FORBIDDEN);
     }
     private Receipt receipt(TestSettlementPayout value) { return new Receipt("TEST", value.getPaymentId(), value.getAmount(), 0, value.getCreatedAt()); }
     public boolean isEnabled() { return enabled; }

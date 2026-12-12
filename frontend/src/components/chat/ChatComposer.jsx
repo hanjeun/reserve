@@ -82,7 +82,9 @@ ComposerSurface.propTypes = {
 function ComposerTools({ input, trigger, value, onChange, maxLength, blocked, draftScope, fileAction }) {
     const tools = useRef(null);
     const keyboardEntry = useRef(null);
-    const searchInput = useRef(null);
+    const attachSearch = useCallback(node => {
+        if (node && !usesTouchInput()) node.focus({ preventScroll: true });
+    }, []);
     const id = useId();
     const [panel, setPanel] = useState(null);
     const [query, setQuery] = useState('');
@@ -99,7 +101,6 @@ function ComposerTools({ input, trigger, value, onChange, maxLength, blocked, dr
             const items = list.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])');
             items[keyboardEntry.current === 'last' ? items.length - 1 : 0]?.focus({ preventScroll: true });
         }
-        if (panel === 'emoji' && !usesTouchInput()) searchInput.current?.focus({ preventScroll: true });
     }, [panel]);
     // 포털의 메뉴는 작성창보다 늦게 마운트될 수 있다.
     const attachMenu = useCallback(menu => {
@@ -138,7 +139,7 @@ function ComposerTools({ input, trigger, value, onChange, maxLength, blocked, dr
         } else closePickerOnEscape(event);
     };
     const picker = <section className="reserve-chat-emoji-picker" id={id} aria-label="이모지 선택">
-        <input ref={searchInput} type="search" name="emoji-search" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)}
+        <input ref={attachSearch} type="search" name="emoji-search" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)}
             onKeyDown={closePickerOnEscape}
             placeholder="이모지 검색" aria-label="이모지 검색" />
         <div className="reserve-chat-emoji-grid">

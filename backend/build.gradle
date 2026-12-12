@@ -1,3 +1,10 @@
+buildscript {
+    dependencies {
+        // 빌드 플러그인의 전이 의존성에 CVE-2025-48924 수정 버전을 적용한다.
+        classpath 'org.apache.commons:commons-lang3:3.18.0'
+    }
+}
+
 plugins {
     id 'java'
     id 'org.springframework.boot' version '4.1.2'
@@ -12,7 +19,7 @@ dependencyLocking {
 group = 'kr.it.reserve'
 // 프론트 package.json과 릴리스 버전을 맞춘다.
 
-version = '2.24.0'
+version = '2.25.0'
 description = 'We are reserve'
 
 java {

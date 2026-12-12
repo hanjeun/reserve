@@ -105,15 +105,15 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
      * 특정 가게 소유자의 전체 예약 목록 조회 (최신순) - store, member fetch join으로 N+1 방지
      * ADMIN: 전체 예약, BUSINESS: 본인 가게 예약
      */
-    @Query("SELECT r FROM Reservation r JOIN FETCH r.store s LEFT JOIN FETCH s.owner JOIN FETCH r.member WHERE s.owner = :owner AND r.deletedAt IS NULL ORDER BY r.createdAt DESC")
+    @Query("SELECT r FROM Reservation r JOIN FETCH r.store s LEFT JOIN FETCH s.owner JOIN FETCH r.member WHERE s.owner = :owner AND s.personalRegistration = false AND r.deletedAt IS NULL ORDER BY r.createdAt DESC")
     List<Reservation> findByStoreOwnerOrderByCreatedAtDesc(@Param("owner") Member owner);
 
     /**
      * BUSINESS 전용: 본인 가게 예약 목록 조회 (최신순, 페이지네이션)
      * countQuery 분리로 fetch join + Page 조합 시 발생하는 count 쿼리 오류 방지
      */
-    @Query(value = "SELECT r FROM Reservation r JOIN FETCH r.store s LEFT JOIN FETCH s.owner JOIN FETCH r.member WHERE s.owner = :owner AND r.deletedAt IS NULL ORDER BY r.createdAt DESC",
-           countQuery = "SELECT COUNT(r) FROM Reservation r JOIN r.store s WHERE s.owner = :owner AND r.deletedAt IS NULL")
+    @Query(value = "SELECT r FROM Reservation r JOIN FETCH r.store s LEFT JOIN FETCH s.owner JOIN FETCH r.member WHERE s.owner = :owner AND s.personalRegistration = false AND r.deletedAt IS NULL ORDER BY r.createdAt DESC",
+           countQuery = "SELECT COUNT(r) FROM Reservation r JOIN r.store s WHERE s.owner = :owner AND s.personalRegistration = false AND r.deletedAt IS NULL")
     Page<Reservation> findByStoreOwnerOrderByCreatedAtDesc(@Param("owner") Member owner, Pageable pageable);
 
     /**
@@ -169,7 +169,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
               JOIN FETCH r.store s
               LEFT JOIN FETCH s.owner
               JOIN FETCH r.member m
-             WHERE s.owner = :owner
+             WHERE s.owner = :owner AND s.personalRegistration = false
                AND r.deletedAt IS NULL
                AND (:status IS NULL OR r.status = :status)
                AND (:storeId IS NULL OR s.id = :storeId)
@@ -186,7 +186,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
             SELECT COUNT(r) FROM Reservation r
               JOIN r.store s
               JOIN r.member m
-             WHERE s.owner = :owner
+             WHERE s.owner = :owner AND s.personalRegistration = false
                AND r.deletedAt IS NULL
                AND (:status IS NULL OR r.status = :status)
                AND (:storeId IS NULL OR s.id = :storeId)
@@ -212,7 +212,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     @Query("""
             SELECT r.status, COUNT(r) FROM Reservation r
               JOIN r.store s
-             WHERE s.owner = :owner AND r.deletedAt IS NULL
+             WHERE s.owner = :owner AND s.personalRegistration = false AND r.deletedAt IS NULL
              GROUP BY r.status
             """)
     List<Object[]> countOwnerReservationsGroupedByStatus(@Param("owner") Member owner);
@@ -293,6 +293,22 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
             @Param("date") java.time.LocalDate date,
             @Param("excludeReservationId") Long excludeReservationId
     );
+
+    interface PersonalSpaceCount {
+        LocalTime getSlotTime();
+        long getReservationCount();
+        long getGuestCount();
+    }
+
+    // 방문 시각이 지나 UNCONFIRMED로 바뀐 무료 예약도 공간의 이용 현황에 남긴다.
+    @Query("""
+            SELECT r.reservationTime AS slotTime, COUNT(r) AS reservationCount, SUM(r.guestCount) AS guestCount
+              FROM Reservation r
+             WHERE r.store.id = :storeId AND r.reservationDate = :date AND r.deletedAt IS NULL
+               AND r.status IN ('PENDING', 'CONFIRMED', 'UNCONFIRMED')
+             GROUP BY r.reservationTime
+            """)
+    List<PersonalSpaceCount> countPersonalSpaceSlots(@Param("storeId") Long storeId, @Param("date") LocalDate date);
 
     /** 달력 한 달의 활성 인원을 날짜·시각별로 묶어 한 번에 조회한다. */
     @Query("SELECT r.reservationDate, r.reservationTime, SUM(r.guestCount) FROM Reservation r " +
@@ -382,13 +398,20 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     @Query("SELECT COUNT(r) FROM Reservation r WHERE r.store.id = :storeId AND r.status IN ('PENDING', 'CONFIRMED')")
     int countActiveReservationsByStoreId(@Param("storeId") Long storeId);
 
-    /** 폐업/탈퇴 관문: 진행 중 예약뿐 아니라 처리되지 않은 UNCONFIRMED도 의무로 본다. */
-    @Query("SELECT COUNT(r) FROM Reservation r WHERE r.store.id = :storeId " +
-           "AND r.deletedAt IS NULL AND r.status IN ('PENDING', 'CONFIRMED', 'UNCONFIRMED')")
+    // ReservationRemovalPolicy와 같은 기준으로 무료 개인 공간의 이용 종료만 의무에서 제외한다.
+    String LIFECYCLE_BLOCKING = """
+            r.deletedAt IS NULL AND (r.status IN ('PENDING', 'CONFIRMED')
+              OR (r.status = 'UNCONFIRMED' AND (
+                   r.store.personalRegistration = false
+                   OR COALESCE(r.autoCompletionEnabled, false) = false
+                   OR COALESCE(r.depositPaid, true) = true OR COALESCE(r.depositAmount, -1) <> 0
+                   OR r.usageEndsAt IS NULL OR r.usageEndsAt > :#{T(kr.it.reserve.global.common.ServiceTime).now()})))
+            """;
+
+    @Query("SELECT COUNT(r) FROM Reservation r WHERE r.store.id = :storeId AND " + LIFECYCLE_BLOCKING)
     int countLifecycleBlockingByStoreId(@Param("storeId") Long storeId);
 
-    @Query("SELECT COUNT(r) FROM Reservation r WHERE r.member.id = :memberId " +
-           "AND r.deletedAt IS NULL AND r.status IN ('PENDING', 'CONFIRMED', 'UNCONFIRMED')")
+    @Query("SELECT COUNT(r) FROM Reservation r WHERE r.member.id = :memberId AND " + LIFECYCLE_BLOCKING)
     int countLifecycleBlockingByMemberId(@Param("memberId") Long memberId);
 
     /** 만료 후보 ID를 제한 조회하며 최종 결제·만료 조건은 처리자가 잠금 아래 다시 확인한다. */

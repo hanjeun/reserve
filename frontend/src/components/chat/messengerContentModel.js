@@ -89,18 +89,22 @@ const listQueryFn = (method, showHidden) => ({ pageParam }) => (
  * 회원 대화 · 사업자 받은 문의 · 관리자 고객지원 목록 세 개를 함께 읽는다.
  * 한 계정이 회원·사업자·관리자 역할을 함께 가지면 세 목록을 동시에 읽는다.
  */
-export function useConversationLists({ showHidden, canOwnStores, canAdminSupport }) {
-    const adminEnabled = canAdminSupport && !showHidden;
+export function useConversationLists({ showHidden, canOwnStores, canAdminSupport, replyState }) {
+    const adminEnabled = canAdminSupport && !showHidden && !replyState;
+    const memberEnabled = !replyState;
+    const inboxKey = listQueryKey(chatKeys.inbox(), showHidden);
     const memberQuery = useInfiniteQuery({
         queryKey: listQueryKey(chatKeys.conversations(), showHidden),
         queryFn: listQueryFn('listConversations', showHidden),
         initialPageParam: 0,
         getNextPageParam: nextPage,
+        enabled: memberEnabled,
         ...chatListQueryPolicy,
     });
     const ownerQuery = useInfiniteQuery({
-        queryKey: listQueryKey(chatKeys.inbox(), showHidden),
-        queryFn: listQueryFn('listStoreInbox', showHidden),
+        queryKey: replyState ? [...inboxKey, replyState] : inboxKey,
+        queryFn: replyState ? ({ pageParam }) => chatService.listStoreInbox(pageParam, showHidden, replyState)
+            : listQueryFn('listStoreInbox', showHidden),
         initialPageParam: 0,
         getNextPageParam: nextPage,
         enabled: canOwnStores,
@@ -124,7 +128,7 @@ export function useConversationLists({ showHidden, canOwnStores, canAdminSupport
     // 모든 목록의 연결 오류는 한 번의 안내·재시도로 묶는다.
     // 데이터가 있는 목록은 유지하고 각 섹션의 오류만 좁게 표시한다.
     const enabledConversationSources = [
-        { enabled: true, query: memberQuery, rows: memberRows },
+        { enabled: memberEnabled, query: memberQuery, rows: memberRows },
         { enabled: canOwnStores, query: ownerQuery, rows: ownerRows },
         { enabled: adminEnabled, query: adminQuery, rows: adminRows },
     ].filter((source) => source.enabled);
@@ -135,11 +139,11 @@ export function useConversationLists({ showHidden, canOwnStores, canAdminSupport
     const conversationListsFetching = enabledConversationSources.some(({ query }) => query.isFetching);
     const conversationListsLoading = enabledConversationSources.some(({ query }) => query.isLoading);
     const refreshConversationLists = useCallback(() => {
-        const requests = [memberQuery.refetch()];
+        const requests = memberEnabled ? [memberQuery.refetch()] : [];
         if (canOwnStores) requests.push(ownerQuery.refetch());
-        if (canAdminSupport && !showHidden) requests.push(adminQuery.refetch());
+        if (adminEnabled) requests.push(adminQuery.refetch());
         return Promise.all(requests);
-    }, [adminQuery, canAdminSupport, canOwnStores, memberQuery, ownerQuery, showHidden]);
+    }, [adminEnabled, adminQuery, canOwnStores, memberEnabled, memberQuery, ownerQuery]);
     // 관리자 계정은 같은 지원방을 상담원 목록과 개인 회원 목록에서 모두 받을 수 있다.
     // 방 ID가 같으면 상담원 시점 한 줄만 남겨 이름·읽음 기준이 섞이지 않게 한다.
     const customerRows = useMemo(() => {

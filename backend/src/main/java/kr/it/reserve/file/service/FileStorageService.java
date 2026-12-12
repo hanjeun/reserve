@@ -7,9 +7,11 @@ import io.micrometer.core.instrument.MeterRegistry;
 import kr.it.reserve.file.util.ImageFileValidator;
 import kr.it.reserve.file.util.ChatDocumentValidator;
 import kr.it.reserve.file.util.FileStoragePaths;
+import kr.it.reserve.file.util.StoreCoverVariants;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -43,6 +45,7 @@ public class FileStorageService {
 
     private static final Set<String> MANAGED_ROOTS = Set.of("users", "notices", "system");
     private static final String HTTPS_PREFIX = "https://";
+    private static final String PUBLIC_IMAGE_CACHE = "public, max-age=86400, must-revalidate";
     private static final String CHAT_VARIANT_MARKER = ".with-thumb.bin";
     private static final String CHAT_THUMB_SUFFIX = ".thumb.bin";
     private static final int CHAT_THUMB_MAX_BYTES = 512 * 1024 + 28;
@@ -72,6 +75,9 @@ public class FileStorageService {
      */
     @Value("${s3.env-prefix:}")
     private String envPrefix;
+
+    @Value("${reserve.storage.store-cover-variants.enabled:false}")
+    private boolean storeCoverVariantsEnabled;
 
     private final ChatImageCiphertextCache chatImageCache = new ChatImageCiphertextCache();
     private final ChatImageCiphertextCache reviewThumbnailCache =
@@ -123,24 +129,58 @@ public class FileStorageService {
     public String storeFile(MultipartFile file, String prefixPath) {
         if (file == null || file.isEmpty()) return null;
         ImageFileValidator.ValidatedImage image = ImageFileValidator.inspect(file);
+        StoreCoverVariants variants = storeCoverVariantsEnabled && FileStoragePaths.isStoreThumbnailPrefix(prefixPath)
+                ? storeCoverVariants(image) : null;
+        String fullPrefix = (envPrefix == null || envPrefix.isEmpty()) ? prefixPath : envPrefix + "/" + prefixPath;
+        String stem = fullPrefix + "/" + UUID.randomUUID();
+        String originalKey = stem + image.extension();
+        String key = variants == null ? originalKey : putStoreCoverVariants(stem, image.extension(), variants);
         try {
-            String fullPrefix = (envPrefix == null || envPrefix.isEmpty())
-                    ? prefixPath
-                    : envPrefix + "/" + prefixPath;
-            String key = fullPrefix + "/" + UUID.randomUUID() + image.extension();
-            PutObjectRequest request = PutObjectRequest.builder()
-                    .bucket(bucket).key(key).contentType(image.contentType()).contentLength((long) image.bytes().length)
-                    .cacheControl(prefixPath.matches("users/\\d+/(businesses|profiles|feed/profiles)")
-                            ? "no-store" : "public, max-age=86400, must-revalidate")
-                    .build();
-            s3Client.putObject(request, RequestBody.fromBytes(image.bytes()));
+            var cacheControl = prefixPath.matches("users/\\d+/(businesses|profiles|feed/profiles)") ? "no-store" : PUBLIC_IMAGE_CACHE;
+            putImage(key, image.bytes(), image.contentType(), cacheControl);
             registerRollbackCleanup(key);
             log.info("S3 upload success: {}", key);
             return key;
         } catch (RuntimeException exception) {
+            if (!key.equals(originalKey)) deleteFile(key);
             log.error("S3 upload failed: errorType={}", exception.getClass().getSimpleName());
             throw FileException.uploadFailed();
         }
+    }
+
+    private String putStoreCoverVariants(String stem, String extension, StoreCoverVariants variants) {
+        String key = stem + FileStoragePaths.STORE_COVER_MARKER + extension;
+        try {
+            putStoreCoverVariant(key, StoreCoverVariants.COMPACT_SIDE, variants.compact());
+            putStoreCoverVariant(key, StoreCoverVariants.CARD_SIDE, variants.card());
+            return key;
+        } catch (RuntimeException failure) {
+            deleteFile(key);
+            // 두 축소본을 모두 저장할 수 있을 때만 원본 키에 크기 표기를 붙인다.
+            log.warn("Store cover variants unavailable: errorType={}", failure.getClass().getSimpleName());
+            return stem + extension;
+        }
+    }
+
+    private StoreCoverVariants storeCoverVariants(ImageFileValidator.ValidatedImage image) {
+        try { return StoreCoverVariants.from(image); }
+        catch (FileException busy) {
+            if (busy.getStatus() == HttpStatus.TOO_MANY_REQUESTS) return null;
+            throw busy;
+        } catch (IllegalArgumentException unavailable) {
+            return null;
+        }
+    }
+
+    private void putStoreCoverVariant(String originalKey, int side, byte[] bytes) {
+        var key = FileStoragePaths.storeCoverVariantKey(originalKey, side);
+        putImage(key, bytes, StoreCoverVariants.contentType(bytes), PUBLIC_IMAGE_CACHE);
+    }
+
+    private void putImage(String key, byte[] bytes, String contentType, String cacheControl) {
+        PutObjectRequest request = PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType)
+                .contentLength((long) bytes.length).cacheControl(cacheControl).build();
+        s3Client.putObject(request, RequestBody.fromBytes(bytes));
     }
 
     /** 대화 사진 암호문 전용. 일반 이미지 업로드/공개 URL 경로와 섞지 않는다. */
@@ -465,6 +505,11 @@ public class FileStorageService {
         if (thumbnail != null) deleteObject(thumbnail);
         String reviewThumbnail = FileStoragePaths.reviewThumbnailKey(key);
         if (reviewThumbnail != null) deleteObject(reviewThumbnail);
+        String compact = FileStoragePaths.storeCompactCoverKey(key);
+        if (compact != null) {
+            deleteObject(compact);
+            deleteObject(FileStoragePaths.storeCoverVariantKey(key, StoreCoverVariants.CARD_SIDE));
+        }
         chatImageCache.invalidate(key + "#thumbnail");
         try { deleteObject(key); }
         finally {

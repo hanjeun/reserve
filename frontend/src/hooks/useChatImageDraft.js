@@ -10,7 +10,7 @@ const EMPTY_FILES = [];
 const emptyDraft = scope => ({ scope, files: EMPTY_FILES, selectionError: '' });
 
 /* 초안 파일은 방과 로그인 세션의 메모리에서만 유지한다. */
-export default function useChatImageDraft(threadKey) {
+export default function useChatImageDraft(threadKey, photoPolicy) {
     const sessionRevision = useAuthStore(state => state.sessionRevision);
     const isLoggedIn = useAuthStore(state => state.isLoggedIn);
     const scope = useMemo(() => ({ sessionRevision, threadKey }), [sessionRevision, threadKey]);
@@ -19,13 +19,13 @@ export default function useChatImageDraft(threadKey) {
     const { data, isLoading, error, isFetching, refetch } = useQuery({
         queryKey: ['chat', 'image-config', sessionRevision],
         queryFn: () => chatService.getImageConfig(),
-        enabled: isLoggedIn && threadKey != null,
+        enabled: isLoggedIn && threadKey != null && photoPolicy == null,
         staleTime: 60_000,
         retry: false,
     });
-    const enabled = Boolean(data?.enabled);
-    const documentsEnabled = enabled && data?.documentsEnabled === true;
-    const photoMax = data?.maxBytes ?? CHAT_PHOTO_MAX_BYTES;
+    const enabled = photoPolicy ? isLoggedIn && photoPolicy.enabled : Boolean(data?.enabled);
+    const documentsEnabled = !photoPolicy && enabled && data?.documentsEnabled === true;
+    const photoMax = photoPolicy?.maxTotalBytes ?? data?.maxBytes ?? CHAT_PHOTO_MAX_BYTES;
     const documentMax = data?.maxDocumentBytes ?? CHAT_DOCUMENT_MAX_BYTES;
     const edit = update => {
         if (useAuthStore.getState().sessionRevision !== sessionRevision) return;
@@ -37,22 +37,25 @@ export default function useChatImageDraft(threadKey) {
         scopeKey: `${sessionRevision}:${threadKey}`,
         enabled,
         documentsEnabled,
-        loading: isLoading,
-        error,
+        loading: !photoPolicy && isLoading,
+        error: photoPolicy ? null : error,
         refetching: isFetching,
         refetch,
         choose: selected => {
-            if (!enabled || error || threadKey == null || !selected.length) return;
+            if (!enabled || (!photoPolicy && error) || threadKey == null || !selected.length) return;
             edit(current => {
                 const additions = [...new Set(selected)].filter(file => !current.files.includes(file));
                 const selectionError = chatAttachmentError(additions, current.files.length, { documentsEnabled, photoMax, documentMax });
                 if (selectionError) return { ...current, selectionError };
-                return { scope, selectionError: '', files: [...current.files, ...additions] };
+                const files = [...current.files, ...additions];
+                if (photoPolicy && files.reduce((bytes, file) => bytes + file.size, 0) > photoMax)
+                    return { ...current, selectionError: '사진 합계가 7MB를 넘을 수 없어요.' };
+                return { scope, selectionError: '', files };
             });
         },
         remove: selected => edit(current => ({ scope, selectionError: '', files: current.files.filter(file => file !== selected) })),
         movePhoto: (source, target) => {
-            if (!enabled || error || threadKey == null || source === target
+            if (!enabled || (!photoPolicy && error) || threadKey == null || source === target
                 || chatAttachmentKind(source) !== 'photo' || chatAttachmentKind(target) !== 'photo') return;
             edit(current => {
                 const from = current.files.indexOf(source);

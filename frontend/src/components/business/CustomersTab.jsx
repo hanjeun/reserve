@@ -22,7 +22,7 @@ export default function CustomersTab() {
     const active = useContext(WorkspaceActivityContext);
     const ownerId = useAuthStore(state => state.user?.id);
     const session = useAuthStore(state => state.sessionRevision);
-    const { stores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores();
+    const { stores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores({ businessOnly: true });
     const [filters, setFilters] = useQueryParamsState({ customerStore: 'ALL', customerPage: '1', customerSearch: '' }, { privateKeys: ['customerSearch'] });
     const [customer, setCustomer] = useState(null);
     const [customerOpen, setCustomerOpen] = useState(false);

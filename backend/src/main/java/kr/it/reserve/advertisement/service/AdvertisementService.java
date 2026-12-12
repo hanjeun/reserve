@@ -98,6 +98,9 @@ public class AdvertisementService {
         if (store.getOwner() == null || !store.getOwner().getId().equals(owner.getId())) {
             throw StoreException.forbidden("본인 가게에만 광고를 등록할 수 있어요.");
         }
+        if (store.isPersonalRegistration()) {
+            throw StoreException.forbidden("개인 공간에는 광고를 등록할 수 없어요.");
+        }
 
         AdType adType;
         try {

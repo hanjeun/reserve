@@ -24,6 +24,7 @@ const SEEDED = {
     reservationMy:    reservationKeys.my(),
     reservationManage: reservationKeys.managePage({ page: 0 }),
     reservationCalendar: reservationKeys.calendar(7, '2026-09'),
+    personalSpace: reservationKeys.personalSpace(9, 1, 7, '2026-09-15'),
     reviewByStore:    reviewKeys.byStore(7),
     favoriteMy:       favoriteKeys.my(),
     favoriteStatus:   favoriteKeys.status(7),
@@ -68,7 +69,7 @@ describe('쓰기 후 캐시 무효화 규칙', () => {
     it('예약 상태 변경은 모든 예약 목록·달력과 사업자 통계를 무효화한다', async () => {
         await invalidateReservationData(queryClient);
         expect(invalidatedNames()).toEqual([
-            'reservationCalendar', 'reservationManage', 'reservationMy', 'storeStatistics',
+            'personalSpace', 'reservationCalendar', 'reservationManage', 'reservationMy', 'storeStatistics',
         ]);
     });
 
@@ -76,7 +77,7 @@ describe('쓰기 후 캐시 무효화 규칙', () => {
         await invalidateStoreData(queryClient);
         expect(invalidatedNames()).toEqual([
             'adActive', 'adAdmin', 'adMy', 'favoriteMy', 'favoriteStatus',
-            'feedDetail', 'feedFavorites', 'feedLatest', 'memberPlan',
+            'feedDetail', 'feedFavorites', 'feedLatest', 'memberPlan', 'personalSpace',
             'storeDetail', 'storeList', 'storeMy', 'storeStatistics',
         ]);
     });

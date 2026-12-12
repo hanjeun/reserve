@@ -204,3 +204,29 @@ test('requires a nullable signed bigint for reply references before the applicat
     assert.match(result.stderr, /table_name = 'chat_message' AND column_name = 'reply_to_message_id' AND BINARY column_type = BINARY 'bigint' AND is_nullable = 'YES' AND COLUMN_DEFAULT IS NULL/);
     assert.match(result.stderr, /column contract differs: chat_message.reply_to_message_id/);
 });
+
+test('requires personal registration to default to false for existing stores', () => {
+    const result = run({ MOCK_FAIL_SQL: "column_name = 'personal_registration'" });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /table_name = 'store' AND column_name = 'personal_registration' AND BINARY column_type = BINARY 'tinyint\(1\)' AND is_nullable = 'NO' AND BINARY COLUMN_DEFAULT = BINARY '0'/);
+    assert.match(result.stderr, /column contract differs: store.personal_registration/);
+});
+
+test('requires a nullable reply target and detaches replies when the original is deleted', () => {
+    for (const sql of ["column_name = 'reply_to_id'", 'ix_feed_comment_reply_target', "rc.delete_rule = 'SET NULL'"]) {
+        const result = run({ MOCK_FAIL_SQL: sql });
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, /feed_comment/);
+    }
+});
+
+test('checks announcement idempotency and recipients only when the feature is enabled', () => {
+    for (const sql of ['uq_system_announcement_request', 'fk_system_announcement_recipient_member', 'fk_system_announcement_photo_notice']) {
+        const result = run({ RESERVE_CHAT_ANNOUNCEMENTS_ENABLED: 'true', MOCK_FAIL_SQL: sql });
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, /system_announcement/);
+    }
+    assert.equal(run({ RESERVE_CHAT_ANNOUNCEMENTS_ENABLED: 'false', MOCK_FAIL_SQL: 'system_announcement' }).status, 0);
+    assert.equal(run({ RESERVE_CHAT_ANNOUNCEMENTS_ENABLED: 'true' }).status, 0);
+    assert.notEqual(run({ RESERVE_CHAT_ANNOUNCEMENTS_ENABLED: 'unknown' }).status, 0);
+});

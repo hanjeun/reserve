@@ -217,8 +217,29 @@ class ReservationNotificationIntegrationTest {
         return member;
     }
 
+    @Test
+    void personalSpaceNeverDeliversPrivateChangesToOwnerAfterBusinessUpgrade() {
+        Member customer = member("personal-customer", Role.USER);
+        Member owner = member("personal-owner", Role.BUSINESS);
+        Reservation reservation = reservation(customer, owner, true);
+        reservation.setStatus(Reservation.ReservationStatus.CONFIRMED);
+        reservationUpdates.rescheduled(reservation);
+        reservation.setStatus(Reservation.ReservationStatus.CANCELLED);
+        reservationUpdates.cancelled(reservation);
+
+        dispatcher.dispatch();
+        assertThat(notifications.inbox(customer, null).items()).extracting(Item::kind)
+                .containsExactly(NotificationKind.CANCELLED, NotificationKind.CHANGED);
+        assertThat(notifications.inbox(owner, null).items()).isEmpty();
+        assertThat(notifications.unread(owner)).isZero();
+    }
+
     private Reservation reservation(Member customer, Member owner) {
-        var store = Store.builder().name("알림 검사 가게").owner(owner).build();
+        return reservation(customer, owner, false);
+    }
+
+    private Reservation reservation(Member customer, Member owner, boolean personal) {
+        var store = Store.builder().name("알림 검사 가게").owner(owner).personalRegistration(personal).build();
         entityManager.persist(store);
         var reservation = Reservation.builder().member(customer).store(store).reservationDate(LocalDate.of(2030, 1, 1))
                 .reservationTime(LocalTime.NOON).guestCount(1).status(Reservation.ReservationStatus.PENDING).build();

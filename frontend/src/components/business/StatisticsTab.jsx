@@ -380,7 +380,7 @@ const renderAdPerformance = (loading, adSummary) => {
 const StatisticsTab = ({ showCsvActions = true }) => {
     const sessionRevision = useAuthStore(state => state.sessionRevision);
     const memberId = useAuthStore(state => state.user?.id);
-    const { stores: myStores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores();
+    const { stores: myStores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores({ businessOnly: true });
     const [{ statisticsStore, statisticsRange }, setStatisticsParams] = useQueryParamsState(STATISTICS_QUERY_DEFAULTS);
     const [compare, setCompare] = useState(false);
     const plan = useMemberPlan(showCsvActions && myStores.length > 1);

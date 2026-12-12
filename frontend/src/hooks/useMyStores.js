@@ -5,14 +5,17 @@ import { storeKeys } from './queryKeys';
 import { invalidateStoreData } from './invalidateAfterWrite';
 import { queryErrorStatus } from './liveUpdateQueries';
 
-const useMyStores = () => {
+const allStores = data => Array.isArray(data) ? data : [];
+const businessStores = data => allStores(data).filter(store => !store.personalRegistration);
+
+const useMyStores = ({ businessOnly = false } = {}) => {
     const { message } = useMessage();
     const queryClient = useQueryClient();
 
     const { data, isLoading, isFetching, error } = useQuery({
         queryKey: storeKeys.my(),
         queryFn:  () => storeService.getMyStores(),
-        select:   (d) => (Array.isArray(d) ? d : []),
+        select:   businessOnly ? businessStores : allStores,
         staleTime: 1000 * 60 * 5,
     });
 

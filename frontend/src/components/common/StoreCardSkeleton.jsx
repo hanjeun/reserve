@@ -19,10 +19,10 @@ export default function StoreCardSkeleton({ count = 6, withActions = false, meta
                     <div className="reserve-store-card-skeleton-info" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 2 }}>
                         <div className="reserve-store-card-title-line reserve-store-card-skeleton-title-line" style={{ minHeight: 24 }}>
                             <Bone width="70%" height={20} />
-                            <div className="reserve-store-card-favorite reserve-store-card-skeleton-tools">
+                            {(showFavorite || extraTools) && <div className="reserve-store-card-favorite reserve-store-card-skeleton-tools">
                                 {showFavorite && <span className="reserve-icon-tool reserve-favorite-button reserve-icon-tool--skeleton"><Bone width={20} height={20} /></span>}
                                 {extraTools}
-                            </div>
+                            </div>}
                         </div>
                         <div className="reserve-store-card-skeleton-identity"><Bone width={compact ? '60%' : '35%'} height={14} /></div>
                         {!compact && <div className="reserve-store-card-skeleton-rating" style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 24 }}>

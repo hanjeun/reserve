@@ -107,11 +107,15 @@ public class StoreService {
             throw new StoreException("가게 이름은 필수예요.", HttpStatus.BAD_REQUEST);
         }
 
-        Member registeredOwner = memberPlans.enabled() ? memberPlans.ownerForRegistration(owner.getId()) : owner;
+        Member registeredOwner = memberPlans.ownerForRegistration(owner.getId());
+        if (registeredOwner.getRole() != owner.getRole()) {
+            throw StoreException.forbidden("계정 권한이 변경됐어요. 다시 로그인해주세요.");
+        }
 
         // 1단계: 이미지 없이 Store 먼저 저장 → storeId 확보
         Store store = Store.builder()
                 .owner(registeredOwner)
+                .personalRegistration(registeredOwner.isUser())
                 .name(request.getName().trim())
                 .reservationEnabled(!Boolean.FALSE.equals(request.getReservationEnabled()))
                 .description(request.getDescription())
@@ -362,6 +366,9 @@ public class StoreService {
         Store store = storeRepository.findById(id)
                 .orElseThrow(StoreException::notFound);
         requireStoreOwner(store, member, EDIT_FORBIDDEN_MESSAGE);
+        if (store.isPersonalRegistration() && !enabled) {
+            throw StoreException.forbidden("무료 공간은 예약을 자동 승인해요.");
+        }
         store.setAutoApprovalEnabled(enabled);
         if (updates != null) updates.changed(store, EntityUpdates.Operation.UPDATED, false);
         return StoreResponse.fromEntity(storeRepository.save(store));
@@ -400,7 +407,7 @@ public class StoreService {
     public List<StoreStatisticsResponse.ComparisonRow> getMyStoreComparison(Member member, String range) {
         var plan = memberPlans.get(member.getId());
         if (!plan.business() || !plan.pro()) throw StoreException.forbidden("여러 가게 비교는 프로를 이용하는 사업자만 사용할 수 있어요.");
-        var owned = storeRepository.findByOwnerIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(member.getId(),
+        var owned = storeRepository.findByOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalseOrderByCreatedAtDescIdDesc(member.getId(),
                 PageRequests.bounded(0, plan.proStoreLimit()));
         return new StoreStatistics(storeRepository, reservationRepository, paymentRepository, advertisementRepository).compare(owned, range);
     }
@@ -472,7 +479,7 @@ public class StoreService {
 
     private void requireStoreOwner(Store store, Member member, String message) {
         // 소유자가 없는 행은 어떤 회원에게도 소유권을 부여하지 않는다.
-        if (member == null || member.getId() == null || store.getOwner() == null
+        if (!PersonalStorePolicy.canManage(store, member) || member.getId() == null || store.getOwner() == null
                 || !member.getId().equals(store.getOwner().getId())) {
             throw StoreException.forbidden(message);
         }
@@ -600,6 +607,7 @@ public class StoreService {
 
     /** 부분 수정은 병합이 끝난 엔티티로 영업시간을 검사한다. 브레이크 타임 한쪽만 있으면 양쪽을 비운다. */
     private void normalizeDepositPaymentPolicy(Store store) {
+        PersonalStorePolicy.validate(store);
         // 결제액이 없는 가게는 나중 결제를 사용할 수 없다. 기존 예약의 금액·환불 스냅샷은 수정하지 않는다.
         if (store.getNoShowDeposit() == null || store.getNoShowDeposit() <= 0) store.setAllowLatePayment(false);
     }

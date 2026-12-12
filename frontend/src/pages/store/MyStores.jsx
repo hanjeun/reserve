@@ -1,12 +1,18 @@
 import { PageTitle } from '../../components/common/PageTypography';
-import LoadingStatus from '../../components/common/LoadingStatus';
+import WorkspaceLayout from '../../components/layout/WorkspaceLayout';
+import WorkspacePanels from '../../components/layout/WorkspacePanels';
+import useWorkspaceNavigate from '../../hooks/useWorkspaceNavigate';
+import { PERSONAL_SPACE_GROUPS, personalSpaceTab } from '../../constants/workspaces';
+import { spaceSort } from '../../components/store/spaceColumns';
+import SpaceReservationsSkeleton from '../../components/store/SpaceReservationsSkeleton';
 import React, { useState, useCallback } from 'react';
 import { Typography, Modal, Flex } from 'antd';
 import { EditOutlined, DeleteOutlined, ExclamationCircleFilled, PlusOutlined } from '../../components/common/icons';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { PageContainer, Button, Card, DataState, StoreCardSkeleton, ModalLoading, Tooltip } from '../../components/common';
+import { PageContainer, Button, Card, DataState, ModalLoading, Tooltip } from '../../components/common';
 import { AnimatedListingContent } from '../../components/common/AnimatedContent';
 import { useMyStores } from '../../hooks';
+import useAuthStore from '../../store/useAuthStore';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import useViewModeParam from '../../hooks/useViewModeParam';
 import useListRefreshAnchor from '../../hooks/useListRefreshAnchor';
@@ -16,13 +22,14 @@ import { colors, radius, fontSize } from '../../styles/tokens';
 import storeService from '../../services/storeService';
 import { canCloseStore } from '../../utils/lifecycleReadiness';
 import StoreListingToolbar from '../../components/store/StoreListingToolbar';
-import StoreListRowSkeleton from '../../components/store/StoreListRowSkeleton';
+import OwnedStoresSkeleton from '../../components/store/OwnedStoresSkeleton';
 import StoreCard from '../../components/store/StoreCard';
 import StoreListRow from '../../components/store/StoreListRow';
 import { OWNER_STORE_SORT_OPTIONS } from '../../constants';
 import { filterAndSortOwnedStores } from './ownedStoreFilters';
 import { readQuerySelection, writeQuerySelection } from '../../utils/querySelection';
 
+const SpaceReservations = React.lazy(() => import('./SpaceReservations'));
 const { Text } = Typography;
 const OWNER_SORT_OPTIONS = OWNER_STORE_SORT_OPTIONS;
 
@@ -194,28 +201,22 @@ const withToolbarParam = (current, key, value) => {
     return next;
 };
 
-const OwnedStoresSkeleton = ({ view }) => (
-    <LoadingStatus className={view === 'list' ? 'reserve-store-list-rows' : 'rsv-mystore-grid'} aria-label="내 가게를 불러오는 중">
-        <div style={{ display: 'contents' }} aria-hidden="true">
-            {view === 'list' ? <StoreListRowSkeleton count={4} /> : <StoreCardSkeleton count={4} withActions />}
-        </div>
-    </LoadingStatus>
-);
-
 // 가게 목록 본문 — 목록형 / 카드형 / 빈 안내 중 하나.
-const OwnedStoresBody = ({ stores, visibleStores, view, onEdit, onDelete, onRegister, onResetFilters, listRef }) => {
+const OwnedStoresBody = ({ personal, stores, visibleStores, view, onEdit, onDelete, onRegister, onResetFilters, listRef }) => {
+    const actions = (store, row = false) => personal && !store.personalRegistration
+        ? undefined : managedActions(store, onEdit, onDelete, row);
     if (visibleStores.length > 0 && view === 'list') {
         return (
             <>
                 <div ref={listRef} className="reserve-store-list-rows reserve-mystore-list-rows">
                     {visibleStores.map(store => (
                         <StoreListRow key={store.id} store={store} className="reserve-mystore-list-row"
-                            actions={managedActions(store, onEdit, onDelete, true)} />
+                            actions={actions(store, true)} />
                     ))}
                 </div>
-                <button type="button" className="reserve-mystore-add-row" onClick={onRegister}>
+                {!personal && <button type="button" className="reserve-mystore-add-row" onClick={onRegister}>
                     <PlusOutlined aria-hidden="true" /> 새 가게 등록하기
-                </button>
+                </button>}
             </>
         );
     }
@@ -226,23 +227,23 @@ const OwnedStoresBody = ({ stores, visibleStores, view, onEdit, onDelete, onRegi
                 {visibleStores.map(store => (
                     <div key={store.id}>
                         <StoreCard store={store} showFavorite={false}
-                            actions={managedActions(store, onEdit, onDelete)} />
+                            actions={actions(store)} />
                     </div>
                 ))}
-                <div>
+                {!personal && <div>
                     <Card.Add onClick={onRegister} minHeight="350px">
                         새 가게 등록하기
                     </Card.Add>
-                </div>
+                </div>}
             </div>
         );
     }
     return (
         <DataState state="empty" kind="store"
-            title={stores.length > 0 ? '조건에 맞는 내 가게가 없어요.' : '등록된 가게가 없어요.'}
+            title={stores.length > 0 ? '조건에 맞는 내 가게가 없어요.' : personal ? '등록한 공간이 없어요.' : '등록된 가게가 없어요.'}
             action={stores.length > 0
                 ? <Button variant="secondary" size="sm" onClick={onResetFilters}>필터 초기화</Button>
-                : <Button variant="primary" size="md" onClick={onRegister}><PlusOutlined aria-hidden="true" /> 새 가게 등록하기</Button>} />
+                : <Button variant="primary" size="sm" icon={<PlusOutlined aria-hidden="true" />} onClick={onRegister}>{personal ? '무료 공간 등록' : '새 가게 등록하기'}</Button>} />
     );
 };
 
@@ -250,7 +251,10 @@ const OwnedStores = () => {
     const navigate = useNavigate();
     const [urlSearchParams, setUrlSearchParams] = useSearchParams();
     const { stores, loading, refetching = false, error, refetch, deleteStore, hasData = stores.length > 0 || !loading && !error } = useMyStores();
-    useDocumentTitle('내 가게');
+    const user = useAuthStore(state => state.user);
+    const personal = user?.role === 'USER';
+    const activeKey = personalSpaceTab(urlSearchParams);
+    const navigateWorkspace = useWorkspaceNavigate();
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [targetStore, setTargetStore] = useState(null); // { id, name }
     const [retrying, setRetrying] = useState(false);
@@ -312,7 +316,7 @@ const OwnedStores = () => {
 
     let storesContent;
     if (loading) {
-        storesContent = <OwnedStoresSkeleton view={view} />;
+        storesContent = <OwnedStoresSkeleton view={view} personal={personal} />;
     } else if (blockingError) {
         storesContent = (
             // 처음부터 못 불러오면 목록 자리에 띄운다 — 제목·툴바 옆이 아니라 결과가 나올 자리.
@@ -321,24 +325,20 @@ const OwnedStores = () => {
         );
     } else {
         storesContent = (
-            <OwnedStoresBody stores={stores} visibleStores={visibleStores} view={view}
+            <OwnedStoresBody personal={personal} stores={stores} visibleStores={visibleStores} view={view}
                 listRef={listRef}
                 onEdit={handleEdit} onDelete={handleDeleteClick}
                 onRegister={() => navigate('/store/register')} onResetFilters={resetOwnedFilters} />
         );
     }
 
-    return (
-        <PageContainer size="xl" paddingTop="40px" className="reserve-mystore-page" aria-busy={loading || refetching || retrying}>
-            {/* 헤더 */}
-            <div className="reserve-listing-heading">
-                <PageTitle loading={loading}>내 가게 관리</PageTitle>
-            </div>
-
+    const busy = loading || refetching || retrying;
+    const listing = (
+        <>
             <StoreListingToolbar
                 view={view}
                 onViewChange={setView}
-                count={!loading && hasData && !blockingError ? visibleStores.length : undefined}
+                count={loading ? 0 : hasData && !blockingError ? visibleStores.length : undefined}
                 domain={domain}
                 onDomainChange={nextDomain => setToolbarParam('domain', nextDomain)}
                 sort={sort}
@@ -347,10 +347,10 @@ const OwnedStores = () => {
                 disabled={loading}
                 initialLoading={loading}
                 sortDisabled={loading}
-                label="내 가게 목록 필터"
+                countLabel={personal && stores.every(store => store.personalRegistration) ? '공간' : '가게'}
+                label={personal ? '내 공간 목록 필터' : '내 가게 목록 필터'}
             />
 
-            {}
             <AnimatedListingContent motionKey={view} ready={!loading} notice={!loading && error && !blockingError && (
                 <DataState state="error" kind="store" subject="가게 목록" error={error}
                     title="최신 가게 정보를 확인하지 못해 이전 목록을 보여드리고 있어요."
@@ -365,9 +365,49 @@ const OwnedStores = () => {
                 onConfirm={handleDeleteConfirm}
                 onCancel={handleDeleteCancel}
             />}
-        </PageContainer>
+        </>
     );
+    if (!personal) return <BusinessStoresLayout loading={loading} busy={busy}>{listing}</BusinessStoresLayout>;
+
+    const hrefFor = key => {
+        const next = new URLSearchParams(urlSearchParams);
+        next.set('tab', key);
+        return '/my-stores?' + next;
+    };
+    const space = stores.find(store => store.personalRegistration && user.id != null && store.ownerId === user.id);
+    let reservations;
+    if (loading) {
+        reservations = <SpaceReservationsSkeleton sort={spaceSort(urlSearchParams)} />;
+    } else if (blockingError || accessDenied) {
+        reservations = storesContent;
+    } else if (space) {
+        reservations = <React.Suspense fallback={<SpaceReservationsSkeleton sort={spaceSort(urlSearchParams)} />}>
+            <SpaceReservations store={space} />
+        </React.Suspense>;
+    } else {
+        reservations = stores.length === 0 ? storesContent : <DataState state="empty" kind="store"
+            title="예약을 받을 무료 공간이 없어요."
+            action={<Button size="sm" onClick={() => navigateWorkspace(hrefFor('spaces'))}>공간 관리</Button>} />;
+    }
+
+    return <WorkspaceLayout title="내 공간" groups={PERSONAL_SPACE_GROUPS} activeKey={activeKey}
+        hrefFor={hrefFor} onSelect={key => navigateWorkspace(hrefFor(key))}>
+        <WorkspacePanels activeKey={activeKey} items={[
+            { key: 'spaces', label: '공간 관리', children: <div className="reserve-mystore-page" aria-busy={busy}>{listing}</div> },
+            { key: 'reservations', label: '예약 현황', children: reservations },
+        ]} />
+    </WorkspaceLayout>;
 };
+
+function BusinessStoresLayout({ loading, busy, children }) {
+    useDocumentTitle('내 가게');
+    return <PageContainer size="xl" paddingTop="40px" className="reserve-mystore-page" aria-busy={busy}>
+        <div className="reserve-listing-heading">
+            <PageTitle loading={loading}>내 가게 관리</PageTitle>
+        </div>
+        {children}
+    </PageContainer>;
+}
 
 const styles = {
     // 아이콘 밖에서도 누를 수 있도록 AntD actions의 li 전체를 클릭 영역으로 사용한다.

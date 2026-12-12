@@ -100,7 +100,7 @@ export const StoreIdentity = ({ store, nearby, canContact, onContact, preview = 
                     <FavoriteButton storeId={preview ? store.id ?? 'preview' : store.id} appearance="plain" preview={preview} inactiveColor={colors.text.primary} />
                     {!preview && hasWaitingIntake(store)
                         && <WaitingStoreSummary store={store} detail />}
-                    {canContact && onContact && (
+                    {canContact && !store.personalRegistration && onContact && (
                         <Tooltip title="가게에 채팅 문의하기"><button type="button" className="reserve-store-contact-action reserve-icon-tool" data-icon-kind="navigation"
                             onClick={onContact} aria-label="가게에 채팅 문의하기">
                             <MessageOutlined aria-hidden="true" />

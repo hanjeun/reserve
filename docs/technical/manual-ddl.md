@@ -37,6 +37,9 @@
 | [reservation-no-show-record.sql](../../backend/src/main/resources/db/manual/reservation-no-show-record.sql) | 같은 가게의 반복 노쇼 제한과 관리자 정정 기록 |
 | [reservation-no-show-management.sql](../../backend/src/main/resources/db/manual/reservation-no-show-management.sql) | 수동 방문 확인 시각, 노쇼 복구 상태, 가게별 수동 예약 제한 |
 | [reservation-cancellation-actor.sql](../../backend/src/main/resources/db/manual/reservation-cancellation-actor.sql) | 예약 취소 주체와 과거 내역의 미확인 상태 |
+| [feed-comment-reply-target.sql](../../backend/src/main/resources/db/manual/feed-comment-reply-target.sql) | 댓글 답글 대상을 기록해요. 원댓글이 사라지면 참조만 비워요. |
+| [system-announcements.sql](../../backend/src/main/resources/db/manual/system-announcements.sql) | 공지와 수신 상태, 사진을 저장해요. 세 표와 발송 요청의 고유 키를 확인한 뒤 RESERVE_CHAT_ANNOUNCEMENTS_ENABLED=true로 켜요. 복구할 때 기록을 유지하고 공지를 재발송하지 않아요. |
+| [store-personal-registration.sql](../../backend/src/main/resources/db/manual/store-personal-registration.sql) | 일반 회원이 등록한 무료 공간을 구분해요. 기존 가게는 기본값 FALSE를 유지해요. 등록을 열기 전에 후보와 복구 버전 모두 무료 공간 소유자에게 예약자 개인정보를 공개하지 않는지 확인해요. 복구할 때도 열과 기록을 보존해요. |
 | [store-booking-opening.sql](../../backend/src/main/resources/db/manual/store-booking-opening.sql) | 예약 오픈 일시와 적용할 방문일 범위 |
 | [store-list-image-shape.sql](../../backend/src/main/resources/db/manual/store-list-image-shape.sql) | 가게 목록 사진의 정사각형 표시 설정. 기존 가게는 원래 비율을 사용하고, 설정을 생략한 수정은 저장값을 유지해요. |
 | [reservation-notifications.sql](../../backend/src/main/resources/db/manual/reservation-notifications.sql) | 예약 알림 발송 대기·전달·회원별 읽음 기록 |

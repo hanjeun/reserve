@@ -10,7 +10,7 @@ import { SUPPORT_DISPLAY_NAME } from '../../constants/chatIntro';
  */
 const noop = () => {};
 
-export default function ChatIntroPreview({ kind = 'store', name, imageSrc, userName, notice, greeting, items = [] }) {
+export function ChatIntroPreviewFrame({ kind = 'store', name, imageSrc, avatar, bodyRef, children, composer, mockControls = false }) {
     const isStore = kind === 'store';
     const displayName = name || (isStore ? '가게' : SUPPORT_DISPLAY_NAME);
 
@@ -18,35 +18,47 @@ export default function ChatIntroPreview({ kind = 'store', name, imageSrc, userN
         <div className="reserve-chat-intro-device">
             <div className="reserve-messenger-thread reserve-chat-intro-device-thread">
                 <div className="reserve-messenger-thread-heading reserve-chat-intro-device-heading">
-                    <MessengerAvatar variant={isStore ? 'store' : 'brand'} imageSrc={imageSrc || undefined}
-                        className="reserve-messenger-thread-avatar" />
+                    {avatar ?? <MessengerAvatar variant={isStore ? 'store' : 'brand'} imageSrc={imageSrc || undefined}
+                        className="reserve-messenger-thread-avatar" />}
                     <span className="reserve-messenger-thread-copy">
                         <strong>{displayName}</strong>
                         {isStore && <span>가게에 문의</span>}
                     </span>
-                    <span className="reserve-chat-intro-device-icons" aria-hidden="true">
+                    {mockControls && <span className="reserve-chat-intro-device-icons" aria-hidden="true">
                         {isStore && <MoreOutlined />}
                         <CloseOutlined />
-                    </span>
+                    </span>}
                 </div>
-                <div className={'reserve-messenger-thread-body reserve-chat-intro-device-body'
+                <div ref={bodyRef} className={'reserve-messenger-thread-body reserve-chat-intro-device-body'
                     + (isStore ? '' : ' reserve-messenger-thread-body--support')}>
-                    <ChatIntro
-                        preview
-                        variant={isStore ? 'store' : 'support'}
-                        userName={userName}
-                        displayName={displayName}
-                        notice={notice || undefined}
-                        greeting={greeting || undefined}
-                        items={items}
-                    />
+                    {children}
                 </div>
-                <div className="reserve-messenger-composer-wrap" aria-hidden="true" inert>
-                    <ChatComposer value="" onChange={noop} onSend={noop} onFileChange={noop} imageEnabled />
-                </div>
+                {composer}
             </div>
         </div>
     );
+}
+
+ChatIntroPreviewFrame.propTypes = {
+    kind: PropTypes.oneOf(['store', 'support']),
+    name: PropTypes.string,
+    imageSrc: PropTypes.string,
+    avatar: PropTypes.node,
+    bodyRef: PropTypes.shape({ current: PropTypes.any }),
+    children: PropTypes.node,
+    composer: PropTypes.node,
+    mockControls: PropTypes.bool,
+};
+
+export default function ChatIntroPreview({ kind = 'store', name, imageSrc, userName, notice, greeting, items = [] }) {
+    const displayName = name || (kind === 'store' ? '가게' : SUPPORT_DISPLAY_NAME);
+    const composer = <div className="reserve-messenger-composer-wrap" aria-hidden="true" inert>
+        <ChatComposer value="" onChange={noop} onSend={noop} onFileChange={noop} imageEnabled />
+    </div>;
+    return <ChatIntroPreviewFrame kind={kind} name={name} imageSrc={imageSrc} composer={composer} mockControls>
+        <ChatIntro preview variant={kind} userName={userName} displayName={displayName}
+            notice={notice || undefined} greeting={greeting || undefined} items={items} />
+    </ChatIntroPreviewFrame>;
 }
 
 ChatIntroPreview.propTypes = {

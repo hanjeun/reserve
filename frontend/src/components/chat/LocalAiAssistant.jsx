@@ -18,6 +18,7 @@ import Button from '../common/Button';
 import FilterMenu from '../common/FilterMenu';
 import IdentityBadges from '../common/IdentityBadges';
 import LoadingStatus from '../common/LoadingStatus';
+import AssistantReservationSkeleton from './AssistantReservationSkeleton';
 import Tooltip from '../common/Tooltip';
 import AiHelpSources from './AiHelpSources';
 import AssistantReservationResults from './AssistantReservationResults';
@@ -237,11 +238,11 @@ function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, actionRe
             {reservationReplies.map((reply, index) => <p key={index}
                 className="reserve-chat-message-bubble reserve-chat-text-bubble reserve-messenger-ai-question">{reply}</p>)}
         </div>}
-        {showBooking && <Suspense fallback={<LoadingStatus aria-label="예약 조건을 불러오는 중" />}>
+        {showBooking && <Suspense fallback={<AssistantReservationSkeleton label="예약 조건을 불러오는 중" />}>
             <AssistantBookingConfirmation ref={actionRef} draft={bookingDraft} onBusy={onReservationBusy}
                 completed={text => onCompleteReservation(turn.id, text)} />
         </Suspense>}
-        {actionRef && reservationAction && <Suspense fallback={<LoadingStatus aria-label="예약 정보를 불러오는 중" />}>
+        {actionRef && reservationAction && <Suspense fallback={<AssistantReservationSkeleton label="예약 정보를 불러오는 중" />}>
             <AssistantReservationConversation ref={actionRef} proposal={reservationAction} onBusy={onReservationBusy}
                 completed={text => onCompleteReservation(turn.id, text)} />
         </Suspense>}

@@ -1,12 +1,17 @@
 package kr.it.reserve.chat;
 
+import kr.it.reserve.assistant.StoreAiSemanticSearch;
+import kr.it.reserve.chat.controller.ChatIntroController;
 import kr.it.reserve.chat.dto.ChatIntroRequest;
 import kr.it.reserve.chat.dto.ChatIntroResponse;
+import kr.it.reserve.chat.dto.StoreAiKnowledge;
 import kr.it.reserve.chat.entity.ChatIntro;
 import kr.it.reserve.chat.entity.ChatIntroItem;
 import kr.it.reserve.chat.repository.ChatIntroRepository;
 import kr.it.reserve.chat.service.ChatIntroService;
 import kr.it.reserve.global.error.ChatException;
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
+import kr.it.reserve.global.ratelimit.RedisResourceRateLimiter;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.store.entity.Store;
@@ -17,6 +22,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.mock.env.MockEnvironment;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.http.HttpStatus;
 
 import java.time.LocalDateTime;
@@ -32,6 +41,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 @ExtendWith(MockitoExtension.class)
 class ChatIntroServiceTest {
@@ -41,7 +55,35 @@ class ChatIntroServiceTest {
     @Mock kr.it.reserve.file.service.FileStorageService fileStorageService;
     @Mock kr.it.reserve.file.service.FileDeletionOutboxService fileDeletionOutboxService;
     @Mock kr.it.reserve.feed.news.service.StoreNewsService storeNewsService;
+    @Mock kr.it.reserve.member.service.MemberPlanService memberPlans;
+    @Mock ResourceRateLimiter resourceLimits;
     @InjectMocks ChatIntroService introService;
+
+    @Test
+    void personalRegistrationCannotConfigureBusinessReplies() {
+        Member owner = business(8L);
+        Store store = Store.builder().id(31L).owner(owner).personalRegistration(true).status(StoreStatus.ACTIVE).build();
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store));
+
+        assertThatThrownBy(() -> introService.updateStoreIntro(owner, 31L, request(1))).isInstanceOf(ChatException.class)
+                .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+        verifyNoInteractions(introRepository);
+    }
+
+    @Test
+    void personalSpaceRejectsAiSettingsBeforeReadingKnowledgeOrConsumingQuota() {
+        var owner = business(8L);
+        Store space = Store.builder().id(31L).owner(owner).personalRegistration(true).status(StoreStatus.ACTIVE).build();
+        when(memberPlans.canPreviewStoreFaq(owner)).thenReturn(true);
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(space));
+        when(storeRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(space));
+
+        assertThatThrownBy(() -> introService.getStoreAiKnowledge(owner, 31L))
+                .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+        assertThatThrownBy(() -> introService.changeStoreAutoReply(owner, 31L, true))
+                .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+        verifyNoInteractions(introRepository, resourceLimits);
+    }
 
     @Test
     void supportFallsBackToTheFourDefaultQuestionsWithAnswers() {
@@ -59,18 +101,137 @@ class ChatIntroServiceTest {
     void proPreviewReturnsStoredEvidenceAndAbstainsOnMultipleOrNoMatches() {
         Member owner = business(8L);
         owner.setBusinessProUntil(LocalDateTime.now(ZoneOffset.UTC).plusDays(1));
+        when(memberPlans.canPreviewStoreFaq(owner)).thenReturn(true);
         when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
         ChatIntro intro = ChatIntro.forStore(31L);
         intro.replace(null, null, null, null, List.of(new ChatIntroItem("주차 되나요?", "건물 뒤편에 2대 가능해요."),
                 new ChatIntroItem("반려동물 동반", "소형견만 가능해요.")), owner.getId());
         when(introRepository.findByScopeKey("STORE:31")).thenReturn(Optional.of(intro));
+        when(introRepository.findByScopeKey("STORE_AI:31")).thenReturn(Optional.empty());
 
-        assertThat(introService.previewStoreReply(owner, 31L, "차로 가는데 주차할 수 있나요?"))
+        assertThat(introService.previewStoreReply(owner, 31L, "차로 가는데 주차할 수 있나요?").reply())
                 .isEqualTo(new ChatIntroResponse.ReplySource("주차 되나요?", "건물 뒤편에 2대 가능해요.", "/business?tab=chat-intro&chatIntroStore=31"));
-        assertThat(introService.previewStoreReply(owner, 31L, "반려동물 동반").answer()).isEqualTo("소형견만 가능해요.");
-        assertThat(introService.previewStoreReply(owner, 31L, "주차와 반려동물 동반 되나요?")).isNull();
-        assertThat(introService.previewStoreReply(owner, 31L, "영업시간이 어떻게 되나요?")).isNull();
+        assertThat(introService.previewStoreReply(owner, 31L, "반려동물 동반").reply().answer()).isEqualTo("소형견만 가능해요.");
+        assertThat(introService.previewStoreReply(owner, 31L, "주차와 반려동물 동반 되나요?").reply()).isNull();
+        assertThat(introService.previewStoreReply(owner, 31L, "영업시간이 어떻게 되나요?").reply()).isNull();
         verify(introRepository, never()).save(any());
+    }
+
+    @Test
+    void storeAiKeepsOppositeAnswersSeparateEvenWhenTheSameMemberOwnsBothStores() {
+        Member owner = business(8L);
+        when(memberPlans.canPreviewStoreFaq(owner)).thenReturn(true);
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
+        when(storeRepository.findById(32L)).thenReturn(Optional.of(store(32L, owner)));
+        var first = ChatIntro.forStoreAi(31L);
+        var second = ChatIntro.forStoreAi(32L);
+        first.replace(null, null, null, null, List.of(new ChatIntroItem("주차", "주차 2시간 무료예요.")), owner.getId());
+        second.replace(null, null, null, null, List.of(new ChatIntroItem("주차", "주차 공간이 없어요.")), owner.getId());
+        when(introRepository.findByScopeKey("STORE_AI:31")).thenReturn(Optional.of(first));
+        when(introRepository.findByScopeKey("STORE_AI:32")).thenReturn(Optional.of(second));
+        when(introRepository.findByScopeKey("STORE:31")).thenReturn(Optional.empty());
+        when(introRepository.findByScopeKey("STORE:32")).thenReturn(Optional.empty());
+
+        assertThat(introService.previewStoreReply(owner, 31L, "주차2시간 무료인가요?").reply().answer()).isEqualTo("주차 2시간 무료예요.");
+        assertThat(introService.previewStoreReply(owner, 32L, "주차").reply().answer()).isEqualTo("주차 공간이 없어요.");
+        assertThat(introService.previewStoreReply(owner, 32L, "주차2시간 무료인가요?").reply()).isNull();
+        assertThat(introService.previewStoreReply(owner, 31L, "예약번호 73 주차 되나요?").candidates()).isEmpty();
+        assertThat(introService.getStoreIntro(31L).items()).isEmpty();
+    }
+
+    @Test
+    void savingKnowledgePreservesTheChatIntroAndRejectsAnOutdatedEditor() {
+        Member owner = business(8L);
+        when(memberPlans.canPreviewStoreFaq(owner)).thenReturn(true);
+        Store store = store(31L, owner);
+        when(storeRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(store));
+        var items = List.of(new ChatIntroRequest.Item(" 주차 ", " 2시간 무료예요. "));
+        var initial = StoreAiKnowledge.of(31L, List.of()).revision();
+        var current = new java.util.concurrent.atomic.AtomicReference<ChatIntro>();
+        when(introRepository.findByScopeKey("STORE_AI:31")).thenAnswer(call -> Optional.ofNullable(current.get()));
+        when(introRepository.save(any(ChatIntro.class))).thenAnswer(call -> {
+            ChatIntro intro = call.getArgument(0);
+            current.set(intro);
+            return intro;
+        });
+
+        var saved = introService.saveStoreAiKnowledge(owner, 31L, initial, items);
+        assertThat(saved.items()).containsExactly(new ChatIntroResponse.Item("주차", "2시간 무료예요."));
+        assertThat(saved.revision()).isNotEqualTo(initial);
+        assertThat(introService.saveStoreAiKnowledge(owner, 31L, initial, items)).isEqualTo(saved);
+        assertThatThrownBy(() -> introService.saveStoreAiKnowledge(owner, 31L, initial, List.of()))
+                .isInstanceOfSatisfying(ChatException.class, failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(introService.saveStoreAiKnowledge(owner, 31L, saved.revision(), List.of()).items()).isEmpty();
+        verify(introRepository, never()).findByScopeKey("STORE:31");
+    }
+
+    @Test
+    void localOwnerCanSaveAndPreviewThroughTheHttpControllerWhenRedisIsUnavailable() throws Exception {
+        var owner = business(8L);
+        var store = store(31L, owner);
+        when(memberPlans.canPreviewStoreFaq(owner)).thenReturn(true);
+        when(storeRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(store));
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store));
+        var current = new java.util.concurrent.atomic.AtomicReference<ChatIntro>();
+        when(introRepository.findByScopeKey("STORE_AI:31")).thenAnswer(call -> Optional.ofNullable(current.get()));
+        when(introRepository.save(any(ChatIntro.class))).thenAnswer(call -> {
+            ChatIntro saved = call.getArgument(0);
+            current.set(saved);
+            return saved;
+        });
+        var beans = new StaticListableBeanFactory();
+        var environment = new MockEnvironment().withProperty("reserve.redis.enabled", "true");
+        environment.setActiveProfiles("local");
+        var limits = new ResourceRateLimiter(beans.getBeanProvider(RedisResourceRateLimiter.class), "synthetic-test-key",
+                environment);
+        var service = new ChatIntroService(introRepository, storeRepository, fileStorageService,
+                fileDeletionOutboxService, storeNewsService, memberPlans, limits);
+        var mvc = standaloneSetup(new ChatIntroController(service, beans.getBeanProvider(StoreAiSemanticSearch.class))).build();
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(owner, null, List.of()));
+        try {
+            mvc.perform(put("/api/chat/intro/stores/31/ai-knowledge").contentType("application/json").content("""
+                    {"revision":"%s","items":[{"question":"주차는 어디에 하나요?","answer":"건물 뒤편에 주차해요."}]}
+                    """.formatted(StoreAiKnowledge.of(31L, List.of()).revision())))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].answer").value("건물 뒤편에 주차해요."));
+            mvc.perform(post("/api/chat/intro/stores/31/ai-preview").contentType("application/json")
+                    .content("{\"question\":\"주차는 어디에 하나요?\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.answer").value("건물 뒤편에 주차해요."));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void otherOwnersCannotReadOrSaveKnowledgeAndNoRateBudgetIsUsed() {
+        Member other = business(9L);
+        Store target = store(31L, business(8L));
+        when(memberPlans.canPreviewStoreFaq(other)).thenReturn(true);
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(target));
+        when(storeRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(target));
+
+        assertThatThrownBy(() -> introService.getStoreAiKnowledge(other, 31L))
+                .isInstanceOfSatisfying(ChatException.class, failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThatThrownBy(() -> introService.saveStoreAiKnowledge(other, 31L, "old", List.of()))
+                .isInstanceOfSatisfying(ChatException.class, failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verifyNoInteractions(introRepository, resourceLimits);
+    }
+
+    @Test
+    void semanticEvidenceIsRejectedWhenRemovedOrFromOutsideTheAuthorizedSnapshot() {
+        Member owner = business(8L);
+        when(memberPlans.canPreviewStoreFaq(owner)).thenReturn(true);
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
+        var intro = ChatIntro.forStoreAi(31L);
+        intro.replace(null, null, null, null, List.of(new ChatIntroItem("반려견 동반", "작은 강아지는 함께 입장할 수 있어요.")), owner.getId());
+        when(introRepository.findByScopeKey("STORE_AI:31")).thenReturn(Optional.of(intro));
+
+        var preview = introService.previewStoreReply(owner, 31L, "강아지 같이 갈 수 있나요?");
+        var known = preview.candidates().getFirst();
+        assertThat(introService.confirmSemanticReply(owner, 31L, preview, known)).isEqualTo(known);
+        assertThat(introService.confirmSemanticReply(owner, 31L, preview,
+                new ChatIntroResponse.ReplySource("반려견 동반", "다른 가게 답변", null))).isNull();
+        intro.replace(null, null, null, null, List.of(), owner.getId());
+        assertThat(introService.confirmSemanticReply(owner, 31L, preview, known)).isNull();
     }
 
     @Test
@@ -150,6 +311,7 @@ class ChatIntroServiceTest {
 
         Member other = business(9L);
         other.setBusinessProUntil(LocalDateTime.now(ZoneOffset.UTC).plusDays(1));
+        when(memberPlans.canPreviewStoreFaq(other)).thenReturn(true);
         when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
         assertThatThrownBy(() -> introService.previewStoreReply(other, 31L, "주차"))
                 .isInstanceOfSatisfying(ChatException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));

@@ -107,6 +107,24 @@ class ResourceRateLimiterTest {
     }
 
     @Test
+    void storeAiLimitsSavingAndPreviewSeparatelyByStoreAndMember() {
+        for (int i = 0; i < 2; i++) limits.storeAi(ResourceRateLimiter.StoreAi.SAVE, 15, 31);
+        reject(60, () -> limits.storeAi(ResourceRateLimiter.StoreAi.SAVE, 16, 31));
+        limits.storeAi(ResourceRateLimiter.StoreAi.PREVIEW, 15, 31);
+        for (int i = 0; i < 2; i++) limits.storeAi(ResourceRateLimiter.StoreAi.SAVE, 15, 32);
+        reject(60, () -> limits.storeAi(ResourceRateLimiter.StoreAi.SAVE, 15, 33));
+        clock.at(60);
+        limits.storeAi(ResourceRateLimiter.StoreAi.SAVE, 15, 31);
+    }
+
+    @Test
+    void storeAiRequiresSharedProductionLimitsWhenUploadsAreDisabled() {
+        assertThatThrownBy(() -> applicationLimits(false, null).storeAi(ResourceRateLimiter.StoreAi.PREVIEW, 15, 31))
+                .isInstanceOfSatisfying(ResourceLimitException.class,
+                        failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    }
+
+    @Test
     void globalFileCountIncludesMultipleRoutesAndIgnoresRejectedRequests() {
         for (int batch = 0; batch < 7; batch++) upload(1, Upload.OTHER, 6, 6);
         upload(1, Upload.FEED, 6, 6);

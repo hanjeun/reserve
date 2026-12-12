@@ -27,27 +27,27 @@ const formatTime = (iso) => {
 
 /** 두 메시지가 한 덩어리인가 — 같은 사람이 짧은 간격으로 보냈는가. */
 const inSameGroup = (a, b) => {
-    if (!a || !b || a.senderRole !== b.senderRole) return false;
+    if (!a || !b || a.senderRole !== b.senderRole || Boolean(a.storeAiReply) !== Boolean(b.storeAiReply)) return false;
     const gap = Math.abs(new Date(b.createdAt) - new Date(a.createdAt));
     return Number.isFinite(gap) && gap < GROUP_GAP_MS;
 };
 
 const hasAttachment = message => !message.retracted && !message.expired && Boolean(message.imageUrl || message.fileUrl || message.localAttachment);
 
-function AttachmentSurface({ message, roomId, thumbnailReadStartedAt }) {
+function AttachmentSurface({ message, roomId, thumbnailReadStartedAt, readOnly }) {
     const local = message.localAttachment;
     if (message.fileUrl || chatAttachmentKind(local) === 'document') return <ChatFileDownload key={message.fileUrl} url={message.fileUrl}
         filename={message.fileName || local?.name} bytes={message.fileBytes ?? local?.size} roomId={roomId} />;
     return <div className="reserve-chat-image-message">
         <ChatImage url={message.imageUrl} thumbnailUrl={message.imageThumbnailUrl} roomId={roomId}
             width={message.imageWidth} height={message.imageHeight} localFile={local}
-            thumbnailReadStartedAt={thumbnailReadStartedAt} compact />
+            previewOnly={readOnly && Boolean(local)} thumbnailReadStartedAt={thumbnailReadStartedAt} compact />
     </div>;
 }
 
-const MessageRow = memo(function MessageRow({
+export const ChatMessageRow = memo(function ChatMessageRow({
     message, isMine, first, last, atStart, searchMessageId, palette, roomId, reportRole, onRetracted, onHidden, thumbnailReadStartedAt,
-    onReply, replyTarget, onOpenReply,
+    readOnly, timeTitle, onReply, replyTarget, onOpenReply,
 }) {
     const { id, senderRole, content, createdAt, localSendId, pending, retracted, expired } = message;
     const attached = hasAttachment(message);
@@ -55,10 +55,11 @@ const MessageRow = memo(function MessageRow({
     const supportReply = senderRole === 'ADMIN' && !isMine;
     const corner = first && (isMine ? { borderTopRightRadius: 6 } : { borderTopLeftRadius: 6 });
     const marginTop = atStart ? 0 : first ? 10 : 2;
-    const replyable = Boolean(onReply) && canReplyToMessage(message);
+    const replyable = Boolean(onReply) && !readOnly && canReplyToMessage(message);
     const quote = message.replyToMessageId && <ChatReplyQuote target={replyTarget}
         onOpen={canReplyToMessage(replyTarget) && onOpenReply ? () => onOpenReply(replyTarget.id) : undefined} />;
-    const meta = <ChatMessageActions message={message} roomId={roomId} onReply={replyable ? onReply : undefined}
+    const meta = readOnly ? timestamp && <time className="reserve-chat-message-time" dateTime={createdAt} title={timeTitle}>{timestamp}</time>
+        : <ChatMessageActions message={message} roomId={roomId} onReply={replyable ? onReply : undefined}
         onRetracted={isMine ? onRetracted : undefined} onHidden={onHidden}
         reportRole={isMine ? undefined : reportRole} timestamp={timestamp} />;
     return (
@@ -74,6 +75,7 @@ const MessageRow = memo(function MessageRow({
                 style={{ maxWidth: supportReply ? '72%' : '78%' }}>
                 {replyable && <span className="reserve-chat-swipe-reply-icon" aria-hidden="true"><RollbackOutlined /></span>}
                 {supportReply && first && <span className="reserve-chat-sender-name"><SupportName /></span>}
+                {message.storeAiReply && first && !retracted && !expired && <span className="reserve-chat-sender-name">AI 답변</span>}
                 {(!attached || content) && <div className="reserve-chat-message-bubble" style={{
                     ...styles.bubble,
                     ...(isMine ? { background: palette.background, color: palette.foreground } : styles.bubbleTheirs),
@@ -87,7 +89,7 @@ const MessageRow = memo(function MessageRow({
                     {isMine && meta}
                     <div className="reserve-chat-attachment-surface" data-pending={pending || undefined}
                         style={id === searchMessageId && !content ? styles.bubbleHighlighted : undefined}>
-                        <AttachmentSurface message={message} roomId={roomId} thumbnailReadStartedAt={thumbnailReadStartedAt} />
+                        <AttachmentSurface message={message} roomId={roomId} thumbnailReadStartedAt={thumbnailReadStartedAt} readOnly={readOnly} />
                     </div>
                     {!isMine && meta}
                 </div>}
@@ -169,7 +171,7 @@ const ChatBubbleList = ({ messages, mine, roomId, onRetracted, onHidden = onRetr
             const index = visibleIndex++;
             const isMine = m.senderRole === mine;
             const key = isMine && m.localSendId ? `send:${m.localSendId}` : m.id;
-            return <MessageRow key={key} message={m} isMine={isMine} atStart={index === 0}
+            return <ChatMessageRow key={key} message={m} isMine={isMine} atStart={index === 0}
                 first={!inSameGroup(visibleMessages[index - 1], m)} last={!inSameGroup(m, visibleMessages[index + 1])}
                 searchMessageId={searchMessageId} palette={palette} roomId={roomId} reportRole={reportRole}
                 thumbnailReadStartedAt={confirmedMessages.has(m) ? thumbnailReadStartedAt : undefined}

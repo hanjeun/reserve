@@ -20,6 +20,9 @@ export default function MessengerConversationRow({ row, selected = false, owner 
     const title = conversationTitle(row, supportIdentity.name);
     const preview = row.lastMessagePreview || '아직 메시지가 없어요.';
     const unread = Number.isSafeInteger(row.unread) ? Math.max(0, row.unread) : 0;
+    const aiAnswered = owner && row.replyState === 'AI_ANSWERED';
+    const unreadLabel = aiAnswered ? 'AI가 답변한 새 문의' : owner && row.replyState === 'NEEDS_REPLY'
+        ? '답변이 필요한 새 문의' : '읽지 않은 메시지';
     const support = row.type === 'SUPPORT' && row.viewerRole === 'MEMBER';
     // 아이콘: 사람(관리자·사업자 시점) → 고객지원 → 가게 사진 → 기본 가게 아이콘.
     let icon;
@@ -45,7 +48,8 @@ export default function MessengerConversationRow({ row, selected = false, owner 
                 {row.blocked && <span className="reserve-messenger-sr-only">차단됨</span>}
                 <span className="reserve-messenger-row-preview">{preview}</span>
             </span>
-            {unread > 0 && <span className="reserve-messenger-unread" aria-label={`읽지 않은 메시지 ${unread}개`}>{unread > 99 ? '99+' : unread}</span>}
+            {unread > 0 && <span className={`reserve-messenger-unread${aiAnswered ? ' is-ai-answered' : ''}`}
+                aria-label={`${unreadLabel} ${unread}개`}>{unread > 99 ? '99+' : unread}</span>}
         </button>
     );
     return onVisibilityChange ? <ConversationRowActions title={title} hidden={hidden}

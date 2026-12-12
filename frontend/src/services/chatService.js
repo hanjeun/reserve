@@ -16,8 +16,8 @@ const chatService = {
     getSearchContext: (roomId, messageId, signal) => api.get('/api/chat/search/context', { params: { roomId, messageId }, signal }),
     listConversations: (page = 0, hidden = false) => api.get(
         API_ENDPOINTS.CHAT.CONVERSATIONS, { params: { page, ...(hidden ? { hidden } : {}) } }).then(data => normalizeListPage(data, page)),
-    listStoreInbox: (page = 0, hidden = false) => api.get(
-        API_ENDPOINTS.CHAT.STORE_INBOX, { params: { page, ...(hidden ? { hidden } : {}) } }).then(data => normalizeListPage(data, page)),
+    listStoreInbox: (page = 0, hidden = false, replyState) => api.get(API_ENDPOINTS.CHAT.STORE_INBOX,
+        { params: { page, ...(hidden ? { hidden } : {}), ...(replyState ? { replyState } : {}) } }).then(data => normalizeListPage(data, page)),
     getSupport: () => api.post(`${API_ENDPOINTS.CHAT.SUPPORT}/open`),
     openDirectProfile: (publicId, signal) => api.post(`/api/chat/direct/profiles/${encodeURIComponent(publicId)}/open`, undefined, { signal }),
     openDirectRoom: roomId => api.post(`${directRoom(roomId)}/open`),
@@ -88,8 +88,10 @@ const chatService = {
     reviewReport: (reportId, review) => api.patch(
         API_ENDPOINTS.CHAT.ADMIN_REPORT(reportId), review),
     getUnread: ({ signal } = {}) => api.get(API_ENDPOINTS.CHAT.UNREAD, { params: { split: true }, signal }),
-    getReservationNotifications: (before, signal) => api.get('/api/chat/notifications', { params: { before }, signal }),
-    readReservationNotifications: (ids) => api.post('/api/chat/notifications/read?split=true', { ids }),
+    getReservationNotifications: (before, signal, announcementBefore) => api.get('/api/chat/notifications', { params: { before, announcementBefore }, signal }),
+    readReservationNotifications: (ids, announcementIds) => api.post('/api/chat/notifications/read?split=true', { ids, announcementIds }),
+    getAnnouncementAudience: (audience, signal) => api.get('/api/admin/chat/announcements/audience', { params: { audience }, signal }),
+    publishAnnouncement: (form, signal) => api.post('/api/admin/chat/announcements', form, { signal }),
     getNotificationReservation: (id, signal) => api.get(`/api/chat/notifications/${id}/reservation`, { signal }),
     getImageConfig: () => api.get('/api/chat/images/config'),
     sendReply: (roomId, content, clientMessageId, replyToMessageId, viewerRole, config) => api.post(
@@ -116,6 +118,9 @@ const chatService = {
     getSupportIntro: () => api.get(API_ENDPOINTS.CHAT.INTRO_SUPPORT),
     getStoreIntro: (storeId) => api.get(API_ENDPOINTS.CHAT.INTRO_STORE(storeId)),
     previewStoreFaq: (storeId, question) => api.post(`${API_ENDPOINTS.CHAT.INTRO_STORE(storeId)}/ai-preview`, { question }),
+    getStoreAiKnowledge: (storeId, signal) => api.get(`${API_ENDPOINTS.CHAT.INTRO_STORE(storeId)}/ai-knowledge`, { signal }),
+    saveStoreAiKnowledge: (storeId, body) => api.put(`${API_ENDPOINTS.CHAT.INTRO_STORE(storeId)}/ai-knowledge`, body),
+    setStoreAutoReply: (storeId, enabled) => api.put(`${API_ENDPOINTS.CHAT.INTRO_STORE(storeId)}/ai-auto-reply`, { enabled }),
     saveStoreIntro: (storeId, intro) => api.put(API_ENDPOINTS.CHAT.INTRO_STORE(storeId), intro),
     saveSupportIntro: (intro) => api.put(API_ENDPOINTS.CHAT.ADMIN_INTRO, intro),
     /** 고객지원 채팅 사진 올리기 → { url }. 저장은 saveSupportIntro 의 avatarUrl 로. */

@@ -32,6 +32,8 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class ChatMessage {
+    // 일반 전송이 허용하지 않는 구분자로 자동 답변의 멱등 키를 보관한다.
+    public static final String STORE_AI_REPLY_PREFIX = "store-ai:";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -99,6 +101,14 @@ public class ChatMessage {
     private LocalDateTime purgedAt;
 
     public boolean isPurged() { return purgedAt != null; }
+
+    public boolean isStoreAiReply() {
+        return isStoreAiReply(senderRole, clientMessageId);
+    }
+
+    public static boolean isStoreAiReply(SenderRole role, String clientMessageId) {
+        return role == SenderRole.OWNER && clientMessageId != null && clientMessageId.startsWith(STORE_AI_REPLY_PREFIX);
+    }
 
     /** 메시지 ID·시간·발신 축은 유지하고 일반 원문/사진 참조만 비운다. */
     public void purge(LocalDateTime at, long revision) {

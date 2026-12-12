@@ -1,6 +1,7 @@
 package kr.it.reserve.chat.dto;
 
 import kr.it.reserve.chat.entity.ChatRoom;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import kr.it.reserve.chat.entity.SenderRole;
 import kr.it.reserve.member.dto.MemberBadges;
 import lombok.Builder;
@@ -26,6 +27,8 @@ public class ConversationSummaryResponse {
     private String counterpartProfileImage;
     private String viewerRole;
     private int unread;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private StoreInquiryReplyState replyState;
     private boolean blocked;
     private boolean blockedByMe;
     private String lastMessagePreview;

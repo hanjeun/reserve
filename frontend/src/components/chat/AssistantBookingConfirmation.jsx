@@ -12,7 +12,7 @@ import useAuthStore from '../../store/useAuthStore';
 import { formatCurrency } from '../../utils';
 import { readAiBookingDraft, readAiReservationReply } from '../../utils/aiBookingDraft';
 import DataState from '../common/DataState';
-import LoadingStatus from '../common/LoadingStatus';
+import AssistantReservationSkeleton from './AssistantReservationSkeleton';
 import AdmissionModal from '../reservation/AdmissionModal';
 import ReservationChallengeModal from '../reservation/ReservationChallengeModal';
 import ReservationConsentField from '../reservation/ReservationConsentField';
@@ -66,7 +66,7 @@ export default function AssistantBookingConfirmation({ ref, draft, completed, on
     }));
 
     if (expired && !reservationSubmitting) return <p role="status">확인 시간이 지났어요. AI 도우미에게 다시 물어봐주세요.</p>;
-    if (loading) return <LoadingStatus aria-label="가게 정보를 불러오는 중" />;
+    if (loading) return <AssistantReservationSkeleton label="가게 정보를 불러오는 중" />;
     if (error || !store) return <DataState compact state="error" subject="가게 정보" error={error} onRetry={refetch} />;
     const submit = values => {
         if (!readAiBookingDraft(draft)) { setExpired(true); return; }
@@ -82,7 +82,7 @@ export default function AssistantBookingConfirmation({ ref, draft, completed, on
         <AdmissionModal {...admissionModalProps} />
         {reservationChallengeProps && <ReservationChallengeModal {...reservationChallengeProps} />}
         {slots.isError ? <DataState compact state="error" subject="예약 가능 시간" error={slots.error} onRetry={slots.refetch} />
-            : createAvailable && slots.isPending ? <LoadingStatus aria-label="예약 가능 시간을 불러오는 중" />
+            : createAvailable && slots.isPending ? <AssistantReservationSkeleton label="예약 가능 시간을 불러오는 중" compact />
                 : !hasSpace && !reservationSubmitting ? <p role="status">예약 조건이 바뀌었어요. AI 도우미에게 다시 물어봐주세요.</p>
                     : <Form component={false} form={form} name={formId} requiredMark={false} onFinish={submit}>
                         <ReservationConsentField storeId={store.id} noticeInNewTab onReadyChange={setConsentReady} />

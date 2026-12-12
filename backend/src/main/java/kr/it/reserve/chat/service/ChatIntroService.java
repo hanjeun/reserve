@@ -2,17 +2,22 @@ package kr.it.reserve.chat.service;
 
 import kr.it.reserve.chat.dto.ChatIntroRequest;
 import kr.it.reserve.chat.dto.ChatIntroResponse;
+import kr.it.reserve.chat.dto.ChatIntroResponse.ReplySource;
+import kr.it.reserve.chat.dto.StoreAiKnowledge;
 import kr.it.reserve.chat.entity.ChatIntro;
 import kr.it.reserve.chat.entity.ChatIntroItem;
 import kr.it.reserve.chat.repository.ChatIntroRepository;
 import kr.it.reserve.global.error.ChatException;
 import kr.it.reserve.global.common.PublicId;
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.feed.news.service.StoreNewsService;
 import kr.it.reserve.file.service.FileStorageService;
 import kr.it.reserve.file.service.FileDeletionOutboxService;
 import kr.it.reserve.file.util.FileStoragePaths;
 import kr.it.reserve.member.entity.Member;
+import kr.it.reserve.member.service.MemberPlanService;
 import kr.it.reserve.store.entity.Store;
+import kr.it.reserve.store.entity.StoreStatus;
 import kr.it.reserve.store.repository.StoreRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,11 +32,12 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** 자동 문답은 화면 안내이며 서버 메시지나 미읽음 수를 만들지 않는다. */
+/** 화면 안내, 가게별 자료와 고객 자동 답변의 공개 여부를 관리한다. */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -54,6 +60,8 @@ public class ChatIntroService {
     private final FileStorageService fileStorageService;
     private final FileDeletionOutboxService fileDeletionOutboxService;
     private final StoreNewsService storeNewsService;
+    private final MemberPlanService memberPlans;
+    private final ResourceRateLimiter resourceLimits;
 
     public ChatIntroResponse getSupportIntro() {
         return introRepository.findByScopeKey(ChatIntro.SUPPORT_SCOPE)
@@ -72,14 +80,131 @@ public class ChatIntroService {
                 .orElseGet(ChatIntroResponse::empty);
     }
 
-    public ChatIntroResponse.ReplySource previewStoreReply(Member owner, Long storeId, String question) {
-        requireStoreFaqAccess(owner, storeId);
-        return matchStoreReply(storeId, question, false);
+    public StoreAiKnowledge.Preview previewStoreReply(Member owner, Long storeId, String question) {
+        requireStoreAiPlan(owner);
+        requireStoreFaqOwnership(owner, storeId);
+        resourceLimits.storeAi(ResourceRateLimiter.StoreAi.PREVIEW, owner.getId(), storeId);
+        return matchStoreReply(storeId, question, false, readStoreAiKnowledge(storeId));
+    }
+
+    public StoreAiKnowledge getStoreAiKnowledge(Member owner, Long storeId) {
+        requireStoreAiPlan(owner);
+        requireStoreFaqOwnership(owner, storeId);
+        return withAutoReply(owner, storeId, readStoreAiKnowledge(storeId));
+    }
+
+    @Transactional
+    public StoreAiKnowledge saveStoreAiKnowledge(Member owner, Long storeId, String revision, List<ChatIntroRequest.Item> sourceItems) {
+        requireStoreAiPlan(owner);
+        var normalized = normalizeItems(sourceItems, StoreAiKnowledge.MAX_ITEMS, true);
+        Store locked = storeRepository.findByIdForUpdate(storeId).orElseThrow(ChatIntroService::storeNotFound);
+        requireStoreFaqOwnership(owner, locked);
+        resourceLimits.storeAi(ResourceRateLimiter.StoreAi.SAVE, owner.getId(), storeId);
+
+        var existing = introRepository.findByScopeKey(ChatIntro.storeAiScope(storeId));
+        var previous = knowledgeOf(storeId, existing.map(ChatIntro::getItems).orElseGet(List::of));
+        var next = knowledgeOf(storeId, normalized);
+        if (next.revision().equals(previous.revision())) return withAutoReply(owner, storeId, previous);
+        if (!previous.revision().equals(revision)) {
+            throw new ChatException("다른 곳에서 답변 자료를 바꿨어요. 최신 자료를 불러온 뒤 다시 저장해주세요.", HttpStatus.CONFLICT);
+        }
+        var intro = existing.orElseGet(() -> introRepository.save(ChatIntro.forStoreAi(storeId)));
+        intro.replace(null, null, null, null, normalized, owner.getId());
+        return withAutoReply(owner, storeId, next);
+    }
+
+    @Transactional
+    public StoreAiKnowledge changeStoreAutoReply(Member owner, Long storeId, boolean enabled) {
+        requireStoreAiPlan(owner);
+        if (!owner.isBusiness()) throw new ChatException("사업자 계정으로 고객 자동 답변을 설정해주세요.", HttpStatus.FORBIDDEN);
+        var store = storeRepository.findByIdForUpdate(storeId).orElseThrow(ChatIntroService::storeNotFound);
+        requireStoreFaqOwnership(owner, store);
+        resourceLimits.storeAi(ResourceRateLimiter.StoreAi.SAVE, owner.getId(), storeId);
+        var consent = introRepository.findByScopeKey(ChatIntro.storeAutoReplyScope(storeId));
+        if (enabled) {
+            var saved = consent.orElseGet(() -> introRepository.save(ChatIntro.enableStoreAutoReply(storeId, owner.getId())));
+            if (!Objects.equals(owner.getId(), saved.getUpdatedByMemberId()))
+                saved.replace(null, null, null, null, List.of(), owner.getId());
+        } else consent.ifPresent(introRepository::delete);
+        return readStoreAiKnowledge(storeId).withAutoReply(enabled);
+    }
+
+    private StoreAiKnowledge withAutoReply(Member owner, Long storeId, StoreAiKnowledge knowledge) {
+        return owner.isBusiness() ? knowledge.withAutoReply(autoReplyAllowed(owner, storeId)) : knowledge;
+    }
+
+    private boolean autoReplyAllowed(Member owner, Long storeId) {
+        return introRepository.existsByScopeKeyAndUpdatedByMemberId(ChatIntro.storeAutoReplyScope(storeId), owner.getId());
+    }
+
+    public record AutomaticReply(String revision, ReplySource source) { }
+
+    public StoreAiKnowledge.Preview prepareCustomerAutoReply(Member customer, Long storeId, String question) {
+        if (!isAutomaticReplyQuestion(question)) return StoreAiKnowledge.Preview.immediate(null);
+        var store = storeRepository.findById(storeId).orElse(null);
+        if (store == null || !customerAutoReplyEnabled(store) || Objects.equals(customer.getId(), store.getOwner().getId())) {
+            return StoreAiKnowledge.Preview.immediate(null);
+        }
+        var knowledge = readStoreAiKnowledge(storeId);
+        var items = learnedReplies(knowledge);
+        String normalized = faqText(question);
+        if (items.size() == 1 && faqLiteral(normalized).equals(faqLiteral(items.getFirst().question()))) {
+            return StoreAiKnowledge.Preview.immediate(null);
+        }
+        return semanticPreview(normalized, knowledge, items);
+    }
+
+    String customerAutoReply(Store store, String question, AutomaticReply suggested) {
+        if (!isAutomaticReplyQuestion(question) || !customerAutoReplyEnabled(store)) return null;
+        var knowledge = readStoreAiKnowledge(store.getId());
+        var items = learnedReplies(knowledge);
+        // 모델이 보류한 질문은 일치하는 자료가 있어도 저장된 충돌을 덮지 않는다.
+        if (suggested != null) {
+            return suggested.source() != null && knowledge.revision().equals(suggested.revision())
+                    && items.contains(suggested.source()) && supportsSemantic(faqText(question), suggested.source())
+                    ? suggested.source().answer() : null;
+        }
+        String literal = faqLiteral(question);
+        var exact = items.stream().filter(item -> literal.equals(faqLiteral(item.question()))).toList();
+        var answers = exact.stream().map(ReplySource::answer).distinct().toList();
+        return answers.size() == 1 ? answers.getFirst() : null;
+    }
+
+    private boolean customerAutoReplyEnabled(Store store) {
+        var owner = store.getOwner();
+        return !store.isPersonalRegistration() && !store.isDeleted() && store.getStatus() == StoreStatus.ACTIVE
+                && owner != null && owner.isBusiness() && !owner.isDeleted() && !owner.isSuspended()
+                && memberPlans.canPreviewStoreFaq(owner) && autoReplyAllowed(owner, store.getId());
+    }
+
+    private static boolean isAutomaticReplyQuestion(String question) {
+        return question != null && !question.isBlank() && question.length() <= 240 && publicQuestion(faqText(question));
+    }
+
+    private static List<ReplySource> learnedReplies(StoreAiKnowledge knowledge) {
+        return knowledge == null ? List.of() : knowledge.items().stream()
+                .map(item -> new ReplySource(item.question(), item.answer(), null)).toList();
+    }
+
+    private StoreAiKnowledge readStoreAiKnowledge(Long storeId) {
+        var items = introRepository.findByScopeKey(ChatIntro.storeAiScope(storeId)).map(ChatIntro::getItems).orElseGet(List::of);
+        return knowledgeOf(storeId, items);
+    }
+
+    private static StoreAiKnowledge knowledgeOf(Long storeId, List<ChatIntroItem> items) {
+        return StoreAiKnowledge.of(storeId, items.stream().map(item -> new ChatIntroResponse.Item(item.getQuestion(), item.getAnswer())).toList());
+    }
+
+    private void requireStoreAiPlan(Member owner) {
+        if (!memberPlans.canPreviewStoreFaq(owner)) {
+            throw new ChatException("프로를 이용 중인 사업자가 가게 AI 답변을 이용할 수 있어요.", HttpStatus.FORBIDDEN);
+        }
     }
 
     public ChatIntroResponse.ReplySource draftStoreReply(Member owner, Long storeId, String question) {
-        requireStoreFaqAccess(owner, storeId);
-        return matchStoreReply(storeId, question, true);
+        requireStoreFaqPro(owner);
+        requireStoreFaqOwnership(owner, storeId);
+        return matchStoreReply(storeId, question, true, null).reply();
     }
 
     static void requireStoreFaqPro(Member owner) {
@@ -88,43 +213,106 @@ public class ChatIntroService {
         }
     }
 
-    private void requireStoreFaqAccess(Member owner, Long storeId) {
-        requireStoreFaqPro(owner);
-        Store store = findExistingStore(storeId);
-        if (store.isSuspended() || !ownsStore(owner, store)) {
-            throw new ChatException("운영 중인 내 가게의 답변만 미리 볼 수 있어요.", HttpStatus.FORBIDDEN);
+    private void requireStoreFaqOwnership(Member owner, Long storeId) {
+        requireStoreFaqOwnership(owner, findExistingStore(storeId));
+    }
+
+    private static void requireStoreFaqOwnership(Member owner, Store store) {
+        if (store.isDeleted() || store.isPersonalRegistration()) throw storeNotFound();
+        if (store.isSuspended() || store.getOwner() == null || owner.getId() == null || !owner.getId().equals(store.getOwner().getId())) {
+            throw new ChatException("운영 중인 내 가게의 답변 자료만 이용할 수 있어요.", HttpStatus.FORBIDDEN);
         }
     }
 
-    private ChatIntroResponse.ReplySource matchStoreReply(Long storeId, String question, boolean exactOnly) {
-        if (question == null || question.isBlank() || question.length() > 240) return null;
+    private StoreAiKnowledge.Preview matchStoreReply(Long storeId, String question, boolean exactOnly, StoreAiKnowledge knowledge) {
+        var noAnswer = StoreAiKnowledge.Preview.immediate(null);
+        if (question == null || question.isBlank() || question.length() > 240) return noAnswer;
         String normalized = faqText(question);
-        if (StoreFaqConditions.containsPrivateContext(normalized)
-                || ReplyDraftPolicy.needsManualReview(StoreFaqConditions.withoutQuantities(normalized))) return null;
-        String literal = FAQ_SEPARATOR.matcher(normalized).replaceAll("");
-        if (literal.isEmpty()) return null;
-        var items = readStoreIntro(storeId).items().stream().filter(item -> item.answer() != null && !item.answer().isBlank()).toList();
-        var exact = items.stream().filter(item -> literal.equals(FAQ_SEPARATOR.matcher(faqText(item.question())).replaceAll(""))).toList();
+        if (!publicQuestion(normalized)) return noAnswer;
+        String literal = faqLiteral(normalized);
+        if (literal.isEmpty()) return noAnswer;
+        var learned = learnedReplies(knowledge);
+        var items = new ArrayList<>(learned);
+        for (var item : readStoreIntro(storeId).items()) {
+            if (item.answer() != null && !item.answer().isBlank() && learned.stream().noneMatch(source ->
+                    source.answer().equals(item.answer()) && faqLiteral(source.question()).equals(faqLiteral(item.question())))) {
+                items.add(faqSource(storeId, item));
+            }
+        }
+        var exact = items.stream().filter(item -> literal.equals(faqLiteral(item.question()))).toList();
         var articles = storeNewsService.replyArticles(storeId, question.strip());
         int sources = exact.size() + articles.size();
-        if (sources > 1) return null;
-        if (exact.size() == 1) return faqSource(storeId, exact.getFirst());
+        if (sources > 1) return noAnswer;
+        if (exact.size() == 1) {
+            var reply = exact.getFirst();
+            if (learned.size() > 1 && learned.contains(reply)) {
+                var semantic = semanticPreview(normalized, knowledge, learned);
+                if (semantic.candidates().size() > 1) return new StoreAiKnowledge.Preview(reply, normalized, knowledge, semantic.candidates());
+            }
+            return StoreAiKnowledge.Preview.immediate(reply);
+        }
         if (articles.size() == 1) {
             var article = articles.getFirst();
             String path = PublicId.path("/benefits/", article.publicId());
             return path != null && question.strip().equals(article.title()) && article.content() != null && !article.content().isBlank()
-                    ? new ChatIntroResponse.ReplySource(article.title(), article.content(), path) : null;
+                    ? StoreAiKnowledge.Preview.immediate(new ReplySource(article.title(), article.content(), path)) : noAnswer;
         }
         var conditions = StoreFaqConditions.from(normalized);
-        if (exactOnly && conditions.isEmpty()) return null;
+        if (exactOnly && conditions.isEmpty()) return noAnswer;
 
-        Set<String> words = faqWords(normalized);
-        var matched = items.stream().filter(item -> {
-            var topics = faqWords(faqText(item.question()));
-            return !topics.isEmpty() && topics.stream().allMatch(topic -> words.stream().anyMatch(word -> word.startsWith(topic)))
-                    && conditions.isSupportedBy(normalized, faqText(item.question() + " " + item.answer()));
-        }).toList();
-        return matched.size() == 1 ? faqSource(storeId, matched.getFirst()) : null;
+        boolean learningActive = !learned.isEmpty();
+        Set<String> words = faqWords(learningActive ? StoreFaqConditions.withoutQuantities(normalized) : normalized);
+        var related = items.stream().filter(item -> sharesTopic(words, item, learningActive)).toList();
+        var matched = related.stream().filter(item -> supports(normalized, conditions, item)).toList();
+        if (matched.size() == 1 && (!learningActive || related.size() == 1)) {
+            return StoreAiKnowledge.Preview.immediate(matched.getFirst());
+        }
+        // 근거에 없는 조건을 발견했으면 다른 자료나 의미 검색으로 덮어쓰지 않는다.
+        if (!related.isEmpty() || learned.isEmpty()) return noAnswer;
+
+        return semanticPreview(normalized, knowledge, learned);
+    }
+
+    private static StoreAiKnowledge.Preview semanticPreview(String normalized, StoreAiKnowledge knowledge, List<ReplySource> learned) {
+        if (normalized.length() > 300 || faqLiteral(normalized).isEmpty()) return StoreAiKnowledge.Preview.immediate(null);
+        var candidates = learned.stream().filter(item -> publicQuestion(faqText(item.question())) && supportsSemantic(normalized, item)).toList();
+        return new StoreAiKnowledge.Preview(null, normalized, knowledge, candidates);
+    }
+
+    public ChatIntroResponse.ReplySource confirmSemanticReply(Member owner, Long storeId, StoreAiKnowledge.Preview preview, ReplySource match) {
+        if (match == null || !preview.candidates().contains(match)
+                || !supportsSemantic(preview.question(), match)) return null;
+        // 검색 중에 바뀐 자료의 이전 답변을 노출하지 않는다.
+        var current = getStoreAiKnowledge(owner, storeId);
+        return preview.knowledge().revision().equals(current.revision()) ? match : null;
+    }
+
+    private static boolean sharesTopic(Set<String> words, ReplySource item, boolean ignoreQuantities) {
+        String text = faqText(item.question());
+        var topics = faqWords(ignoreQuantities ? StoreFaqConditions.withoutQuantities(text) : text);
+        return !topics.isEmpty() && topics.stream().allMatch(topic -> words.stream().anyMatch(word -> word.startsWith(topic)));
+    }
+
+    private static boolean supports(String question, StoreFaqConditions conditions, ReplySource source) {
+        String evidence = faqText(source.question() + " " + source.answer());
+        return conditions.isSupportedBy(question, evidence)
+                && (source.sourceUrl() != null || StoreFaqConditions.supportsDetails(question, evidence)
+                        && StoreFaqConditions.supportsSemanticDetails(question, evidence));
+    }
+
+    private static boolean supportsSemantic(String question, ReplySource source) {
+        String evidence = faqText(source.question() + " " + source.answer());
+        return StoreFaqConditions.from(question).isSupportedBy(question, evidence)
+                && StoreFaqConditions.supportsSemanticDetails(question, evidence);
+    }
+
+    private static boolean publicQuestion(String normalized) {
+        return !StoreFaqConditions.containsPrivateContext(normalized)
+                && !ReplyDraftPolicy.needsManualReview(StoreFaqConditions.forManualReview(normalized));
+    }
+
+    private static String faqLiteral(String text) {
+        return FAQ_SEPARATOR.matcher(faqText(text)).replaceAll("");
     }
 
     private static ChatIntroResponse.ReplySource faqSource(Long storeId, ChatIntroResponse.Item item) {
@@ -196,12 +384,13 @@ public class ChatIntroService {
     }
 
     private Store findExistingStore(Long storeId) {
-        Store store = storeRepository.findById(storeId)
-                .orElseThrow(() -> new ChatException("가게를 찾을 수 없어요.", HttpStatus.NOT_FOUND));
-        if (store.isDeleted()) {
-            throw new ChatException("가게를 찾을 수 없어요.", HttpStatus.NOT_FOUND);
-        }
+        Store store = storeRepository.findById(storeId).orElseThrow(ChatIntroService::storeNotFound);
+        if (store.isDeleted() || store.isPersonalRegistration()) throw storeNotFound();
         return store;
+    }
+
+    private static ChatException storeNotFound() {
+        return new ChatException("가게를 찾을 수 없어요.", HttpStatus.NOT_FOUND);
     }
 
     /** 인사말은 여러 줄을 허용한다(빈 줄 = 문단). 세 줄 이상 빈 줄은 두 줄로 줄인다. 비우면 기본 문구. */
@@ -251,9 +440,13 @@ public class ChatIntroService {
      * 같은 질문이 두 번 있으면 손님 화면에서 버튼이 겹치므로 거절한다(대소문자·공백 무시).
      */
     static List<ChatIntroItem> normalizeItems(List<ChatIntroRequest.Item> items) {
+        return normalizeItems(items, MAX_ITEMS, false);
+    }
+
+    private static List<ChatIntroItem> normalizeItems(List<ChatIntroRequest.Item> items, int limit, boolean ai) {
         if (items == null || items.isEmpty()) return List.of();
-        if (items.size() > MAX_ITEMS) {
-            throw new ChatException("자주 묻는 질문은 " + MAX_ITEMS + "개까지 등록할 수 있어요.");
+        if (items.size() > limit) {
+            throw new ChatException("자주 묻는 질문은 " + limit + "개까지 등록할 수 있어요.");
         }
         List<ChatIntroItem> result = new ArrayList<>();
         Set<String> seen = new HashSet<>();
@@ -262,7 +455,9 @@ public class ChatIntroService {
             String question = item.question() == null ? "" : item.question().replaceAll("\\s+", " ").strip();
             String answer = item.answer() == null ? "" : item.answer().replace("\r\n", "\n").strip();
             validateItemText(question, answer);
-            if (!seen.add(question.toLowerCase(Locale.ROOT))) {
+            String key = ai ? faqLiteral(question) : question.toLowerCase(Locale.ROOT);
+            if (key.isEmpty()) throw new ChatException("질문에 글자나 숫자를 입력해주세요.");
+            if (!seen.add(key)) {
                 throw new ChatException("같은 질문이 두 번 들어 있어요.");
             }
             result.add(new ChatIntroItem(question, answer));

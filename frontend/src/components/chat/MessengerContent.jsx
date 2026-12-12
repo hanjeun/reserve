@@ -26,6 +26,7 @@ import { chatKeys } from '../../hooks/queryKeys';
 import { chatService } from '../../services';
 import useAuthStore from '../../store/useAuthStore';
 import useMessengerStore, { messengerIdentityOf } from '../../store/useMessengerStore';
+import { isStoreReplyFilter } from './conversationFilters';
 import { hasAdminAccess, hasOwnerAccess, USER_ROLES } from '../../constants/roles';
 import { breakpoints } from '../../styles/tokens';
 import { httpStatusOf } from '../../utils/listErrorMessage';
@@ -89,6 +90,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const setDraft = useMessengerStore((state) => state.setDraft);
     const isWide = useWindowWidth() >= breakpoints.tablet;
     const canOwnStores = hasOwnerAccess(user?.role);
+    const canFilterStoreReplies = user?.role === USER_ROLES.BUSINESS;
     const canAdminSupport = hasAdminAccess(user?.role);
     const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
     const [notificationOpen, setNotificationOpen] = useState(false);
@@ -101,7 +103,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const [openingThread, setOpeningThread] = useState(false);
     const [showHidden, setShowHidden] = useState(false);
     const [conversationFilter, setConversationFilter] = useState('all');
-    const filter = showHidden ? 'all' : conversationFilter;
+    const filter = showHidden || (!canFilterStoreReplies && isStoreReplyFilter(conversationFilter)) ? 'all' : conversationFilter;
     const { data: hasUnreadNotification } = useQuery({ queryKey: chatKeys.unread(), queryFn: chatService.getUnread, enabled: false,
         select: hasUnreadReservationNotification });
     const notificationVisible = showHidden === notificationHidden && (filter === 'all' || filter === 'unread' && hasUnreadNotification);
@@ -129,7 +131,8 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const searchBackAvailable = !inRoute && storeSearch && !storeSearch.visible && (storeSearch.selectedThreadKey
         ? storeSearch.selectedThreadKey === selectionKeyOf(selection) : selection.kind === 'store' && storeSearch.selectedStoreId === selection.storeId);
 
-    const lists = useConversationLists({ showHidden, canOwnStores, canAdminSupport });
+    const replyState = isStoreReplyFilter(filter) ? filter : null;
+    const lists = useConversationLists({ showHidden, canOwnStores, canAdminSupport, replyState });
     const { memberRows, ownerRows, adminRows, customerRows } = lists;
     const supportRow = memberRows.find((row) => row.type === 'SUPPORT') ?? supportFallback;
     const selectedRow = [...adminRows, supportRow, ...customerRows, ...ownerRows]
@@ -657,7 +660,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                     lists={lists} showHidden={showHidden} filter={filter} onFilterChange={setConversationFilter}
                     onToggleHidden={() => setShowHidden(value => !value)}
                     onFindStore={findStore}
-                    canAdminSupport={canAdminSupport} canOwnStores={canOwnStores}
+                    canAdminSupport={canAdminSupport} canOwnStores={canOwnStores} canFilterStoreReplies={canFilterStoreReplies}
                     rowProps={{ showThread, selection, onChoose: choose, onVisibilityChange: changeRowVisibility, onLeave: leaveRow }}
                     notificationVisible={notificationVisible}
                     notificationEntry={<CollapsibleContent id={notificationEntryId} open={notificationVisible}

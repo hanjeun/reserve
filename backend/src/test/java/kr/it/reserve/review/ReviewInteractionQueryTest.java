@@ -62,6 +62,28 @@ class ReviewInteractionQueryTest {
     @MockitoBean ReviewUpdates updates;
 
     @Test
+    void batchesTotalsAndViewerLikesWithoutSharingTheSelectionAcrossReviews() {
+        Member author = member("author");
+        Member reader = member("reader");
+        Member other = member("other");
+        Store store = stores.save(Store.builder().owner(reader).name("리뷰 가게").build());
+        Long first = reviews.save(Review.builder().member(author).store(store).rating(5)
+                .title("첫 후기").content("방문했어요.").build()).getId();
+        Long second = reviews.save(Review.builder().member(author).store(store).rating(4)
+                .title("다음 후기").content("방문했어요.").build()).getId();
+        interactions.setLike(first, other, true);
+        interactions.setLike(first, reader, true);
+        interactions.setLike(second, other, true);
+
+        assertThat(interactions.summaries(List.of(first, second, first), reader))
+                .containsEntry(first, new Summary(true, 2, 0))
+                .containsEntry(second, new Summary(false, 1, 0));
+        assertThat(interactions.summaries(List.of(first, second), null))
+                .containsEntry(first, new Summary(false, 2, 0))
+                .containsEntry(second, new Summary(false, 1, 0));
+    }
+
+    @Test
     void likeAndCommentRetriesDoNotDuplicateAndAliasesStayPrivateInTheThread() {
         Member author = member("author");
         Member reader = member("reader");

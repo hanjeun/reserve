@@ -12,11 +12,16 @@ public interface ReviewLikeRepository extends JpaRepository<ReviewLike, Long> {
     Optional<ReviewLike> findByReview_IdAndMember_Id(Long reviewId, Long memberId);
     long countByReview_Id(Long reviewId);
 
-    @Query("SELECT l.review.id AS reviewId, COUNT(l) AS total FROM ReviewLike l WHERE l.review.id IN :ids GROUP BY l.review.id")
-    List<Count> countByReviewIds(Collection<Long> ids);
+    @Query("""
+            SELECT l.review.id AS reviewId, COUNT(l) AS total,
+                   MAX(CASE WHEN l.member.id = :memberId THEN 1 ELSE 0 END) AS viewerLike
+            FROM ReviewLike l WHERE l.review.id IN :ids GROUP BY l.review.id
+            """)
+    List<LikeCount> countByReviewIds(Collection<Long> ids, Long memberId);
 
-    @Query("SELECT l.review.id FROM ReviewLike l WHERE l.member.id = :memberId AND l.review.id IN :ids")
-    List<Long> likedReviewIds(Long memberId, Collection<Long> ids);
+    interface LikeCount extends Count {
+        int getViewerLike();
+    }
 
     interface Count {
         Long getReviewId();

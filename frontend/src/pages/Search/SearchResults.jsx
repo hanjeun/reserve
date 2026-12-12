@@ -1,5 +1,6 @@
 import IdentityBadges from '../../components/common/IdentityBadges';
 import PropTypes from 'prop-types';
+import { storeCoverUrl } from '../../utils/storeImages';
 import { useState } from 'react';
 import Bone from '../../components/common/Bone';
 import DataState from '../../components/common/DataState';
@@ -38,9 +39,11 @@ function ResultSkeleton() {
 
 function StoreThumbnail({ src, squareImage = false }) {
     const [failed, setFailed] = useState(null);
+    const compact = storeCoverUrl(src, 'compact');
+    const image = failed === compact ? src : compact;
     return <span className="reserve-search-store-thumbnail reserve-store-list-row-image" aria-hidden="true">
-        {src && failed !== src ? <LoadingImage key={src} src={src} alt="" className="reserve-store-list-row-photo" data-square={squareImage || undefined}
-            loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(src)} />
+        {image && failed !== src ? <LoadingImage key={image} src={image} alt="" className="reserve-store-list-row-photo"
+            data-square={squareImage || undefined} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(image)} />
             : <ShopOutlined />}
     </span>;
 }

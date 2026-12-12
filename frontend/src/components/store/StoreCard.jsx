@@ -8,6 +8,7 @@ import { getThumbnailUrl } from '../../utils';
 import { isNearby } from '../../utils/distance';
 import { normalizeStoreRating } from '../../utils/storeRating';
 import { storeDetailPath } from '../../utils/storePublicAddress';
+import { storeCoverUrl } from '../../utils/storeImages';
 import { colors, fontSize } from '../../styles/tokens';
 import adService from '../../services/adService';
 import FittedTitle from '../common/FittedTitle';
@@ -58,6 +59,7 @@ const StoreCard = React.memo(({ store, userLocation, isAdvertised = false, adId,
     const { id, name, category, mainImageUrl, mainImageWidth, mainImageHeight, latitude, longitude, nearbyRadiusKm } = store;
     const { rating, reviewCount } = normalizeStoreRating(store.rating, store.reviewCount);
     const nearby = isNearby(userLocation, latitude, longitude, nearbyRadiusKm ?? undefined);
+    const coverUrl = storeCoverUrl(mainImageUrl, 'card');
 
     // 노출형 광고 노출 기록 — 카드가 실제로 화면에 그려질 때만 카운트(무한스크롤에 미리
     // 로드된 카드까지 다 카운트하지 않도록 마운트 시점에만 1회 전송 — React.memo라 props가 같으면 재렌더링도
@@ -68,7 +70,8 @@ const StoreCard = React.memo(({ store, userLocation, isAdvertised = false, adId,
 
     return <StoreCardLayout itemKey={`store:${id}`} title={name && <FittedTitle>{name}</FittedTitle>} actions={actions} preview={preview}
         detailPath={detailPath} detailLabel={`${name} 상세 보기`}
-        cover={<Card.Cover src={getThumbnailUrl(mainImageUrl)} alt={name} width={mainImageWidth} height={mainImageHeight} />}
+        cover={<Card.Cover src={getThumbnailUrl(coverUrl)} fallbackSrc={coverUrl !== mainImageUrl ? getThumbnailUrl(mainImageUrl) : undefined}
+            alt={name} width={mainImageWidth} height={mainImageHeight} />}
         titleTools={<>{showFavorite && <FavoriteButton storeId={id} appearance="plain" preview={preview} />}{extraTools}</>}>
         <StoreIdentityText category={category} isAdvertised={isAdvertised} nearby={nearby} verifiedBusiness={store.verifiedBusiness}
             opening={store.reservationEnabled !== false ? store.bookingOpening : null} observedAt={openingObservedAt} />

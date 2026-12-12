@@ -59,6 +59,16 @@ it('places a public store thumbnail in the store row and falls back to the shop 
     expect(thumbnail.querySelector('img')).toBeNull();
     expect(thumbnail.querySelector('.anticon-shop')).toBeInTheDocument();
 });
+it('shares the small cover URL with the store list and keeps the old photo as a fallback', () => {
+    const thumbnailUrl = 'https://cdn.reserve.it.kr/users/7/stores/81/thumbnails/00000000-0000-4000-8000-000000000081.cover-v2.jpg';
+    const value = result();
+    value.publicData.groups[0].items = [{ id: 81, title: '검색 공방', path: '/store/81', thumbnailUrl }];
+    show(value);
+    const thumbnail = screen.getByRole('link', { name: '검색 공방' }).querySelector('.reserve-search-store-thumbnail');
+    expect(thumbnail.querySelector('img')).toHaveAttribute('src', thumbnailUrl + '.512');
+    fireEvent.error(thumbnail.querySelector('img'));
+    expect(thumbnail.querySelector('img')).toHaveAttribute('src', thumbnailUrl);
+});
 it('uses one shared three-row skeleton for an explicitly confirmed pending search', () => {
     const value = result(); value.publicQuery.isLoading = true; value.publicQuery.isFetching = true;
     value.personalQuery.isLoading = true; value.personalQuery.isFetching = true;

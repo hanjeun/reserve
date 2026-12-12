@@ -3,17 +3,21 @@ import { CustomerServiceOutlined, ShopOutlined, UserOutlined } from '../common/i
 import { getMessengerImageUrl, MESSENGER_BRAND_AVATAR, MESSENGER_DARK_BRAND_AVATAR } from './messengerImages';
 import Avatar from '../common/Avatar';
 import useTheme from '../../hooks/useTheme';
+import { storeCoverUrl } from '../../utils/storeImages';
 
 const avatarStyle = { width: '100%', height: '100%', backgroundColor: 'transparent', color: 'inherit', fontSize: 'inherit' };
 
 function AvatarImage({ src, variant, brandImage }) {
+    const display = variant === 'store' ? storeCoverUrl(src, 'compact') : src;
     let fallback;
-    if (variant === 'store') fallback = <ShopOutlined />;
+    if (variant === 'store') fallback = display === src ? <ShopOutlined /> :
+        <Avatar src={src} size={40} style={avatarStyle} draggable={false}
+            referrerPolicy="no-referrer" resolveSource={getMessengerImageUrl} fallback={<ShopOutlined />} />;
     else if (variant === 'person') fallback = <UserOutlined />;
     else if (src === brandImage) fallback = <CustomerServiceOutlined />;
     else fallback = <Avatar src={brandImage} size={40} style={avatarStyle} draggable={false}
         referrerPolicy="no-referrer" resolveSource={getMessengerImageUrl} fallback={<CustomerServiceOutlined />} />;
-    return <Avatar src={src} size={40} style={avatarStyle} draggable={false}
+    return <Avatar src={display} size={40} style={avatarStyle} draggable={false}
         referrerPolicy="no-referrer" resolveSource={getMessengerImageUrl} fallback={fallback} />;
 }
 AvatarImage.propTypes = { src: PropTypes.string, variant: PropTypes.oneOf(['brand', 'store', 'person']).isRequired,

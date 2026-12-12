@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Avatar, Button, DataState } from '../common';
 import IconTool from '../common/IconTool';
+import Bone from '../common/Bone';
+import IconToolSkeleton from '../common/IconToolSkeleton';
+import LoadingStatus from '../common/LoadingStatus';
 import { HeartFilled, HeartOutlined, SyncOutlined } from '../common/icons';
 import { currentSession, isCurrentSession } from '../../api/sessionScope';
 import { useFeedInteractions } from '../../hooks/feedInteractionQueries';
@@ -51,13 +54,26 @@ export default function FavoriteProfiles({ view, showEmpty }) {
         queryFn: ({ pageParam, signal }) => feedService.favoriteProfiles(pageParam, signal),
         getNextPageParam: (last, pages) => pages.reduce((n, p) => n + p.content.length, 0) < feedTotal(last) ? pages.length : undefined });
     if (list.isError) return <DataState compact state="error" title="좋아요한 사람을 불러오지 못했어요." error={list.error} onRetry={list.refetch} />;
-    if (!list.data) return <span role="status" className="reserve-discovery-visually-hidden">좋아요한 사람을 불러오는 중</span>;
+    const listClass = view === 'list' ? 'reserve-liked-list' : 'rsv-fav-grid';
+    const rowClass = view === 'cards' ? 'reserve-liked-profile is-card' : 'reserve-liked-profile';
+    if (!list.data) return <LoadingStatus as="section" className="reserve-liked-section" aria-busy="true" aria-label="좋아요한 사람을 불러오는 중">
+        {!showEmpty && <h2 aria-hidden="true"><Bone width={38} height={20} /></h2>}
+        <div className={listClass} aria-hidden="true">
+            {[1, 2, 3, 4].map(key => <div className={rowClass} key={key}>
+                <div className="reserve-identity-link">
+                    <Bone width={40} height={40} borderRadius="50%" />
+                    <Bone width="48%" height={15} />
+                </div>
+                <IconToolSkeleton kind="navigation" />
+            </div>)}
+        </div>
+    </LoadingStatus>;
     const profiles = list.data.pages.flatMap(page => page.content);
     if (!profiles.length) return showEmpty ? <DataState compact state="empty" kind="favorite" title="아직 좋아요한 사람이 없어요." /> : null;
     return <section className="reserve-liked-section" aria-label="좋아요한 사람">
         {!showEmpty && <h2>사람</h2>}
-        <div className={view === 'list' ? 'reserve-liked-list' : 'rsv-fav-grid'}>
-            {profiles.map(profile => <div key={profile.publicId} className={`reserve-liked-profile${view === 'cards' ? ' is-card' : ''}`}>
+        <div className={listClass}>
+            {profiles.map(profile => <div key={profile.publicId} className={rowClass}>
                 <Link to={authorPath(profile.publicId)} className="reserve-identity-link" aria-label={profile.nickname + '의 프로필'}>
                     <Avatar src={profile.avatarUrl} size={40} /><strong>{profile.nickname}</strong>
                 </Link>

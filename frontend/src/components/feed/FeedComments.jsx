@@ -4,6 +4,8 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Bone, Button, DataState } from '../common';
 import IconTool from '../common/IconTool';
+import CollapsibleContent from '../common/CollapsibleContent';
+import AnimatedContent from '../common/AnimatedContent';
 import RetryButton from '../common/RetryButton';
 import { CloseOutlined, CommentOutlined } from '../common/icons';
 import FeedCommentRow from './FeedCommentRow';
@@ -33,12 +35,18 @@ const FeedReportModal = lazy(() => import('./FeedReportModal'));
 const nextPage = (last, pages) => pages.reduce((count, page) => count + (page.content?.length || 0), 0) < feedTotal(last) ? pages.length : undefined;
 const requestPage = { size: 20 };
 
-function CommentReplies({ parent, focusedReply, onReply, onEdit, onDelete, onReport }) {
-    const [expanded, setExpanded] = useState(Boolean(focusedReply));
+function CommentReplies({ parent, focusedReply, submittedReplyId, onReply, onEdit, onDelete, onReport }) {
+    const replyToComment = parent.state === 'PUBLISHED' ? onReply : undefined;
+    const [expanded, setExpanded] = useState(Boolean(focusedReply || submittedReplyId));
     const [previousFocusedId, setPreviousFocusedId] = useState(focusedReply?.id);
     if (previousFocusedId !== focusedReply?.id) {
         setPreviousFocusedId(focusedReply?.id);
         if (focusedReply?.id) setExpanded(true);
+    }
+    const [previousSubmittedId, setPreviousSubmittedId] = useState(submittedReplyId);
+    if (previousSubmittedId !== submittedReplyId) {
+        setPreviousSubmittedId(submittedReplyId);
+        if (submittedReplyId) setExpanded(true);
     }
     const listRef = useRef(null);
     const reduced = useReducedMotion();
@@ -47,37 +55,73 @@ function CommentReplies({ parent, focusedReply, onReply, onEdit, onDelete, onRep
         queryFn: ({ pageParam, signal }) => service.replies(parent.id, { ...requestPage, page: pageParam }, signal), enabled: expanded, getNextPageParam: nextPage });
     const unavailable = [401, 403].includes(httpStatusOf(replies.error)) || isMissingRequestError(replies.error);
     const items = [...new Map((replies.data?.pages.flatMap(page => page.content || []) || []).map(item => [item.id, item])).values()];
+    const visibleReplies = focusedReply && !replies.isPending && !unavailable && !items.some(item => item.id === focusedReply.id)
+        ? [...items, focusedReply] : items;
+    const submittedInList = items.some(item => item.id === submittedReplyId);
+    const submitted = useQuery({
+        queryKey: interactionKeys.comment(submittedReplyId),
+        queryFn: ({ signal }) => service.comment(submittedReplyId, signal),
+        // 오래된 답글부터 불러오므로 방금 등록한 답글이 현재 페이지 밖에 있을 수 있다.
+        enabled: expanded && Boolean(submittedReplyId) && !unavailable && !replies.isPending && !replies.isFetching
+            && !submittedInList && submittedReplyId !== focusedReply?.id,
+        retry: false,
+    });
+    const additionalReply = submitted.isSuccess && submitted.data?.state === 'PUBLISHED'
+        && submitted.data.id === submittedReplyId && submitted.data.parentId === parent.id
+        && submitted.data.postId === parent.postId && !submittedInList && submittedReplyId !== focusedReply?.id ? submitted.data : null;
+    const submittedVisible = Boolean(submittedReplyId && !unavailable && (submittedInList || additionalReply || focusedReply?.id === submittedReplyId));
+    const count = parent.replyCount || (submittedVisible ? 1 : 0);
     useListRefreshAnchor(listRef, `replies:${parent.id}`, replies.isFetching && !replies.isFetchingNextPage, unavailable ? null : replies.data);
-    if (!parent.replyCount && !focusedReply) return null;
+    if (!count && !focusedReply && !(submittedReplyId && expanded && (replies.isPending || replies.isFetching || submitted.isFetching))) return null;
     return <div className="reserve-feed-replies">
         <Button variant="ghost-sm" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
-            {expanded ? '답글 접기' : `답글 ${parent.replyCount}개 보기`}</Button>
-        {shouldRender && <div className={`reserve-feed-replies-body${isClosing ? ' is-closing' : ''}`} inert={isClosing ? true : undefined} aria-hidden={isClosing || undefined}><div ref={listRef} className="reserve-feed-replies-inner" aria-busy={replies.isFetching}>
-            {replies.isError && replies.data && !unavailable && <DataState compact state="error" title="답글을 갱신하지 못했어요." error={replies.error} onRetry={replies.refetch} retrying={replies.isFetching} />}
-            {replies.isPending && !replies.data ? <Bone width="85%" height={42} /> : replies.isError && (!replies.data || unavailable) ? <DataState compact state="error" title="답글을 불러오지 못했어요." error={replies.error} onRetry={replies.refetch} retrying={replies.isFetching} />
-                : items.filter(item => item.id !== focusedReply?.id).map(item => <CommentItem key={item.id} item={item} onReply={onReply} onEdit={onEdit} onDelete={onDelete} onReport={onReport} />)}
-            {!unavailable && focusedReply && <CommentItem item={focusedReply} onReply={onReply} onEdit={onEdit} onDelete={onDelete} onReport={onReport} />}
-            {!unavailable && replies.hasNextPage && <Button size="sm" variant="ghost-sm" loading={replies.isFetchingNextPage} onClick={() => replies.fetchNextPage({ cancelRefetch: false })}>답글 더 보기</Button>}
+            {expanded ? '답글 접기' : `답글 ${count}개 보기`}</Button>
+        {shouldRender && <div className={`reserve-feed-replies-body${isClosing ? ' is-closing' : focusedReply ? ' is-anchor-open' : ''}`} inert={isClosing ? true : undefined} aria-hidden={isClosing || undefined}><div ref={listRef} className="reserve-feed-replies-inner" aria-busy={replies.isFetching}>
+            <AnimatedContent motionKey={String(submittedReplyId ?? '')} ready={submittedVisible && !isClosing}
+                motionTarget={submittedReplyId ? `[data-list-item-id="comment:${submittedReplyId}"] .reserve-feed-comment-content` : undefined}>
+                {replies.isError && replies.data && !unavailable && <DataState compact state="error" title="답글을 갱신하지 못했어요." error={replies.error} onRetry={replies.refetch} retrying={replies.isFetching} />}
+                {replies.isPending && !replies.data ? <Bone width="85%" height={42} /> : replies.isError && (!replies.data || unavailable) && <DataState compact state="error" title="답글을 불러오지 못했어요." error={replies.error} onRetry={replies.refetch} retrying={replies.isFetching} />}
+                {!unavailable && visibleReplies.map(item => <CommentItem key={item.id} item={item.id === focusedReply?.id ? focusedReply : item}
+                    onReply={replyToComment} onEdit={onEdit} onDelete={onDelete} onReport={onReport} />)}
+                {!unavailable && additionalReply && <CommentItem item={additionalReply} onReply={replyToComment} onEdit={onEdit} onDelete={onDelete} onReport={onReport} />}
+                {!unavailable && replies.hasNextPage && <Button size="sm" variant="ghost-sm" loading={replies.isFetchingNextPage} onClick={() => replies.fetchNextPage({ cancelRefetch: false })}>답글 더 보기</Button>}
+            </AnimatedContent>
         </div></div>}
     </div>;
 }
-CommentReplies.propTypes = { parent: PropTypes.object.isRequired, focusedReply: PropTypes.object, onReply: PropTypes.func, onEdit: PropTypes.func, onDelete: PropTypes.func, onReport: PropTypes.func };
+CommentReplies.propTypes = { parent: PropTypes.object.isRequired, focusedReply: PropTypes.object, submittedReplyId: PropTypes.number, onReply: PropTypes.func, onEdit: PropTypes.func, onDelete: PropTypes.func, onReport: PropTypes.func };
 
-function CommentItem({ item, focusedReply, onReply, onEdit, onDelete, onReport }) {
+function CommentItem({ item, focusedReply, submittedReply, onReply, onEdit, onDelete, onReport }) {
     const actions = item.mine ? [
         { key: 'edit', label: '댓글 수정', icon: 'edit', onClick: () => onEdit(item) },
         { key: 'delete', label: '댓글 삭제', icon: 'delete', danger: true, onClick: () => onDelete(item) },
     ] : [{ key: 'report', label: '댓글 신고', icon: 'report', onClick: () => onReport(item) }];
     return <FeedCommentRow item={item} actions={actions}
-        replies={!item.parentId && <CommentReplies parent={item} focusedReply={focusedReply} onReply={onReply} onEdit={onEdit} onDelete={onDelete} onReport={onReport} />}>
+        replies={!item.parentId && <CommentReplies parent={item} focusedReply={focusedReply}
+            submittedReplyId={submittedReply?.parentId === item.id ? submittedReply.id : undefined}
+            onReply={onReply} onEdit={onEdit} onDelete={onDelete} onReport={onReport} />}>
         <FeedMediaStrip label="댓글" images={(item.images || []).map(image => ({ ...image, src: feedMediaUrl(image.url) })).filter(image => image.src)} />
         <div className="reserve-feed-comment-actions">
             <ContentLikeButton type="COMMENT" targetId={item.id} initialStatus={{ liked: Boolean(item.liked), likeCount: item.likeCount || 0, commentCount: 0 }} />
-            {!item.parentId && <IconTool label="답글" icon={<CommentOutlined aria-hidden="true" />} onClick={() => onReply(item)} />}
+            {onReply && <IconTool label="답글" icon={<CommentOutlined aria-hidden="true" />} onClick={() => onReply(item)} />}
         </div>
     </FeedCommentRow>;
 }
-CommentItem.propTypes = { item: PropTypes.object.isRequired, focusedReply: PropTypes.object, onReply: PropTypes.func, onEdit: PropTypes.func, onDelete: PropTypes.func, onReport: PropTypes.func };
+CommentItem.propTypes = { item: PropTypes.object.isRequired, focusedReply: PropTypes.object, submittedReply: PropTypes.object, onReply: PropTypes.func, onEdit: PropTypes.func, onDelete: PropTypes.func, onReport: PropTypes.func };
+
+function CommentComposerTarget({ target, onCancel, busy }) {
+    const [lastTarget, setLastTarget] = useState(target);
+    if (target && target !== lastTarget) setLastTarget(target);
+    const shown = target ?? lastTarget;
+    const nickname = shown?.parent?.author?.nickname;
+    return <CollapsibleContent open={Boolean(target)} bodyClassName="reserve-feed-comment-target" retainHeight animateOnMount={false}>
+        {shown?.edit ? <span>댓글 수정</span> : nickname &&
+            <span><span className="reserve-feed-reply-mention">@{nickname}</span>님에게 답글</span>}
+        <IconTool label={shown?.edit ? '댓글 수정 취소' : '답글 작성 취소'} icon={<CloseOutlined aria-hidden="true" />}
+            onClick={onCancel} disabled={busy || !target} />
+    </CollapsibleContent>;
+}
+CommentComposerTarget.propTypes = { target: PropTypes.object, onCancel: PropTypes.func.isRequired, busy: PropTypes.bool };
 
 export default function FeedComments({ postId, postPublicId }) {
     const memberId = useAuthStore(state => state.user?.id);
@@ -102,6 +146,7 @@ function FeedCommentsSession({ postId, postPublicId }) {
     const [images, setImages] = useState([]);
     const [preparing, setPreparing] = useState(false);
     const [target, setTarget] = useState(returningDraft?.target || null);
+    const [submittedReply, setSubmittedReply] = useState(null);
     const [error, setError] = useState('');
     const [photoError, setPhotoError] = useState('');
     const [reportId, setReportId] = useState(null);
@@ -144,20 +189,6 @@ function FeedCommentsSession({ postId, postPublicId }) {
         queryFn: ({ signal }) => service.comment(focusedComment.parentId, signal), enabled: enabled && Boolean(focusedComment?.parentId), retry: false });
     const focusedParentUnavailable = [401, 403].includes(httpStatusOf(focusedParent.error)) || isMissingRequestError(focusedParent.error);
     const focusedRoot = focusedComment?.parentId ? (focusedParentUnavailable ? null : focusedParent.data) : focusedComment;
-    useEffect(() => {
-        if (!focusedComment || !focusedRoot) return;
-        const key = `${postId}:${focusedId}:${location.key}`;
-        if (scrolledAnchor.current === key) return;
-        let frame;
-        const scroll = attempts => {
-            const node = document.getElementById('comment-' + focusedId);
-            if (!node) { if (attempts > 0) frame = requestAnimationFrame(() => scroll(attempts - 1)); return; }
-            scrolledAnchor.current = key;
-            node?.focus({ preventScroll: true }); node?.scrollIntoView({ block: 'center', behavior: 'auto' });
-        };
-        frame = requestAnimationFrame(() => scroll(4));
-        return () => cancelAnimationFrame(frame);
-    }, [focusedComment, focusedRoot, focusedId, postId, location.key]);
     const comments = useInfiniteQuery({ queryKey: interactionKeys.comments(postId), initialPageParam: 0,
         queryFn: ({ pageParam, signal }) => service.comments(postId, { ...requestPage, page: pageParam }, signal), enabled, getNextPageParam: nextPage });
     const commentsReady = enabled && !comments.isPending;
@@ -172,9 +203,32 @@ function FeedCommentsSession({ postId, postPublicId }) {
         return () => cancelAnimationFrame(frame);
     }, [postId, location.key, location.hash, commentsReady, reducedMotion, returningDraft]);
     const unavailable = [config, comments].some(query => [401, 403].includes(httpStatusOf(query.error))) || isMissingRequestError(comments.error);
+    const activeRoot = !unavailable && focusedRoot?.postId === postId ? focusedRoot : null;
+    useEffect(() => {
+        const container = listRef.current;
+        const key = `${postId}:${focusedId}:${location.key}`;
+        if (!container || !focusedComment || !activeRoot || !commentsReady || scrolledAnchor.current === key) return;
+        let frame;
+        const schedule = () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                const node = container.querySelector('#comment-' + focusedId);
+                if (!node || scrolledAnchor.current === key) return;
+                scrolledAnchor.current = key;
+                observer.disconnect();
+                node.focus({ preventScroll: true });
+                node.scrollIntoView({ block: 'center', behavior: reducedMotion ? 'instant' : 'smooth' });
+            });
+        };
+        const observer = new MutationObserver(schedule);
+        observer.observe(container, { subtree: true, childList: true });
+        schedule();
+        return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+    }, [focusedComment, activeRoot, focusedId, postId, location.key, reducedMotion, commentsReady]);
     const failure = config.isError && [401, 403].includes(httpStatusOf(config.error)) ? config : comments;
     const profileUnavailable = [401, 403].includes(httpStatusOf(profile.error));
     const items = [...new Map((comments.data?.pages.flatMap(page => page.content || []) || []).map(item => [item.id, item])).values()];
+    const visibleRoots = activeRoot && !items.some(item => item.id === activeRoot.id) ? [...items, activeRoot] : items;
     const blockingError = isBlockingListReadError(comments.error, items);
     const backgroundFailure = !blockingError && [comments, config].find(query => query.isError && query.data !== undefined);
     const retryReads = () => Promise.allSettled([...(config.isError ? [config.refetch()] : []), ...(comments.isError ? [comments.refetch()] : [])]);
@@ -195,26 +249,39 @@ function FeedCommentsSession({ postId, postPublicId }) {
         }
         variables.mediaIds = mediaIds;
         const saved = variables.edit ? await service.editComment(variables.edit.id, { content: variables.content, mediaIds, revision: variables.edit.revision })
-            : await service.createComment(variables.postId, { content: variables.content, mediaIds, parentId: variables.parentId, clientRequestId: variables.nonce });
+            : await service.createComment(variables.postId, { content: variables.content, mediaIds, parentId: variables.parentId,
+                ...(variables.replyToId ? { replyToId: variables.replyToId } : null), clientRequestId: variables.nonce });
         assertCurrentSession(variables.session); return saved;
     }, onSuccess: async (saved, variables) => {
         if (!isCurrentSession(variables.session) || generation.current !== variables.generation) return;
         if (saved.content !== variables.content || saved.state !== 'PUBLISHED' || (saved.images || []).map(image => image.id).join(',') !== variables.mediaIds.join(',')) {
             if (saved.state === 'PUBLISHED') setTarget({ edit: saved });
             nonce.current = null; message.warning('이전 댓글 저장은 완료됐어요. 작성 중인 내용은 남겨뒀어요. 다시 확인하고 저장해주세요.');
-        } else { revokePhotos(); setContent(''); setImages([]); setTarget(null); nonce.current = null; setError(''); setPhotoError(''); generation.current += 1; }
+        } else {
+            if (variables.parentId && saved.parentId === variables.parentId && saved.postId === postId && Number.isSafeInteger(saved.id)) {
+                setSubmittedReply({ id: saved.id, parentId: saved.parentId });
+            }
+            revokePhotos(); setContent(''); setImages([]); setTarget(null); nonce.current = null; setError(''); setPhotoError(''); generation.current += 1;
+        }
         await invalidateInteractions(client);
     }, onError: (failure, variables) => { if (!failure.isStaleSession && isCurrentSession(variables.session) && generation.current === variables.generation) message.error(failure.message || '댓글을 저장하지 못했어요.'); }, onSettled: () => { lock.current = false; } });
     const remove = useMutation({ mutationFn: async ({ id, session }) => {
         assertCurrentSession(session); await service.deleteComment(id); assertCurrentSession(session);
     },
-        onSuccess: (_, variables) => { if (isCurrentSession(variables.session)) { void invalidateInteractions(client); message.success('댓글을 삭제했어요.'); } },
+        onSuccess: (_, variables) => {
+            if (!isCurrentSession(variables.session)) return;
+            setSubmittedReply(current => current?.id === variables.id ? null : current);
+            void invalidateInteractions(client); message.success('댓글을 삭제했어요.');
+        },
         onError: failure => { if (!failure.isStaleSession) message.error(failure.message); } });
     const login = () => {
         const path = `${location.pathname}${location.search}#comments`; saveRedirect(path);
         navigate('/login', { state: { from: { pathname: location.pathname, search: location.search, hash: '#comments' } } });
     };
-    const focusComposer = () => requestAnimationFrame(() => { input.current?.focus({ preventScroll: true }); document.getElementById('feed-comment-composer')?.scrollIntoView({ block: 'nearest' }); });
+    const focusComposer = () => requestAnimationFrame(() => {
+        input.current?.focus({ preventScroll: true });
+        document.getElementById('feed-comment-composer')?.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'instant' : 'smooth' });
+    });
     const choose = next => {
         if (save.isPending || lock.current || preparing) return;
         if (!user) { login(); return; }
@@ -261,7 +328,9 @@ function FeedCommentsSession({ postId, postPublicId }) {
         if ((!text && !images.length) || text.length > 1000) { setError('댓글 내용이나 사진을 추가해주세요. 글은 1,000자까지 쓸 수 있어요.'); return; }
         if (!nonce.current) nonce.current = crypto.randomUUID();
         lock.current = true; setError('');
-        save.mutate({ edit: target?.edit, parentId: target?.parent?.id || null, content: text, images: images.map(image => ({ ...image })), nonce: nonce.current,
+        const parent = target?.parent;
+        save.mutate({ edit: target?.edit, parentId: parent?.parentId ?? parent?.id ?? null, replyToId: parent?.id ?? null,
+            content: text, images: images.map(image => ({ ...image })), nonce: nonce.current,
             postId, generation: generation.current, session: currentSession().epoch });
     };
     const actions = { onReply: item => choose({ parent: item }), onEdit: item => choose({ edit: item }), onDelete: item => {
@@ -278,17 +347,18 @@ function FeedCommentsSession({ postId, postPublicId }) {
     return <section ref={listRef} id="comments" className="reserve-feed-comments" aria-labelledby="feed-comments-title" data-discovery-swipe-ignore="true" aria-busy={comments.isFetching}>
         <h2 id="feed-comments-title" className="reserve-feed-comment-title">댓글</h2>
         {focusedId && (focused.isError && (!focused.data || focusedUnavailable) || focusedParentUnavailable) && <p className="reserve-feed-note">해당 댓글이 삭제되었거나 현재 볼 수 없어요.</p>}
-        {!unavailable && focusedRoot?.postId === postId && <CommentItem key={`focused-${focusedRoot.id}`} item={focusedRoot} focusedReply={focusedComment?.parentId ? focusedComment : undefined} {...actions} />}
         {!unavailable && backgroundFailure && <DataState compact state="error" title="댓글을 갱신하지 못했어요." error={backgroundFailure.error} onRetry={retryReads} retrying={retrying} />}
         {unavailable ? <DataState state="error" compact title="댓글을 불러오지 못했어요." error={failure.error} onRetry={retryReads} retrying={retrying} />
             : comments.isPending && !comments.data ? <Bone width="85%" height={44} /> : blockingError ? <DataState state="error" compact title="댓글을 불러오지 못했어요." error={comments.error} onRetry={retryReads} retrying={retrying} />
-            : comments.data && !items.length && focusedRoot?.postId !== postId
-                ? <DataState state="empty" kind="comment" title="아직 댓글이 없어요." style={{ minHeight: 0, padding: '16px 0' }} />
-            : items.filter(item => item.id !== focusedRoot?.id).map(item => <CommentItem key={item.id} item={item} {...actions} />)}
+            : comments.data && !visibleRoots.length && <DataState state="empty" kind="comment" title="아직 댓글이 없어요." style={{ minHeight: 0, padding: '16px 0' }} />}
+        {!unavailable && commentsReady && visibleRoots.map(item => {
+            const focused = item.id === activeRoot?.id;
+            return <CommentItem key={item.id} item={focused ? activeRoot : item}
+                focusedReply={focused && focusedComment?.parentId ? focusedComment : undefined} submittedReply={submittedReply} {...actions} />;
+        })}
         {!unavailable && comments.hasNextPage && <Button variant="ghost-sm" size="sm" loading={comments.isFetchingNextPage} onClick={() => comments.fetchNextPage({ cancelRefetch: false })}>댓글 더 보기</Button>}
         <form id="feed-comment-composer" onSubmit={submit} className="reserve-feed-comment-composer">
-            {target && <div className="reserve-feed-comment-target"><span>{target.edit ? '댓글 수정' : `${target.parent.author.nickname}님에게 답글`}</span>
-                <IconTool label={target.edit ? '댓글 수정 취소' : '답글 작성 취소'} icon={<CloseOutlined aria-hidden="true" />} onClick={() => choose(null)} disabled={save.isPending} /></div>}
+            <CommentComposerTarget target={target} onCancel={() => choose(null)} busy={save.isPending} />
             <ChatComposer value={content} onChange={setContent} onSend={submit} inputRef={input} maxLength={1000}
                 inputLabel={target?.edit ? '댓글 수정 내용' : target?.parent ? '답글 내용' : '댓글 내용'} placeholder="댓글을 남겨보세요."
                 sending={save.isPending || preparing} disabled={save.isPending || preparing || unavailable || profileUnavailable || Boolean(user) && profile.isPending && !profile.data}

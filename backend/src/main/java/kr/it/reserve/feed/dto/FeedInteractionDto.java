@@ -1,5 +1,6 @@
 package kr.it.reserve.feed.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.constraints.*;
 import kr.it.reserve.promotion.dto.PromotionDto;
 import java.time.OffsetDateTime;
@@ -20,9 +21,17 @@ public final class FeedInteractionDto {
             this(id, type, targetId, likedAt, available, post, news, null);
         }
     }
+    public record ReplyMention(String nickname, String profilePublicId) {}
     public record Comment(Long id, Long postId, Long parentId, String content, FeedDto.Profile author,
                           String state, boolean mine, long revision, long replyCount, OffsetDateTime createdAt, OffsetDateTime updatedAt,
-                          List<FeedDto.Image> images, boolean liked, long likeCount, String publicId, String postPublicId) {
+                          List<FeedDto.Image> images, boolean liked, long likeCount, String publicId, String postPublicId,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) ReplyMention replyMention) {
+        public Comment(Long id, Long postId, Long parentId, String content, FeedDto.Profile author, String state, boolean mine,
+                       long revision, long replyCount, OffsetDateTime createdAt, OffsetDateTime updatedAt,
+                       List<FeedDto.Image> images, boolean liked, long likeCount, String publicId, String postPublicId) {
+            this(id, postId, parentId, content, author, state, mine, revision, replyCount, createdAt, updatedAt,
+                    images, liked, likeCount, publicId, postPublicId, null);
+        }
         public Comment(Long id, Long postId, Long parentId, String content, FeedDto.Profile author, String state, boolean mine,
                        long revision, long replyCount, OffsetDateTime createdAt, OffsetDateTime updatedAt,
                        List<FeedDto.Image> images, boolean liked, long likeCount) {
@@ -37,7 +46,10 @@ public final class FeedInteractionDto {
     }
     public record CommentRequest(@Size(max = 1000) String content, @Positive Long parentId,
                                  @PositiveOrZero Long revision, @Pattern(regexp = "[0-9a-fA-F\\-]{36}") String clientRequestId,
-                                 @Size(max = 6) List<@Positive Long> mediaIds) {
+                                 @Size(max = 6) List<@Positive Long> mediaIds, @Positive Long replyToId) {
+        public CommentRequest(String content, Long parentId, Long revision, String clientRequestId, List<Long> mediaIds) {
+            this(content, parentId, revision, clientRequestId, mediaIds, null);
+        }
         public CommentRequest(String content, Long parentId, Long revision, String clientRequestId) { this(content, parentId, revision, clientRequestId, null); }
     }
     public record CommentVisibility(boolean hidden, @NotBlank @Size(max = 500) String reason, @PositiveOrZero Long revision) {}

@@ -9,6 +9,7 @@ import kr.it.reserve.chat.dto.ChatHistoryResponse;
 import kr.it.reserve.chat.dto.ChatRoomResponse;
 import kr.it.reserve.chat.dto.ConversationSummaryResponse;
 import kr.it.reserve.chat.dto.ConversationThreadResponse;
+import kr.it.reserve.chat.dto.StoreInquiryReplyState;
 import kr.it.reserve.chat.entity.ChatMessage;
 import kr.it.reserve.chat.entity.ChatRoom;
 import kr.it.reserve.chat.entity.SenderRole;
@@ -65,6 +66,7 @@ public class ChatService {
     private final ChatMessageHiddenRepository hiddenRepository;
     private final ReviewAuthorReader profileAuthors;
     private final FeedService profiles;
+    private final ChatIntroService intro;
 
     // 손님
 
@@ -251,7 +253,7 @@ public class ChatService {
             if (room.getType() == ChatRoom.RoomType.STORE) findMessageableStore(room.getStoreId());
             assertNotBlocked(room);
         }
-        return append(room, requestedRole, member.getId(), content, clientMessageId, replyToMessageId);
+        return append(room, requestedRole, member.getId(), content, clientMessageId, null, null, replyToMessageId);
     }
 
     private static ChatException replyForbidden() {
@@ -357,10 +359,16 @@ public class ChatService {
     @Transactional
     public ChatMessageResponse sendAsMemberToStore(
             Member member, Long storeId, String content, String clientMessageId) {
+        return sendAsMemberToStore(member, storeId, content, clientMessageId, null);
+    }
+
+    @Transactional
+    public ChatMessageResponse sendAsMemberToStore(Member member, Long storeId, String content, String clientMessageId,
+                                                  ChatIntroService.AutomaticReply suggested) {
         ChatRoom room = findOrCreateStoreRoom(member, storeId);
-        findMessageableStore(storeId);
+        Store store = findMessageableStore(storeId);
         assertNotBlocked(room);
-        return append(room, SenderRole.MEMBER, member.getId(), content, clientMessageId);
+        return append(room, SenderRole.MEMBER, member.getId(), content, clientMessageId, store, suggested);
     }
 
     /** 내 고객 대화와 내가 소유한 가게 받은 문의를 합친 전체 배지 수. */
@@ -380,16 +388,31 @@ public class ChatService {
     }
 
     public Page<ConversationSummaryResponse> listStoreInbox(Member owner, int page, boolean hidden) {
+        return listStoreInbox(owner, page, hidden, null);
+    }
+
+    public Page<ConversationSummaryResponse> listStoreInbox(Member owner, int page, boolean hidden, StoreInquiryReplyState replyState) {
         Pageable pageable = PageRequest.of(Math.max(page, 0), ROOM_PAGE_SIZE);
         List<Long> storeIds = ownedStoreIds(owner);
         if (storeIds.isEmpty()) return Page.empty(pageable);
-        Page<ChatRoom> rooms = roomRepository.findVisibleStoreInbox(
-                ChatRoom.RoomType.STORE, storeIds, owner.getId(), hidden, pageable);
+        Page<ChatRoom> rooms = replyState == null
+                ? roomRepository.findVisibleStoreInbox(ChatRoom.RoomType.STORE, storeIds, owner.getId(), hidden, pageable)
+                : roomRepository.findVisibleStoreInboxByReplyState(ChatRoom.RoomType.STORE, storeIds, owner.getId(), hidden, replyState.name(), pageable);
         Map<Long, String> previews = missingPreviewFallbacks(rooms.getContent());
         Map<Long, Store> stores = storesForRooms(rooms.getContent());
         Map<Long, String> personalPreviews = personalPreviewOverrides(rooms.getContent(), owner.getId());
+        Map<Long, StoreInquiryReplyState> states = new HashMap<>();
+        if (rooms.hasContent()) {
+            var lastMessages = messageRepository.findStoreInquiryMessages(rooms.map(ChatRoom::getId).getContent(), owner.getId());
+            for (var last : lastMessages) {
+                if (last.getSenderRole() == SenderRole.MEMBER) states.put(last.getRoomId(), StoreInquiryReplyState.NEEDS_REPLY);
+                else if (ChatMessage.isStoreAiReply(last.getSenderRole(), last.getClientMessageId()))
+                    states.put(last.getRoomId(), StoreInquiryReplyState.AI_ANSWERED);
+            }
+        }
         return rooms.map(room -> withPersonalPreview(ConversationSummaryResponse.forOwner(
-                room, previews.get(room.getId()), storeImage(stores.get(room.getStoreId()))), personalPreviews));
+                room, previews.get(room.getId()), storeImage(stores.get(room.getStoreId()))).toBuilder()
+                .replyState(states.get(room.getId())).build(), personalPreviews));
     }
 
     @Transactional
@@ -672,11 +695,17 @@ public class ChatService {
      */
     private ChatMessageResponse append(
             ChatRoom room, SenderRole sender, Long senderId, String content, String clientMessageId) {
-        return append(room, sender, senderId, content, clientMessageId, null);
+        return append(room, sender, senderId, content, clientMessageId, null, null);
     }
 
     private ChatMessageResponse append(ChatRoom room, SenderRole sender, Long senderId, String content,
-                                       String clientMessageId, Long replyToMessageId) {
+                                       String clientMessageId, Store answeringStore, ChatIntroService.AutomaticReply suggested) {
+        return append(room, sender, senderId, content, clientMessageId, answeringStore, suggested, null);
+    }
+
+    private ChatMessageResponse append(ChatRoom room, SenderRole sender, Long senderId, String content,
+                                       String clientMessageId, Store answeringStore, ChatIntroService.AutomaticReply suggested,
+                                       Long replyToMessageId) {
         String trimmed = content == null ? "" : content.trim();
         if (trimmed.isEmpty()) {
             throw new ChatException("내용을 입력해주세요.");
@@ -685,6 +714,7 @@ public class ChatService {
         String normalizedClientId = clientMessageId == null || clientMessageId.isBlank()
                 ? null : clientMessageId.trim();
         if (normalizedClientId != null) {
+            if (normalizedClientId.startsWith(ChatMessage.STORE_AI_REPLY_PREFIX)) throw new ChatException("올바른 메시지 식별자가 아니에요.");
             var existing = messageRepository.findByRoomIdAndSenderMemberIdAndClientMessageId(
                     room.getId(), senderId, normalizedClientId);
             if (existing.isPresent()) return messageResponses(List.of(existing.get()), senderId).getFirst();
@@ -702,6 +732,7 @@ public class ChatService {
 
         room.onMessageSent(sender, LocalDateTime.now(Clock.systemDefaultZone()), trimmed);
         log.info("Chat message sent: roomId={}, sender={}", room.getId(), sender);
+        if (answeringStore != null) appendStoreAiReply(room, saved, answeringStore, suggested);
         return messageResponses(List.of(saved), senderId).getFirst();
     }
 
@@ -711,6 +742,15 @@ public class ChatService {
         var target = messageRepository.findByIdAndRoomId(messageId, room.getId());
         if (target.isEmpty() || target.get().isRetracted() || target.get().isPurged() || isMessageHidden(senderId, messageId))
             throw new ChatException("답장할 메시지를 찾을 수 없어요.", HttpStatus.NOT_FOUND);
+    }
+
+    private void appendStoreAiReply(ChatRoom room, ChatMessage question, Store store, ChatIntroService.AutomaticReply suggested) {
+        String answer = intro.customerAutoReply(store, question.getContent(), suggested);
+        if (answer == null) return;
+        messageRepository.save(ChatMessage.builder().room(room).senderRole(SenderRole.OWNER)
+                .senderMemberId(store.getOwner().getId()).clientMessageId(ChatMessage.STORE_AI_REPLY_PREFIX + question.getId())
+                .content(answer).build());
+        room.onStoreAiReplySent(LocalDateTime.now(Clock.systemDefaultZone()), answer);
     }
 
     /** 한 메시지 창의 발신 역할만 표시한다. 지원 담당자의 개인 계정 정보는 조회하지 않는다. */
@@ -776,7 +816,7 @@ public class ChatService {
     }
 
     private static boolean verifiedStore(Store store) {
-        return store != null && !store.isDeleted() && !store.isSuspended() && MemberBadges.hasVisibleBusinessVerification(store.getOwner());
+        return acceptsStoreMessages(store) && MemberBadges.hasVisibleBusinessVerification(store.getOwner());
     }
 
     private ConversationThreadResponse threadForMember(ChatRoom room) {
@@ -784,7 +824,7 @@ public class ChatService {
     }
 
     private static MemberBadges administratorStoreBadge(Store store) {
-        if (store == null || store.isDeleted() || store.isSuspended()) return null;
+        if (!acceptsStoreMessages(store)) return null;
         var ownerBadge = MemberBadges.visibleFor(store.getOwner());
         return ownerBadge != null && ownerBadge.administrator() ? new MemberBadges(true, false, false) : null;
     }
@@ -796,7 +836,7 @@ public class ChatService {
                 ? storeRepository.findById(room.getStoreId()).orElse(null) : null;
         var thread = ConversationThreadResponse.from(
                 room, title, MEMBER_VIEWER_ROLE, room.getType() == ChatRoom.RoomType.SUPPORT
-                        || (store != null && !store.isDeleted() && !store.isSuspended()),
+                        || acceptsStoreMessages(store),
                 window, storeImage(store), verifiedStore(store));
         if (store == null) return thread;
         String publicId = !store.isDeleted() && store.getStatus() == StoreStatus.ACTIVE ? store.getPublicId() : null;
@@ -810,10 +850,14 @@ public class ChatService {
                 .counterpartPublicProfileId(profile == null ? null : profile.publicId()).build();
     }
 
+    private static boolean acceptsStoreMessages(Store store) {
+        return store != null && !store.isPersonalRegistration() && !store.isDeleted() && !store.isSuspended();
+    }
+
     private Store findMessageableStore(Long storeId) {
         Store store = storeRepository.findById(storeId)
                 .orElseThrow(() -> new ChatException("가게를 찾을 수 없어요.", HttpStatus.NOT_FOUND));
-        if (store.isDeleted() || store.isSuspended()) {
+        if (!acceptsStoreMessages(store)) {
             throw new ChatException("현재 문의를 받을 수 없는 가게예요.", HttpStatus.CONFLICT);
         }
         return store;
@@ -822,7 +866,7 @@ public class ChatService {
     private boolean isStoreMessageable(Long storeId) {
         if (storeId == null) return false;
         return storeRepository.findById(storeId)
-                .map(store -> !store.isDeleted() && !store.isSuspended())
+                .map(ChatService::acceptsStoreMessages)
                 .orElse(false);
     }
 

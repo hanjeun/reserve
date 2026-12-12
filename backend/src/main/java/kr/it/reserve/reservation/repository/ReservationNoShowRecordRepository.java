@@ -22,7 +22,8 @@ public interface ReservationNoShowRecordRepository extends JpaRepository<Reserva
     String OWNER_MEMBER_ACTIVITY = """
             WITH owned_stores AS (
                 SELECT store_id, store_name FROM store
-                WHERE owner_id = :ownerId AND deleted_at IS NULL AND (:storeId IS NULL OR store_id = :storeId)
+                WHERE owner_id = :ownerId AND personal_registration = FALSE AND deleted_at IS NULL
+                  AND (:storeId IS NULL OR store_id = :storeId)
             ), events AS (
                 SELECT n.store_id, n.member_id, CAST(n.confirmed_at AS DATE) AS event_date, n.confirmed_at
                 FROM reservation_no_show_record n JOIN owned_stores s ON s.store_id = n.store_id

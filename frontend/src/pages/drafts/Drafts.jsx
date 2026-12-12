@@ -111,7 +111,7 @@ const panels = { posts: FeedDrafts, stores: StoreDrafts, news: NewsDrafts, mail:
 export default function Drafts() {
     const [{ tab, page: pageParam, view: viewParam }] = useQueryParamsState({ tab: '', page: '', view: 'list' });
     const role = useAuthStore(state => state.user?.role);
-    const { groups, items, activeKey } = draftWorkspace(tab, hasOwnerAccess(role), hasAdminAccess(role));
+    const { groups, items, activeKey } = draftWorkspace(tab, hasOwnerAccess(role), hasAdminAccess(role), role === 'USER');
     const page = feedPage(pageParam);
     const view = draftView(viewParam);
     const navigate = useWorkspaceNavigate();

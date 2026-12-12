@@ -10,6 +10,7 @@ export function filterReservationActions(actions, expired) {
 
 export function reservationActionNotice(reservation, expired, hasActions) {
     if (expired) return '자동 취소 확인 중';
+    if (reservation.personalRegistration) return null;
     if (!hasActions && reservation.status === 'UNCONFIRMED') return '가게의 이용 확인 대기';
     return null;
 }

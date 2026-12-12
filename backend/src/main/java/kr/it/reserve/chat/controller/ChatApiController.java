@@ -1,6 +1,8 @@
 package kr.it.reserve.chat.controller;
 
+import kr.it.reserve.chat.dto.StoreInquiryReplyState;
 import kr.it.reserve.chat.service.ChatIntroService;
+import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.chat.dto.ReplyDraftResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -17,12 +19,15 @@ import kr.it.reserve.chat.entity.ChatRoom;
 import kr.it.reserve.chat.service.ChatModerationService;
 import kr.it.reserve.chat.service.ChatService;
 import kr.it.reserve.global.common.ApiResponse;
+import kr.it.reserve.global.error.ChatException;
+import kr.it.reserve.global.ratelimit.ResourceLimitException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.notification.service.ReservationNotificationService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -47,6 +52,7 @@ public class ChatApiController {
     private final RateLimiter rateLimiter;
     private final ReservationNotificationService reservationNotifications;
     private final ChatIntroService introService;
+    private final ObjectProvider<StoreReplyMatcher> semanticSearch;
 
     /** MessengerShell 목록. 빈 고객지원 방은 만들지 않고 실제 대화만 반환한다. */
     @PreAuthorize("isAuthenticated()")
@@ -119,9 +125,24 @@ public class ChatApiController {
             HttpServletRequest httpRequest) {
         Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
         if (!canSend(me, httpRequest)) return tooManyRequests();
-        return ResponseEntity.ok(ApiResponse.success(
-                chatService.sendAsMemberToStore(
-                        me, storeId, request.getContent(), request.getClientMessageId()), SEND_SUCCESS_MESSAGE));
+        var suggested = findLocalStoreReply(me, storeId, request.getContent());
+        var saved = suggested == null ? chatService.sendAsMemberToStore(me, storeId, request.getContent(), request.getClientMessageId())
+                : chatService.sendAsMemberToStore(me, storeId, request.getContent(), request.getClientMessageId(), suggested);
+        return ResponseEntity.ok(ApiResponse.success(saved, SEND_SUCCESS_MESSAGE));
+    }
+
+    private ChatIntroService.AutomaticReply findLocalStoreReply(Member member, Long storeId, String question) {
+        var search = semanticSearch.getIfAvailable();
+        if (search == null || !search.onDevice()) return null;
+        var snapshot = introService.prepareCustomerAutoReply(member, storeId, question);
+        if (snapshot.candidates().isEmpty()) return null;
+        try {
+            var reply = search.find(member.getId(), storeId, snapshot.question(), snapshot.candidates());
+            return new ChatIntroService.AutomaticReply(snapshot.knowledge().revision(), reply);
+        } catch (ChatException | ResourceLimitException unavailable) {
+            // 검색이 쉬는 동안에도 고객 질문은 보낸다.
+            return new ChatIntroService.AutomaticReply(snapshot.knowledge().revision(), null);
+        }
     }
 
     @PreAuthorize("isAuthenticated()")
@@ -156,10 +177,11 @@ public class ChatApiController {
     @GetMapping("/store-inbox")
     public ResponseEntity<ApiResponse<Page<ConversationSummaryResponse>>> storeInbox(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "false") boolean hidden) {
+            @RequestParam(defaultValue = "false") boolean hidden,
+            @RequestParam(required = false) StoreInquiryReplyState replyState) {
         Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
         return ResponseEntity.ok(ApiResponse.success(
-                chatService.listStoreInbox(me, page, hidden), "가게 받은 문의 조회 성공"));
+                chatService.listStoreInbox(me, page, hidden, replyState), "가게 받은 문의 조회 성공"));
     }
 
     @PreAuthorize("isAuthenticated()")

@@ -7,12 +7,13 @@ import PostInteractionBar from './PostInteractionBar';
 import { interactionKeys } from '../../hooks/feedInteractionQueries';
 import useAuthStore from '../../store/useAuthStore';
 
-const fixture = vi.hoisted(() => ({ config: vi.fn(), comments: vi.fn(), comment: vi.fn(), create: vi.fn(), reduced: false, profile: null,
+const fixture = vi.hoisted(() => ({ config: vi.fn(), comments: vi.fn(), comment: vi.fn(), replies: vi.fn(), create: vi.fn(), reduced: false, profile: null,
     message: { error: vi.fn(), warning: vi.fn(), success: vi.fn() } }));
 vi.mock('../../services/feedInteractionService', () => ({ default: {
     config: (...args) => fixture.config(...args), status: async () => ({ commentCount: 1 }),
     comments: (...args) => fixture.comments(...args),
     comment: (...args) => fixture.comment(...args),
+    replies: (...args) => fixture.replies(...args),
     createComment: (...args) => fixture.create(...args),
 } }));
 vi.mock('../../hooks/feedQueries', () => ({ useFeedProfile: () => ({ data: fixture.profile, isSuccess: true }) }));
@@ -31,6 +32,7 @@ beforeEach(() => {
     fixture.profile = null; fixture.create.mockReset(); Object.values(fixture.message).forEach(mock => mock.mockClear());
     fixture.comments.mockReset().mockResolvedValue(empty);
     fixture.comment.mockReset();
+    fixture.replies.mockReset().mockResolvedValue(empty);
     fixture.config.mockReset().mockResolvedValue({ enabled: true });
     useAuthStore.setState({ user: null, isLoggedIn: false, sessionRevision: 0 });
     scroll = vi.fn();
@@ -125,11 +127,54 @@ it.each([23, 99])('opens a UUID comment only within its own post (%s)', async po
     expect(fixture.comment).toHaveBeenCalledWith(publicId, expect.any(AbortSignal));
     if (postId === 23) {
         await screen.findByText('바로가기 댓글');
-        await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'auto' }));
+        await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' }));
     } else {
         expect(screen.queryByText('바로가기 댓글')).not.toBeInTheDocument();
         expect(scroll).not.toHaveBeenCalled();
     }
+});
+
+it('opens a linked reply in comment order and sends its target without making a deeper branch', async () => {
+    const publicId = '00000000-0000-4000-8000-000000000024';
+    const author = { publicId: '00000000-0000-4000-8000-000000000007', nickname: '답글 작성자' };
+    const root = { id: 10, postId: 23, state: 'PUBLISHED', content: '상위 댓글', replyCount: 1, author, images: [] };
+    const reply = { id: 24, publicId, parentId: root.id, postId: 23, state: 'PUBLISHED', content: '바로가기 답글', author, images: [] };
+    useAuthStore.setState({ user: { id: 8 }, isLoggedIn: true });
+    fixture.profile = { publicId: 'fixture-profile', nickname: '내 프로필' };
+    fixture.comments.mockResolvedValue({ content: [{ ...root, id: 9, content: '먼저 작성된 댓글' }, root] });
+    fixture.comment.mockImplementation(async id => id === publicId ? reply : root);
+    fixture.replies.mockResolvedValue({ content: [reply] });
+    fixture.create.mockResolvedValue({ ...reply, id: 25, content: '새 답글' });
+    view('/feed/posts/00000000-0000-4000-8000-000000000023#comment-' + publicId);
+
+    const row = (await screen.findByText(reply.content)).closest('article');
+    await waitFor(() => expect(scroll.mock.contexts[0]).toBe(row.parentElement));
+    expect(screen.getByText('먼저 작성된 댓글').closest('article').compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(row.querySelector('button[aria-label="답글"]'));
+    const mention = screen.getByText('@답글 작성자');
+    expect(mention).toHaveClass('reserve-feed-reply-mention');
+    expect(mention.parentElement).toHaveTextContent('@답글 작성자님에게 답글');
+    fireEvent.change(screen.getByLabelText('답글 내용'), { target: { value: '새 답글' } });
+    fireEvent.click(screen.getByRole('button', { name: '답글 남기기' }));
+    await waitFor(() => expect(fixture.create).toHaveBeenCalledWith(23, expect.objectContaining({ parentId: root.id, replyToId: reply.id, content: '새 답글' })));
+});
+
+it('addresses a first reply to the author of its root comment', async () => {
+    const root = { id: 10, postId: 23, state: 'PUBLISHED', content: '원댓글', author: { nickname: '노아' }, images: [] };
+    useAuthStore.setState({ user: { id: 8 }, isLoggedIn: true });
+    fixture.profile = { publicId: 'fixture-profile', nickname: '내 프로필' };
+    fixture.comments.mockResolvedValue({ content: [root] });
+    fixture.create.mockResolvedValue({ ...root, id: 25, parentId: root.id, content: '노아님 안녕하세요?' });
+    view('/feed/posts/00000000-0000-4000-8000-000000000023#comments');
+
+    const row = (await screen.findByText(root.content)).closest('article');
+    fireEvent.click(row.querySelector('button[aria-label="답글"]'));
+    expect(screen.getByText('@노아')).toHaveClass('reserve-feed-reply-mention');
+    fireEvent.change(screen.getByLabelText('답글 내용'), { target: { value: '노아님 안녕하세요?' } });
+    fireEvent.click(screen.getByRole('button', { name: '답글 남기기' }));
+    await waitFor(() => expect(fixture.create).toHaveBeenCalledWith(23, expect.objectContaining({
+        parentId: root.id, replyToId: root.id, content: '노아님 안녕하세요?',
+    })));
 });
 
 it('leaves a normal post visit at the post instead of jumping to its comments', async () => {

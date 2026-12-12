@@ -7,6 +7,7 @@ import { hasDistanceCoordinates } from './distanceSort';
 import { WAITING_STORE_STATUSES, WAITING_STORE_SORTS } from '../components/waiting/waitingDirectoryFilters';
 import { STORE_NEWS_TYPES } from './storeNews';
 import { feedRegion, FEED_DIRECTORY_VIEWS } from './feed';
+import { spaceSortOptions } from '../components/store/spaceColumns';
 import { VIEW_MODES } from './viewMode';
 import { readQuerySelection, writeQuerySelection } from './querySelection';
 
@@ -26,10 +27,16 @@ const isRegion = value => {
     const parts = value.trim().split(/\s+/);
     return parts.length <= 2 && regions.has(parts[0]);
 };
+export const isSpaceDate = value => {
+    if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
 const isPage = value => /^[1-9]\d*$/.test(value)
     && Number.isSafeInteger(Number(value)) && Number(value) <= 2147483647;
 const schemas = {
-    '/my-stores': { view: VIEW_MODES, domain: domains, sort: ownerSorts },
+    '/my-stores': { view: VIEW_MODES, domain: domains, sort: ownerSorts,
+        tab: new Set(['spaces', 'reservations']), date: isSpaceDate, slotSort: valuesOf(spaceSortOptions) },
     '/my-favorites': { view: VIEW_MODES, kind: new Set(['all', 'stores', 'posts', 'news', 'comments', 'people']) },
     '/my-activity': { tab: valuesOf(MY_ACTIVITY_TABS), page: value => isPage(value) && Number(value) <= 10000,
         view: VIEW_MODES, kind: new Set(['all', 'stores', 'posts', 'news', 'comments', 'people']) },

@@ -71,11 +71,14 @@ const Card = ({
 /*
  * width·height로 사진 공간을 예약하고 명시적 aspectRatio가 없으면 로딩 뒤 원본 비율을 따른다. 전역 클래스는 reserve- 접두사로 구분한다.
  */
-// 사진 오류는 공통 대체 이미지로 한 번 교체한다.
+// 크기별 사진이 없으면 원본을 먼저 시도한 뒤 대체 이미지로 바꾼다.
 
 const handleCoverError = (event, fallbackSrc) => {
-    const fallback = fallbackSrc || getThumbnailUrl();
-    if (event.currentTarget.src !== new URL(fallback, window.location.href).href) event.currentTarget.src = fallback;
+    const image = event.currentTarget;
+    const placeholder = getThumbnailUrl();
+    if (image.src === placeholder) return;
+    const original = fallbackSrc && new URL(fallbackSrc, window.location.href).href;
+    image.src = original && image.src !== original ? original : placeholder;
 };
 
 Card.Cover = ({ src, alt, width, height, aspectRatio, imageClassName, referrerPolicy, fallbackSrc }) => (

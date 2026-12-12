@@ -264,6 +264,7 @@ const FormDatePickerField = ({
     className = '',
     allowEmpty = [false, false],
     highlightHolidays = false,
+    'aria-label': ariaLabel,
     'aria-describedby': describedBy,
     'aria-invalid': ariaInvalid,
 }) => {
@@ -500,6 +501,7 @@ const FormDatePickerField = ({
                 disabled={disabled}
                 aria-haspopup="dialog"
                 aria-expanded={open}
+                aria-label={ariaLabel}
                 aria-describedby={describedBy}
                 className={`rsv-tap-btn reserve-cal-trigger reserve-form-date-trigger ${className}`.trim()}
                 onClick={openPicker}
@@ -604,6 +606,7 @@ const sharedPropTypes = {
     className: PropTypes.string,
     multiple: PropTypes.bool,
     highlightHolidays: PropTypes.bool,
+    'aria-label': PropTypes.string,
     'aria-describedby': PropTypes.string,
     'aria-invalid': PropTypes.oneOfType([PropTypes.bool, PropTypes.string]),
 };

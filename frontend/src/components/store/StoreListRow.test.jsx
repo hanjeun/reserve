@@ -84,6 +84,16 @@ describe('StoreListRow', () => {
         expect(container.querySelector('.reserve-store-list-row-rating svg').closest('[aria-hidden="true"]')).toBeTruthy();
     });
 
+    it('loads a compact cover and drags the original photo address', () => {
+        const original = 'https://cdn.reserve.it.kr/users/7/stores/12/thumbnails/00000000-0000-4000-8000-000000000012.cover-v2.jpg';
+        renderRow({ store: { ...store, mainImageUrl: original } });
+        const image = screen.getByRole('img', { name: '예약 식당 대표 이미지' });
+        expect(image).toHaveAttribute('src', original + '.512');
+        const setData = vi.fn();
+        fireEvent.dragStart(image, { dataTransfer: { setData } });
+        expect(setData.mock.calls).toEqual([['text/uri-list', original], ['text/plain', original]]);
+    });
+
     it('keeps the native favorite button outside the details link and does not navigate when favoriting', async () => {
         const user = userEvent.setup();
         renderRow();
@@ -171,6 +181,23 @@ describe('StoreListRow', () => {
         expect(container.querySelector('.reserve-store-identity-text').parentElement).toHaveClass('reserve-store-list-row-meta');
         expect(container.querySelector('.reserve-store-list-row-title-line')).not.toHaveTextContent('우리동네');
         expect(container.querySelector('.reserve-store-list-row-body')).toHaveClass('reserve-store-list-row-body');
+    });
+
+    it('uses the compact cover and tries the original once if the derivative is missing', () => {
+        const original = 'https://cdn.reserve.it.kr/users/7/stores/12/thumbnails/00000000-0000-4000-8000-000000000123.cover-v2.png';
+        renderRow({ store: { ...store, mainImageUrl: original } });
+        const image = screen.getByRole('img', { name: '예약 식당 대표 이미지' });
+        expect(image).toHaveAttribute('src', original + '.512');
+        fireEvent.error(image);
+        expect(image).toHaveAttribute('src', original);
+        fireEvent.error(image);
+        expect(image).toHaveAttribute('src', getThumbnailUrl());
+    });
+
+    it('uses the full original when the old compact cover was square cropped', () => {
+        const original = 'https://cdn.reserve.it.kr/users/7/stores/12/thumbnails/00000000-0000-4000-8000-000000000123.cover-v1.png';
+        renderRow({ store: { ...store, mainImageUrl: original } });
+        expect(screen.getByRole('img', { name: '예약 식당 대표 이미지' })).toHaveAttribute('src', original);
     });
 
     it.each([

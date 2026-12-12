@@ -53,7 +53,7 @@ final class StoreDirectory {
         // 관리자는 모든 가게 수정 가능, 소유자는 본인 가게만
         boolean isAdmin = member.isAdmin();
         boolean isOwner = store.getOwner() != null && store.getOwner().getId().equals(member.getId());
-        if (!isAdmin && !isOwner) {
+        if (!isAdmin && (!isOwner || !PersonalStorePolicy.canManage(store, member))) {
             throw StoreException.forbidden(EDIT_FORBIDDEN_MESSAGE);
         }
         return StoreResponse.fromEntity(store);

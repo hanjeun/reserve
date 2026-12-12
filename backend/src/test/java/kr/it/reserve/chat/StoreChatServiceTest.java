@@ -42,8 +42,22 @@ class StoreChatServiceTest {
     @Mock ChatMessageRepository messageRepository;
     @Mock MemberRepository memberRepository;
     @Mock StoreRepository storeRepository;
+    @Mock kr.it.reserve.chat.service.ChatIntroService intro;
     @Mock private kr.it.reserve.chat.repository.ChatMessageHiddenRepository hiddenRepository;
     @InjectMocks ChatService chatService;
+
+    @Test
+    void personalRegistrationCannotOpenStoreChatAfterBusinessApproval() {
+        Member customer = member(7L);
+        Store store = Store.builder().id(31L).owner(businessMember(8L)).personalRegistration(true).status(StoreStatus.ACTIVE).build();
+        when(memberRepository.findActiveByIdForUpdate(7L)).thenReturn(Optional.of(customer));
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store));
+
+        assertThatThrownBy(() -> chatService.openStoreRoom(customer, 31L)).isInstanceOf(ChatException.class)
+                .extracting("status").isEqualTo(HttpStatus.CONFLICT);
+        verify(roomRepository, never()).save(any(ChatRoom.class));
+        verifyNoInteractions(messageRepository);
+    }
 
     @Test
     void createsOneCustomerStoreRoomWithNameSnapshot() {

@@ -13,6 +13,22 @@ import java.util.Optional;
 import java.util.List;
 
 public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
+    String VISIBLE_OWNER_INBOX = """
+             WHERE r.type = :type AND r.storeId IN :storeIds AND r.lastMessageAt IS NOT NULL
+               AND (r.ownerLeftByMemberId IS NULL OR r.ownerLeftByMemberId <> :ownerId)
+               AND ((:hidden = true AND r.ownerHiddenAt IS NOT NULL AND r.ownerHiddenByMemberId = :ownerId)
+                 OR (:hidden = false AND (r.ownerHiddenAt IS NULL OR r.ownerHiddenByMemberId <> :ownerId)))
+            """;
+
+    String INQUIRY_REPLY_FILTER = """
+               AND EXISTS (SELECT message.id FROM ChatMessage message WHERE message.room.id = r.id AND
+            """ + ChatMessageRepository.LATEST_STORE_INQUIRY_MESSAGE + """
+              AND ((:replyState = 'NEEDS_REPLY' AND message.senderRole = kr.it.reserve.chat.entity.SenderRole.MEMBER)
+                OR (:replyState = 'AI_ANSWERED' AND message.senderRole = kr.it.reserve.chat.entity.SenderRole.OWNER
+                    AND message.clientMessageId LIKE '""" + kr.it.reserve.chat.entity.ChatMessage.STORE_AI_REPLY_PREFIX + "%')) ) ";
+
+    String OWNER_INBOX_ORDER = " ORDER BY CASE WHEN r.ownerUnread > 0 THEN 0 ELSE 1 END, r.lastMessageAt DESC, r.id DESC";
+
 
     Optional<ChatRoom> findByMemberIdAndType(Long memberId, ChatRoom.RoomType type);
 
@@ -96,22 +112,15 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
             """)
     Page<ChatRoom> findHiddenForMember(@Param("memberId") Long memberId, Pageable pageable);
 
-    @Query(value = """
-            SELECT r FROM ChatRoom r JOIN FETCH r.member
-             WHERE r.type = :type AND r.storeId IN :storeIds AND r.lastMessageAt IS NOT NULL
-               AND (r.ownerLeftByMemberId IS NULL OR r.ownerLeftByMemberId <> :ownerId)
-               AND ((:hidden = true AND r.ownerHiddenAt IS NOT NULL AND r.ownerHiddenByMemberId = :ownerId)
-                 OR (:hidden = false AND (r.ownerHiddenAt IS NULL OR r.ownerHiddenByMemberId <> :ownerId)))
-             ORDER BY CASE WHEN r.ownerUnread > 0 THEN 0 ELSE 1 END, r.lastMessageAt DESC, r.id DESC
-            """, countQuery = """
-            SELECT COUNT(r) FROM ChatRoom r
-             WHERE r.type = :type AND r.storeId IN :storeIds AND r.lastMessageAt IS NOT NULL
-               AND (r.ownerLeftByMemberId IS NULL OR r.ownerLeftByMemberId <> :ownerId)
-               AND ((:hidden = true AND r.ownerHiddenAt IS NOT NULL AND r.ownerHiddenByMemberId = :ownerId)
-                 OR (:hidden = false AND (r.ownerHiddenAt IS NULL OR r.ownerHiddenByMemberId <> :ownerId)))
-            """)
+    @Query(value = "SELECT r FROM ChatRoom r JOIN FETCH r.member" + VISIBLE_OWNER_INBOX + OWNER_INBOX_ORDER,
+            countQuery = "SELECT COUNT(r) FROM ChatRoom r" + VISIBLE_OWNER_INBOX)
     Page<ChatRoom> findVisibleStoreInbox(@Param("type") ChatRoom.RoomType type, @Param("storeIds") List<Long> storeIds,
                                         @Param("ownerId") Long ownerId, @Param("hidden") boolean hidden, Pageable pageable);
+
+    @Query(value = "SELECT r FROM ChatRoom r JOIN FETCH r.member" + VISIBLE_OWNER_INBOX + INQUIRY_REPLY_FILTER + OWNER_INBOX_ORDER,
+            countQuery = "SELECT COUNT(r) FROM ChatRoom r" + VISIBLE_OWNER_INBOX + INQUIRY_REPLY_FILTER)
+    Page<ChatRoom> findVisibleStoreInboxByReplyState(@Param("type") ChatRoom.RoomType type, @Param("storeIds") List<Long> storeIds,
+            @Param("ownerId") Long ownerId, @Param("hidden") boolean hidden, @Param("replyState") String replyState, Pageable pageable);
 
     @Query(value = """
             SELECT r FROM ChatRoom r

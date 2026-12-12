@@ -40,7 +40,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
     const values = Form.useWatch([], form) || {};
     const stores = useQuery({ queryKey: storeKeys.my(), queryFn: storeService.getMyStores,
         enabled: open && user?.role === 'BUSINESS' });
-    const owned = (Array.isArray(stores.data) ? stores.data : stores.data?.content || []).filter(store => !store.deletedAt && !store.closed);
+    const owned = (Array.isArray(stores.data) ? stores.data : stores.data?.content || []).filter(store => !store.personalRegistration && !store.deletedAt && !store.closed);
     useLayoutEffect(() => {
         if (!open) { initialized.current = false; return; }
         if (initialized.current) return;

@@ -61,24 +61,12 @@
 /* 사업자·관리자 설정은 툴바의 하단 여백만 사용한다. */
 .reserve-chat-intro-tab { display: flex; flex-direction: column; }
 .reserve-chat-intro-loading { display: grid; gap: 16px; }
-.reserve-store-faq-preview {
-    display: grid;
-    gap: 12px;
-    justify-items: start;
-    max-width: 670px;
-    padding: 20px;
-    border: 1px solid var(--c-border-light);
-    border-radius: 18px;
-    background: var(--c-bg-paper);
-}
-.reserve-store-faq-preview h2 { margin: 0; font-size: 18px; }
-.reserve-store-faq-preview p { margin: 0; color: var(--c-text-secondary); }
-.reserve-store-faq-form { display: grid; gap: 12px; justify-items: end; width: 100%; }
-.reserve-store-faq-form > div { width: 100%; }
-.reserve-store-faq-answer { width: 100%; padding: 12px 16px; border-radius: 12px; background: var(--c-gray-50); }
-.reserve-store-faq-answer p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.reserve-store-faq-answer strong + p { margin-top: 6px; }
+.reserve-store-ai-workspace .reserve-chat-intro-answer small { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+.reserve-store-ai-workspace .reserve-messenger-composer-wrap > .reserve-chat-intro-error { margin: 0 12px 6px; }
 
+.reserve-admin-chat-settings, .reserve-admin-announcement { display: grid; gap: 16px; min-width: 0; }
+.reserve-admin-announcement-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.reserve-announcement-confirm-copy { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 36vh; overflow-y: auto; }
 .reserve-chat-intro-editor {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -165,6 +153,7 @@
 @media (min-width: 960px) {
     .reserve-chat-intro-editor { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); gap: 32px; }
     .reserve-chat-intro-preview { position: sticky; top: 88px; }
+    .reserve-admin-announcement-layout { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); gap: 32px; }
 }
 @media (max-width: 959px) {
     .reserve-chat-intro-switch { display: block; }

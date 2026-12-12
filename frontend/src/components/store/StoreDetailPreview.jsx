@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { Form } from 'antd';
 import { SegmentedControl, PageContainer } from '../common';
+import useReducedMotion from '../../hooks/useReducedMotion';
+import CollapsibleContent from '../common/CollapsibleContent';
 import { DownOutlined } from '../common/icons';
 import Header from '../layout/Header';
 import { StoreDetailPCLayout, StoreDetailMobileLayout } from '../../pages/store/StoreDetail';
@@ -94,6 +96,16 @@ export default function StoreDetailPreview({ store, device = 'mobile', onDeviceC
     const [{ width: availableWidth, touch }, setViewport] = useState({ width: breakpoints.pc, touch: false });
     const [zoomedDevice, setZoomedDevice] = useState(null);
     const zoomHelp = useId();
+    const editPanel = useId();
+    const [editsOpen, setEditsOpen] = useState(false);
+    const reducedMotion = useReducedMotion();
+    const toggleEdits = event => {
+        // 화면 맨 아래에서 펼쳐도 첫 세 항목을 볼 수 있을 만큼만 이동한다.
+        const room = window.innerHeight - event.currentTarget.getBoundingClientRect().bottom;
+        const reveal = Math.min(132, window.innerHeight / 3) - room;
+        if (!editsOpen && reveal > 0) window.scrollBy({ top: reveal, behavior: reducedMotion ? 'instant' : 'smooth' });
+        setEditsOpen(open => !open);
+    };
     const host = useRef(null);
     const stage = useRef(null);
     const frame = useRef(null);
@@ -128,6 +140,8 @@ export default function StoreDetailPreview({ store, device = 'mobile', onDeviceC
         return () => { observer.disconnect(); copies.forEach(copy => copy.node.remove()); };
     }, [frameDocument]);
     const mobile = device === 'mobile';
+    const subject = store.personalRegistration ? '공간' : '가게';
+    const previewTitle = `${subject} 상세 미리보기`;
     const frameWidth = mobile ? PHONE_WIDTH : Math.max(breakpoints.pc, availableWidth);
     const frameHeight = mobile ? PHONE_HEIGHT : PREVIEW_HEIGHT;
     const displayWidth = mobile && !touch ? Math.min(availableWidth, DESKTOP_PHONE_WIDTH) : availableWidth;
@@ -174,8 +188,9 @@ export default function StoreDetailPreview({ store, device = 'mobile', onDeviceC
     };
     const Layout = mobile ? StoreDetailMobileLayout : StoreDetailPCLayout;
     const images = storeGalleryImages(store).map(image => image.url);
-    return <section className="reserve-onboarding-preview" aria-label="가게 상세 미리보기">
-        <div className="reserve-onboarding-preview-toolbar"><strong>가게 상세 미리보기</strong>
+    return <section className="reserve-onboarding-preview" aria-label={previewTitle}>
+        <div className="reserve-onboarding-preview-toolbar">
+            {!store.personalRegistration && <strong>{previewTitle}</strong>}
             <SegmentedControl aria-label="미리보기 화면 유형" block={false} value={device} onChange={changeDevice}
                 options={[{ value: 'mobile', label: '모바일' }, { value: 'pc', label: 'PC' }]} />
         </div>
@@ -199,7 +214,7 @@ export default function StoreDetailPreview({ store, device = 'mobile', onDeviceC
                             <strong>12:30</strong>
                             <span><img src={cellular} alt="" /><img src={wifi} alt="" /><img src={battery} alt="" /></span>
                         </div>}
-                        <iframe ref={frame} title={`${mobile ? '모바일' : 'PC'} 가게 상세 미리보기`} srcDoc={PREVIEW_DOCUMENT}
+                        <iframe ref={frame} title={`${mobile ? '모바일' : 'PC'} ${previewTitle}`} srcDoc={PREVIEW_DOCUMENT}
                             sandbox="allow-same-origin" onLoad={event => setFrameDocument(event.currentTarget.contentDocument)}
                             width={mobile ? PHONE_SCREEN_WIDTH : frameWidth} height={mobile ? PHONE_CONTENT_HEIGHT : PREVIEW_HEIGHT} />
                         {mobile && <span className="reserve-onboarding-phone-home" aria-hidden="true" />}
@@ -217,10 +232,15 @@ export default function StoreDetailPreview({ store, device = 'mobile', onDeviceC
             </PageContainer>
         </>, frameDocument.body)}
         <p className="reserve-onboarding-preview-help">미리보기에서는 예약·접수를 실행하지 않아요.</p>
-        {infoContent && <details className="reserve-onboarding-advanced reserve-onboarding-preview-edits">
-            <summary>가게 설정 수정 <DownOutlined className="reserve-filter-menu-chevron" aria-hidden="true" /></summary>
-            <div>{infoContent}</div>
-        </details>}
+        {infoContent && <div className="reserve-onboarding-advanced reserve-onboarding-preview-edits">
+            <button type="button" className="reserve-onboarding-edit-toggle" aria-expanded={editsOpen}
+                aria-controls={editPanel} onClick={toggleEdits}>
+                {subject} 설정 수정 <DownOutlined className="reserve-filter-menu-chevron" aria-hidden="true" />
+            </button>
+            <CollapsibleContent id={editPanel} open={editsOpen} bodyClassName="reserve-onboarding-edit-body">
+                {infoContent}
+            </CollapsibleContent>
+        </div>}
     </section>;
 }
 StoreDetailPreview.propTypes = {

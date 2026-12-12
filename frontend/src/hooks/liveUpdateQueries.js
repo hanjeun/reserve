@@ -1,6 +1,11 @@
 import { listRequestErrorKind } from '../utils/listErrorMessage';
+import {
+    feedOwn, feedRead, isLiveReadQuery, isReadAccessDenied, queryErrorStatus, reservationRead, storeRead, systemNotificationRead,
+} from './queryReadPolicy';
 
-const DOMAINS = new Set(['NEWS', 'WAITING', 'FEED', 'COMMENT', 'LIKE', 'NOTIFICATION', 'STORE', 'REVIEW', 'FAVORITE', 'RESERVATION', 'SYSTEM_NOTIFICATION']);
+export { clearDeniedQueryData, isLiveReadQuery, isReadAccessDenied, queryErrorStatus } from './queryReadPolicy';
+
+const DOMAINS = new Set(['NEWS', 'WAITING', 'FEED', 'COMMENT', 'LIKE', 'NOTIFICATION', 'STORE', 'REVIEW', 'FAVORITE', 'RESERVATION', 'SYSTEM_NOTIFICATION', 'SYSTEM_ANNOUNCEMENT']);
 const OPERATIONS = new Set(['CREATED', 'UPDATED', 'DELETED', 'INVALIDATED']);
 const same = (a, b) => a != null && b != null && String(a) === String(b);
 const affected = (value, id) => !id || same(value, id);
@@ -24,8 +29,6 @@ export function parseLiveUpdate(raw) {
     return event;
 }
 
-const feedRead = key => key[0] === 'feed' && ['posts', 'post', 'author', 'regions'].includes(key[1]);
-const feedOwn = key => key[0] === 'feed' && key[1] === 'me' && key[2] === 'posts';
 const profileReviews = key => key[0] === 'feed' && key[1] === 'author' && key[3] === 'reviews';
 const hasReview = (rows, id) => rows?.some(row => same(row.id, id));
 const customerReviewRead = (query, storeId) => {
@@ -37,9 +40,6 @@ const customerReviewRead = (query, storeId) => {
     return query.state?.fetchStatus === 'fetching' || (query.state?.data?.content?.some(row => same(row.storeId, storeId)) ?? true);
 };
 const interaction = (key, kind) => key[0] === 'feed' && key[1] === 'interactions' && key[2] === kind;
-const storeRead = key => key[0] === 'stores' && ['list', 'detail', 'my', 'regions'].includes(key[1]) && !key.includes('edit');
-const reservationRead = key => key[0] === 'reservations' && ['my', 'manage'].includes(key[1]);
-const systemNotificationRead = key => key[0] === 'chat' && (key[1] === 'unread' || key[1] === 'notifications');
 
 export function liveUpdateMatches(query, event) {
     const key = query.queryKey;
@@ -79,7 +79,7 @@ export function liveUpdateMatches(query, event) {
     if (domain === 'LIKE') return interaction(key, 'mine')
         || interaction(key, 'status') && (!event.targetType || key[3] === event.targetType) && affected(key[4], id);
     if (domain === 'NOTIFICATION') return interaction(key, 'notifications');
-    if (domain === 'SYSTEM_NOTIFICATION') return systemNotificationRead(key);
+    if (domain === 'SYSTEM_NOTIFICATION' || domain === 'SYSTEM_ANNOUNCEMENT') return systemNotificationRead(key);
     if (domain === 'STORE') {
         if (storeRead(key)) return key[1] !== 'detail' || detailAffected(query, key[2], id);
         return profileReviews(key) || key[0] === 'waiting-stores' || key[0] === 'favorites' && key[1] === 'my'
@@ -95,20 +95,6 @@ export function liveUpdateMatches(query, event) {
     return false;
 }
 
-/* 재연결은 지원하는 조회만 갱신하며 QR 발급·결제·관리자 감사 경로를 제외한다. */
-export function isLiveReadQuery(query) {
-    const key = query.queryKey;
-    return feedRead(key) || feedOwn(key) || storeRead(key) || reservationRead(key) || systemNotificationRead(key)
-        || key[0] === 'waiting-stores' || key[0] === 'waiting'
-        || key[0] === 'reviews' || key[0] === 'favorites'
-        || key[0] === 'public-promotions' && ['list', 'detail'].includes(key[1])
-        || key[0] === 'store-news' && ['applications', 'application', 'me', 'detail', 'stores'].includes(key[1])
-        || key[0] === 'feed' && key[1] === 'interactions' && !['config', 'reports', 'report', 'current'].includes(key[2]);
-}
-
-export const queryErrorStatus = error => Number(error?.status ?? error?.response?.status);
-export const isReadAccessDenied = error => [401, 403, 404, 410].includes(queryErrorStatus(error));
-
 /* 실패한 조회에서 기존 행은 유지하되 빈 캐시를 성공한 빈 결과로 바꾸지 않는다. */
 export const isBlockingListReadError = (error, items) => Boolean(error)
     && (isReadAccessDenied(error) || !items?.length);
@@ -117,19 +103,6 @@ export const isBlockingListReadError = (error, items) => Boolean(error)
 export const refetchFailedReads = queries => Promise.allSettled(
     queries.filter(query => query?.isError).map(query => query.refetch()),
 );
-
-export function clearDeniedQueryData(error, query) {
-    const status = queryErrorStatus(error);
-    const key = query.queryKey;
-    const entityRead = key[0] === 'feed' && ['post', 'author'].includes(key[1])
-        || key[0] === 'feed' && key[1] === 'interactions' && ['comments', 'replies', 'comment', 'status'].includes(key[2])
-        || key[0] === 'reservations' && key[1] === 'qrToken' || key[0] === 'waitingQr'
-        || ['public-promotions', 'store-news', 'stores'].includes(key[0]) && ['detail', 'application'].includes(key[1]);
-    if ([401, 403].includes(status) || [404, 410].includes(status) && entityRead) {
-        // 활성 쿼리를 초기화하면 재시도가 반복될 수 있어 오류 상태를 유지한다.
-        query.setState({ data: undefined, dataUpdatedAt: 0 });
-    }
-}
 
 export const LIVE_UPDATE_DOMAINS = [...DOMAINS];
 

@@ -62,6 +62,21 @@ public final class ResourceRateLimiter {
         }
     }
 
+    public enum StoreAi {
+        SAVE("답변 자료 저장", 2, 12),
+        PREVIEW("AI 답변 미리보기", 6, 50);
+
+        private final String label;
+        private final List<Window> storeLimits;
+        private final List<Window> memberLimits;
+
+        StoreAi(String label, int perMinute, int perDay) {
+            this.label = label;
+            storeLimits = List.of(requests(perMinute, Duration.ofMinutes(1)), requests(perDay, Duration.ofDays(1)));
+            memberLimits = List.of(requests(perMinute * 2, Duration.ofMinutes(1)), requests(perDay * 2, Duration.ofDays(1)));
+        }
+    }
+
     public enum BusinessRegistry {
         SEARCH("상호 조회", 6, 40),
         CHECK("사업자 등록정보 확인", 3, 15);
@@ -77,6 +92,7 @@ public final class ResourceRateLimiter {
 
     private final RedisResourceRateLimiter shared;
     private final LocalResourceRateLimiter local;
+    private final LocalResourceRateLimiter localStoreAi;
     private final byte[] guestKey;
     private final boolean enabled;
 
@@ -86,18 +102,20 @@ public final class ResourceRateLimiter {
         this(shared.getIfAvailable(), Clock.systemUTC(), signingKey.getBytes(StandardCharsets.UTF_8),
                 environment.getProperty("reserve.resource-limits.enabled", Boolean.class, false),
                 environment.acceptsProfiles(Profiles.of("prod | blue | green"))
-                        || environment.getProperty("reserve.redis.enabled", Boolean.class, false));
+                        || environment.getProperty("reserve.redis.enabled", Boolean.class, false),
+                environment.acceptsProfiles(Profiles.of("local & !prod & !blue & !green")));
     }
 
     ResourceRateLimiter(RedisResourceRateLimiter shared, Clock clock, byte[] serverKey) {
-        this(shared, clock, serverKey, true, false);
+        this(shared, clock, serverKey, true, false, false);
     }
 
     private ResourceRateLimiter(RedisResourceRateLimiter shared, Clock clock, byte[] serverKey,
-                                boolean enabled, boolean requireShared) {
+                                boolean enabled, boolean requireShared, boolean localPreview) {
         this.shared = shared;
         this.enabled = enabled;
         local = shared == null && !requireShared ? new LocalResourceRateLimiter(clock) : null;
+        localStoreAi = localPreview ? (local == null ? new LocalResourceRateLimiter(clock) : local) : null;
         // 비회원 IP는 원문이나 공개 해시로 보관하지 않아요.
         guestKey = hmac(serverKey, "reserve:resource-limits:recipient:v1");
     }
@@ -112,9 +130,23 @@ public final class ResourceRateLimiter {
         return upload("uploads:guest:" + fingerprint("ip:" + clientIp), category, fileCount, bytes);
     }
 
+    public void storeAi(StoreAi action, long memberId, long storeId) {
+        admitStoreAi("store-ai:store:" + storeId, action, action.storeLimits);
+        admitStoreAi("store-ai:member:" + memberId, action, action.memberLimits);
+    }
+
     public void businessRegistry(BusinessRegistry action, long memberId) {
         // 사업자 조회는 업로드 제한 설정과 별개로 외부 API 한도를 지켜야 한다.
         admit("business-registry:" + memberId, action.name(), new Usage(0, 0), action.windows, action.label);
+    }
+
+    private void admitStoreAi(String subject, StoreAi action, List<Window> windows) {
+        if (localStoreAi == null) {
+            admit(subject, action.name(), new Usage(0, 0), windows, action.label);
+            return;
+        }
+        long retryAfter = localStoreAi.acquire(subject, action.name(), UUID.randomUUID().toString(), new Usage(0, 0), windows);
+        if (retryAfter > 0) throw ResourceLimitException.exceeded(action.label, retryAfter);
     }
 
     private Runnable upload(String subject, Upload category, int fileCount, long bytes) {

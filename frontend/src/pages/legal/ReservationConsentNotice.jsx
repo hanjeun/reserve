@@ -2,6 +2,16 @@ import PropTypes from 'prop-types';
 import { Typography } from 'antd';
 
 export default function ReservationConsentNotice({ details, section }) {
+    if (details.personalRegistration) return <div className="reserve-reservation-consent-notice">
+        {section !== 'sharing' && <Typography.Paragraph>
+            예약금 없이 바로 확정돼요. 이용 시작 전까지 내 예약에서 변경하거나 취소할 수 있어요.
+            이용 시간이 끝나면 방문 인증 없이 종료돼요.
+        </Typography.Paragraph>}
+        {section !== 'conditions' && <>
+            <Typography.Paragraph>{details.recipient} {details.purpose}</Typography.Paragraph>
+            <Typography.Paragraph>{details.refusal}</Typography.Paragraph>
+        </>}
+    </div>;
     return <div className="reserve-reservation-consent-notice">
         {section !== 'conditions' && <><ul style={{ paddingLeft: 20 }}>
             {[

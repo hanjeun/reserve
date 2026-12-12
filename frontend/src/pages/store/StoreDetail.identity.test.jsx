@@ -36,6 +36,12 @@ describe('store detail identity rating', () => {
         client.clear();
     });
 
+    it('keeps the public phone link without offering business chat for a personal space', () => {
+        render(<StoreIdentity store={{ id: 31, name: '공간', personalRegistration: true, phone: '02-1234-5678' }} canContact onContact={() => {}} />);
+        expect(screen.queryByRole('button', { name: '가게에 채팅 문의하기' })).toBeNull();
+        expect(screen.getByRole('link', { name: /전화하기/ })).toHaveAttribute('href', 'tel:0212345678');
+    });
+
     it('puts favorite, chat and registered phone actions beside the title without covering the description', () => {
         const { container } = render(<StoreIdentity store={{ id: 31, name: '가게', category: '맛집', keywords: ['주차'], description: '소개', phone: '02-1234-5678' }} nearby canContact onContact={() => {}} />);
         const identity = container.querySelector('.reserve-store-identity');

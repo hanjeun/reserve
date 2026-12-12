@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { useLocation, useParams, useNavigate } from "react-router-dom";
 import { Form } from 'antd';
+import LoadingStatus from "../../components/common/LoadingStatus";
 import StoreOnboardingSkeleton from "../../components/store/StoreOnboardingSkeleton";
 import StoreOnboarding from "../../components/store/StoreOnboarding";
 import { Button, DataState, PageContainer } from '../../components/common';
@@ -19,9 +20,10 @@ const StoreEdit = () => {
     const { message } = useMessage();
     const { formReady, formRef } = useFormReady();
     const { handlePreview, previewNode, suppressLinkNavigation } = useImagePreview();
-    useDocumentTitle('가게 수정');
+
 
     const { user } = useAuthStore();
+    useDocumentTitle(user?.role === 'USER' ? '공간 수정' : '가게 수정');
 
     // 가게 수정은 소유권을 검증하는 인증 조회를 사용한다.
 
@@ -66,7 +68,14 @@ const StoreEdit = () => {
     // 가게 데이터 로딩 중에는 폼의 골격을 유지한다.
     // (initialValues는 Form 최초 마운트 시 1회만 읽히므로 store가 준비된 후 렌더해야 함)
     if (loading) {
-        return <output className="reserve-route-skeleton reserve-route-skeleton--store-form" aria-label="가게 정보를 불러오는 중" aria-busy="true" style={{ display: 'block' }}><div aria-hidden="true"><StoreOnboardingSkeleton mode="edit" /></div></output>;
+        const personal = user?.role === 'USER';
+        return <LoadingStatus className="reserve-route-skeleton reserve-route-skeleton--store-form"
+            aria-label={personal ? '공간 정보를 불러오는 중' : '가게 정보를 불러오는 중'} aria-busy="true">
+            <div aria-hidden="true">
+                <StoreOnboardingSkeleton mode="edit" personalRegistration={personal}
+                    scheduleType={!state?.storeDraftResume && state?.spaceSchedule} />
+            </div>
+        </LoadingStatus>;
     }
 
     if (!store) {
@@ -90,6 +99,7 @@ const StoreEdit = () => {
     return (
         <>
             <StoreOnboarding
+                personalRegistration={store.personalRegistration === true}
                 mode="edit"
                 form={form}
                 formRef={formRef}
@@ -104,7 +114,9 @@ const StoreEdit = () => {
                 onValuesChange={handleValuesChange}
                 onSaveDraft={saveDraftNow}
                 draftState={draftState}
-                initialValues={getInitialValues()}
+                initialValues={user?.role === 'USER' && store.personalRegistration && state?.spaceSchedule && !state.storeDraftResume
+                    ? { ...getInitialValues(), _onboardingStep: 'operation', _onboardingHistory: ['selection'] }
+                    : getInitialValues()}
                 originalStore={store}
             />
             

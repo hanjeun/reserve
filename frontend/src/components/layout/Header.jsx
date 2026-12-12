@@ -67,10 +67,11 @@ const Header = ({ restoreControls = false }) => {
     const reducedMotion = useReducedMotion();
     const skipControlEntry = skeletonShown || documentEntry || restoreControls || reducedMotion;
     const isLoggedIn = useAuthStore(state => state.isLoggedIn);
+    const workspaceRole = useAuthStore(state => state.user?.role);
     const currentPath = location.pathname.replace(/\/$/, '') || '/';
     const workspaceControls = useContext(WorkspaceMenuContext);
     const workspaceMenu = workspaceControls?.control;
-    const showWorkspaceMenu = isLoggedIn && isWorkspacePath(currentPath);
+    const showWorkspaceMenu = isLoggedIn && isWorkspacePath(currentPath, workspaceRole);
     const menu = workspaceMenu?.pathname.replace(/\/$/, '') === currentPath ? workspaceMenu : null;
     const menuAction = menu?.mobile ? (menu.expanded ? '닫기' : '열기') : (menu?.expanded ? '접기' : '펼치기');
     const menuLabel = menu ? `${menu.title} 메뉴 ${menuAction}` : '메뉴';

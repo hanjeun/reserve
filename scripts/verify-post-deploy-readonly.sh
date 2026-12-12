@@ -126,6 +126,7 @@ require_foreign_key_contract() {
     local table="$1" constraint="$2" column="$3" referenced_table="$4" referenced_column="$5" deletion="$6"
     local delete_condition="rc.delete_rule IN ('NO ACTION','RESTRICT')" matches
     if [[ "$deletion" = "CASCADE" ]]; then delete_condition="rc.delete_rule = 'CASCADE'"; fi
+    if [[ "$deletion" = "SET NULL" ]]; then delete_condition="rc.delete_rule = 'SET NULL'"; fi
     matches="$(mysql_query "SELECT IF(COUNT(*) = 1 AND SUM(k.column_name = '${column}' AND k.ordinal_position = 1 AND k.referenced_table_schema = DATABASE() AND k.referenced_table_name = '${referenced_table}' AND k.referenced_column_name = '${referenced_column}' AND ${delete_condition} AND rc.update_rule IN ('NO ACTION','RESTRICT')) = 1, 1, 0) FROM information_schema.key_column_usage k JOIN information_schema.referential_constraints rc ON rc.constraint_schema = k.constraint_schema AND rc.table_name = k.table_name AND rc.constraint_name = k.constraint_name WHERE k.table_schema = DATABASE() AND k.table_name = '${table}' AND k.constraint_name = '${constraint}';")"
     [[ "$matches" = "1" ]] || die "foreign key contract differs: ${table}.${constraint}"
     note "foreign key ${table}.${constraint}: contract matches"
@@ -149,6 +150,46 @@ require_column oauth_unlink_task lease_id
 require_column refresh_token previous_token_hash
 require_column refresh_token rotated_at
 require_column_contract chat_message reply_to_message_id bigint YES '<NULL>'
+require_column_contract store personal_registration 'tinyint(1)' NO 0
+require_column_contract feed_comment reply_to_id bigint YES '<NULL>'
+require_index_contract feed_comment ix_feed_comment_reply_target 1 reply_to_id
+require_foreign_key_contract feed_comment fk_feed_comment_reply_target reply_to_id feed_comment comment_id 'SET NULL'
+
+case "${RESERVE_CHAT_ANNOUNCEMENTS_ENABLED:-false}" in
+    true)
+        require_table system_announcement
+        require_column_contract system_announcement id 'bigint' NO '<NULL>' auto_increment
+        require_column_contract system_announcement author_id 'bigint' NO '<NULL>'
+        require_column_contract system_announcement request_id 'char(36)' NO '<NULL>'
+        require_column_contract system_announcement fingerprint 'char(64)' NO '<NULL>'
+        require_column_contract system_announcement audience 'varchar(16)' NO '<NULL>'
+        require_column_contract system_announcement recipient_count 'bigint' NO '<NULL>'
+        require_column_contract system_announcement content 'text' NO '<NULL>'
+        require_column_contract system_announcement published_at 'datetime(6)' NO '<NULL>'
+        require_table system_announcement_recipient
+        require_column_contract system_announcement_recipient member_id 'bigint' NO '<NULL>'
+        require_column_contract system_announcement_recipient announcement_id 'bigint' NO '<NULL>'
+        require_column_contract system_announcement_recipient read_at 'datetime(6)' YES '<NULL>'
+        require_table system_announcement_photo
+        require_column_contract system_announcement_photo announcement_id 'bigint' NO '<NULL>'
+        require_column_contract system_announcement_photo position 'int' NO '<NULL>'
+        require_column_contract system_announcement_photo content_type 'varchar(24)' NO '<NULL>'
+        require_column_contract system_announcement_photo width 'int' NO '<NULL>'
+        require_column_contract system_announcement_photo height 'int' NO '<NULL>'
+        require_column_contract system_announcement_photo original 'mediumblob' NO '<NULL>'
+        require_column_contract system_announcement_photo thumbnail 'mediumblob' NO '<NULL>'
+        require_index_contract system_announcement PRIMARY 0 id
+        require_index_contract system_announcement uq_system_announcement_request 0 'author_id,request_id'
+        require_index_contract system_announcement_recipient PRIMARY 0 'member_id,announcement_id'
+        require_index_contract system_announcement_recipient idx_system_announcement_unread 1 'member_id,read_at'
+        require_foreign_key_contract system_announcement_recipient fk_system_announcement_recipient_member member_id member member_id CASCADE
+        require_foreign_key_contract system_announcement_recipient fk_system_announcement_recipient_notice announcement_id system_announcement id CASCADE
+        require_index_contract system_announcement_photo PRIMARY 0 'announcement_id,position'
+        require_foreign_key_contract system_announcement_photo fk_system_announcement_photo_notice announcement_id system_announcement id CASCADE
+        ;;
+    false) ;;
+    *) die "Invalid announcements flag" ;;
+esac
 
 require_index payment_webhook_inbox uk_payment_webhook_inbox_webhook_id
 require_index payment_webhook_inbox idx_payment_webhook_inbox_retry

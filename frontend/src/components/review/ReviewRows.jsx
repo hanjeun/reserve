@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import AnimatedContent from '../common/AnimatedContent';
 import DataState from '../common/DataState';
-import LoadingStatus from '../common/LoadingStatus';
+import ReviewEditorSkeleton from './ReviewEditorSkeleton';
 import ReviewCard from './ReviewCard';
 import ReviewEditor from './ReviewEditor';
 import { updateOwnerReviewPages } from './reviewPageUpdates';
@@ -101,7 +101,7 @@ export default function ReviewRows({ reviews, memberId, storeId, linked = false,
             return <AnimatedContent key={id} className="reserve-review-list-row" motionKey={id + (editing ? ':edit' : ':read')}
                 ready={!editing || !isLoading} animateOnMount={createdId === id}>
                 {editing ? <div className="reserve-review-edit-item">
-                    {isLoading ? <LoadingStatus aria-label="리뷰 수정 정보를 불러오는 중" aria-busy="true" />
+                    {isLoading ? <ReviewEditorSkeleton editing />
                         : <ReviewEditor review={review} profile={visibleProfile} editorRef={cardRef}
                             submitting={edit.isPending} onCancel={() => setEditingId(null)}
                             onSubmit={(payload, files, removed) => edit.mutate({

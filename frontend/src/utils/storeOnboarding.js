@@ -10,6 +10,13 @@ export const STORE_ONBOARDING_DEFAULTS = Object.freeze({
     closedDays: [], closedDates: [], bookingDeadlineHours: 0, bookingOpeningMode: 'IMMEDIATE',
 });
 
+export const PERSONAL_STORE_NOTICE = '일반 회원은 무료 예약을 받는 공간 한 곳만 등록할 수 있어요.';
+export const PERSONAL_STORE_SETTINGS = Object.freeze({
+    serviceDomain: 'POPUP', category: '공간', reservationEnabled: true, waitingIntakeMode: 'OFF',
+    autoApprovalEnabled: true, autoCompletionEnabled: true, emailNotificationEnabled: false,
+    _depositEnabled: false, noShowDeposit: 0, allowLatePayment: false,
+});
+
 export const intakeService = values => values.reservationEnabled === false ? 'waiting'
     : values.waitingIntakeMode && values.waitingIntakeMode !== 'OFF' ? 'both' : 'reservation';
 
@@ -60,7 +67,7 @@ export const STORE_ONBOARDING_DOMAINS = Object.freeze([
     { key: 'waiting', label: '웨이팅', title: '웨이팅은 어디에서 접수할까요?', asset: 'waiting-both',
         description: '현장 QR과 원격 접수 방식을 바꿔요.', applies: values => Boolean(values.waitingIntakeMode && values.waitingIntakeMode !== 'OFF'),
         fields: [field('waitingIntakeMode')] },
-    { key: 'operation', label: '영업 일정', title: '언제 가게를 운영하시나요?', asset: 'edit-operation',
+    { key: 'operation', label: '영업 일정', title: '언제 가게를 운영하시나요?', personalTitle: '언제 공간을 운영하시나요?', asset: 'edit-operation',
         description: '영업시간·휴무·운영 기간과 우리동네 배지를 바꿔요.', applies: always,
         fields: [field('times', VALIDATION_RULES.businessHours), field('breakTimes', VALIDATION_RULES.breakTimes, slotApplies),
             field('closedDays'), field('closedDates'), field('operatingPeriod'), field('nearbyRadiusKm', required('반경을 선택해주세요.'))] },
@@ -83,7 +90,7 @@ export const STORE_ONBOARDING_DOMAINS = Object.freeze([
         fields: [field('fullRefundDays', required('전액 환불 기준을 선택해주세요.'), depositApplies),
             field('partialRefundDays', partialRefundRules, refundWindowApplies),
             field('partialRefundRate', required('부분 환불율을 선택해주세요.'), partialRefundApplies)] },
-    { key: 'identity', label: '소개·사진', title: '손님에게 가게를 소개해주세요.', asset: 'edit-identity',
+    { key: 'identity', label: '소개·사진', title: '손님에게 가게를 소개해주세요.', personalTitle: '손님에게 공간을 소개해주세요.', asset: 'edit-identity',
         description: '가게 이름·주소·연락처·소개와 사진을 바꿔요.', applies: always,
         fields: [field('name', VALIDATION_RULES.storeName), field('address', VALIDATION_RULES.address),
             field('zipCode'), field('addressDetail'), field('latitude'), field('longitude'), field('phone', VALIDATION_RULES.phone),
@@ -93,6 +100,20 @@ export const STORE_ONBOARDING_DOMAINS = Object.freeze([
 export const STORE_EDIT_SECTIONS = Object.freeze(STORE_ONBOARDING_DOMAINS.map(domain => ({
     value: domain.key, label: domain.label, asset: domain.asset, description: domain.description,
 })));
+const personalSteps = new Set(['booking', 'operation', 'booking-policy', 'identity']);
+export const allowsPersonalStep = key => personalSteps.has(key);
+export const personalStoreSections = sections => sections.filter(section => allowsPersonalStep(section.value));
+
+// 사업자 초안을 불러와도 일반 회원의 질문·미리보기·제출에는 같은 제한을 적용한다.
+export const personalStoreValues = (values, mode = 'create') => {
+    const permitted = key => allowsPersonalStep(key) || key === 'review' || (mode === 'edit' && key === 'selection');
+    return {
+        ...values, ...PERSONAL_STORE_SETTINGS,
+        _onboardingStep: permitted(values._onboardingStep) ? values._onboardingStep : mode === 'edit' ? 'selection' : 'booking',
+        _onboardingHistory: Array.isArray(values._onboardingHistory) ? values._onboardingHistory.filter(permitted) : [],
+    };
+};
+
 const fieldsByName = new Map(STORE_ONBOARDING_DOMAINS.flatMap(domain => domain.fields.map(spec => [spec.name, { domain, spec }])));
 export const onboardingFieldRules = (name, values) => {
     const spec = fieldsByName.get(name)?.spec;
@@ -106,7 +127,7 @@ export const onboardingEditDestination = (name, values, mode = 'create') => {
 };
 const previewFields = {
     '업종': 'category', '접수 방식': 'reservationEnabled', '예약 방식': 'bookingType', '웨이팅': 'waitingIntakeMode',
-    '가게 이름': 'name', '연락처': 'phone', '주소': 'address', '가게 소개': 'description',
+    '공간 이름': 'name', '공간 소개': 'description', '가게 이름': 'name', '연락처': 'phone', '주소': 'address', '가게 소개': 'description',
     '대표 이미지': 'mainImage', '목록 사진 모양': 'squareListImage', '상세 이미지': 'detailImages', '사진 자동 넘김': 'imageAutoplayEnabled',
     '영업 시간': 'times', '브레이크 타임': 'breakTimes', '정기 휴무': 'closedDays', '임시 휴무일': 'closedDates',
     '운영 기간': 'operatingPeriod', '우리동네 배지 기준': 'nearbyRadiusKm', '예약 승인': 'autoApprovalEnabled', '이용 완료': 'autoCompletionEnabled', '이용 시간': 'serviceDurationMinutes',
@@ -115,17 +136,30 @@ const previewFields = {
     '나중 결제': 'allowLatePayment', '예약 범위': 'maxAdvanceBookingDays', '예약 마감': 'bookingDeadlineHours', '예약 단위': 'bookingType',
     '예약 오픈': 'bookingOpeningMode',
 };
-export const onboardingPreviewDestination = (label, values, mode) => onboardingEditDestination(previewFields[label], values, mode);
+export const onboardingPreviewDestination = (label, values, mode, personalRegistration = false) => {
+    const name = previewFields[label];
+    const step = onboardingEditDestination(name, values, mode);
+    if (personalRegistration && (!allowsPersonalStep(step) || Object.hasOwn(PERSONAL_STORE_SETTINGS, name))) return null;
+    return step;
+};
 
 export const STORE_EDIT_SELECTION_HELP = '바꿀 항목을 선택해주세요. 수정한 내용은 미리보기에서 확인하고 수정 완료로 저장해요.';
 
-export const onboardingSteps = (values, mode = 'create') => [
-    ...(mode === 'edit' ? [{ key: 'selection', title: '무엇을 수정하시겠어요?', fields: [] }] : []),
-    ...STORE_ONBOARDING_DOMAINS.filter(domain => mode === 'edit' || domain.applies(values)).map(domain => ({
-        key: domain.key, title: domain.title, fields: domain.fields.filter(spec => spec.applies(values)).map(spec => spec.name),
-    })),
-    { key: 'review', title: '손님에게 이렇게 보여요.', fields: [] },
-];
+export const onboardingSteps = (values, mode = 'create', personalRegistration = false) => {
+    const effective = personalRegistration ? personalStoreValues(values, mode) : values;
+    const domains = STORE_ONBOARDING_DOMAINS.filter(domain => personalRegistration
+        ? allowsPersonalStep(domain.key) : mode === 'edit' || domain.applies(values));
+    return [
+        ...(mode === 'edit' ? [{ key: 'selection', title: '무엇을 수정하시겠어요?', fields: [] }] : []),
+        ...domains.map(domain => ({
+            key: domain.key, title: personalRegistration && domain.personalTitle || domain.title,
+            fields: domain.fields
+                .filter(spec => (!personalRegistration || !Object.hasOwn(PERSONAL_STORE_SETTINGS, spec.name)) && spec.applies(effective))
+                .map(spec => spec.name),
+        })),
+        { key: 'review', title: '손님에게 이렇게 보여요.', fields: [] },
+    ];
+};
 
 export const migrateOnboardingDraft = (values = {}, mode = 'create') => {
     const next = { ...values };
@@ -148,17 +182,18 @@ export const migrateOnboardingDraft = (values = {}, mode = 'create') => {
     return next;
 };
 
-export const normalizeOnboardingSubmission = (values, mode = 'create') => ({
+export const normalizeOnboardingSubmission = (values, mode = 'create', personalRegistration = false) => ({
     ...values,
     noShowDeposit: mode === 'create' && !reservationApplies(values) || !depositSelected(values) ? 0 : values.noShowDeposit ?? 0,
     allowLatePayment: depositSelected(values) && Number(values.noShowDeposit) > 0 ? Boolean(values.allowLatePayment) : false,
     bookingDeadlineHours: values.bookingDeadlineHours ?? 0,
+    ...(personalRegistration && PERSONAL_STORE_SETTINGS),
 });
 
 const clockTime = value => typeof value === 'string' ? value : value?.format?.('HH:mm');
 const date = value => typeof value === 'string' ? value : value?.format?.('YYYY-MM-DD');
-export const onboardingPreviewStore = (values, imageUrls, originalStore = {}) => ({
-    ...originalStore, ...STORE_ONBOARDING_DEFAULTS, ...values,
+export const onboardingPreviewStore = (values, imageUrls, originalStore = {}, personalRegistration = false) => ({
+    ...originalStore, ...STORE_ONBOARDING_DEFAULTS, ...values, personalRegistration,
     name: values.name || '가게 이름', rating: originalStore.rating ?? 0, reviewCount: originalStore.reviewCount ?? 0,
     mainImageUrl: imageUrls[0], detailImageUrls: imageUrls.slice(1),
     openTime: clockTime(values.times?.[0]), closeTime: clockTime(values.times?.[1]),

@@ -237,7 +237,7 @@ const AdManageTab = () => {
     const { pay, payExisting, paying, payingId, paymentDialog } = useAdPayment();
     // SDK 모바일 리다이렉트를 beforeunload로 막지 않는다. 메뉴·뒤로가기 이동은 처리 중 계속 막는다.
     useWorkspaceDraftGuard({ busy: paying, allowUnload: paying });
-    const { stores: myStores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores();
+    const { stores: myStores, loading: storesLoading, error: storesError, refetch: refetchStores } = useMyStores({ businessOnly: true });
     const { handlePreview, previewNode, suppressLinkNavigation } = useImagePreview();
     const [modalOpen, setModalOpen] = useState(false);
     const [createStep, setCreateStep] = useState('details');

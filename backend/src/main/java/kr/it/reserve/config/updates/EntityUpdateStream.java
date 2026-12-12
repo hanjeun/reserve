@@ -136,6 +136,17 @@ public class EntityUpdateStream {
     }
 
     private void deliver(EntityUpdates.Change change, Signal signal, Predicate<Long> recipients) {
+        if (EntityUpdates.announcementChange(change)) {
+            var snapshot = Map.copyOf(subscribers);
+            var identities = snapshot.values().stream().map(Subscriber::identity).filter(java.util.Objects::nonNull).toList();
+            if (identities.isEmpty()) return;
+            var current = access.currentForHeartbeat(identities);
+            snapshot.forEach((emitter, subscriber) -> {
+                if (subscriber.identity() != null && current.contains(subscriber.identity()) && subscribers.containsKey(emitter))
+                    send(emitter, "update", signal, signal.eventId());
+            });
+            return;
+        }
         boolean publiclyVisible = EntityUpdates.publicChange(change);
         subscribers.forEach((emitter, subscriber) -> {
             var identity = subscriber.identity();

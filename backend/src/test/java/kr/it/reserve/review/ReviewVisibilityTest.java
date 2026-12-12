@@ -3,6 +3,7 @@ package kr.it.reserve.review;
 import kr.it.reserve.global.error.ReviewException;
 import kr.it.reserve.feed.service.FeedService;
 import kr.it.reserve.member.entity.Member;
+import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.reservation.repository.ReservationRepository;
 import kr.it.reserve.review.entity.Review;
 import kr.it.reserve.review.repository.ReviewRepository;
@@ -20,8 +21,26 @@ import static org.mockito.Mockito.*;
 
 class ReviewVisibilityTest {
     private final ReviewRepository reviews = mock(ReviewRepository.class);
-    private final ReviewService service = new ReviewService(reviews, mock(ReservationRepository.class), mock(ReviewMutationGuard.class),
+    private final ReviewMutationGuard mutations = mock(ReviewMutationGuard.class);
+    private final ReviewService service = new ReviewService(reviews, mock(ReservationRepository.class), mutations,
             mock(kr.it.reserve.review.service.ReviewPhotos.class), mock(FeedService.class), mock(ReviewInteractions.class));
+
+    @Test void businessApprovalDoesNotEnableOwnerRepliesOnPersonalRegistrations() {
+        Member owner = Member.builder().id(8L).role(Role.BUSINESS).build();
+        Member author = Member.builder().id(7L).build();
+        Store personal = Store.builder().id(30L).owner(owner).personalRegistration(true).build();
+        Store business = Store.builder().id(31L).owner(owner).build();
+        var review = Review.builder().id(10L).member(author).store(personal).build();
+        var other = Review.builder().id(11L).member(author).store(business).build();
+        when(mutations.lockReview(10L, false)).thenReturn(Optional.of(review));
+        when(mutations.lockReview(11L, false)).thenReturn(Optional.of(other));
+
+        assertThatThrownBy(() -> service.replyAsOwner(10L, owner, "답변")).isInstanceOf(ReviewException.class)
+                .hasMessageContaining("개인 공간");
+        assertThat(review.getOwnerReply()).isNull();
+        assertThat(review.getOwnerRepliedAt()).isNull();
+        assertThat(service.replyAsOwner(11L, owner, " 답변 ").getOwnerReply()).isEqualTo("답변");
+    }
 
     @Test void hiddenReviewCannotBeReadByDirectIdOrReservationOrChangedByItsAuthor() {
         var author = Member.builder().id(7L).build();

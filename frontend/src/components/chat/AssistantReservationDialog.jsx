@@ -15,7 +15,7 @@ import { readAiReservationReply } from '../../utils/aiBookingDraft';
 import { handleApiError, isResponseUnconfirmed } from '../../utils/errorHandler';
 import reservationCancellationMessage from '../../utils/reservationCancellation';
 import DataState from '../common/DataState';
-import LoadingStatus from '../common/LoadingStatus';
+import AssistantReservationSkeleton from './AssistantReservationSkeleton';
 import AdmissionModal from '../reservation/AdmissionModal';
 import ReservationChallengeModal from '../reservation/ReservationChallengeModal';
 import { ReservationPanel } from '../reservation/StoreReservationPanel';
@@ -51,7 +51,7 @@ function ReservationPicker({ ref, proposal, choose }) {
             return true;
         },
     }));
-    if (loading) return <LoadingStatus />;
+    if (loading) return <AssistantReservationSkeleton label="내 예약을 불러오는 중" />;
     if (error) return <DataState compact state="error" subject="내 예약" error={error} onRetry={refetch} />;
     return <>
         {choices.length ? <ol className="reserve-messenger-ai-reservations">
@@ -85,7 +85,7 @@ function AssistantReservationForm({ ref, proposal, selected, user, completed, on
             return true;
         },
     }));
-    if (loading) return <LoadingStatus />;
+    if (loading) return <AssistantReservationSkeleton label="예약 변경 정보를 불러오는 중" />;
     if (error || !store) return <DataState compact state="error" subject="가게 정보" error={error} onRetry={refetch} />;
     return <>
         <strong>{store.name}</strong>
@@ -152,7 +152,7 @@ function AssistantReservationCancellation({ ref, proposal, selected, user, compl
             return true;
         },
     }));
-    if (quote.isPending) return <LoadingStatus />;
+    if (quote.isPending) return <AssistantReservationSkeleton label="예약과 환불 조건을 불러오는 중" />;
     if (quote.error || !quote.data) return <DataState compact state="error" subject="예약과 환불 조건" error={quote.error} onRetry={quote.refetch} />;
     const { current, refund } = quote.data;
     return <>

@@ -8,4 +8,6 @@ import java.util.Optional;
 public interface ChatIntroRepository extends JpaRepository<ChatIntro, Long> {
 
     Optional<ChatIntro> findByScopeKey(String scopeKey);
+
+    boolean existsByScopeKeyAndUpdatedByMemberId(String scopeKey, Long memberId);
 }

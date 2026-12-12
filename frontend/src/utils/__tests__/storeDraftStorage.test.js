@@ -149,6 +149,19 @@ it('keeps the production AI history out of the existing store and mail draft dat
     }
 });
 
+it('isolates personal and business drafts even for the same member and mode', async () => {
+    const key = makeStoreDraftKey({ userId: 7, mode: 'create', personal: true });
+    const saved = await saveStoreDraft({ key, values: { name: '무료 공간' } });
+    const other = await saveStoreDraft({ key: makeStoreDraftKey({ userId: 7, mode: 'create' }), values: { name: '사업자 가게' } });
+    expect(await listStoreDrafts(7, true)).toEqual([{ key, storeId: null, name: '무료 공간', savedAt: saved.savedAt }]);
+    expect(await listStoreDrafts(7)).toEqual([{ key: other.key, storeId: null, name: '사업자 가게', savedAt: other.savedAt }]);
+    expect(await deleteSavedStoreDraft(7, key, saved.savedAt)).toBe(false);
+    expect(await deleteSavedStoreDraft(8, key, saved.savedAt, true)).toBe(false);
+    await deleteSavedStoreDraft(7, key, saved.savedAt, true);
+    expect(await listStoreDrafts(7, true)).toEqual([]);
+    expect(await readStoreDraft(other.key)).not.toBeNull();
+});
+
 it('preserves the store forms and keeps local mail bodies and photos scoped by administrator', async () => {
     const key = 'member:7:store:create:new';
     const savedAt = Date.now();

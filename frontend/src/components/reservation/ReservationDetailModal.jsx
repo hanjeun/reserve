@@ -46,7 +46,7 @@ const ReservationDetailModal = ({ reservation, open, onClose, renderHeaderAction
                 <Text strong style={{ fontSize: fontSize.lg }}><span className="reserve-identity-name">
                     {storeName}<IdentityBadges verifiedStore={displayed.verifiedBusiness} />
                 </span></Text>
-                <span style={styles.headerStatus}><ReservationStatusBadge status={status} /></span>
+                <span style={styles.headerStatus}><ReservationStatusBadge status={status} reservation={displayed} /></span>
                 {reservationCode && (
                     <CopyableText
                         value={reservationCode}
@@ -111,7 +111,7 @@ const ReservationDetailModal = ({ reservation, open, onClose, renderHeaderAction
             {specialRequest && (
                 <>
                     <Divider style={{ margin: '12px 0' }} />
-                    <Text style={{ ...styles.detailLabel, display: 'block', marginBottom: 6 }}>요청 사항</Text>
+                    <Text style={{ ...styles.detailLabel, display: 'block', marginBottom: 6 }}>{displayed.personalRegistration ? '메모' : '요청 사항'}</Text>
                     <Text style={{ fontSize: fontSize.sm, color: colors.text.secondary, whiteSpace: 'pre-wrap' }}>
                         {specialRequest}
                     </Text>

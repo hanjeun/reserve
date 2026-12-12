@@ -1,7 +1,7 @@
 import LoadingStatus from '../common/LoadingStatus';
 import { useId, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
-import { Skeleton } from 'antd';
+import Bone from '../common/Bone';
 import ResponsiveModal from '../common/ResponsiveModal';
 import { EnvironmentOutlined } from '../common/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -72,8 +72,8 @@ const PopularAreaList = ({ isLoading, hasAreas, areas, draft, emptyPopular, onPi
             <LoadingStatus className="reserve-region-sheet-popular-list" aria-label="인기 지역을 불러오는 중" aria-busy="true">
                 {[0, 1, 2, 3, 4, 5].map(index => (
                     <div key={index} className="reserve-region-sheet-popular-placeholder" aria-hidden="true">
-                        <Skeleton.Avatar active shape="circle" size={52} />
-                        <Skeleton.Input active size="small" />
+                        <Bone width={52} height={52} borderRadius="50%" pageLoading={false} />
+                        <Bone width={64} height={16} pageLoading={false} />
                     </div>
                 ))}
             </LoadingStatus>
@@ -100,7 +100,12 @@ const GroupAreaList = ({ group, isLoading, draft, emptyProvince, unavailable, on
             <span>{group.label} 전체</span>
             {!isLoading && !unavailable && <span className="reserve-region-sheet-count">{group.count}</span>}
         </button>
-        {isLoading ? <LoadingStatus className="reserve-region-sheet-loading" aria-label="세부 지역을 불러오는 중" aria-busy="true"><Skeleton active title={false} paragraph={{ rows: 4 }} /></LoadingStatus>
+        {isLoading ? <LoadingStatus className="reserve-region-sheet-loading" aria-label="세부 지역을 불러오는 중" aria-busy="true">
+            {[1, 2, 3, 4].map(key => <div key={key} aria-hidden="true">
+                <Bone width="42%" height={14} pageLoading={false} />
+                <Bone width={24} height={12} pageLoading={false} />
+            </div>)}
+        </LoadingStatus>
             : group.areas.map(area => {
             const areaValue = `${group.name} ${area.name}`;
             return <button key={area.name} type="button" className={draft === areaValue ? 'is-selected' : ''}

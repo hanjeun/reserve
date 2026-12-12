@@ -47,6 +47,7 @@ export const API_ENDPOINTS = {
         MY_RESERVATIONS:     '/api/reservations/my/page',
         MY_COMPLETED_FOR_STORE: (storeId) => `/api/reservations/my/store/${storeId}/completed`,
         STORE_RESERVATIONS:  '/api/reservations/store',
+        PERSONAL_SPACE:      '/api/reservations/personal-space',
         ADMIN_RESERVATIONS:  '/api/reservations/admin/page',
         STORE_RESERVATION_SUMMARY: '/api/reservations/store/status-summary',
         CREATE:              '/api/reservations',

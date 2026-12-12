@@ -5,7 +5,7 @@ import StoreInfoSection from '../StoreInfoSection';
 import { intakeService, onboardingPreviewStore, onboardingPreviewDestination } from '../../../utils/storeOnboarding';
 import { SERVICE_DOMAIN_OPTIONS, BOOKING_TYPE_OPTIONS, NEARBY_RADIUS_OPTIONS } from '../../../constants';
 import { SERVICE_OPTIONS, PAUSED_SERVICE, WAITING_OPTIONS } from './questionOptions';
-export function RegistrationSummary({ values, goTo, imageCounts = { main: 0, detail: 0 }, disabled = false, mode = 'create' }) {
+export function RegistrationSummary({ values, goTo, imageCounts = { main: 0, detail: 0 }, disabled = false, mode = 'create', personalRegistration = false }) {
     const enabled = values.reservationEnabled !== false;
     const store = onboardingPreviewStore(values, []);
     const paid = enabled && Number(store.noShowDeposit) > 0;
@@ -26,14 +26,14 @@ export function RegistrationSummary({ values, goTo, imageCounts = { main: 0, det
         const bookingDetail = (label, Icon, fallback) => enabled
             ? detail(label, Icon, fallback) : { Icon, label, value: '사용 안 함' };
         return [
-            { Icon: ShopOutlined, label: '업종', value: enteredText(category)},
+            { Icon: ShopOutlined, label: '업종', value: personalRegistration ? values.category : enteredText(category)},
             { Icon: AppstoreOutlined, label: '접수 방식', value: paused ? PAUSED_SERVICE.label : SERVICE_OPTIONS.find(option => option.value === intakeService(values))?.label || '작성 안 됨'},
             { Icon: CalendarOutlined, label: '예약 방식', value: enabled ? BOOKING_TYPE_OPTIONS.find(option => option.value === values.bookingType)?.label || '작성 안 됨' : '사용 안 함'},
             { Icon: QrcodeOutlined, label: '웨이팅', value: waitingLabel || '사용 안 함'},
-            { Icon: ShopOutlined, label: '가게 이름', value: enteredText(values.name)},
+            { Icon: ShopOutlined, label: personalRegistration ? '공간 이름' : '가게 이름', value: enteredText(values.name)},
             { Icon: PhoneOutlined, label: '연락처', value: enteredText(values.phone)},
             detail('주소', EnvironmentOutlined, '작성 안 됨'),
-            { Icon: FileTextOutlined, label: '가게 소개', value: enteredText(values.description)},
+            { Icon: FileTextOutlined, label: personalRegistration ? '공간 소개' : '가게 소개', value: enteredText(values.description)},
             { Icon: PictureOutlined, label: '대표 이미지', value: imageCounts.main ? `${imageCounts.main}장` : '작성 안 됨'},
             { Icon: PictureOutlined, label: '목록 사진 모양', value: values.squareListImage ? '1:1 둥근 네모' : '원본 비율'},
             { Icon: PictureOutlined, label: '상세 이미지', value: imageCounts.detail ? `${imageCounts.detail}장` : '없음'},
@@ -44,7 +44,7 @@ export function RegistrationSummary({ values, goTo, imageCounts = { main: 0, det
             { Icon: CalendarOutlined, label: '임시 휴무일', value: store.closedDates.filter(Boolean).join(' · ') || '없음'},
             detail('운영 기간', FieldTimeOutlined, '제한 없음'),
             { Icon: EnvironmentOutlined, label: '우리동네 배지 기준', value: NEARBY_RADIUS_OPTIONS.find(option => option.value === values.nearbyRadiusKm)?.label || '작성 안 됨'},
-            { Icon: CheckCircleOutlined, label: '이용 완료', value: enabled ? values.autoCompletionEnabled ? '체크인 후 이용 종료 시 자동 완료·전액 환불해요.' : '사업자가 직접 완료한 뒤 전액 환불해요.' : '사용 안 함' },
+            { Icon: CheckCircleOutlined, label: '이용 완료', value: personalRegistration ? '예약 시간이 지나면 이용 종료로 표시해요.' : enabled ? values.autoCompletionEnabled ? '체크인 후 이용 종료 시 자동 완료·전액 환불해요.' : '사업자가 직접 완료한 뒤 전액 환불해요.' : '사용 안 함' },
             { Icon: CheckCircleOutlined, label: '이용 시간', value: enabled ? values.bookingType === 'DAY' ? '예약일 영업 종료까지' : `${values.serviceDurationMinutes ?? 60}분` : '사용 안 함' },
             { Icon: CheckCircleOutlined, label: '예약 승인', value: enabled ? values.autoApprovalEnabled ? '자동 승인해요.' : '사업자가 확인 후 승인해요.' : '사용 안 함'},
             bookingDetail('최대 인원', TeamOutlined, '제한 없음'),
@@ -60,12 +60,13 @@ export function RegistrationSummary({ values, goTo, imageCounts = { main: 0, det
                 : '즉시'),
             bookingDetail('예약 마감', FieldTimeOutlined, '제한 없음'),
             bookingDetail('예약 단위', HourglassOutlined, '작성 안 됨'),
-        ].map(row => ({...row, step: onboardingPreviewDestination(row.label, values, mode)}));
+        ].map(row => ({ ...row, step: onboardingPreviewDestination(row.label, values, mode, personalRegistration) }))
+            .filter(row => row.step || ['업종', '접수 방식', '예약 승인', '이용 완료'].includes(row.label));
     };
-    return <section className="reserve-onboarding-summary" aria-label="가게 설정">
+    return <section className="reserve-onboarding-summary" aria-label={personalRegistration ? '공간 설정' : '가게 설정'}>
         {/* 고객 상세 값을 공유하고 휴게 시간은 별도 수정 행에 둔다. */}
         <StoreInfoSection store={{ ...store, breakStartTime: null, breakEndTime: null }} transformRows={rows}
-            renderAction={row => <Button variant="ghost-sm" size="sm" htmlType="button" disabled={disabled}
+            renderAction={row => row.step && <Button variant="ghost-sm" size="sm" htmlType="button" disabled={disabled}
                 onClick={() => goTo(row.step)} aria-label={`${row.label} 수정`}>수정</Button>} />
     </section>;
 }

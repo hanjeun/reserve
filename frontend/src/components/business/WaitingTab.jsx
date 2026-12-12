@@ -282,7 +282,7 @@ WaitingBoard.propTypes = { store: PropTypes.object, stores: PropTypes.array.isRe
     status: PropTypes.string.isRequired, onStatusChange: PropTypes.func.isRequired };
 
 export default function WaitingTab() {
-    const { stores, loading, error, refetch } = useMyStores();
+    const { stores, loading, error, refetch } = useMyStores({ businessOnly: true });
     const revision = useAuthStore(state => state.sessionRevision);
     const [{ waitingStore, waitingSearch, waitingStatus }, setParams] = useQueryParamsState(QUERY_DEFAULTS, { privateKeys: ['waitingSearch'] });
     const [searchParams] = useSearchParams();

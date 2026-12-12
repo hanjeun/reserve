@@ -27,7 +27,7 @@ class ChatImageSafetyTest {
     private final ChatMessageRepository messages = mock(ChatMessageRepository.class);
     private final ChatService chats = new ChatService(rooms, messages, mock(MemberRepository.class), mock(StoreRepository.class),
             mock(kr.it.reserve.chat.repository.ChatMessageHiddenRepository.class), mock(kr.it.reserve.review.service.ReviewAuthorReader.class),
-            mock(kr.it.reserve.feed.service.FeedService.class));
+            mock(kr.it.reserve.feed.service.FeedService.class), mock(kr.it.reserve.chat.service.ChatIntroService.class));
     private final Member owner = Member.builder().id(1L).role(Role.USER).build();
     private final ChatRoom room = ChatRoom.builder().id(10L).member(owner).type(ChatRoom.RoomType.SUPPORT).build();
 

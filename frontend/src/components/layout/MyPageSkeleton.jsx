@@ -22,7 +22,10 @@ function NameSkeleton() {
 function LocationSkeleton({ user }) {
     return <div style={{ ...gapStyle, gap: 12 }}><div style={{ padding: '8px 12px' }}><Bone width="100%" height={12} /><Bone width="85%" height={12} style={{ marginTop: 6 }} /></div>
         <Bone height={54} borderRadius={16} />
-        {user?.locationAddress && <div style={{ display: 'flex', gap: 8 }}><Bone width={82} height={54} borderRadius={16} /><Bone width="100%" height={54} borderRadius={16} /></div>}
+        {user?.locationAddress && <div style={{ display: 'flex', gap: 8 }}>
+            {user.locationZipCode && <Bone width={82} height={54} borderRadius={16} />}
+            <Bone height={54} borderRadius={16} style={{ flex: 1, minWidth: 0 }} />
+        </div>}
         <Bone height={56} borderRadius={16} /></div>;
 }
 LocationSkeleton.propTypes = { user: PropTypes.object };

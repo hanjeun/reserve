@@ -60,7 +60,7 @@ public class BusinessCustomerService {
 
     private void requireAccess(Member owner, Long storeId) {
         if (!(owner.isBusiness() || owner.isAdmin())
-                || storeId != null && !stores.existsByIdAndOwnerIdAndDeletedAtIsNull(storeId, owner.getId())) {
+                || storeId != null && !stores.existsByIdAndOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalse(storeId, owner.getId())) {
             throw new ReservationException("본인 가게의 고객 내역만 관리할 수 있어요.", HttpStatus.FORBIDDEN);
         }
     }

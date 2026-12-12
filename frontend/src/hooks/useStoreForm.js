@@ -129,17 +129,18 @@ export const useStoreForm = ({
     const user = useAuthStore(state => state.user);
     const sessionRevision = useAuthStore(state => state.sessionRevision);
     const userId = user?.id;
+    const personalDraft = user?.role === 'USER';
     const { autoSaveEnabled, setAutoSaveEnabled } = useStoreDraftPreferences(user);
     const toggleAutoSave = () => {
         const enabled = !getStoreDraftAutoSaveEnabled(user);
-        if (setAutoSaveEnabled(enabled)) showStoreDraftAutoSaveNotice(message, enabled);
+        if (setAutoSaveEnabled(enabled)) showStoreDraftAutoSaveNotice(message, enabled, personalDraft);
     };
     const [loading, setLoading] = useState(false);
     const [mainImage, setMainImage] = useState([]);
     const [detailImages, setDetailImages] = useState([]);
     const [draftState, setDraftState] = useState({ status: 'idle', savedAt: null, error: null });
 
-    const draftKey = makeStoreDraftKey({ userId, mode, storeId, recoveryDraftKey: resumeDraft?.key });
+    const draftKey = makeStoreDraftKey({ userId, mode, storeId, personal: personalDraft, recoveryDraftKey: resumeDraft?.key });
     const navigationKey = `${draftKey}:${sessionRevision}:${location.key}`;
     const navigationCompletedRef = useRef(false);
     const draftStateRef = useRef(draftState);
@@ -174,6 +175,9 @@ export const useStoreForm = ({
     useEffect(() => () => {
         if (mode !== 'create' || !form || !draftKey || navigationCompletedRef.current || !isCurrentDraftSession()) return;
         const values = form.getFieldsValue(true);
+        // 무료 공간의 업종과 예약 방식은 초기값이다. 빈 첫 단계가 사용자가 선택한 저장 초안을 가리지 않게 한다.
+        if (personalDraft && !hasChangesRef.current && !draftStateRef.current.savedAt
+            && values._onboardingStep === 'booking' && !values.name && !mainImageRef.current.length && !detailImagesRef.current.length) return;
         const hasProgress = values.serviceDomain || values.category || values.name
             || (values._onboardingStep && values._onboardingStep !== 'industry')
             || mainImageRef.current.length || detailImagesRef.current.length;
@@ -185,7 +189,7 @@ export const useStoreForm = ({
             state: draftStateRef.current,
             changed: hasChangesRef.current,
         });
-    }, [draftKey, form, isCurrentDraftSession, mode, navigationKey]);
+    }, [draftKey, form, isCurrentDraftSession, mode, navigationKey, personalDraft]);
 
     const cancelAutoSave = useCallback(() => {
         if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
@@ -526,8 +530,9 @@ export const useStoreForm = ({
         setLoading(true);
         cancelAutoSave();
         try {
+            const personal = mode === 'create' ? user?.role === 'USER' : initialData?.personalRegistration === true;
             const submitted = normalizeOnboardingSubmission({ ...(mode === 'edit' ? editBaseValuesRef.current : {}),
-                ...form.getFieldsValue(true), ...values }, mode);
+                ...form.getFieldsValue(true), ...values }, mode, personal);
             const formData = buildStoreFormData(submitted);
             appendImages(formData);
 
@@ -549,7 +554,8 @@ export const useStoreForm = ({
             saveSequenceRef.current += 1;
             await saveQueueRef.current.catch(() => undefined);
             await deleteStoreDraft(draftKey).catch(() => undefined);
-            message.success(mode === 'create' ? '가게가 등록됐어요' : '가게 정보가 수정됐어요');
+            const subject = personal ? '공간' : '가게';
+            message.success(mode === 'create' ? (personal ? '공간이 등록됐어요' : '가게가 등록됐어요') : `${subject} 정보가 수정됐어요`);
             navigate('/my-stores');
         } catch (error) {
             void persistDraft({ automatic: true }).catch(() => undefined);
@@ -564,7 +570,7 @@ export const useStoreForm = ({
         loading,
         mainImage,
         detailImages,
-        draftState: { ...draftState, autoSaveEnabled, toggleAutoSave },
+        draftState: { ...draftState, autoSaveEnabled, toggleAutoSave, personalDraft },
         handleSubmit,
         handleValuesChange,
         handleMainImageChange,

@@ -1,3 +1,4 @@
+import { conversationFilters, isStoreReplyFilter } from './conversationFilters';
 import localAiStatusQuery from './localAiStatusQuery';
 import { hasAiHistory } from '../../utils/localAiHistory';
 import useAuthStore from '../../store/useAuthStore';
@@ -203,13 +204,13 @@ function CustomerSection({ query, rows, customerRows, more, showHidden, hasHidde
     );
 }
 
-function OwnerInboxSection({ query, rows, more, showHidden, showThread, selection, onChoose, onVisibilityChange, onLeave }) {
+function OwnerInboxSection({ query, rows, more, showHidden, showThread, selection, onChoose, onVisibilityChange, onLeave, emptyText = '아직 손님 문의가 없어요.' }) {
     return (
         <section aria-labelledby="reserve-store-inbox">
             <h2 id="reserve-store-inbox" className="reserve-messenger-section-label">손님 문의</h2>
             <StaleListError query={query} rows={rows}
                 title="목록을 새로 불러오지 못했어요. 이전 내용을 보여드려요." />
-            <ListRows query={query} coldError={query.isError && rows.length === 0} rows={rows} subject="손님 문의" emptyText="아직 손님 문의가 없어요.">
+            <ListRows query={query} coldError={query.isError && rows.length === 0} rows={rows} subject="손님 문의" emptyText={emptyText}>
                 {rows.map((row) => (
                     <ConversationRow
                         key={`owner-${row.roomId}`}
@@ -237,6 +238,11 @@ function matchingConversations(query, rows, unreadOnly, allRows = rows) {
 
 function ConversationSections({ lists, canAdminSupport, canOwnStores, showHidden, notificationVisible, filter, rowProps }) {
     const { memberQuery, ownerQuery, adminQuery, memberRows, ownerRows, adminRows, customerRows } = lists;
+    if (isStoreReplyFilter(filter)) {
+        const emptyText = filter === 'AI_ANSWERED' ? 'AI가 답변한 문의가 없어요.' : '답변이 필요한 문의가 없어요.';
+        return <OwnerInboxSection query={ownerQuery} rows={ownerRows} more={ownerQuery.hasNextPage}
+            showHidden={showHidden} emptyText={emptyText} {...rowProps} />;
+    }
     const unreadOnly = filter === 'unread';
     const member = matchingConversations(memberQuery, customerRows, unreadOnly, memberRows);
     const owner = matchingConversations(ownerQuery, ownerRows, unreadOnly);
@@ -265,14 +271,9 @@ function ConversationSections({ lists, canAdminSupport, canOwnStores, showHidden
 
 export function ConversationListPanel({
     headingLevel, inert, lists, showHidden, onToggleHidden, onFindStore, canAdminSupport, canOwnStores,
-    rowProps, notificationEntry, notificationVisible, navigation, filter, onFilterChange,
+    canFilterStoreReplies, rowProps, notificationEntry, notificationVisible, navigation, filter, onFilterChange,
 }) {
-    const options = [
-        { value: 'all', label: '전체' },
-        { value: 'my', label: '내 문의' },
-        ...(canOwnStores || canAdminSupport ? [{ value: 'received', label: '받은 문의' }] : []),
-        { value: 'unread', label: '안 읽음' },
-    ];
+    const options = conversationFilters(canOwnStores || canAdminSupport, canFilterStoreReplies);
     return (
         <aside className="reserve-messenger-list" aria-label="대화 목록"
             inert={inert ? true : undefined}>

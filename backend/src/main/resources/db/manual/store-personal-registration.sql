@@ -1,0 +1,2 @@
+ALTER TABLE store
+    ADD COLUMN personal_registration BOOLEAN NOT NULL DEFAULT FALSE;

@@ -4,6 +4,7 @@ import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.global.holiday.HolidayService;
 import kr.it.reserve.global.error.ReservationException;
 import kr.it.reserve.reservation.dto.CalendarDayResponse;
+import kr.it.reserve.reservation.dto.PersonalSpaceSlotResponse;
 import kr.it.reserve.reservation.dto.SlotAvailabilityResponse;
 import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.repository.ReservationRepository;
@@ -21,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /** 조회와 쓰기 검증은 같은 예약 시각 정책을 사용한다. 트랜잭션은 호출 서비스가 소유한다. */
@@ -51,10 +53,33 @@ final class ReservationAvailability {
         return offered.stream()
                 .map(t -> {
                     long booked = guestSumByTime.getOrDefault(t, 0L);
-                    Integer remaining = capacity == null || capacity <= 0 ? null : (int) Math.max(0, capacity - booked);
+                    Integer remaining = remainingCapacity(capacity, booked);
                     return new SlotAvailabilityResponse(t.toString().substring(0, 5), remaining == null || remaining > 0, remaining);
                 })
                 .toList();
+    }
+
+    private static Integer remainingCapacity(Integer capacity, long booked) {
+        return capacity == null || capacity <= 0 ? null : (int) Math.max(0L, capacity - booked);
+    }
+
+    List<PersonalSpaceSlotResponse> personalSpaceSlots(Store store, LocalDate date) {
+        LocalDateTime now = ServiceTime.now();
+        var slots = new TreeMap<LocalTime, ReservationRepository.PersonalSpaceCount>();
+        for (LocalTime time : bookableSlotTimes(store, date)) slots.put(time, null);
+        // 일정이 변경돼도 기존 예약은 보여주고, 새 접수 여부는 고객용 가용 시간과 같은 기준으로 판단한다.
+        for (var row : reservationRepository.countPersonalSpaceSlots(store.getId(), date)) {
+            slots.put(row.getSlotTime(), row);
+        }
+        Set<LocalTime> offered = Set.copyOf(offeredTimes(store, date, now, null));
+        return slots.entrySet().stream().map(entry -> {
+            var row = entry.getValue();
+            long guests = row == null ? 0 : row.getGuestCount();
+            Integer remaining = remainingCapacity(store.getMaxCapacityPerSlot(), guests);
+            return new PersonalSpaceSlotResponse(entry.getKey().toString().substring(0, 5),
+                    row == null ? 0 : row.getReservationCount(), guests, remaining,
+                    offered.contains(entry.getKey()) && (remaining == null || remaining > 0));
+        }).toList();
     }
 
     /** 예약 방식별 시각 목록을 한 곳에서 생성하고 조회·쓰기 모두 포함 여부로 판정한다. 빈 목록이면 해당 날짜에는 예약을 받지 않는다. */

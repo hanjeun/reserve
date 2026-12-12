@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import ReviewList from './ReviewList';
+import ReviewEditorSkeleton from './ReviewEditorSkeleton';
 import reviewService from '../../services/reviewService';
 import feedService from '../../services/feedService';
 import { reviewKeys } from '../../hooks/queryKeys';
@@ -779,4 +780,12 @@ describe('review read states', () => {
         fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
         expect(retryEligibility).toHaveBeenCalledOnce();
     });
+});
+
+it.each([false, true])('리뷰 입력 정보를 기다릴 때 조작 없이 편집 영역을 그려요 (수정 %s)', editing => {
+    const { container } = render(<ReviewEditorSkeleton editing={editing} />);
+    const label = editing ? '리뷰 수정 정보를 불러오는 중' : '리뷰 작성 정보를 불러오는 중';
+    expect(screen.getByRole('status', { name: label })).toHaveAttribute('aria-busy', 'true');
+    expect(container.querySelectorAll('.reserve-review-editor-fields .reserve-skeleton-block')).toHaveLength(4);
+    expect(container.querySelector('button, input, textarea')).toBeNull();
 });

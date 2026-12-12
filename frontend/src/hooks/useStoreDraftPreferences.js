@@ -5,9 +5,12 @@ import useAuthStore from '../store/useAuthStore';
 const STORAGE_PREFIX = 'reserve:store-draft:auto-save:member:';
 const memorySettings = new Map();
 const listeners = new Set();
-const preferenceKey = user => hasOwnerAccess(user?.role) && user?.id != null
-    ? `${STORAGE_PREFIX}${String(user.id)}`
-    : null;
+const PERSONAL_PREFIX = `${STORAGE_PREFIX}space:`;
+const preferenceKey = user => {
+    if (user?.id == null) return null;
+    if (user.role === 'USER') return `${PERSONAL_PREFIX}${user.id}`;
+    return hasOwnerAccess(user.role) ? `${STORAGE_PREFIX}${user.id}` : null;
+};
 const subscribe = listener => {
     listeners.add(listener);
     return () => listeners.delete(listener);
@@ -16,16 +19,19 @@ const emit = () => listeners.forEach(listener => listener());
 const readPreference = key => {
     if (!key) return false;
     if (memorySettings.has(key)) return memorySettings.get(key);
-    try { return localStorage.getItem(key) !== 'false'; }
-    catch { return memorySettings.get(key) ?? true; }
+    const defaultEnabled = !key.startsWith(PERSONAL_PREFIX);
+    try {
+        const stored = localStorage.getItem(key);
+        return stored === null ? defaultEnabled : stored === 'true';
+    } catch { return defaultEnabled; }
 };
 
 // 초안과 같은 계정·브라우저 범위의 설정이다. 다른 계정이나 기기로 동기화하지 않는다.
 export const getStoreDraftAutoSaveEnabled = user => readPreference(preferenceKey(user));
 
-export const showStoreDraftAutoSaveNotice = (message, enabled) => message.success({
+export const showStoreDraftAutoSaveNotice = (message, enabled, personal = false) => message.success({
     key: 'account-preference:storeDraft',
-    content: enabled ? '가게 자동 임시저장을 켰어요.' : '가게 자동 임시저장을 껐어요.',
+    content: `${personal ? '공간' : '가게'} 자동 임시저장을 ${enabled ? '켰어요' : '껐어요'}.`,
 });
 
 if (typeof window !== 'undefined') {
@@ -41,7 +47,7 @@ if (typeof window !== 'undefined') {
 
 export default function useStoreDraftPreferences(user) {
     const key = preferenceKey(user);
-    const autoSaveEnabled = useSyncExternalStore(subscribe, () => readPreference(key), () => Boolean(key));
+    const autoSaveEnabled = useSyncExternalStore(subscribe, () => readPreference(key), () => Boolean(key && !key.startsWith(PERSONAL_PREFIX)));
     const setAutoSaveEnabled = useCallback(enabled => {
         if (!key || preferenceKey(useAuthStore.getState().user) !== key) return false;
         const value = Boolean(enabled);

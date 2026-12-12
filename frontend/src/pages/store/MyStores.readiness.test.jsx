@@ -9,6 +9,7 @@ vi.mock('../../components/common', () => ({
     PageContainer: () => null, Button: () => null, Card: () => null, DataState: () => null,
     StoreCardSkeleton: () => null, ModalLoading: () => <div role="status">확인 중</div>,
 }));
+vi.mock('../../components/layout/WorkspaceLayout', () => ({ default: ({ children }) => children }));
 vi.mock('antd', () => ({
     Modal: ({ open, children, okButtonProps }) => <section role="dialog" data-open={String(open)}>{children}
         <button type="button" disabled={okButtonProps.disabled}>영업 종료</button></section>,

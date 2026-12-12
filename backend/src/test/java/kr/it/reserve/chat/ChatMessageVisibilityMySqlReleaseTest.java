@@ -67,6 +67,7 @@ class ChatMessageVisibilityMySqlReleaseTest {
     @Autowired PlatformTransactionManager transactions;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean StoreRepository stores;
+    @MockitoBean kr.it.reserve.chat.service.ChatIntroService intro;
 
     @DynamicPropertySource
     static void isolatedDatabase(DynamicPropertyRegistry properties) {

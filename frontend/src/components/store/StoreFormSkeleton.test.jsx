@@ -23,11 +23,35 @@ describe('StoreOnboardingSkeleton used by registration and editing', () => {
             'reserve-store-form-skeleton-label',
             'reserve-skeleton-block',
             'reserve-onboarding-help',
-            '',
+            'reserve-store-form-actions',
         ]);
         expect(container.querySelectorAll('.reserve-service-domain-option')).toHaveLength(6);
         expect(container.querySelector('[data-skeleton-section="settings"], [data-skeleton-section="images"]')).toBeNull();
         expect(container.querySelector('input,button,select,textarea,a,img')).toBeNull();
+    });
+
+    it('일반 회원은 예약 방식 세 개와 수정 항목 네 개의 자리를 먼저 보여줘요', () => {
+        const { container, rerender } = render(<StoreOnboardingSkeleton personalRegistration />);
+        expect(container.querySelector('h1')).toHaveTextContent('손님이 무엇을 선택하면 되나요?');
+        expect(container.querySelectorAll('.reserve-service-domain-option')).toHaveLength(3);
+        expect(container.querySelector('.reserve-service-domain-picker').style.getPropertyValue('--reserve-choice-columns')).toBe('3');
+        expect(container.querySelector('.reserve-onboarding-help')).toHaveTextContent('무료 예약');
+        expect(container.querySelector('.reserve-onboarding-choice-description .reserve-skeleton-text')).toHaveTextContent('영업시간을 일정한 간격으로 나눠요.');
+        expect(container.querySelector('.reserve-store-draft-toggle .reserve-skeleton-text')).toHaveTextContent('자동 임시저장');
+        rerender(<StoreOnboardingSkeleton personalRegistration mode="edit" />);
+        expect(container.querySelectorAll('.reserve-service-domain-option')).toHaveLength(4);
+        expect(container.querySelector('input,button,select,textarea,a,img')).toBeNull();
+    });
+
+    it('일정 수정으로 진입하면 예약 방식에 맞는 일정 입력칸만 표시해요', () => {
+        const { container, rerender } = render(<StoreOnboardingSkeleton personalRegistration mode="edit" scheduleType="SLOT" />);
+        expect(container.querySelector('h1')).toHaveTextContent('언제 공간을 운영하시나요?');
+        expect(container.querySelector('.reserve-onboarding-edit-selection')).toBeNull();
+        expect(container.querySelectorAll('.reserve-store-form-skeleton-check')).toHaveLength(7);
+        expect(container.querySelector('[data-label="브레이크 타임"]')).toBeInTheDocument();
+        rerender(<StoreOnboardingSkeleton personalRegistration mode="edit" scheduleType="DAY" />);
+        expect(container.querySelector('[data-label="브레이크 타임"]')).toBeNull();
+        expect(container.querySelector('[data-label="운영 기간"]')).toBeInTheDocument();
     });
 
     it('reserves the nine editing choices instead of presenting an already-open full form', () => {
@@ -68,8 +92,12 @@ describe('StoreOnboardingSkeleton used by registration and editing', () => {
         const form = container.querySelector('.reserve-store-form-skeleton');
         expect(form.children[3].style.height).toBe(inputHeight);
         const verifyActions = skeleton => {
-            const actions = skeleton.querySelector('.reserve-store-form-skeleton').lastElementChild;
-            expect(actions).toHaveAttribute('aria-hidden', 'true');
+            const footer = skeleton.querySelector('.reserve-store-form-skeleton').lastElementChild;
+            expect(footer).toHaveClass('reserve-store-form-actions');
+            expect(footer).toHaveAttribute('aria-hidden', 'true');
+            expect(footer.firstElementChild).toHaveClass('reserve-store-draft-toggle');
+            expect(footer.firstElementChild.querySelector('.reserve-skeleton-text')).toHaveTextContent('자동 임시저장');
+            const actions = footer.lastElementChild;
             expect(actions).toHaveStyle({ display: 'flex', gap: '12px' });
             expect(actions.children).toHaveLength(2);
             Array.from(actions.children).forEach(button => {

@@ -77,6 +77,22 @@ describe('예약 동의 경계', () => {
         expect(sharing).toHaveAttribute('href', '/reservation-notice/7#sharing');
         expect(conditions).not.toHaveAttribute('target'); expect(sharing).not.toHaveAttribute('target');
     });
+    it('개인 공간에서는 제3자 제공 없이 예약 조건과 개인정보 처리 안내를 모두 확인해요', async () => {
+        fixture.get.mockResolvedValueOnce({ ...notice, details: { personalRegistration: true } });
+        const { done } = show();
+        const privacy = await screen.findByRole('checkbox', { name: /개인정보 처리 안내/ });
+        expect(screen.queryByRole('link', { name: '가게에 예약 정보를 제공' })).toBeNull();
+        expect(screen.getByRole('link', { name: '개인정보 처리 안내' })).toHaveAttribute('href', '/reservation-notice/7#sharing');
+        await act(async () => fireEvent.click(privacy));
+        fireEvent.click(screen.getByRole('button', { name: '예약 신청' }));
+        await screen.findByText('예약 조건과 개인정보 처리 안내를 확인해주세요.');
+        expect(done).not.toHaveBeenCalled();
+        await act(async () => fireEvent.click(screen.getByRole('checkbox', { name: /예약·취소 조건/ })));
+        fireEvent.click(screen.getByRole('button', { name: '예약 신청' }));
+        await waitFor(() => expect(done).toHaveBeenCalledWith({ legalConsent: {
+            version: notice.version, noticeHash: notice.hash, privacyAccepted: true, conditionsAccepted: true,
+        } }));
+    });
     it('정책이 바뀌면 이전 체크를 새 동의에 자동으로 넘기지 않아요', async () => {
         const { client, done } = show();
         fireEvent.click(await screen.findByRole('checkbox', { name: /가게에 예약 정보/ }));

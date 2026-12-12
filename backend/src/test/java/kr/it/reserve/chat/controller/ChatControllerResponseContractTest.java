@@ -276,7 +276,7 @@ class ChatControllerResponseContractTest {
                 login("ChatApi.openStoreConversation", f -> f.chat.openStoreConversation(STORE_ID)),
                 login("ChatApi.sendStoreMessage",
                         f -> f.chat.sendStoreMessage(STORE_ID, f.sendRequest, f.httpRequest)),
-                login("ChatApi.storeInbox", f -> f.chat.storeInbox(PAGE, true)),
+                login("ChatApi.storeInbox", f -> f.chat.storeInbox(PAGE, true, null)),
                 login("ChatApi.openStoreInbox", f -> f.chat.openStoreInbox(ROOM_ID)),
                 login("ChatApi.storeReplyDraft", f -> f.chat.storeReplyDraft(ROOM_ID)),
                 login("ChatApi.markStoreInboxOpened", f -> f.chat.markStoreInboxOpened(ROOM_ID)),
@@ -342,7 +342,8 @@ class ChatControllerResponseContractTest {
         private final ReservationNotificationService reservationNotifications = mock(ReservationNotificationService.class);
         private final AdminChatController admin = new AdminChatController(chatService, moderationService, imageService, rateLimiter);
         private final ChatIntroService introService = mock(ChatIntroService.class);
-        private final ChatApiController chat = new ChatApiController(chatService, moderationService, rateLimiter, reservationNotifications, introService);
+        private final ChatApiController chat = new ChatApiController(chatService, moderationService, rateLimiter, reservationNotifications, introService,
+                new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(kr.it.reserve.chat.service.StoreReplyMatcher.class));
         private final Member member = Member.builder().id(ACTOR_ID).name("계약 검사")
                 .email("chat-contract@example.test").build();
         private final SendMessageRequest sendRequest = new SendMessageRequest();

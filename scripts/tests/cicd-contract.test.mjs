@@ -131,7 +131,7 @@ test('optional store policy and profile controls check both actual JARs independ
     const cutover = deployment.steps.find(entry => entry.name === 'Cut over frontend and backend');
     const build = backend.steps.find(entry => entry.name === 'Verify actual backend JAR compatibility');
     const flags = ['RESERVE_BUSINESS_PLAN_ENABLED', 'RESERVE_PROFILE_ACTIVITY_CONTROLS_ENABLED',
-        'RESERVE_MAIL_DELIVERY_LEDGER_ENABLED', 'RESERVE_AD_PAYMENT_CHECKOUT_TERMS_ENABLED'];
+        'RESERVE_MAIL_DELIVERY_LEDGER_ENABLED', 'RESERVE_CHAT_ANNOUNCEMENTS_ENABLED', 'RESERVE_AD_PAYMENT_CHECKOUT_TERMS_ENABLED'];
     for (const flag of flags) {
         assert.equal(launch.env[flag], "${{ vars." + flag + " || 'false' }}");
         assert.ok(launch.with.envs.split(',').includes(flag));

@@ -25,7 +25,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -41,11 +40,14 @@ public class ReviewInteractions {
 
     public Map<Long, Summary> summaries(Collection<Long> ids, Member viewer) {
         if (ids.isEmpty()) return Map.of();
-        var likeCounts = counts(likes.countByReviewIds(ids));
+        var byReview = new HashMap<Long, ReviewLikeRepository.LikeCount>();
+        for (var row : likes.countByReviewIds(ids, viewer == null ? null : viewer.getId())) byReview.put(row.getReviewId(), row);
         var commentCounts = counts(comments.countVisibleByReviewIds(ids, LocalDateTime.now()));
-        Set<Long> liked = viewer == null ? Set.of() : Set.copyOf(likes.likedReviewIds(viewer.getId(), ids));
-        return ids.stream().collect(Collectors.toMap(id -> id, id -> new Summary(
-                liked.contains(id), likeCounts.getOrDefault(id, 0L), commentCounts.getOrDefault(id, 0L))));
+        return ids.stream().distinct().collect(Collectors.toMap(id -> id, id -> {
+            var row = byReview.get(id);
+            return new Summary(row != null && row.getViewerLike() == 1, row == null ? 0L : row.getTotal(),
+                    commentCounts.getOrDefault(id, 0L));
+        }));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

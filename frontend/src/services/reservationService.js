@@ -5,6 +5,7 @@ const reservationService = {
     getMyReservations:   (params = {}, signal) => api.get(API_ENDPOINTS.RESERVATION.MY_RESERVATIONS, { params, ...(signal ? { signal } : {}) }),
     getMyCompletedForStore: (storeId, reservationId, signal) => api.get(API_ENDPOINTS.RESERVATION.MY_COMPLETED_FOR_STORE(storeId),
         { signal, ...(reservationId != null ? { params: { reservationId } } : {}) }),
+    getPersonalSpace: (storeId, date, signal) => api.get(API_ENDPOINTS.RESERVATION.PERSONAL_SPACE, { params: { storeId, date }, signal }),
     getStoreReservations:(params = {}, signal) => api.get(API_ENDPOINTS.RESERVATION.STORE_RESERVATIONS, { params, ...(signal ? { signal } : {}) }),
     removeReservation:   (id)           => api.delete(API_ENDPOINTS.RESERVATION.REMOVE(id)),
     getReservation:      (id)           => api.get(API_ENDPOINTS.RESERVATION.DETAIL(id)),

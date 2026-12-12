@@ -78,7 +78,9 @@ public class FeedCommentService {
         var previous = comments.findByProfile_Member_IdAndClientRequestId(member, requestId);
         if (previous.isPresent()) {
             FeedComment saved = previous.get();
-            if (!Objects.equals(saved.getPost().getId(), postId) || !Objects.equals(saved.getParent() == null ? null : saved.getParent().getId(), request.parentId())) {
+            if (!Objects.equals(saved.getPost().getId(), postId)
+                    || !Objects.equals(saved.getParent() == null ? null : saved.getParent().getId(), request.parentId())
+                    || !Objects.equals(saved.getReplyTo() == null ? null : saved.getReplyTo().getId(), request.replyToId())) {
                 throw FeedException.invalid("댓글 작성을 다시 열어주세요.");
             }
             publicPost(postId, true);
@@ -89,8 +91,14 @@ public class FeedCommentService {
         if (parent != null && (parent.getParent() != null || !Objects.equals(parent.getPost().getId(), postId) || !visible(parent))) {
             throw FeedException.invalid("답글을 달 댓글을 다시 확인해주세요.");
         }
+        FeedComment replyTo = null;
+        if (request.replyToId() != null) {
+            if (parent == null) throw FeedException.invalid("답글을 달 댓글을 다시 확인해주세요.");
+            replyTo = parent.getId().equals(request.replyToId()) ? parent : comments.findReplyForUpdate(request.replyToId(), parent.getId(), postId)
+                    .filter(this::visible).orElseThrow(() -> FeedException.invalid("답글을 달 댓글을 다시 확인해주세요."));
+        }
         List<Long> images = imageIds(request.mediaIds());
-        FeedComment item = comments.saveAndFlush(FeedComment.create(post, profile, parent, text(request.content(), images), requestId, FeedService.now()));
+        FeedComment item = comments.saveAndFlush(FeedComment.create(post, profile, parent, replyTo, text(request.content(), images), requestId, FeedService.now()));
         applyMedia(item, images, member); notifications.comment(item);
         changed(item, false, EntityUpdates.Operation.CREATED);
         return dto(item, member);
@@ -226,7 +234,7 @@ public class FeedCommentService {
             item.getCreatedAt().atOffset(ZoneOffset.UTC), item.getUpdatedAt().atOffset(ZoneOffset.UTC),
             publicBody ? media.findByComment_IdOrderByPositionAscIdAsc(item.getId()).stream().map(feeds::imageDto).toList() : List.of(),
             publicBody && viewer != null && likes.findByMember_IdAndComment_Id(viewer, item.getId()).isPresent(), publicBody ? likes.countByComment_Id(item.getId()) : 0,
-            item.getPublicId(), item.getPost().getPublicId());
+            item.getPublicId(), item.getPost().getPublicId(), publicBody ? feeds.replyMention(item.getReplyTo(), viewer) : null);
     }
     private FeedInteractionDto.CommentReport reportDto(FeedCommentReport item) {
         try {

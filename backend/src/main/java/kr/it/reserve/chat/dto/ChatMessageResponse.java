@@ -19,6 +19,8 @@ public class ChatMessageResponse {
     private Long id;
     private String senderRole;
     private boolean canRetract;
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    private boolean storeAiReply;
     private String senderName;
     private String senderProfileImage;
     private String content;
@@ -85,8 +87,9 @@ public class ChatMessageResponse {
                 .senderRole(m.getSenderRole().name())
                 .canRetract(!reportContext && !m.isPurged() && !m.isRetracted() && viewerId != null && viewerId.equals(m.getSenderMemberId()))
                 .senderName(supportAdmin ? ConversationSummaryResponse.SUPPORT_NAME : null)
+                .storeAiReply(m.isStoreAiReply())
                 .content(resolveContent(m, reportContext))
-                .clientMessageId(m.getClientMessageId())
+                .clientMessageId(m.isStoreAiReply() ? null : m.getClientMessageId())
                 .replyToMessageId(!reportContext && !m.isRetracted() && !m.isPurged() ? m.getReplyToMessageId() : null)
                 .imageUrl(imageUrl)
                 .imageThumbnailUrl(reportContext || imageUrl == null ? null : imageUrl + "/thumbnail")

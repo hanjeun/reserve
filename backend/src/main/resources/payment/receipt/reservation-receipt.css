@@ -102,13 +102,13 @@ footer { position: running(receipt-footer); }
 }
 
 .verification .qr {
-    width: 62pt;
+    width: 80pt;
     text-align: right;
 }
 
 .qr img {
-    width: 54pt;
-    height: 54pt;
+    width: 72pt;
+    height: 72pt;
 }
 
 .verification p, footer p {

@@ -2,6 +2,22 @@ import { imageDimensions } from './imageDimensions';
 import { isLegacyStoreId } from './storePublicAddress';
 
 const IMAGE_HOSTS = new Set(['cdn.reserve.it.kr', 'reserve.it.kr', 'app.reserve.it.kr']);
+const STORE_COVER_KEY = /^\/(?:local\/)?users\/[0-9]+\/stores\/[0-9]+\/thumbnails\/[0-9a-f-]{36}\.cover-v([12])\.(?:jpg|png)$/;
+const STORE_COVER_SIDES = { compact: 512, card: 768 };
+
+export function storeCoverUrl(value, size) {
+    const side = STORE_COVER_SIDES[size];
+    if (typeof value !== 'string' || !Number.isInteger(side)) return value;
+    try {
+        const url = new URL(value);
+        if (url.protocol === 'https:' && IMAGE_HOSTS.has(url.hostname) && !url.username && !url.password && !url.port
+            && !url.search && !url.hash) {
+            const marker = STORE_COVER_KEY.exec(url.pathname);
+            if (marker && (size === 'card' || marker[1] === '2')) return url.href + '.' + side;
+        }
+    } catch { /* 축소본 표기가 없는 경로는 기존 출처로 표시한다. */ }
+    return value;
+}
 
 export function publicStoreImageUrl(value, storeId, { thumbnailOnly = false } = {}) {
     if (typeof value !== 'string' || !isLegacyStoreId(storeId)) return null;

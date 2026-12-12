@@ -125,6 +125,7 @@ public class PromotionService {
     // 내 가게 목록 조회
     public List<PromotionDto.StoreSimpleResponse> getMyStores(Long memberId) {
         return storeRepository.findByOwnerId(memberId).stream()
+                .filter(StoreNewsPolicy::businessStore)
                 .map(store -> PromotionDto.StoreSimpleResponse.builder()
                         .id(store.getId())
                         .name(store.getName())
@@ -160,8 +161,8 @@ public class PromotionService {
         if (store.isDeleted() || store.isSuspended()) {
             throw new PromotionException("현재 운영 중인 가게의 홍보글만 작성·변경할 수 있어요.", HttpStatus.CONFLICT);
         }
-        if (store.getOwner() == null || !memberId.equals(store.getOwner().getId())) {
-            throw new PromotionException("본인 소유 가게의 홍보글만 작성·변경할 수 있어요.", HttpStatus.FORBIDDEN);
+        if (!StoreNewsPolicy.businessStore(store) || store.getOwner() == null || !memberId.equals(store.getOwner().getId())) {
+            throw PromotionException.forbidden("사업자로 등록한 본인 가게의 홍보글만 작성·변경할 수 있어요.");
         }
         return store;
     }

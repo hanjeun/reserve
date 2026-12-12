@@ -89,8 +89,14 @@ describe('HeaderAccountMenu logout', () => {
         await userEvent.click(screen.getByRole('button', { name: '내 활동' }));
         expect(navigate).toHaveBeenCalledWith('/my-activity', undefined);
         const stores = screen.queryByRole('button', { name: '내 가게' });
-        if (role === 'USER') expect(stores).not.toBeInTheDocument();
-        else {
+        if (role === 'USER') {
+            expect(stores).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: '사업자 패널' })).not.toBeInTheDocument();
+            await userEvent.click(screen.getByRole('button', { name: '내 공간 관리' }));
+            expect(navigate).toHaveBeenCalledWith('/my-stores', undefined);
+            await userEvent.click(screen.getByRole('button', { name: '무료 공간 등록' }));
+            expect(navigate).toHaveBeenCalledWith('/store/register', undefined);
+        } else {
             await userEvent.click(stores);
             expect(navigate).toHaveBeenCalledWith('/my-stores', undefined);
         }

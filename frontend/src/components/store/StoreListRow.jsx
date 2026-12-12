@@ -7,6 +7,7 @@ import { getThumbnailUrl } from '../../utils';
 import { isNearby } from '../../utils/distance';
 import { normalizeStoreRating } from '../../utils/storeRating';
 import { storeDetailPath } from '../../utils/storePublicAddress';
+import { storeCoverUrl } from '../../utils/storeImages';
 import adService from '../../services/adService';
 import FittedTitle from '../common/FittedTitle';
 import StoreIdentityText from './StoreIdentityText';
@@ -59,13 +60,24 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
     const { rating, reviewCount } = normalizeStoreRating(store.rating, store.reviewCount);
     const nearby = isNearby(userLocation, store.latitude, store.longitude, store.nearbyRadiusKm ?? undefined);
     const fallbackImage = getThumbnailUrl();
+    const originalImage = getThumbnailUrl(store.mainImageUrl);
+    const compactImage = getThumbnailUrl(storeCoverUrl(store.mainImageUrl, 'compact'));
 
     React.useEffect(() => {
         if (!preview && isAdvertised && adId) void adService.recordImpression(adId);
     }, [isAdvertised, adId, preview]);
 
     const handleImageError = (event) => {
-        if (event.currentTarget.src !== fallbackImage) event.currentTarget.src = fallbackImage;
+        const image = event.currentTarget;
+        if (image.src === fallbackImage) return;
+        image.src = image.getAttribute('src') === compactImage && compactImage !== originalImage ? originalImage : fallbackImage;
+    };
+
+    const handleImageDrag = event => {
+        const image = event.currentTarget;
+        const url = image.src === fallbackImage ? fallbackImage : new URL(originalImage, image.baseURI).href;
+        event.dataTransfer.setData('text/uri-list', url);
+        event.dataTransfer.setData('text/plain', url);
     };
 
     const favorite = !actions && (
@@ -78,9 +90,9 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
     return <StoreListRowLayout itemKey={`store:${store.id}`} className={className} title={<FittedTitle>{name}</FittedTitle>}
         detailPath={preview ? undefined : detailPath} detailLabel={`${name} 상세 보기`}
         actions={actions && <>{actions}{extraTools}</>} trailing={favorite}
-        cover={<LoadingImage src={getThumbnailUrl(store.mainImageUrl)} alt={`${name} 대표 이미지`}
-            className="reserve-store-list-row-photo" data-square={store.squareListImage === true || undefined}
-            loading="lazy" decoding="async" onError={handleImageError} />}>
+        cover={<LoadingImage src={compactImage} alt={`${name} 대표 이미지`} className="reserve-store-list-row-photo"
+            data-square={store.squareListImage === true || undefined} loading="lazy" decoding="async" draggable
+            onError={handleImageError} onDragStart={handleImageDrag} />}>
         {store.description && <span className="reserve-store-list-row-description">{store.description}</span>}
         <span className="reserve-store-list-row-meta">
             <span className="reserve-store-list-row-rating">

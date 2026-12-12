@@ -41,6 +41,7 @@ vi.mock('../../components/discovery/RegionSheet', () => ({ default: ({ open, ava
     <output data-testid="owned-region-groups">{JSON.stringify(availableGroups)}</output>
     <button type="button" onClick={() => onApply('경기')}>경기 적용</button>
 </div> : null }));
+vi.mock('../../components/layout/WorkspaceLayout', () => ({ default: ({ children }) => children }));
 vi.mock('antd', async importOriginal => ({
     Tooltip: (await importOriginal()).Tooltip,
     Alert: () => null,

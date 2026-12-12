@@ -12,6 +12,7 @@ import ContentLikeButton from './ContentLikeButton';
 import { feedMediaUrl, postCommentsPath, postPath } from '../../utils/feed';
 import { benefitPath } from '../../utils/publicAddress';
 import { storeDetailPath } from '../../utils/storePublicAddress';
+import { storeCoverUrl } from '../../utils/storeImages';
 import { BENEFIT_IMAGE_FALLBACK, getBenefitImageUrl } from '../../pages/discovery/benefitPresentation';
 import { fontSize } from '../../styles/tokens';
 
@@ -25,7 +26,8 @@ export default function LikedContentItem({ item, view, onReport }) {
     const to = news ? benefitPath(value.publicId) ?? '/benefits'
         : (comment ? postCommentsPath(value.postPublicId, value.publicId) : postPath(value.publicId)) ?? '/feed';
     const image = value.images?.[0];
-    const src = feedMediaUrl(image?.url) || (news ? getBenefitImageUrl(value.mainImageUrl) : BENEFIT_IMAGE_FALLBACK);
+    const original = feedMediaUrl(image?.url) || (news ? getBenefitImageUrl(value.mainImageUrl) : BENEFIT_IMAGE_FALLBACK);
+    const src = storeCoverUrl(original, view === 'list' ? 'compact' : 'card');
     const storeName = news ? value.storeName : value.store?.name;
     const meta = storeName && <span className="reserve-store-list-row-meta">{storeName}</span>;
     const storePath = storeDetailPath(news ? { publicId: value.storePublicId } : value.store);
@@ -46,7 +48,11 @@ export default function LikedContentItem({ item, view, onReport }) {
         <Link to={to} className="reserve-store-card-hit" tabIndex={-1} aria-hidden="true" />
         <div className="reserve-store-list-row-link">
             <span className="reserve-store-list-row-image"><LoadingImage src={src} alt="" loading="lazy" width={160} height={160}
-                onError={event => { if (!event.currentTarget.src.endsWith(BENEFIT_IMAGE_FALLBACK)) event.currentTarget.src = BENEFIT_IMAGE_FALLBACK; }} /></span>
+                onError={event => {
+                    const photo = event.currentTarget;
+                    if (photo.getAttribute('src') === src && src !== original) photo.src = original;
+                    else if (!photo.src.endsWith(BENEFIT_IMAGE_FALLBACK)) photo.src = BENEFIT_IMAGE_FALLBACK;
+                }} /></span>
             <div className="reserve-store-list-row-body"><div className="reserve-store-list-row-title-line reserve-liked-title-line">
                 <Tooltip title={title}><TextLink to={to} className="reserve-liked-title-link" aria-label={`${title} ${kind} 보기`}>
                     <strong className="reserve-store-list-row-name">{title}</strong></TextLink></Tooltip>
@@ -57,7 +63,7 @@ export default function LikedContentItem({ item, view, onReport }) {
     return <Card hoverable className="reserve-liked-card" data-list-item-id={`liked:${item.id}`}>
         <div className="reserve-store-card-shell">
             <Link to={to} className="reserve-store-card-hit" tabIndex={-1} aria-hidden="true" />
-            <Card.Cover src={src} alt="" width={image?.width ?? value.mainImageWidth} height={image?.height ?? value.mainImageHeight} fallbackSrc={BENEFIT_IMAGE_FALLBACK} />
+            <Card.Cover src={src} alt="" width={image?.width ?? value.mainImageWidth} height={image?.height ?? value.mainImageHeight} fallbackSrc={src === original ? BENEFIT_IMAGE_FALLBACK : original} />
             <div className="reserve-store-card-info">
                 <div className="reserve-liked-title-tools">{tools}</div>
                 <div className="reserve-store-card-title-line reserve-liked-title-line">

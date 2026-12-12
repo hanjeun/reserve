@@ -48,6 +48,28 @@ class EntityUpdateStreamTest {
     }
 
     @Test
+    void announcementsOnlyInvalidateTheCollectionForCurrentSessions() throws Exception {
+        var current = member(1, Role.USER);
+        when(access.current(any())).thenReturn(true);
+        stream.subscribePublic("127.0.0.1");
+        stream.subscribe(current, null, null, "current");
+        stream.subscribe(member(2, Role.USER), null, null, "expired");
+        emitted.forEach(org.mockito.Mockito::clearInvocations);
+        when(access.currentForHeartbeat(any())).thenReturn(Set.of(UpdateStreamAccess.identity(current, null, null, "current")));
+
+        stream.changed(new EntityUpdates.Change(SYSTEM_ANNOUNCEMENT, 0L, null, null, INVALIDATED, null, false, Set.of(), false));
+
+        verify(access).currentForHeartbeat(any());
+        verify(emitted.get(1)).send(any(SseEmitter.SseEventBuilder.class));
+        verifyNoInteractions(emitted.get(0), emitted.get(2));
+        var updates = new EntityUpdates(event -> fail("Must reject the invalid signal before publishing"));
+        assertThatIllegalArgumentException().isThrownBy(
+                () -> updates.publish(SYSTEM_ANNOUNCEMENT, 42L, null, null, UPDATED, false, Set.of(), false));
+        assertThatIllegalArgumentException().isThrownBy(
+                () -> updates.publish(SYSTEM_ANNOUNCEMENT, 0L, null, null, INVALIDATED, true, Set.of(), false));
+    }
+
+    @Test
     void privateChangesReachOnlyTheirRecipientsAndNeverAnonymousOrOtherAccounts() throws Exception {
         when(access.current(any())).thenReturn(true);
         stream.subscribePublic("127.0.0.1");

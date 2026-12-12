@@ -77,9 +77,10 @@ class PublicPromotionRepositoryTest {
     }
 
     @Test
-    void publicContentCountAndDetailExcludeDeletedSuspendedAndBannedStores() {
+    void publicContentCountAndDetailExcludePersonalDeletedSuspendedAndBannedStores() {
         Long activeOne = promotion(StoreStatus.ACTIVE, false);
         Long activeTwo = promotion(StoreStatus.ACTIVE, false);
+        Long personal = promotion(StoreStatus.ACTIVE, false, true);
         Long deleted = promotion(StoreStatus.ACTIVE, true);
         Long suspended = promotion(StoreStatus.SUSPENDED, false);
         Long banned = promotion(StoreStatus.BANNED, false);
@@ -98,7 +99,7 @@ class PublicPromotionRepositoryTest {
         em.flush();
         em.clear();
         assertThat(repository.findById(activeOne).orElseThrow().getViewCount()).isZero();
-        for (Long hidden : List.of(deleted, suspended, banned)) {
+        for (Long hidden : List.of(personal, deleted, suspended, banned)) {
             assertThat(repository.findPublicById(hidden)).isEmpty();
         }
     }
@@ -183,10 +184,14 @@ class PublicPromotionRepositoryTest {
     }
 
     private Long promotion(StoreStatus status, boolean deleted) {
+        return promotion(status, deleted, false);
+    }
+
+    private Long promotion(StoreStatus status, boolean deleted, boolean personal) {
         Member author = Member.builder().name("private author").email(UUID.randomUUID() + "@example.test")
                 .role(Role.BUSINESS).termsAgreed(true).build();
         em.persist(author);
-        Store store = Store.builder().owner(author).name("public store").status(status)
+        Store store = Store.builder().owner(author).name("public store").status(status).personalRegistration(personal)
                 .deletedAt(deleted ? LocalDateTime.now() : null).build();
         em.persist(store);
         Promotion promotion = Promotion.builder().member(author).store(store).title("가게 소식")

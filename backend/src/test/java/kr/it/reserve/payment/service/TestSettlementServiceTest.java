@@ -43,13 +43,14 @@ class TestSettlementServiceTest {
     private TestSettlementService service;
     private Member owner;
     private Payment payment;
+    private StoreRepository stores;
 
     @BeforeEach void fixture() {
         payments = mock(PaymentRepository.class); payouts = mock(TestSettlementPayoutRepository.class);
         issues = mock(PaymentReconciliationIssueRepository.class); refunds = mock(RefundAttemptRepository.class);
         noShows = mock(ReservationNoShowRecordRepository.class);
         pg = mock(PortoneService.class);
-        var stores = mock(StoreRepository.class);
+        stores = mock(StoreRepository.class);
         var transactions = mock(PlatformTransactionManager.class);
         when(transactions.getTransaction(any())).thenAnswer(ignored -> new SimpleTransactionStatus());
         owner = Member.builder().id(1L).role(Role.BUSINESS).build();
@@ -67,6 +68,15 @@ class TestSettlementServiceTest {
         service = new TestSettlementService(payments, payouts, issues, refunds, mock(ReservationRepository.class), noShows,
                 mock(MemberRepository.class), stores, pg, transactions, entityManager);
         ReflectionTestUtils.setField(service, "enabled", true);
+    }
+
+    @Test void upgradedOwnerCannotUseSettlementForAPersonalSpace() {
+        when(stores.findById(9L)).thenReturn(Optional.of(Store.builder().id(9L).owner(owner).personalRegistration(true).build()));
+        assertThatThrownBy(() -> service.page(9L, owner, 0, null)).isInstanceOfSatisfying(PaymentException.class,
+                error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThatThrownBy(() -> service.simulate(9L, 7L, REQUEST, owner)).isInstanceOfSatisfying(PaymentException.class,
+                error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verifyNoInteractions(pg, payments, payouts);
     }
 
     @Test void anAdministratorCannotReadOrPayAnotherOwnersStore() {

@@ -26,6 +26,7 @@ const AdminTableSkeletonTable = ({
   // 마지막 열이 항상 버튼 열인 것은 아니다. 호출부가 실제 버튼 수를 명시해야만 버튼 Bone을 그린다.
   actionBtns = 0,
   stackFirstCol = false,
+  centered = false,
 }) => {
   const lastIdx = cols.length - 1;
   const hasFlexCol = cols.some((w) => w == null);
@@ -35,7 +36,8 @@ const AdminTableSkeletonTable = ({
 
   // 위 주석의 규칙을 그대로 구현
   const colStyle = (w) => {
-    const base = { boxSizing: 'border-box', padding: `0 ${CELL_PAD_X}px`, minWidth: 0 };
+    const base = { boxSizing: 'border-box', padding: `0 ${CELL_PAD_X}px`, minWidth: 0,
+      ...(centered ? { textAlign: 'center', justifyContent: 'center' } : {}) };
     if (w == null) {
       return { ...base, flexGrow: 1, flexShrink: 1, flexBasis: FLEX_COL_MIN, minWidth: FLEX_COL_MIN };
     }
@@ -145,6 +147,7 @@ AdminTableSkeletonTable.propTypes = {
   headers: PropTypes.arrayOf(PropTypes.string),
   actionBtns: PropTypes.number,
   stackFirstCol: PropTypes.bool,
+  centered: PropTypes.bool,
 };
 
 export default AdminTableSkeletonTable;

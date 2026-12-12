@@ -176,6 +176,8 @@ reserve:
       hostname: ${RESERVE_RESERVATION_TURNSTILE_HOSTNAME:}
   business-plan:
     enabled: ${RESERVE_BUSINESS_PLAN_ENABLED:false}
+  chat:
+    announcements-enabled: ${RESERVE_CHAT_ANNOUNCEMENTS_ENABLED:false}
   mail:
     delivery-ledger-enabled: ${RESERVE_MAIL_DELIVERY_LEDGER_ENABLED:false}
   ad-payment:

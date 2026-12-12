@@ -4,6 +4,12 @@ import { normalizeListQueryParams } from '../listQueryParams';
 const clean = (pathname, search) => normalizeListQueryParams(pathname, new URLSearchParams(search)).toString();
 
 describe('list URL conventions', () => {
+    it('내 공간의 예약 현황은 실제 날짜와 허용된 메뉴만 유지해요', () => {
+        const valid = clean('/my-stores', 'tab=reservations&date=2028-02-29&view=list&slotSort=seats');
+        expect(valid).toContain('tab=reservations&date=2028-02-29&view=list&slotSort=seats');
+        expect(clean('/my-stores', 'tab=customers&date=2026-02-29&slotSort=missing')).not.toMatch(/tab=|date=|slotSort=/);
+    });
+
     it.each([
         ['/stores', { view: 'cards', sort: 'recommended', domain: 'all', page: '1' }],
         ['/my-stores', { view: 'cards', sort: 'recent', domain: 'all' }],

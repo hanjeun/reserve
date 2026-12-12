@@ -26,6 +26,7 @@ import kr.it.reserve.reservation.dto.ReservationRequestResult;
 import kr.it.reserve.reservation.dto.ReservationSearchDto;
 import kr.it.reserve.reservation.dto.ReservationUpdateRequest;
 import kr.it.reserve.reservation.dto.ReservationStatusSummaryResponse;
+import kr.it.reserve.reservation.dto.PersonalSpaceSlotResponse;
 import kr.it.reserve.reservation.dto.SlotAvailabilityResponse;
 import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.repository.ReservationRepository;
@@ -192,7 +193,7 @@ public class ReservationService {
                 .depositAmount(store.getNoShowDeposit() != null ? store.getNoShowDeposit() : 0)
                 .depositPaid(false)
                 .autoCompletionEnabled(Boolean.TRUE.equals(store.getAutoCompletionEnabled()))
-                .attendanceRefundEnabled(true)
+                .attendanceRefundEnabled(!store.isPersonalRegistration())
                 .serviceDurationMinutes(durationMinutes)
                 .usageEndsAt(ReservationCompletionPolicy.endsAt(store, request.getReservationDate(), request.getReservationTime(), durationMinutes))
                 .build();
@@ -209,7 +210,7 @@ public class ReservationService {
     }
 
     private void notifyOwnerOfNewReservation(Store store, Member member, ReservationCreateRequest request) {
-        if (Boolean.TRUE.equals(store.getEmailNotificationEnabled())) {
+        if (!store.isPersonalRegistration() && Boolean.TRUE.equals(store.getEmailNotificationEnabled())) {
             try {
                 String ownerEmail = store.getOwner().getEmail();
                 String ownerName  = store.getOwner().getName() != null ? store.getOwner().getName() : "사장님";
@@ -365,6 +366,24 @@ public class ReservationService {
     }
 
     @Transactional(readOnly = true)
+    public List<PersonalSpaceSlotResponse> getPersonalSpaceSlots(Long storeId, LocalDate date, Member member) {
+        if (storeId == null || storeId <= 0 || date == null || date.getYear() < 1000 || date.getYear() > 9999) {
+            throw new ReservationException("공간과 조회 날짜를 확인해주세요.");
+        }
+        if (member == null || member.getId() == null || !member.isUser()) {
+            throw ReservationException.forbidden("본인의 무료 공간만 조회할 수 있어요.");
+        }
+        Store store = storeRepository.findOwnedPersonalSpace(storeId, member.getId())
+                .orElseThrow(() -> new ReservationException("공간을 찾을 수 없어요.", HttpStatus.NOT_FOUND));
+        Member owner = store.getOwner();
+        if (!owner.isUser() || !owner.isTermsAgreed() || owner.isSuspended() || owner.isDeleted() || owner.isAccountProtected()
+                || store.isSuspended()) {
+            throw ReservationException.forbidden("공간 예약 현황을 조회할 수 없어요.");
+        }
+        return availability.personalSpaceSlots(store, date);
+    }
+
+    @Transactional(readOnly = true)
     public List<SlotAvailabilityResponse> getAvailability(Long storeId, LocalDate date) {
         return getAvailability(storeId, date, null);
     }
@@ -405,7 +424,8 @@ public class ReservationService {
         if (reservation.getStatus() == Reservation.ReservationStatus.CANCELLED
                 || reservation.getStatus() == Reservation.ReservationStatus.REJECTED
                 || reservation.isDeleted() && (reservation.getStatus() == Reservation.ReservationStatus.COMPLETED
-                || reservation.getStatus() == Reservation.ReservationStatus.NO_SHOW)) {
+                || reservation.getStatus() == Reservation.ReservationStatus.NO_SHOW
+                || ReservationRemovalPolicy.personalUseEnded(reservation))) {
             return ReservationRequestResult.closed();
         }
         if (reservation.isDeleted()) throw new ReservationException("이전 예약 상태를 확인하지 못했어요. 내 예약에서 확인해주세요.", HttpStatus.CONFLICT);
@@ -478,7 +498,8 @@ public class ReservationService {
             throw new ReservationException("이미 취소된 예약이에요.", HttpStatus.BAD_REQUEST);
         }
 
-        if (reservation.getStatus() == Reservation.ReservationStatus.COMPLETED
+        if (ReservationRemovalPolicy.personalUseEnded(reservation)
+                || reservation.getStatus() == Reservation.ReservationStatus.COMPLETED
                 || reservation.getStatus() == Reservation.ReservationStatus.NO_SHOW
                 || reservation.getStatus() == Reservation.ReservationStatus.REJECTED) {
             throw new ReservationException("종료된 예약은 취소할 수 없어요.", HttpStatus.CONFLICT);
@@ -794,7 +815,7 @@ public class ReservationService {
         Store store = storeRepository.findById(storeId)
                 .orElseThrow(() -> new ReservationException(STORE_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
 
-        if (!store.getOwner().getId().equals(owner.getId())) {
+        if (store.isPersonalRegistration() || !store.getOwner().getId().equals(owner.getId())) {
             throw new ReservationException("본인 가게의 예약만 조회할 수 있어요.", HttpStatus.FORBIDDEN);
         }
 

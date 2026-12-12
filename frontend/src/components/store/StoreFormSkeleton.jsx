@@ -7,39 +7,13 @@ import PageContainer from '../common/PageContainer';
 import { useWindowWidth } from '../../hooks/useWindowWidth';
 import { MAX_IMAGE_REQUEST_MB } from '../../utils/imageUploadPolicy';
 import { colors, fontSize, fontWeight } from '../../styles/tokens';
+import Field from './StoreFormSkeletonField';
 import { STORE_FORM_COPY, STORE_FORM_DENSITY_VARS, storeFormFrame } from './storeFormFrame';
 import { STORE_FORM_SKELETON_HINTS, STORE_FORM_SKELETON_TOGGLES } from './storeFormSkeletonCopy';
 
 const { Text } = Typography;
 
 // 실제 폼과 같은 순서·배치·행 높이로 골격을 표시한다.
-
-const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
-const hintStyle = { fontSize: fontSize.xs, color: colors.text.tertiary };
-
-// AntD Form.Item(vertical, large) 한 칸 — 라벨 상자 + 입력 자리 + 안내 문구. 크기는 store-form-layout.css 의 뼈대 규칙이 폭별로 정한다.
-function Field({ label, hint, plainHint, control = 'input', gap = 'default', style }) {
-    return (
-        <div className={`reserve-store-form-skeleton-field reserve-store-form-skeleton-field--gap-${gap}`} data-label={label} style={style}>
-            <div className="reserve-store-form-skeleton-label"><SkeletonText>{label}</SkeletonText></div>
-            <div className={`reserve-store-form-skeleton-control reserve-store-form-skeleton-control--${control}`}>
-                {control === 'check' ? WEEKDAYS.map(day => (
-                    <span key={day} className="reserve-store-form-skeleton-check"><Bone width={16} height={16} borderRadius={4} /><Bone width={14} height={14} /></span>
-                )) : <Bone width={control === 'upload' ? 102 : '100%'} height="100%" borderRadius="var(--reserve-store-form-skeleton-radius)" />}
-            </div>
-            {hint && <div className="reserve-store-form-skeleton-help"><Text style={hintStyle}><SkeletonText>{hint}</SkeletonText></Text></div>}
-            {plainHint && <div className="reserve-store-form-skeleton-help reserve-store-form-skeleton-help--plain"><SkeletonText>{plainHint}</SkeletonText></div>}
-        </div>
-    );
-}
-Field.propTypes = {
-    label: PropTypes.string.isRequired,
-    hint: PropTypes.node,
-    plainHint: PropTypes.node,
-    control: PropTypes.oneOf(['input', 'select', 'textarea', 'check', 'upload', 'switch']),
-    gap: PropTypes.oneOf(['default', 'tight', 'none']),
-    style: PropTypes.object,
-};
 
 // StoreBasicInfo 의 FieldRow 와 같은 배치: 모바일은 세로 쌓기(짧은 선택값만 2열), 그 위는 가로 줄.
 // time: 영업 시간 줄 — 900~1023px 에서는 실제 폼처럼 세로로 쌓는다(store-form-layout.css).

@@ -274,7 +274,9 @@ public class CustomerWaitingService {
     private Store availableStore(Long id, boolean lock) {
         if (id == null || id < 1) throw bad("가게를 찾을 수 없어요.");
         Store store = (lock ? stores.findByIdForUpdate(id) : stores.findById(id)).orElseThrow(() -> bad("가게를 찾을 수 없어요."));
-        if (store.isDeleted() || store.getStatus() != StoreStatus.ACTIVE) throw conflict("현재 접수를 받을 수 없는 가게예요.");
+        if (store.isPersonalRegistration() || store.isDeleted() || store.getStatus() != StoreStatus.ACTIVE) {
+            throw conflict("현재 접수를 받을 수 없는 가게예요.");
+        }
         return store;
     }
     private void validateRequest(JoinWaitingRequest request) {

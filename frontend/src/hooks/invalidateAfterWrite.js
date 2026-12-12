@@ -36,7 +36,8 @@ export const invalidateReservationData = (queryClient) =>
  * (StoreService.deleteStore). 이름·대표 사진이 바뀌면 즐겨찾기 카드에도 보인다.
  */
 export const invalidateStoreData = (queryClient) =>
-    invalidateAll(queryClient, [storeKeys.all(), favoriteKeys.all(), adKeys.all(), ['feed'], ['store-news'], benefitKeys.all(), memberKeys.plans()]);
+    invalidateAll(queryClient, [storeKeys.all(), favoriteKeys.all(), adKeys.all(), ['feed'], ['store-news'],
+        benefitKeys.all(), memberKeys.plans(), reservationKeys.personalSpaces()]);
 
 /**
  * 광고 등록·결제·취소·수정·삭제·중단. 내 광고·관리자 광고 목록과 공개 배너·배지,

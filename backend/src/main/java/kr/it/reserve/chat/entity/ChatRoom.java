@@ -205,6 +205,12 @@ public class ChatRoom {
         return directPeer != null && directPeer.getId().equals(memberId) ? SenderRole.OWNER : null;
     }
 
+    public void onStoreAiReplySent(LocalDateTime at, String answer) {
+        int unreadInquiries = ownerUnread;
+        onMessageSent(SenderRole.OWNER, at, answer);
+        ownerUnread = unreadInquiries;
+    }
+
     /** 그 쪽이 방을 열었다 — 안 읽은 수를 0으로. */
     public void markRead(SenderRole reader) {
         switch (reader) {

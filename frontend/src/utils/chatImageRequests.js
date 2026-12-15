@@ -1,5 +1,6 @@
 import { assertChatAttachmentAccess, getChatDocumentAttachment, getChatImageAttachment } from './chatImageTransfer';
-import { decryptChatAttachment, readChatAttachmentOnDisk, rememberChatAttachmentOnDisk } from './chatAttachmentDiskCache';
+import { decryptChatAttachment, readChatAttachmentOnDisk, refreshVerifiedChatPhotoOnDisk,
+    rememberChatAttachmentOnDisk } from './chatAttachmentDiskCache';
 import { cachedChatImage, chatAttachmentCacheKey, chatImageCacheScope, chatParticipantDocumentId, chatParticipantImageId,
     forgetCachedChatImage, invalidateChatImages, isChatImageScopeCurrent, rememberChatImage } from './chatImageCache';
 import useAuthStore from '../store/useAuthStore';
@@ -55,15 +56,24 @@ async function readVerifiedAttachment({ url, key, scope, signal, reusable, membe
                 if (cached) return cached;
                 const restored = await decryptChatAttachment(onDisk, access.cacheKey);
                 if (!isCurrent()) throw aborted();
-                if (restored) { rememberChatImage(key, restored, scope); return restored; }
+                if (restored) {
+                    rememberChatImage(key, restored, scope);
+                    if (chatParticipantImageId(url)) void refreshVerifiedChatPhotoOnDisk(onDisk, () => isChatImageScopeCurrent(scope));
+                    return restored;
+                }
             }
         }
         const { blob, cacheKey } = await getAttachment(url, signal);
         if (!isCurrent()) throw aborted();
         if (reusable) {
             rememberChatImage(key, blob, scope);
-            void rememberChatAttachmentOnDisk({ memberId, messageId: scope.messageId, url, blob, cacheKey,
+            const savedOnDisk = rememberChatAttachmentOnDisk({ memberId, messageId: scope.messageId, url, blob, cacheKey,
                 isCurrent: () => isChatImageScopeCurrent(scope) });
+            // 원본을 처음 열 때는 저장을 시도한 뒤 표시해 탭을 닫아도 다시 사용할 수 있게 한다.
+            if (chatParticipantImageId(url) && !url.endsWith('/thumbnail')) {
+                await savedOnDisk;
+                if (!isCurrent()) throw aborted();
+            }
         }
         return blob;
     } catch (error) {

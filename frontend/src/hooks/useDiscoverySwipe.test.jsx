@@ -1,20 +1,31 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import useDiscoverySwipe from './useDiscoverySwipe';
+import DiscoverySwipe from '../components/layout/DiscoverySwipe';
+import useDocumentTitle from './useDocumentTitle';
+import { discoveryTabDestination } from '../utils/discoveryNavigation';
+
+function NeighborPage() {
+    const { pathname } = useLocation();
+    const navigate = useNavigate();
+    useDocumentTitle('옆 탭 미리보기');
+    useEffect(() => { navigate('?view=cards', { replace: true }); }, [navigate]);
+    return <button type="button">{pathname} 본문</button>;
+}
+
+const renderNeighbor = location => <Routes location={location}><Route path="*" element={<NeighborPage />} /></Routes>;
 
 function Page({ openCard }) {
     const content = useRef(null);
     const location = useLocation();
-    useDiscoverySwipe(content);
-    return <main ref={content}>
-        <output aria-label="현재 경로">{location.pathname}</output>
+    return <><main ref={content}>
+        <output aria-label="현재 경로">{location.pathname}{location.search}</output>
         <a href="/store/example" className="reserve-store-card-hit"
-            onClick={event => { event.preventDefault(); openCard(); }}>가게 카드</a>
+            onClick={event => { event.preventDefault(); openCard(); }}>가게 카드<img src="/fixture.png" alt="목록 사진" draggable /></a>
         <div data-discovery-swipe-ignore="true">배너</div>
         <input aria-label="검색" />
-    </main>;
+    </main><DiscoverySwipe contentRef={content} renderNeighbor={renderNeighbor} /></>;
 }
 
 const show = (path = '/benefits') => {
@@ -41,16 +52,71 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('keeps a horizontal touch after pointer cancellation and changes one tab on a short flick', async () => {
     const { card, content, openCard } = show();
+    const initialTitle = document.title;
     touch(card, 'touchstart', 260, 100, 10);
-    expect(touch(card, 'touchmove', 230, 101, 45)).toBe(true);
+    expect(touch(card, 'touchmove', 230, 101, 45)).toBe(false);
     dispatch(card, 'pointercancel', { pointerType: 'touch', pointerId: 1 });
     await waitFor(() => expect(content).toHaveClass('reserve-discovery-swipe-dragging'));
-    expect(parseFloat(content.style.getPropertyValue('--reserve-discovery-swipe-x'))).toBeLessThan(0);
+    const adjacent = screen.getByText('/waiting 본문').closest('[data-discovery-swipe-neighbor]');
+    expect(adjacent).toHaveAttribute('data-discovery-swipe-neighbor', 'next');
+    expect(adjacent).toHaveAttribute('inert');
+    expect(adjacent).toHaveAttribute('aria-hidden', 'true');
+    expect(document.title).toBe(initialTitle);
+    expect(screen.getByLabelText('현재 경로').textContent).toBe('/benefits');
+    expect(content.style.getPropertyValue('--reserve-discovery-swipe-x')).toBe('-30px');
     touch(card, 'touchend', 220, 101, 75);
-    expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/waiting');
+    expect(content).toHaveClass('reserve-discovery-swipe-settling');
+    expect(content.style.getPropertyValue('--reserve-discovery-swipe-x')).toBe('-390px');
+    expect(adjacent).toBeInTheDocument();
+    dispatch(content, 'transitionend', { propertyName: 'translate' });
+    await waitFor(() => expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/waiting'));
+    expect(adjacent).not.toBeInTheDocument();
     expect(content).not.toHaveClass('reserve-discovery-swipe-dragging');
     expect(fireEvent.click(card, { detail: 1 })).toBe(false);
     expect(openCard).not.toHaveBeenCalled();
+});
+
+it('keeps a previous draft redirect out of the feed tab preview', () => {
+    const key = 'reserve:discovery-tab:v1:/feed';
+    sessionStorage.setItem(key, JSON.stringify({ search: '?view=drafts&page=2', position: { top: 100, left: 0 } }));
+    try { expect(discoveryTabDestination('/feed')).toEqual({ pathname: '/feed', search: '' }); }
+    finally { sessionStorage.removeItem(key); }
+});
+
+it('reveals the neighbor on the other side when the drag reverses and keeps the current tab on cancellation', async () => {
+    const { card, content } = show();
+    touch(card, 'touchstart', 180, 100, 10);
+    touch(card, 'touchmove', 134, 100, 70);
+    expect(screen.getByText('/waiting 본문')).toBeInTheDocument();
+    touch(card, 'touchmove', 229, 100, 180);
+    expect(screen.queryByText('/waiting 본문')).not.toBeInTheDocument();
+    expect(screen.getByText('/stores 본문').closest('[data-discovery-swipe-neighbor]'))
+        .toHaveAttribute('data-discovery-swipe-neighbor', 'previous');
+    await waitFor(() => expect(content.style.getPropertyValue('--reserve-discovery-swipe-x')).toBe('49px'));
+    touch(card, 'touchend', 222, 100, 380);
+    expect(content.style.getPropertyValue('--reserve-discovery-swipe-x')).toBe('0px');
+    await waitFor(() => expect(screen.queryByText('/stores 본문')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('현재 경로').textContent).toBe('/benefits');
+});
+
+it('keeps the same neighbor through browser chrome height changes and cancels on width changes', async () => {
+    const { card, content } = show('/stores');
+    touch(card, 'touchstart', 90, 210, 10);
+    touch(card, 'touchmove', 205, 210, 120);
+    await waitFor(() => expect(content).toHaveClass('reserve-discovery-swipe-dragging'));
+    const home = screen.getByText('/ 본문');
+    vi.stubGlobal('innerHeight', window.innerHeight + 35);
+    fireEvent(window, new Event('resize'));
+    expect(touch(card, 'touchmove', 240, 210, 160)).toBe(false);
+    await waitFor(() => expect(content.style.getPropertyValue('--reserve-discovery-swipe-x')).toBe('150px'));
+    expect(screen.getByText('/ 본문')).toBe(home);
+
+    vi.stubGlobal('innerWidth', 420);
+    fireEvent(window, new Event('resize'));
+    touch(card, 'touchend', 240, 210, 200);
+    dispatch(content, 'transitionend', { propertyName: 'translate' });
+    expect(home).not.toBeInTheDocument();
+    expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/stores');
 });
 
 it('lets a mostly vertical flick continue after a diagonal start', () => {
@@ -62,6 +128,35 @@ it('lets a mostly vertical flick continue after a diagonal start', () => {
     touch(card, 'touchend', 234, 250, 75);
     expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/benefits');
     expect(content).not.toHaveClass('reserve-discovery-swipe-dragging');
+});
+
+it('reveals Explore from Home early and keeps tracking after the thumb curves', async () => {
+    const { card, content } = show('/');
+    touch(card, 'touchstart', 355, 100, 10);
+    expect(touch(card, 'touchmove', 342, 100, 30)).toBe(false);
+    expect(screen.getByText('/stores 본문')).toBeInTheDocument();
+    await waitFor(() => expect(content.style.getPropertyValue('--reserve-discovery-swipe-x')).toBe('-13px'));
+
+    expect(touch(card, 'touchmove', 195, 220, 125)).toBe(false);
+    await waitFor(() => expect(content.style.getPropertyValue('--reserve-discovery-swipe-x')).toBe('-160px'));
+    touch(card, 'touchmove', 25, 225, 280);
+    await waitFor(() => expect(content.style.getPropertyValue('--reserve-discovery-swipe-x')).toBe('-330px'));
+    touch(card, 'touchend', 25, 225, 320);
+    expect(content.style.getPropertyValue('--reserve-discovery-swipe-x')).toBe('-390px');
+    dispatch(content, 'transitionend', { propertyName: 'translate' });
+    await waitFor(() => expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/stores'));
+});
+
+it('mounts the adjacent page before snapping when the finger lifts before the first frame', async () => {
+    const { card, content } = show('/');
+    touch(card, 'touchstart', 220, 100, 10);
+    touch(card, 'touchmove', 173, 100, 40);
+    touch(card, 'touchend', 158, 100, 60);
+    expect(screen.getByText('/stores 본문')).toBeInTheDocument();
+    expect(screen.getByLabelText('현재 경로').textContent).toBe('/');
+    await waitFor(() => expect(content).toHaveClass('reserve-discovery-swipe-settling'));
+    dispatch(content, 'transitionend', { propertyName: 'translate' });
+    await waitFor(() => expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/stores'));
 });
 
 it('returns a short mouse drag to its place and distinguishes the next click', async () => {
@@ -78,6 +173,20 @@ it('returns a short mouse drag to its place and distinguishes the next click', a
     mouse(window, 'pointerup', 230, 480);
     fireEvent.click(card, { detail: 1 });
     expect(openCard).toHaveBeenCalledOnce();
+});
+
+it('allows a list image to be dragged by mouse while keeping swipe gestures on touch', () => {
+    const { content } = show('/stores');
+    const photo = screen.getByRole('img', { name: '목록 사진' });
+    mouse(photo, 'pointerdown', 250, 10);
+    expect(dispatch(photo, 'dragstart', {})).toBe(true);
+    expect(mouse(window, 'pointermove', 130, 40)).toBe(true);
+    mouse(window, 'pointerup', 130, 75);
+    expect(content).not.toHaveClass('reserve-discovery-swipe-dragging');
+    expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/stores');
+    touch(photo, 'touchstart', 250, 100, 110);
+    expect(touch(photo, 'touchmove', 195, 100, 160)).toBe(false);
+    expect(screen.getByText('/benefits 본문')).toBeInTheDocument();
 });
 
 it.each(['vertical', 'banner', 'input', 'edge', 'wide'])('preserves the %s gesture', scenario => {

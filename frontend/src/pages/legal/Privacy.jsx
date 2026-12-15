@@ -68,7 +68,7 @@ const Privacy = () => {
         <PageContainer size="md" paddingTop="60px">
             <div style={{ marginBottom: 40 }}>
                 <PageTitle>개인정보 처리방침</PageTitle>
-                <Text style={{ color: colors.text.tertiary, fontSize: fontSize.sm }}>시행일: 2026년 5월 17일 · 최종 수정: 2026년 11월 3일</Text>
+                <Text style={{ color: colors.text.tertiary, fontSize: fontSize.sm }}>시행일: 2026년 5월 17일 · 최종 수정: 2026년 12월 16일</Text>
             </div>
             {failure && <DataState compact state="error" title="최신 개인정보 안내를 확인하지 못했어요."
                 error={failure.error} onRetry={() => refetchFailedReads(policies)} retrying={policies.some(query => query.isFetching)} />}
@@ -172,6 +172,7 @@ const Privacy = () => {
             <Section title="8. 쿠키 및 세션">
                 <Paragraph>서비스는 로그인 상태 유지를 위해 HttpOnly 쿠키를 사용합니다. 쿠키는 브라우저에서 삭제할 수 있으나, 삭제 시 로그인이 유지되지 않을 수 있습니다.</Paragraph>
                 <Paragraph>접속 환경 확인을 마친 후 이용자가 선택하면 브라우저 식별용 임의 쿠키를 최대 30일 동안 저장합니다. 회원별로 IP 대역과 운영체제·브라우저 종류를 해시 처리해 함께 확인하며, 이 쿠키만으로 로그인할 수 없습니다. 로그인 및 보안 설정에서 기억을 해제하거나 브라우저에서 쿠키를 삭제할 수 있습니다.</Paragraph>
+                <Paragraph>열람한 채팅 사진과 문서의 사본은 브라우저에 계정별로 암호화해 저장합니다. 저장한 날부터 사진은 최대 90일, 문서는 최대 7일 동안 재사용할 수 있습니다. 저장된 사본을 다시 열 때는 서버에서 열람 권한을 확인합니다. 기한이 지나기 전에 권한을 확인하고 사진을 복호화하면 그날부터 최대 90일로 기한이 갱신될 수 있습니다. 문서의 기한과 서버 원본의 보관 기간은 연장되지 않습니다.</Paragraph>
             </Section>
 
             <Section title="9. 이용자의 권리">

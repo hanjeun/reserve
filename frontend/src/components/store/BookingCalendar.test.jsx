@@ -36,6 +36,13 @@ describe('booking calendar loading boundary', () => {
         expect(document.querySelector('button.reserve-cal-cell')).toBeNull();
         expect(screen.getByRole('button', { name: '다음 달' })).toBeInTheDocument();
     });
+    it('모바일 예약 달력은 페이지 위치를 유지하고 중앙에 열려요', () => {
+        render(<Form><Form.Item name="date"><BookingCalendar storeId={12} mobilePage /></Form.Item></Form>);
+        fireEvent.click(screen.getByRole('button', { name: '날짜 선택' }));
+        const dialog = screen.getByRole('dialog', { name: '예약 날짜 선택' });
+        expect(dialog.closest('.ant-modal-root')).toHaveClass('reserve-cal-modal', 'reserve-modal-keep-page-layout');
+        expect(dialog.closest('.ant-modal-wrap')).toHaveClass('ant-modal-centered');
+    });
 
     it('silently disables out-of-period dates while retaining accessible reasons and closure labels', () => {
         const month = dayjs().startOf('month');

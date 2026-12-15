@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import MyFavorites from './MyFavorites';
+import MyFavorites, { FavoriteListing } from './MyFavorites';
 import favoriteService from '../../services/favoriteService';
 
 vi.mock('../../services/favoriteService', () => ({ default: { getMyFavorites: vi.fn() } }));
@@ -36,11 +36,11 @@ function RouteProbe() {
     return <><output data-testid="route">{location.search}</output><button type="button" onClick={() => navigate(-1)}>이전 보기</button></>;
 }
 
-function show(url = '/my-favorites') {
+function show(url = '/my-favorites', listing = <MyFavorites />) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     clients.push(client);
     return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[url]}>
-        <MyFavorites /><RouteProbe />
+        {listing}<RouteProbe />
     </MemoryRouter></QueryClientProvider>);
 }
 
@@ -51,6 +51,16 @@ beforeEach(() => {
 afterEach(() => { clients.splice(0).forEach(client => client.clear()); });
 
 describe('favorites reuse the store card/list view contract', () => {
+    it('uses the compact empty state inside the profile and keeps the full standalone state', async () => {
+        favoriteService.getMyFavorites.mockResolvedValue([]);
+        const embedded = show('/profile?tab=favorites', <FavoriteListing embedded />);
+        const message = '아직 즐겨찾기한 가게가 없어요.';
+        expect(await screen.findByText(message)).toHaveAttribute('data-compact', 'true');
+        embedded.unmount();
+        show();
+        expect(await screen.findByText(message)).toHaveAttribute('data-compact', 'false');
+    });
+
     it('switches with the keyboard without refetching or losing URL fields and follows history', async () => {
         const user = userEvent.setup();
         show('/my-favorites?utm_source=yes&page=3');

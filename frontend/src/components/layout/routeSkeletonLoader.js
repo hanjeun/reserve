@@ -3,11 +3,13 @@ import { getRouteSkeletonKind, resolveRouteSkeletonLocation } from './routeSkele
 import WaitingRouteSkeleton from '../waiting/WaitingRouteSkeleton';
 import StoreDetailLoading from '../store/StoreDetailLoading';
 import DiscoveryRouteSkeleton from './DiscoveryRouteSkeleton';
+import { StoreListRouteSkeleton } from './DiscoveryListRouteSkeletons';
 
 // 첫 주소의 골격만 미리 받는다. 홈 때문에 메신저·관리자 골격과 그 UI까지 로딩하지 않는다.
 // 새 탭의 첫 골격부터 같은 형태를 쓴다. 일반 임시 골격→페이지 골격의 두 단계 전환을 하지 않는다.
 const modules = new Map([['waiting', { default: WaitingRouteSkeleton }],
-    ['detail', { default: StoreDetailLoading }], ['discovery', { default: DiscoveryRouteSkeleton }]]);
+    ['detail', { default: StoreDetailLoading }], ['discovery', { default: DiscoveryRouteSkeleton }],
+    ['store-list', { default: StoreListRouteSkeleton }]]);
 const moduleKey = kind => kind === 'feed' || kind?.startsWith('feed-') ? 'feed' : modules.has(kind) ? kind : 'pages';
 const loaders = {
     feed: () => import('../feed/FeedRouteSkeleton'),

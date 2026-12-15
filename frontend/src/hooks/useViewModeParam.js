@@ -1,5 +1,6 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useContext, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { DiscoveryPreviewContext } from '../components/layout/discoveryPreviewContext';
 import { VIEW_MODES, viewStorageKey, resolveViewMode } from '../utils/viewMode';
 import { normalizeListQueryParams } from '../utils/listQueryParams';
 import { readDiscoveryRegion } from '../utils/discoveryRegion';
@@ -25,6 +26,7 @@ const viewQueryParams = (pathname, params, view) => {
  * URL의 보기 값을 우선하고 없을 때만 경로별 세션 저장값을 복원한다. 보기 전환은 기존 필터와 유입 파라미터를 보존한다.
  */
 export default function useViewModeParam(searchParams, defaultView) {
+    const preview = useContext(DiscoveryPreviewContext);
     const { pathname, hash, state } = useLocation();
     const navigate = useNavigate();
     const storageKey = viewStorageKey(pathname);
@@ -34,11 +36,12 @@ export default function useViewModeParam(searchParams, defaultView) {
     const search = searchParams.toString();
 
     useEffect(() => {
+        if (preview) return;
         const normalized = viewQueryParams(pathname, searchParams, view);
         writeStoredView(storageKey, view);
         if (normalized.toString() === search) return;
         navigate({ pathname, search: normalized.size ? `?${normalized}` : '', hash }, { replace: true, state });
-    }, [defaultView, hash, navigate, pathname, search, searchParams, state, storageKey, view]);
+    }, [defaultView, hash, navigate, pathname, preview, search, searchParams, state, storageKey, view]);
 
     const setView = useCallback((nextView) => {
         if (!VIEW_MODES.has(nextView)) return;

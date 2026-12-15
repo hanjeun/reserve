@@ -101,6 +101,9 @@ import ScrollToTop from './components/ScrollToTop';
 import { AppErrorBoundary, RouteErrorBoundary } from './components/layout/AppErrorBoundary';
 
 const { Content } = Layout;
+const renderDiscoveryRoutes = () => Object.entries({ '/': Home, '/stores': StoreList, '/benefits': Benefits, '/waiting': Waiting, '/feed': Feed })
+    .map(([path, Page]) => <Route key={path} path={path} element={<Page />} />);
+const renderDiscoveryNeighbor = location => <Routes location={location}>{renderDiscoveryRoutes()}</Routes>;
 
 const isSearchPath = pathname => /^\/search\/?$/.test(pathname);
 const isMessagesPath = pathname => /^\/messages\/?$/.test(pathname);
@@ -199,6 +202,23 @@ function AppRoutes() {
     const previousHistoryIndexRef = useRef(null);
     useRouteSeo();
 
+    useEffect(() => {
+        if (!mobileDiscovery || !isDiscoveryRootPath(pathname, search) || navigator.connection?.saveData) return undefined;
+        const path = pathname.replace(/\/$/, '') || '/';
+        const index = DISCOVERY_NAV_ITEMS.findIndex(item => item.to === path);
+        const preloadNeighbors = () => {
+            for (const item of [DISCOVERY_NAV_ITEMS[index - 1], DISCOVERY_NAV_ITEMS[index + 1]]) {
+                if (item) preloadInitialPage(item.to);
+            }
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+            const idle = window.requestIdleCallback(preloadNeighbors);
+            return () => window.cancelIdleCallback(idle);
+        }
+        const timer = window.setTimeout(preloadNeighbors, 300);
+        return () => window.clearTimeout(timer);
+    }, [mobileDiscovery, pathname, search]);
+
     useLayoutEffect(() => {
         const content = routeContentRef.current;
         const normalizedPath = pathname.replace(/\/$/, '') || '/';
@@ -242,16 +262,14 @@ function AppRoutes() {
         <TooltipScopeContext.Provider value={locationKey}>
         <Layout className={appLayoutClassName(displayLocation.pathname)} style={appLayoutStyle}>
             <ScrollToTop />
-            {mobileDiscovery && <Suspense fallback={null}><DiscoverySwipe contentRef={routeContentRef} /></Suspense>}
             <OfflineBanner />
             {!isSearchLayout && !isMessagesLayout && (isOAuthCallback ? <HeaderPlaceholder discoveryRoot={discoveryRoot} />
                 : <Header restoreControls={isMessagesPath(presentation?.previousPathname) || isSearchPath(presentation?.previousPathname)} />)}
             {discoveryRoot && <DiscoveryNav pendingPathname={isOAuthCallback ? displayLocation.pathname : undefined} />}
-            <Content ref={routeContentRef} data-skeleton-shown={skeletonShown ? 'true' : undefined}
+            <Content ref={routeContentRef} className={mobileDiscovery ? 'reserve-discovery-swipe-surface' : undefined}
                 data-document-entry={documentEntry ? 'true' : undefined}
                 onAnimationEnd={event => {
-                    if (event.target === event.currentTarget
-                        && ['reserve-discovery-page-from-right', 'reserve-discovery-page-from-left'].includes(event.animationName)) {
+                    if (event.target === event.currentTarget && event.animationName.startsWith('reserve-discovery-page-from-')) {
                         clearRouteEntryMotion(routeContentRef.current);
                     }
                 }}>
@@ -261,12 +279,9 @@ function AppRoutes() {
                 <Suspense fallback={<RouteLoadingSkeleton />}>
                 <Routes>
                     {/* 공용 페이지 */}
-                    <Route path="/" element={<Home />} />
+                    {renderDiscoveryRoutes()}
                     <Route path="/search" element={<SearchPage />} />
-                    <Route path="/benefits" element={<Benefits />} />
                     <Route path="/benefits/:id" element={<BenefitDetail />} />
-                    <Route path="/waiting" element={<Waiting />} />
-                    <Route path="/feed" element={<Feed />} />
                     <Route path="/feed/posts/:id" element={<FeedDetail />} />
                     <Route path="/profile/:publicId" element={<PublicProfile />} />
                     <Route path="/feed/u/:publicId" element={<PublicProfile legacy />} />
@@ -274,7 +289,6 @@ function AppRoutes() {
                     <Route path="/forgot-password" element={<RecoveryPage />} />
                     <Route path="/account-recovery" element={<RecoveryPage accountProtection />} />
                     <Route path="/oauth2/callback" element={<OAuthCallback />} />
-                    <Route path="/stores" element={<StoreList />} />
                     <Route path="/store/:id" element={<StoreDetail />} />
                     <Route element={<SignupLegalLayout signup={<Signup />} socialAgreement={<SocialAgreement />} />}>
                         <Route path="/signup" element={null} />
@@ -325,6 +339,9 @@ function AppRoutes() {
                 </Suspense>
                 </RouteErrorBoundary>
             </Content>
+            {mobileDiscovery && <Suspense fallback={null}>
+                <DiscoverySwipe contentRef={routeContentRef} renderNeighbor={renderDiscoveryNeighbor} />
+            </Suspense>}
 
             {!isMessagesLayout && !isSearchLayout && <AppFooter />}
             {/* 라우트마다 붙이지 않고 레이아웃에 한 번만 둔다. 익명 사용자는 청크도 받지 않는다. */}

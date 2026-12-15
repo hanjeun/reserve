@@ -133,7 +133,7 @@ export function liveReadInterval(query, { connected = false, domains = [] } = {}
     const key = query.queryKey;
     if (systemNotificationRead(key) && key[1] === 'unread') return null;
     if (key[0] === 'waiting' || key[0] === 'waiting-stores') {
-        if (connected && domains.includes('WAITING')) return 60_000;
+        if (connected && (domains.includes('WAITING') || key[0] === 'waiting-stores' && domains.includes('STORE'))) return 60_000;
         return key[0] === 'waiting' && key[2] === 'my' ? 15_000 : 30_000;
     }
     if (connected && domains.includes('STORE') && key[0] === 'stores'

@@ -14,6 +14,7 @@ import { getRouteSkeletonKind } from './routeSkeletonKind';
 import { preloadRouteSkeletons } from './routeSkeletonLoader';
 import RouteSkeletonPages from './RouteSkeletonPages';
 import DiscoveryRouteSkeleton from './DiscoveryRouteSkeleton';
+import { StoreListRouteSkeleton } from './DiscoveryListRouteSkeletons';
 import { createLoadingPresentation, LoadingPresentationContext } from './loadingPresentation';
 
 const routes = {
@@ -43,6 +44,7 @@ describe('route chunk loading patterns', () => {
     beforeAll(async () => {
         expect((await preloadRouteSkeletons())?.default).toBe(RouteSkeletonPages);
         expect((await preloadRouteSkeletons('discovery'))?.default).toBe(DiscoveryRouteSkeleton);
+        expect((await preloadRouteSkeletons('store-list'))?.default).toBe(StoreListRouteSkeleton);
         const feed = await preloadRouteSkeletons('feed');
         expect(feed?.default).toBeTypeOf('function');
         expect(feed?.default).not.toBe(RouteSkeletonPages);

@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import process from 'node:process';
 import { createHash } from 'node:crypto';
@@ -24,6 +24,30 @@ return {
     },
     plugins: [
         react(),
+        {
+            name: 'reserve-glass-preview-exclusion',
+            apply: 'build',
+            generateBundle: {
+                order: 'post',
+                handler(_options, bundle) {
+                    let hasSurface = false;
+                    let hasSelect = false;
+                    const included = Object.values(bundle).some(file => {
+                        if (file.type === 'chunk') {
+                            return file.moduleIds.some(id => /\/(?:vendor\/liquid-glass\/|LiquidGlassSurface\.jsx$|sharedGlassControls\.jsx$|myPageGlass(?:Controls|Surfaces)\.jsx$|node_modules\/@ui-sdk\/)/.test(normalizePath(id)));
+                        }
+                        if (!file.fileName.endsWith('.css')) return false;
+                        const css = typeof file.source === 'string' ? file.source : new TextDecoder().decode(file.source);
+                        hasSurface ||= css.includes('--reserve-glass-paper') && css.includes('.reserve-glass-choice-lens');
+                        hasSelect ||= css.includes('--reserve-glass-menu-radius') && css.includes('reserve-glass-select-in');
+                        return css.includes('.reserve-liquid-glass') || css.includes('.reserve-glass-beta-')
+                            || css.includes('[data-glass-popup]') || css.includes('reserve-glass-theme');
+                    });
+                    if (included) this.error('Liquid Glass preview assets cannot be included in a release build.');
+                    if (!hasSurface || !hasSelect) this.error('Shared Liquid Glass styles are missing from the release build.');
+                },
+            },
+        },
         {
             name: 'reserve-retired-public-details',
             configureServer(server) {

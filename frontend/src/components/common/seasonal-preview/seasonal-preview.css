@@ -15,6 +15,21 @@
     z-index: -1;
     overflow: hidden;
 }
+@media (max-width: 767.98px) {
+    /* 눈은 본문 전체에서 보이되 캔버스는 헤더와 탐색 탭 아래 한 화면만 그려요. */
+    .reserve-discovery-home > .reserve-season-preview[data-season-preview="snowfall"] {
+        --snow-top: calc(var(--reserve-home-header-height, 64px) + 44px);
+        max-block-size: none;
+        overflow: clip;
+    }
+    .reserve-discovery-home > [data-season-preview="snowfall"] > .reserve-season-preview-paint {
+        position: sticky;
+        inset: auto;
+        inset-block-start: var(--snow-top);
+        block-size: min(100%, calc(100svh - var(--snow-top)));
+        block-size: min(100%, calc(100dvh - var(--snow-top)));
+    }
+}
 .reserve-season-particles {
     position: absolute;
     inset: 0;

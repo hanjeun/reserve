@@ -50,6 +50,26 @@ class MemberPlanTestOrders {
                 """, memberId, policyVersion, order.approvedAt().getEpochSecond(), order.renew());
     }
 
+    Optional<Instant> renewalAnchor(long memberId, String policyVersion) {
+        return jdbc.query("""
+                SELECT terms_accepted_epoch FROM member_plan_test_order_consent
+                 WHERE member_id = ? AND policy_version = ? AND renewal_consented = true
+                """, (rs, index) -> Instant.ofEpochSecond(rs.getLong(1)), memberId, policyVersion).stream().findFirst();
+    }
+
+    void advance(long memberId, Order order, Instant approvedAt, Instant periodEnd) {
+        // 이용 기간별로 한 번만 보관하고 최초 동의 기록은 그대로 둬요.
+        jdbc.update("""
+                INSERT INTO member_plan_test_past_period (member_id, approved_epoch, end_epoch, amount)
+                VALUES (?, ?, ?, ?)
+                """, memberId, order.approvedAt().getEpochSecond(), order.periodEnd().getEpochSecond(), order.amount());
+        int updated = jdbc.update("""
+                UPDATE member_plan_test_order SET approved_epoch = ?, end_epoch = ?
+                 WHERE member_id = ? AND end_epoch = ? AND renew = true AND refund_state = 'NONE'
+                """, approvedAt.getEpochSecond(), periodEnd.getEpochSecond(), memberId, order.periodEnd().getEpochSecond());
+        if (updated != 1) throw new IllegalStateException("Mock subscription period changed");
+    }
+
     void endRenewal(long memberId) {
         jdbc.update("UPDATE member_plan_test_order SET renew = false WHERE member_id = ? AND renew = true", memberId);
     }

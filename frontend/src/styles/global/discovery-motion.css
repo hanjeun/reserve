@@ -1,9 +1,29 @@
+.reserve-discovery-swipe-surface {
+    position: relative;
+    touch-action: pan-y pinch-zoom;
+}
+.reserve-discovery-swipe-neighbor {
+    position: absolute;
+    left: 100%;
+    width: 100%;
+    height: calc(100vh - var(--reserve-swipe-visible-top));
+    height: calc(100dvh - var(--reserve-swipe-visible-top));
+    overflow: hidden;
+    pointer-events: none;
+    contain: strict;
+    background: var(--c-bg-default);
+}
+.reserve-discovery-swipe-neighbor[data-discovery-swipe-neighbor="previous"] { left: -100%; }
+.reserve-app-layout:has(> .reserve-discovery-swipe-surface > .reserve-discovery-swipe-neighbor) { overflow-x: clip; }
+
 /* 헤더와 탐색 탭은 정지하고, 본문 부모가 스켈레톤을 포함해 한 번 들어온다.
    자식 교체는 부모의 애니메이션을 다시 시작하지 않는다. */
 @media (prefers-reduced-motion: no-preference) {
     .reserve-app-layout:has(> :is(.reserve-discovery-swipe-dragging, .reserve-discovery-swipe-settling)) { overflow-x: clip; }
     :is(.reserve-discovery-swipe-dragging, .reserve-discovery-swipe-settling) {
         translate: var(--reserve-discovery-swipe-x, 0px) 0;
+        overflow-anchor: none;
+        will-change: translate;
     }
     .reserve-discovery-swipe-dragging { user-select: none; }
     .reserve-discovery-swipe-settling { transition: translate 180ms cubic-bezier(0.22, 1, 0.36, 1); }
@@ -12,6 +32,13 @@
     }
     .reserve-route-entry--from-left {
         animation: reserve-discovery-page-from-left 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    }
+    :is(.reserve-route-entry--from-left, .reserve-route-entry--from-right):has(.reserve-myreservation-page, .reserve-route-skeleton--reservations) {
+        --reserve-route-enter-x: 0px;
+        --reserve-route-enter-y: 20px;
+        --reserve-route-enter-opacity: 0.68;
+        animation-duration: 300ms;
+        animation-timing-function: cubic-bezier(.22, .61, .36, 1);
     }
     .reserve-explore-result--page-next {
         animation: reserve-discovery-page-from-right 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -30,11 +57,11 @@
     to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @keyframes reserve-discovery-page-from-right {
-    from { opacity: 0.82; transform: translate3d(16px, 0, 0); }
+    from { opacity: var(--reserve-route-enter-opacity, 0.82); transform: translate3d(var(--reserve-route-enter-x, 16px), var(--reserve-route-enter-y, 0px), 0); }
     to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @keyframes reserve-discovery-page-from-left {
-    from { opacity: 0.82; transform: translate3d(-16px, 0, 0); }
+    from { opacity: var(--reserve-route-enter-opacity, 0.82); transform: translate3d(var(--reserve-route-enter-x, -16px), var(--reserve-route-enter-y, 0px), 0); }
     to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 

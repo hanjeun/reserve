@@ -222,6 +222,10 @@ test('an empty favorites cache shows only the refresh error and can recover with
     const empty = page.getByText('아직 즐겨찾기한 가게가 없어요.', { exact: true });
     await expect(empty).toBeVisible();
     const container = page.getByRole('region', { name: '찜', exact: true });
+    const tabs = await page.locator('.reserve-profile-tabs').boundingBox();
+    const favorites = await container.boundingBox();
+    expect(favorites.x).toBeCloseTo(tabs.x, 0);
+    expect(favorites.width).toBeCloseTo(tabs.width, 0);
     await page.getByRole('button', { name: '새로고침', exact: true }).click();
     try {
         await expect(container).toHaveAttribute('aria-busy', 'true');
@@ -232,7 +236,10 @@ test('an empty favorites cache shows only the refresh error and can recover with
     const error = section.getByRole('alert');
     await expect(error).toHaveCount(1);
     await expect(error).toContainText('서버에서 즐겨찾기 목록을 처리하지 못했어요. 잠시 후 다시 시도해주세요.');
-    await expect(error).not.toHaveClass(/reserve-data-state--compact/);
+    await expect(error).toHaveClass(/reserve-data-state--compact/);
+    const notice = await error.boundingBox();
+    expect(notice.x).toBeGreaterThanOrEqual(favorites.x - 1);
+    expect(notice.x + notice.width).toBeLessThanOrEqual(favorites.x + favorites.width + 1);
     await expect(section.locator('.reserve-data-state')).toHaveCount(1);
     await expect(empty).toHaveCount(0);
     await expect(page.getByText('마음에 드는 가게를 즐겨찾기에 추가해보세요.', { exact: true })).toHaveCount(0);

@@ -1,20 +1,18 @@
 import { useState } from 'react';
 import { LockOutlined, UserOutlined } from '../common/icons';
 import { useDocumentEntry, useSkeletonShown } from './loadingPresentation';
-import StoreCardSkeleton from '../common/StoreCardSkeleton';
 import { PageStatusSkeleton } from '../common/PageStatus';
-import BenefitListSkeleton from '../common/BenefitListSkeleton';
 import FeedRouteSkeleton from '../feed/FeedRouteSkeleton';
 import WaitingRouteSkeleton from '../waiting/WaitingRouteSkeleton';
-import StoreNewsSkeleton, { StoreNewsPublicToolbarSkeleton } from '../store-news/StoreNewsSkeleton';
+import BenefitsRouteSkeleton from './BenefitsRouteSkeleton';
+import { StoreListRouteSkeleton } from './DiscoveryListRouteSkeletons';
+import StoreNewsSkeleton from '../store-news/StoreNewsSkeleton';
 import { useLocation } from 'react-router-dom';
 import useAuthStore from '../../store/useAuthStore';
 import BenefitDetailSkeleton from '../common/BenefitDetailSkeleton';
-import StoreListRowSkeleton from '../store/StoreListRowSkeleton';
 import DiscoveryRouteSkeleton from './DiscoveryRouteSkeleton';
-import { STORE_LIST_PAGE_SIZE } from '../../constants/storeListPageSize';
 import MyPageSkeleton from './MyPageSkeleton';
-import { SERVICE_DOMAIN_OPTIONS, SERVICE_DOMAIN_FILTER_OPTIONS, OWNER_STORE_SORT_OPTIONS, SORT_OPTIONS,
+import { SERVICE_DOMAIN_OPTIONS, SERVICE_DOMAIN_FILTER_OPTIONS, OWNER_STORE_SORT_OPTIONS,
     RESERVATION_STATUS_FILTER_OPTIONS, RESERVATION_SORT_OPTIONS } from '../../constants';
 import PropTypes from 'prop-types';
 import { SkeletonPageTitle as PageTitle, SkeletonPageDescription as PageDescription } from '../common/PageTypography';
@@ -457,23 +455,6 @@ function CardsSkeleton({ pathname = '', search = '' }) {
 }
 CardsSkeleton.propTypes = { pathname: PropTypes.string, search: PropTypes.string };
 
-function StoreListRouteSkeleton({ pathname = '/stores', search = '' }) {
-    const params = new URLSearchParams(search);
-    const isList = resolveViewMode(pathname, params, 'cards') === 'list';
-    return (
-        <PageContainer size="xl" paddingTop="16px" className="reserve-explore-page">
-            <ListingToolbarSkeleton className="" region count={null} filters={storeSkeletonFilters(params, SORT_OPTIONS, 'recommended')} />
-            <RefreshToolbarSkeleton search />
-            <div className={isList ? 'reserve-store-list-rows' : 'rsv-store-grid'}>
-                {isList
-                    ? <StoreListRowSkeleton count={STORE_LIST_PAGE_SIZE} />
-                    : <StoreCardSkeleton count={STORE_LIST_PAGE_SIZE} />}
-            </div>
-        </PageContainer>
-    );
-}
-StoreListRouteSkeleton.propTypes = { pathname: PropTypes.string, search: PropTypes.string };
-
 function ReservationsSkeleton({ pathname = '/my-reservations', search = '' }) {
     const params = new URLSearchParams(search);
     const isCards = resolveViewMode(pathname, params, 'list') === 'cards';
@@ -496,15 +477,6 @@ function ReservationsSkeleton({ pathname = '/my-reservations', search = '' }) {
     </PageContainer>;
 }
 ReservationsSkeleton.propTypes = { pathname: PropTypes.string, search: PropTypes.string };
-
-function BenefitsRouteSkeleton({ search }) {
-    const business = useAuthStore(state => state.user?.role === 'BUSINESS');
-    const params = new URLSearchParams(search);
-    return <section className="reserve-benefits-page"><StoreNewsPublicToolbarSkeleton business={business} type={readQuerySelection('newsType', params.get('newsType')) || 'ALL'} period={readQuerySelection('period', params.get('period')) === 'ALL' ? 'ALL' : 'ONGOING'} /><section className="reserve-benefits-news">
-        <div className="reserve-benefits-news-content"><BenefitListSkeleton /></div>
-    </section></section>;
-}
-BenefitsRouteSkeleton.propTypes = { search: PropTypes.string };
 
 // 가게 소식 상세 — 페이지가 데이터 로딩 때 그리는 뼈대를 그대로 쓴다.
 const BenefitDetailRouteSkeleton = () => <BenefitDetailSkeleton />;

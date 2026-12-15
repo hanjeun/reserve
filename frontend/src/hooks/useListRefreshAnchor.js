@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useContext, useLayoutEffect, useRef } from 'react';
+import { DiscoveryPreviewContext } from '../components/layout/discoveryPreviewContext';
 
 const scrollPort = node => {
     for (let parent = node; parent && parent !== document.body; parent = parent.parentElement) {
@@ -14,6 +15,7 @@ const bounds = port => {
 
 /* 백그라운드 조회·늦은 이미지 로딩 뒤에도 보이는 행의 위치를 유지한다. */
 export default function useListRefreshAnchor(container, key, refreshing, data) {
+    const preview = useContext(DiscoveryPreviewContext);
     const snapshot = useRef(null);
     const navigation = useRef({ key, pending: false });
     const cycle = useRef({ fetching: false, interrupted: false });
@@ -40,6 +42,7 @@ export default function useListRefreshAnchor(container, key, refreshing, data) {
         else previous.port.scrollTop += delta;
     };
     useLayoutEffect(() => {
+        if (preview) return;
         if (refreshing && !cycle.current.fetching) cycle.current.interrupted = false;
         cycle.current.fetching = refreshing;
         if (navigation.current.key !== key) {
@@ -70,6 +73,7 @@ export default function useListRefreshAnchor(container, key, refreshing, data) {
         }
     });
     useLayoutEffect(() => {
+        if (preview) return undefined;
         const interrupt = () => { cycle.current.interrupted = true; snapshot.current = null; stopWatching(); };
         const keydown = event => {
             if (['PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowUp', ' ', 'Tab'].includes(event.key)) interrupt();
@@ -85,5 +89,5 @@ export default function useListRefreshAnchor(container, key, refreshing, data) {
             window.removeEventListener('pointerdown', interrupt);
             window.removeEventListener('keydown', keydown);
         };
-    }, []);
+    }, [preview]);
 }

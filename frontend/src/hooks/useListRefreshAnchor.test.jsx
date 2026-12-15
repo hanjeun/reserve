@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import useListRefreshAnchor from './useListRefreshAnchor';
+import { DiscoveryPreviewContext } from '../components/layout/discoveryPreviewContext';
 
 const INITIAL_ROWS = [
     { id: 'above-clip', offset: 100 },
@@ -45,11 +46,12 @@ function createList() {
     return { port, list, setRows, top: id => rows.get(id).getBoundingClientRect().top };
 }
 
-function mountList() {
+function mountList(preview = false) {
     const fixture = createList();
     const ref = { current: fixture.list };
     const hook = renderHook(({ refreshing, data, listKey }) => useListRefreshAnchor(ref, listKey, refreshing, data), {
         initialProps: { refreshing: false, data: INITIAL_ROWS, listKey: 'feed:all' },
+        wrapper: ({ children }) => <DiscoveryPreviewContext.Provider value={preview}>{children}</DiscoveryPreviewContext.Provider>,
     });
     return {
         ...fixture,
@@ -114,6 +116,16 @@ describe('list refresh reading position', () => {
         expect(view.top('reading')).toBe(readingTop);
         expect(view.port.scrollTop).toBe(280);
         expect(window.scrollBy).not.toHaveBeenCalled();
+    });
+
+    it('does not move the active window when refreshed results shift the neighboring preview', () => {
+        const view = mountList(true);
+        view.port.style.overflowY = 'hidden';
+        view.start();
+        view.finish(shiftedRows(80));
+        expect(window.scrollBy).not.toHaveBeenCalled();
+        expect(view.port.scrollTop).toBe(200);
+        expect(observers).toHaveLength(0);
     });
 
     it('keeps the next surviving visible row when the first visible row is deleted', () => {

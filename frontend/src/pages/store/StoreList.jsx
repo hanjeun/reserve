@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 import Pagination from '../../components/common/Pagination';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
+import { DiscoveryPreviewContext } from '../../components/layout/discoveryPreviewContext';
 import { DataState, FilterToolbar, PageContainer, StoreCardSkeleton } from '../../components/common';
 import { AnimatedListingContent } from '../../components/common/AnimatedContent';
 import { StoreCard } from '../../components/store';
@@ -44,6 +45,7 @@ StoreListResult.propTypes = {
 };
 
 const StoreList = () => {
+    const preview = React.useContext(DiscoveryPreviewContext);
     const {
         stores, totalElements, openingObservedAt,
         loading, initialLoading: coldLoading = loading, refetching, page, resultPage, resultOrder, sorting, pageSize, setPage, refetch,
@@ -66,10 +68,10 @@ const StoreList = () => {
     });
     const recordedAdIdsRef = React.useRef(new Set());
     const recordImpressionOnce = React.useCallback((adId) => {
-        if (recordedAdIdsRef.current.has(adId)) return;
+        if (preview || recordedAdIdsRef.current.has(adId)) return;
         recordedAdIdsRef.current.add(adId);
         void adService.recordImpression(adId);
-    }, []);
+    }, [preview]);
     const resultClassName = view === 'list' ? 'reserve-store-list-rows' : 'rsv-store-grid';
     let resultMotionClassName = '';
     if (!reducedMotion && paging) {
@@ -112,6 +114,7 @@ const StoreList = () => {
             return new Map((list || []).map((a) => [a.storeId, a.id]));
         },
         staleTime: 1000 * 60 * 5,
+        enabled: !preview,
     });
     const { data: bannerAds = [] } = useQuery({
         queryKey: adKeys.active('BANNER'),
@@ -120,6 +123,7 @@ const StoreList = () => {
             return Array.isArray(list) ? list : [];
         },
         staleTime: 1000 * 60 * 5,
+        enabled: !preview,
     });
 
     /* 거리 좌표를 기다릴 때 선택 라벨을 먼저 반영하고 오류 시 URL의 정렬로 복구한다. */
@@ -260,7 +264,7 @@ const StoreList = () => {
                     />
                 </nav>
             )}
-            <AdBanner ads={bannerAds} />
+            {!preview && <AdBanner ads={bannerAds} />}
             <RegionSheet open={regionOpen} value={searchParams.region}
                 onClose={() => setRegionOpen(false)}
                 onApply={nextRegion => {

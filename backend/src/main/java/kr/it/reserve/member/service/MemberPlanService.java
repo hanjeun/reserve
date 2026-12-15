@@ -95,7 +95,7 @@ public class MemberPlanService {
     public record GatewayTestPreparation(String merchantUid, String storeId, int amount, String productName, String testCardChannelKey,
                                          GatewayTestMethod paymentMethod,
                                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean dispatched) {}
-    public record TestBilling(int amount, boolean renew, Instant periodEnd, Instant fullRefundUntil,
+    public record TestBilling(int amount, boolean renew, Instant approvedAt, Instant periodEnd, Instant fullRefundUntil,
                               boolean fullRefundAvailable, String refundState) {}
     public record TestPayment(String merchantUid, String brand, int amount, Instant approvedAt, Instant periodEnd) {}
 
@@ -301,17 +301,46 @@ public class MemberPlanService {
     }
 
     @Transactional
-    public Plan endTestRenewal(Long memberId) {
+    public boolean renewDueTestOrder(Long memberId, Instant now) {
+        if (!localCheckout() || testCardChannelKey() != null
+                || !memberId.equals(environment.getProperty("reserve.business-plan.test-member-id", Long.class))) return false;
+        Member member = members.findActiveByIdForUpdate(memberId).orElse(null);
+        if (member == null || !testCheckoutAccount(member)) return false;
+        Order order = testOrders.find(memberId).orElse(null);
+        if (order == null || !order.renew() || order.refund() != Refund.NONE || now.isBefore(order.periodEnd())) return false;
+        Instant anchor = testOrders.renewalAnchor(memberId, TEST_POLICY_VERSION).orElse(null);
+        if (anchor == null || order.amount() != MONTHLY_PRICE_DRAFT_WON
+                || !LocalDateTime.ofInstant(order.periodEnd(), ZoneOffset.UTC).equals(member.getBusinessProUntil())) {
+            testOrders.endRenewal(memberId);
+            return false;
+        }
+        // 1월 31일에 시작하면 2월 말일을 거쳐 3월 31일로 돌아와요.
+        var start = anchor.atZone(ServiceTime.ZONE);
+        var end = order.periodEnd().atZone(ServiceTime.ZONE);
+        long months = ChronoUnit.MONTHS.between(start.toLocalDate().withDayOfMonth(1), end.toLocalDate().withDayOfMonth(1));
+        Instant next = start.plusMonths(months + 1).toInstant();
+        if (months < 1 || !start.plusMonths(months).equals(end) || !now.isBefore(next)) {
+            // 한 회차 이상 놓친 모의 결제를 뒤늦게 누적 청구하지 않아요.
+            testOrders.endRenewal(memberId);
+            return false;
+        }
+        testOrders.advance(memberId, order, now.truncatedTo(ChronoUnit.SECONDS), next);
+        member.setBusinessProUntil(LocalDateTime.ofInstant(next, ZoneOffset.UTC));
+        return true;
+    }
+
+    @Transactional
+    public Plan endTestRenewal(Long memberId, Instant periodEnd) {
         Member member = lockLocalAccount(memberId);
-        requireTestOrder(memberId);
+        requireTestOrder(memberId, periodEnd);
         testOrders.endRenewal(memberId);
         return describe(member);
     }
 
     @Transactional
-    public Plan requestTestRefund(Long memberId) {
+    public Plan requestTestRefund(Long memberId, Instant periodEnd) {
         Member member = lockLocalAccount(memberId);
-        Order order = requireTestOrder(memberId);
+        Order order = requireTestOrder(memberId, periodEnd);
         if (order.refund() != Refund.NONE) return describe(member);
 
         Instant now = Instant.now();
@@ -332,8 +361,12 @@ public class MemberPlanService {
         return member;
     }
 
-    private Order requireTestOrder(Long memberId) {
-        return testOrders.find(memberId).orElseThrow(() -> new BusinessException("모의 결제 내역이 없어요.", HttpStatus.NOT_FOUND));
+    private Order requireTestOrder(Long memberId, Instant periodEnd) {
+        Order order = testOrders.find(memberId).orElseThrow(() -> new BusinessException("모의 결제 내역이 없어요.", HttpStatus.NOT_FOUND));
+        if (!order.periodEnd().equals(periodEnd)) {
+            throw new BusinessException("이용 기간이 바뀌었어요. 요금제를 새로고침해주세요.", HttpStatus.CONFLICT);
+        }
+        return order;
     }
 
     private static Instant fullRefundUntil(Order order) {
@@ -395,7 +428,7 @@ public class MemberPlanService {
         if (canReopen) offeredMethods = List.of(gateway.paymentMethod());
         Offer offer = new Offer(MONTHLY_PRICE_DRAFT_WON, testCheckoutAvailable, testCheckoutAvailable || canReopen ? policyVersion : null,
                 gatewayTest, pendingPayment, resumeAmount, offeredMethods);
-        TestBilling billing = order == null ? null : new TestBilling(order.amount(), order.renew(), order.periodEnd(),
+        TestBilling billing = order == null ? null : new TestBilling(order.amount(), order.renew(), order.approvedAt(), order.periodEnd(),
                 fullRefundUntil(order), fullRefundAvailable(member, order, now), order.refund().name());
         List<TestPayment> history = gatewayTest ? testOrders.approvedPayments(member.getId()) : List.of();
         TestPayment payment = history.isEmpty() ? null : history.getFirst();

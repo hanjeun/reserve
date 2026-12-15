@@ -1,7 +1,9 @@
 import { createTransactions } from './localDraftDatabase';
 
 const STORE = 'attachments';
-const TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DOCUMENT_TTL_MS = 7 * DAY_MS;
+const PHOTO_TTL_MS = 90 * DAY_MS;
 const MAX_BYTES = 48 * 1024 * 1024;
 const MAX_ENTRIES = 96;
 const CLEANUP_KEY = 'reserve:chat:pending-attachment-removals';
@@ -16,6 +18,7 @@ const run = createTransactions('reserve-chat-attachments', 1, request => {
 });
 
 const available = () => typeof indexedDB !== 'undefined' && Boolean(globalThis.crypto?.subtle);
+const isPhoto = contentType => contentType?.startsWith('image/');
 const attachmentKey = (memberId, url) => JSON.stringify([String(memberId), url.replace('/api/v1/', '/api/')]);
 const algorithm = ({ iv, key, contentType }) => ({
     name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(JSON.stringify([key, contentType])),
@@ -72,12 +75,30 @@ export async function decryptChatAttachment(entry, cacheKey) {
     }
 }
 
+export async function refreshVerifiedChatPhotoOnDisk(entry, isCurrent) {
+    const now = Date.now();
+    if (!isPhoto(entry.contentType) || entry.expiresAt <= now || entry.expiresAt >= now + PHOTO_TTL_MS - DAY_MS
+        || pendingOwners.has(entry.memberId) || !isCurrent()) return;
+    await run(STORE, 'readwrite', store => {
+        const record = store.get(entry.key);
+        record.onsuccess = () => {
+            const saved = record.result;
+            const renewedAt = Date.now();
+            // 권한 확인 중 사라졌거나 교체된 사진의 보관 기간은 갱신하지 않는다.
+            if (!isCurrent() || pendingOwners.has(entry.memberId) || !saved || saved.expiresAt <= renewedAt
+                || saved.expiresAt !== entry.expiresAt || !entry.iv.every((byte, index) => saved.iv?.[index] === byte)) return;
+            store.put({ ...saved, expiresAt: renewedAt + PHOTO_TTL_MS });
+        };
+    }).catch(() => {});
+}
+
 export async function rememberChatAttachmentOnDisk({ memberId, messageId, url, blob, cacheKey, isCurrent }) {
     if (memberId == null || pendingOwners.has(String(memberId)) || !cacheKey || blob.size + 16 > MAX_BYTES || !available()) return;
     try {
         const entry = {
             key: attachmentKey(memberId, url), memberId: String(memberId), messageId,
-            iv: crypto.getRandomValues(new Uint8Array(12)), contentType: blob.type, expiresAt: Date.now() + TTL_MS,
+            iv: crypto.getRandomValues(new Uint8Array(12)), contentType: blob.type,
+            expiresAt: Date.now() + (isPhoto(blob.type) ? PHOTO_TTL_MS : DOCUMENT_TTL_MS),
         };
         const key = await importKey(cacheKey, 'encrypt');
         const bytes = await crypto.subtle.encrypt(algorithm(entry), key, await blob.arrayBuffer());

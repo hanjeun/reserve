@@ -99,6 +99,33 @@ describe('metadata update routing', () => {
         expect(liveUpdateMatches(query('waiting-stores', {}), event)).toBe(true);
     });
 
+    it('refreshes the waiting list and the matching public store once for a batch of waiting signals', async () => {
+        const value = client();
+        const keys = [['waiting-stores', '', 'all', 'ALL', 'recommended', 1],
+            ['stores', 'detail', '00000000-0000-4000-8000-000000000007'],
+            ['stores', 'detail', '00000000-0000-4000-8000-000000000009']];
+        const data = (index, waitingTeams) => {
+            const store = { id: index === 2 ? 9 : 7, waitingTeams };
+            return index === 0 ? { content: [store] } : store;
+        };
+        const reads = keys.map((_, index) => vi.fn().mockResolvedValue(data(index, 4)));
+        const stops = keys.map((key, index) => {
+            value.setQueryData(key, data(index, 2));
+            return new QueryObserver(value, { queryKey: key, queryFn: reads[index], staleTime: Infinity }).subscribe(() => {});
+        });
+        try {
+            const refresh = createLiveQueryRefresh(value, () => true);
+            const change = signal({ domain: 'STORE', entityId: 7, storeId: 7 });
+            refresh([change, { ...change, domain: 'WAITING', eventId: 'server:2', revision: 2 }]);
+            await vi.waitFor(() => expect(value.getQueryData(keys[1]).waitingTeams).toBe(4));
+            expect(value.getQueryData(keys[0]).content[0].waitingTeams).toBe(4);
+            expect(value.getQueryData(keys[2]).waitingTeams).toBe(2);
+            expect(reads.map(read => read.mock.calls.length)).toEqual([1, 1, 0]);
+        } finally {
+            stops.forEach(stop => stop());
+        }
+    });
+
     it('refreshes public news counts without making audit-bearing application reads for a like', () => {
         const event = signal({ targetType: 'NEWS' });
         expect(liveUpdateMatches(query('public-promotions', 'detail', 8), event)).toBe(true);
@@ -146,6 +173,8 @@ describe('read freshness and private-cache boundaries', () => {
         expect(liveReadInterval(item(['waiting-stores', '']))).toBe(30_000);
         expect(liveReadInterval(item(['reservations', 'my', {}], { content: [{ status: 'PENDING' }] }))).toBe(10_000);
         expect(liveReadInterval(item(['waiting', 1, 'my', 7]), { connected: true, domains: ['WAITING'] })).toBe(60_000);
+        expect(liveReadInterval(item(['waiting-stores', '']), { connected: true, domains: ['STORE'] })).toBe(60_000);
+        expect(liveReadInterval(item(['waiting', 1, 'my', 7]), { connected: true, domains: ['STORE'] })).toBe(15_000);
         expect(liveReadInterval(item(['stores', 'list', {}]), { connected: true, domains: ['STORE'] })).toBe(180_000);
         expect(liveReadInterval(item(['stores', 'regions']), { connected: true, domains: ['STORE'] })).toBe(180_000);
         expect(liveReadInterval(item(['stores', 'list', {}]), { connected: true, domains: ['NEWS'] })).toBe(60_000);

@@ -99,6 +99,7 @@ test('actual JAR review and profile compatibility is mandatory in image build, C
     assert.match(dockerfile, /COPY --chown=appuser:appgroup tools\/VerifyReleaseCompatibility\.java/);
     assert.match(dockerfile, /javac -d \/opt\/reserve\/compat/);
     assert.match(dockerfile, /java -Xmx96m -cp \/opt\/reserve\/compat VerifyReleaseCompatibility \/app\.jar/);
+    assert.ok(dockerfile.indexOf('LABEL reserve.compat-loader="nested-jar-v1"') > dockerfile.indexOf('VerifyReleaseCompatibility /app.jar'));
     assert.ok(read('backend/.dockerignore').includes('!tools/VerifyReleaseCompatibility.java'));
     const build = backend.steps.findIndex(entry => entry.name === 'Build Docker image');
     const probe = backend.steps.findIndex(entry => entry.name === 'Verify actual backend JAR compatibility');
@@ -461,6 +462,7 @@ exec bash -se`,
   'docker exec nginxserver cat /etc/nginx/conf.d/service-env.inc') printf 'set $service_url blue;\\n' ;;
   'docker inspect --format '* ) printf 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n' ;;
   'docker run '* ) exit "$MOCK_CAPABILITY_FAILURE" ;;
+  *reserve.compat-loader*) printf '\\n' ;;
   *reserve.schema-compat*) printf '%s\\n' "$MOCK_SCHEMA" ;;
   *reserve.feature-compat*) printf '%s\\n' "$MOCK_FEATURE" ;;
   *) exit 91 ;;

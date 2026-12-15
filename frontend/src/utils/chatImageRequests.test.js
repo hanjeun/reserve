@@ -3,14 +3,15 @@ import { readFreshThreadThumbnail, requestChatDocumentBlob, requestChatImageBlob
 import { clearChatImageCache, invalidateChatImages } from './chatImageCache';
 import { advanceSession } from '../api/sessionScope';
 import { assertChatAttachmentAccess, getChatDocumentAttachment, getChatImageAttachment } from './chatImageTransfer';
-import { decryptChatAttachment, readChatAttachmentOnDisk, rememberChatAttachmentOnDisk } from './chatAttachmentDiskCache';
+import { decryptChatAttachment, readChatAttachmentOnDisk, refreshVerifiedChatPhotoOnDisk,
+    rememberChatAttachmentOnDisk } from './chatAttachmentDiskCache';
 
 vi.mock('./chatImageTransfer', () => ({ getChatImageAttachment: vi.fn(), getChatDocumentAttachment: vi.fn(), assertChatAttachmentAccess: vi.fn() }));
 const auth = vi.hoisted(() => ({ user: null }));
 vi.mock('../store/useAuthStore', () => ({ default: { getState: () => auth } }));
 vi.mock('./chatAttachmentDiskCache', () => ({
     readChatAttachmentOnDisk: vi.fn(), decryptChatAttachment: vi.fn(), rememberChatAttachmentOnDisk: vi.fn(),
-    removeChatAttachmentsOnDisk: vi.fn(),
+    refreshVerifiedChatPhotoOnDisk: vi.fn(), removeChatAttachmentsOnDisk: vi.fn(),
 }));
 
 let controllers;
@@ -32,7 +33,8 @@ beforeEach(() => {
     getChatDocumentAttachment.mockReset();
     readChatAttachmentOnDisk.mockReset();
     decryptChatAttachment.mockReset();
-    rememberChatAttachmentOnDisk.mockClear();
+    rememberChatAttachmentOnDisk.mockReset();
+    refreshVerifiedChatPhotoOnDisk.mockClear();
     controllers = []; requests = []; finishes = [];
     getChatImageAttachment.mockReset().mockImplementation((url, signal) => new Promise((resolve, reject) => {
         finishes.push(blob => resolve({ blob }));
@@ -101,6 +103,22 @@ it('revalidates a cached image without downloading it and rejects revoked access
     assertChatAttachmentAccess.mockRejectedValueOnce(Object.assign(new Error('hidden'), { status: 404 }));
     await expect(request(92)).rejects.toMatchObject({ status: 404 });
     expect(getChatImageAttachment).toHaveBeenCalledTimes(1);
+});
+
+it('finishes the first original photo save before handing it to the preview', async () => {
+    auth.user = { id: 7 };
+    let save;
+    rememberChatAttachmentOnDisk.mockImplementationOnce(() => new Promise(resolve => { save = resolve; }));
+    const original = request(102);
+    const shown = vi.fn();
+    void original.then(shown);
+    await flush();
+    const photo = new Blob(['original'], { type: 'image/png' });
+    finishes[0](photo);
+    await flush();
+    expect(shown).not.toHaveBeenCalled();
+    save();
+    expect(await original).toBe(photo);
 });
 
 it('never shares or browser-caches report evidence reads', async () => {
@@ -200,11 +218,13 @@ it.each(['photo', 'document'])('reuses encrypted %s bytes after a reload only af
     expect(await send()).toBe(blob);
     expect(assertChatAttachmentAccess).toHaveBeenCalledWith(path, expect.any(AbortSignal));
     expect(decryptChatAttachment).toHaveBeenCalledWith(encrypted, 'fixture-key');
+    expect(refreshVerifiedChatPhotoOnDisk).toHaveBeenCalledTimes(image ? 1 : 0);
     expect(fetchAttachment).toHaveBeenCalledOnce();
 
     clearChatImageCache();
     assertChatAttachmentAccess.mockRejectedValueOnce(Object.assign(new Error('hidden'), { status: 404 }));
     await expect(send()).rejects.toMatchObject({ status: 404 });
     expect(decryptChatAttachment).toHaveBeenCalledOnce();
+    expect(refreshVerifiedChatPhotoOnDisk).toHaveBeenCalledTimes(image ? 1 : 0);
     expect(fetchAttachment).toHaveBeenCalledOnce();
 });

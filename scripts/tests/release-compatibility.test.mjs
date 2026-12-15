@@ -147,6 +147,18 @@ test('the actual JAR passes metadata and executable privacy, visibility and cons
     assert.match(result.stdout, /^PASS: review-profile-once-v1 jar_sha256=[a-f0-9]{64}\r?\n$/);
     assert.equal(readdirSync(root).some(name => name.startsWith('reserve-release-contract-')), false);
 });
+test('a nested dependency cannot fall back to extraction or the verifier classpath', () => {
+    const stage = join(root, 'invalid-library');
+    mkdirSync(join(stage, 'BOOT-INF/lib'), { recursive: true });
+    writeFileSync(join(stage, 'BOOT-INF/lib/invalid.jar'), 'invalid'.repeat(1024));
+    const jar = join(root, 'invalid-library.jar');
+    cpSync(validJar, jar);
+    execute('jar', ['--update', '--file', jar, '-C', stage, 'BOOT-INF/lib']);
+    const result = verify(jar, true);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /boundary=input \(IOException\)/);
+    assert.doesNotMatch(result.stdout + result.stderr, /invalid\.jar|PASS:/);
+});
 test('each optional contract rejects a base-only JAR while the base contract still passes', () => {
     for (const contract of ['business-plan', 'profile-controls', 'plan-badges-v2']) {
         const result = verify(validJar, true, ['--' + contract]);
@@ -198,7 +210,23 @@ test('image verification refuses mutable references and propagates a failed reco
     const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
     const image = 'sha256:' + 'a'.repeat(64);
     const recovery = 'sha256:' + 'b'.repeat(64);
+    const unavailable = 'sha256:' + 'c'.repeat(64);
     const run = (args, fail = '', contracts = []) => spawnSync(bash, ['-c', `docker() {
+      if [[ "$1 $2" == 'image inspect' ]]; then
+        [[ "$3" == --format && "$4" == *reserve.compat-loader* ]] || return 93
+        case "$5" in
+          '${image}') echo nested-jar-v1 ;;
+          '${recovery}') echo '' ;;
+          *) return 94 ;;
+        esac
+        return 0
+      fi
+      [[ "$1" == run && "$*" == *'--pull=never'* && "$*" == *'-Xmx96m'* ]] || return 95
+      if [[ "$*" == *'--entrypoint java ${image} '* ]]; then
+        [[ "$*" == *'--memory 256m '* && "$*" == *'--tmpfs /tmp:rw,noexec,nosuid,size=32m '* ]] || return 96
+      else
+        [[ "$*" == *'--memory 384m '* && "$*" == *'--tmpfs /tmp:rw,noexec,nosuid,size=256m '* ]] || return 97
+      fi
       [[ "$*" == *'--network none'* && "$*" == *'--read-only'* && "$*" == *'--entrypoint java'* && "$*" == *'VerifyReleaseCompatibility /app.jar'* ]] || return 91
       [[ "$*" == *"VerifyReleaseCompatibility /app.jar$TASK_CONTRACTS" ]] || return 92
       [[ "$*" != *"$TASK_FAIL_IMAGE"* || -z "$TASK_FAIL_IMAGE" ]] || return 42
@@ -206,6 +234,11 @@ test('image verification refuses mutable references and propagates a failed reco
     }
 ${wrapper}`, '_', ...args], { encoding: 'utf8', timeout: 5000, env: { ...environment, TASK_FAIL_IMAGE: fail, TASK_CONTRACTS: contracts.map(value => ' ' + value).join('') } });
     assert.equal(run([image, recovery]).status, 0);
+    assert.equal(run([recovery, image]).status, 0);
+    assert.equal(run([unavailable]).status, 94);
+    const failedCandidate = run([image, recovery], image);
+    assert.equal(failedCandidate.status, 42);
+    assert.equal(failedCandidate.stdout, '');
     assert.equal(run([image, recovery], recovery).status, 42);
     for (const business of [false, true]) for (const profile of [false, true]) {
         const contracts = [...(business ? ['--business-plan', '--plan-badges-v2'] : []), ...(profile ? ['--profile-controls'] : [])];

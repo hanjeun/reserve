@@ -28,6 +28,8 @@ function Navigation() {
         <button onClick={() => navigate(linkedReview.split('?')[0])}>일반 가게 상세</button>
         <button onClick={() => navigate('/store/42')}>같은 가게 새 방문</button>
         <button onClick={() => navigate('/my-page')}>다른 화면</button>
+        <button onClick={() => navigate('/stores?keyword=swipe')}>탐색 탭</button>
+        <button onClick={() => navigate('/stores?keyword=swipe', { state: { reserveRouteMotion: 'swipe-settled' } })}>탐색으로 넘기기</button>
         <main className="ant-layout-content">본문</main>
     </>;
 }
@@ -128,6 +130,16 @@ describe('return scroll after messages or search', () => {
         fireEvent.click(screen.getByRole('button', { name: '다른 화면', exact: true }));
         await settle();
         expect(top).toBe(0);
+    });
+
+    it('restores the position of the tab already shown in the swipe without waiting for a second frame', () => {
+        fireEvent.click(screen.getByRole('button', { name: '탐색 탭' }));
+        top = 690;
+        fireEvent.scroll(window);
+        fireEvent.click(screen.getByRole('button', { name: '다른 화면' }));
+        expect(top).toBe(0);
+        fireEvent.click(screen.getByRole('button', { name: '탐색으로 넘기기' }));
+        expect(top).toBe(690);
     });
 
     it('waits for return content and stops correcting after the user scrolls', async () => {

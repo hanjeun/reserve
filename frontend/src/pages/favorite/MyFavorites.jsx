@@ -88,12 +88,12 @@ export const FavoriteListing = ({ embedded = false }) => {
         }
         if (blockingError) {
             return (
-                <DataState state="error" kind="favorite" subject="즐겨찾기 목록" error={error}
+                <DataState compact={embedded} state="error" kind="favorite" subject="즐겨찾기 목록" error={error}
                     onRetry={refetch} retrying={isFetching} />
             );
         }
         if (favorites.length === 0) {
-            return <DataState state="empty" kind="favorite" title="아직 즐겨찾기한 가게가 없어요."
+            return <DataState compact={embedded} state="empty" kind="favorite" title="아직 즐겨찾기한 가게가 없어요."
                 action={<TextLink to="/stores">가게 둘러보기</TextLink>} />;
         }
         return (
@@ -142,7 +142,7 @@ export const FavoriteListing = ({ embedded = false }) => {
                 {showPeople && (kind === 'all' || kind === 'people') && <FavoriteProfiles view={view} showEmpty={kind === 'people'} />}
                 {hasContentLikes && kind !== 'stores' && kind !== 'people' && <section className="reserve-liked-section" aria-label="좋아요한 게시물과 소식">
                     {kind === 'all' && <h2>게시물 · 가게 소식 · 댓글</h2>}
-                    <LikedContentList view={view} type={kind === 'posts' ? 'POST' : kind === 'news' ? 'NEWS' : kind === 'comments' ? 'COMMENT' : 'ALL'} />
+                    <LikedContentList compact={embedded} view={view} type={kind === 'posts' ? 'POST' : kind === 'news' ? 'NEWS' : kind === 'comments' ? 'COMMENT' : 'ALL'} />
                 </section>}
             </AnimatedContent>
         </Container>

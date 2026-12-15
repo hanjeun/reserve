@@ -8,7 +8,7 @@ import { isReviewDetail, rememberReviewDeparture, savedReviewPosition } from '..
 const PAGE_LOADING = '.reserve-route-skeleton, .reserve-skeleton-block:not(.reserve-skeleton-block--local)';
 const RESTORE_WAIT_MS = 8000;
 const isMessagesPath = pathname => /^\/messages\/?$/.test(pathname);
-const isProfilePath = pathname => /^\/(?:profile|feed\/u)\/[^/]+\/?$/.test(pathname ?? '');
+const isProfilePath = pathname => /^\/(?:profile(?:\/[^/]+)?|feed\/u\/[^/]+)\/?$/.test(pathname ?? '');
 const currentPosition = () => ({ left: window.scrollX, top: window.scrollY });
 const scrollInstantly = position => window.scrollTo({ ...position, behavior: 'instant' });
 
@@ -98,6 +98,8 @@ function ScrollToTop() {
         const content = document.querySelector('.ant-layout-content');
         const isLoading = () => [...(content ?? document).querySelectorAll(PAGE_LOADING)]
             .some(element => element.getClientRects().length);
+        const hasScrollRoom = () => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0)
+            - window.innerHeight >= saved.top - 1;
         const stop = () => {
             finished = true;
             cancelAnimationFrame(frame);
@@ -126,8 +128,7 @@ function ScrollToTop() {
             if (finished) return;
             const loading = isLoading();
             readyFrames = loading ? 0 : readyFrames + 1;
-            const height = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
-            if (readyFrames >= 2 && height - window.innerHeight >= saved.top - 1) { finish(); return; }
+            if (readyFrames >= 2 && hasScrollRoom()) { finish(); return; }
             if (Date.now() >= deadline) {
                 // 로딩 중인 짧은 골격의 높이로 저장한 복귀 위치를 덮지 않는다.
                 if (!loading) finish();
@@ -143,6 +144,11 @@ function ScrollToTop() {
             window.clearTimeout(pollTimer);
             frame = requestAnimationFrame(check);
         };
+        // 스와이프로 이미 보여준 탭의 위치를 첫 화면에 맞춘다.
+        if (navigationType === 'PUSH' && location.state?.reserveRouteMotion === 'swipe-settled' && !isLoading() && hasScrollRoom()) {
+            finish();
+            return undefined;
+        }
         if (typeof MutationObserver !== 'undefined') {
             mutationObserver = new MutationObserver(schedule);
             mutationObserver.observe(content ?? document.body, { childList: true, subtree: true, attributes: true,

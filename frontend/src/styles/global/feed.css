@@ -5,7 +5,8 @@
 .reserve-account-public-profile-loading { display: grid; gap: 16px; }
 .reserve-feed-content { min-width: 0; width: 100%; max-width: 640px; margin-inline: auto; }
 .reserve-profile-heading { width: 100%; max-width: 640px; margin-inline: auto; }
-.reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note) { margin-inline: 24px; }
+.reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note),
+.reserve-profile-favorites { margin-inline: 24px; }
 .reserve-profile-tabs-skeleton { display: flow-root; }
 .reserve-my-activity .rsv-fav-grid, .reserve-profile-favorites .rsv-fav-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
 .reserve-legacy-domain-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 1200px; margin: 16px auto; padding: 12px 20px; border-radius: 12px; background: var(--c-gray-50); color: var(--c-text-secondary); font-size: 14px; }
@@ -235,7 +236,8 @@
     .reserve-feed-skeleton .reserve-feed-post-text.is-summary > :nth-child(2) { display: none; }
     .reserve-feed-comments { padding-inline: 16px; }
     .reserve-profile-heading .reserve-feed-profile { padding-inline: 16px; gap: 8px; }
-    .reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note) { margin-inline: 16px; }
+    .reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note),
+    .reserve-profile-favorites { margin-inline: 16px; }
     .reserve-profile-store-page .reserve-profile-heading :is(.reserve-feed-heading, .reserve-feed-profile) { padding-inline: 0; }
     .reserve-profile-store-page .reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note) { margin-inline: 0; }
     .reserve-feed-media-strip { --feed-media-height: 240px; }

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { DiscoveryPreviewContext } from '../../components/layout/discoveryPreviewContext';
 import PropTypes from 'prop-types';
 import {
     ArrowRightOutlined,
@@ -493,6 +494,7 @@ function RegionalBest({ region = '' }) {
 RegionalBest.propTypes = { region: PropTypes.string };
 
 export default function Home() {
+    const preview = useContext(DiscoveryPreviewContext);
     useDocumentTitle(null);
     const navigate = useNavigate();
     const { request: requestLocation, requesting: locating } = useGeolocation();
@@ -538,11 +540,11 @@ export default function Home() {
         navigate('/stores?' + params.toString());
     }, [requestLocation, setLiveLocation, user, message, navigate, region]);
 
-    useEffect(() => { window.scrollTo(0, 0); }, []);
+    useEffect(() => { if (!preview) window.scrollTo(0, 0); }, [preview]);
 
     return (
         <div className="reserve-discovery-home" data-home-content="true">
-            {seasonEffectEnabled && getSeasonEffect() && <Suspense fallback={null}>
+            {!preview && seasonEffectEnabled && getSeasonEffect() && <Suspense fallback={null}>
                 <SeasonalPreview />
             </Suspense>}
             <h1 className="reserve-discovery-visually-hidden">RESERVE — 가게를 찾고 예약하세요</h1>

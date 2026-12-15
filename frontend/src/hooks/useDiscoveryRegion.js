@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
+import { DiscoveryPreviewContext } from '../components/layout/discoveryPreviewContext';
 import { readDiscoveryRegion, saveDiscoveryRegion, validDiscoveryRegion } from '../utils/discoveryRegion';
 
 export default function useDiscoveryRegion(searchParams) {
+    const preview = useContext(DiscoveryPreviewContext);
     const explicitRegion = validDiscoveryRegion(searchParams.get('region'));
     const [remembered, setRemembered] = useState(() => ({
         explicit: explicitRegion,
@@ -13,9 +15,9 @@ export default function useDiscoveryRegion(searchParams) {
     const region = explicitRegion ?? remembered.saved;
 
     useEffect(() => {
-        if (explicitRegion == null) return;
+        if (preview || explicitRegion == null) return;
         saveDiscoveryRegion(explicitRegion);
-    }, [explicitRegion]);
+    }, [explicitRegion, preview]);
 
     const rememberRegion = useCallback(value => {
         if (!saveDiscoveryRegion(value)) return false;

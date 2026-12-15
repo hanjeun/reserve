@@ -105,7 +105,10 @@ export default function PlanDialog({ open, onClose, plan, atLimit = false, manag
         ]}>
             {gatewayTest ? <p className="reserve-plan-description">{resumeAmount == null
                 ? '테스트 결제 1회로 프로를 한 달 이용할 수 있어요.'
-                : '이 테스트 주문은 처음 준비한 금액으로 계속해요.'}</p> : <>
+                  : '이 테스트 주문은 처음 준비한 금액으로 계속해요.'}</p> : onTestCheckout ? <>
+                <p className="reserve-plan-description">자동 갱신에 동의하면 매달 같은 금액으로 모의 결제해요. 실제 청구는 없어요.</p>
+                <p className="reserve-plan-description">해지해도 남은 기간은 이용할 수 있어요. 최근 모의 결제 후 7일 이내에는 전액 환불과 함께 프로 이용이 끝나고, 이후에는 검토를 요청할 수 있어요.</p>
+            </> : <>
                 <p className="reserve-plan-description">동의한 경우에만 갱신하고, 해지 후에도 남은 기간을 이용하는 방식으로 검토 중이에요.</p>
                 <p className="reserve-plan-description">첫 결제 후 7일 이내 전액 환불을 요청할 수 있는 기준을 검토 중이에요.</p>
             </>}

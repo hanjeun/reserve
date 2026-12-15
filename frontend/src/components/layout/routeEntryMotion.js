@@ -58,6 +58,7 @@ export const resolveRouteEntryMotion = ({
     explicitDirection,
 }) => {
     if (skipsRouteMotion(previousPathname, pathname)) return null;
+    if (navigationType === 'PUSH' && explicitDirection === 'swipe-settled') return null;
 
     const tabDirection = directionBetween(previousDiscoveryTabIndex, currentDiscoveryTabIndex, isTabIndex);
     if (tabDirection) return tabDirection;

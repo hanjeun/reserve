@@ -448,11 +448,12 @@ class MemberPlanTestCheckoutTest {
         var original = plans.completeTestCheckout(81L, checkout(true));
         assertThat(original.testBilling().renew()).isTrue();
         assertThat(original.testBilling().fullRefundAvailable()).isTrue();
-        var cancelled = plans.endTestRenewal(81L);
+        var cancelled = plans.endTestRenewal(81L, original.proUntil());
         assertThat(cancelled.proUntil()).isEqualTo(original.proUntil());
         assertThat(cancelled.pro()).isTrue();
         assertThat(cancelled.testBilling().renew()).isFalse();
-        assertThat(plans.endTestRenewal(81L)).isEqualTo(cancelled);
+        assertThat(plans.endTestRenewal(81L, original.proUntil())).isEqualTo(cancelled);
+        assertThat(plans.renewDueTestOrder(81L, original.proUntil())).isFalse();
         assertThat(jdbc.queryForMap("""
                 SELECT c.policy_version, c.renewal_consented, c.terms_accepted_epoch, o.approved_epoch, o.end_epoch, o.amount
                 FROM member_plan_test_order_consent c JOIN member_plan_test_order o ON c.member_id = o.member_id
@@ -462,11 +463,11 @@ class MemberPlanTestCheckoutTest {
                 .containsEntry("APPROVED_EPOCH", original.testBilling().fullRefundUntil().minus(7, ChronoUnit.DAYS).getEpochSecond())
                 .containsEntry("END_EPOCH", original.proUntil().getEpochSecond()).containsEntry("AMOUNT", 9_900);
 
-        var refunded = plans.requestTestRefund(81L);
+        var refunded = plans.requestTestRefund(81L, original.proUntil());
         assertThat(refunded.pro()).isFalse();
         assertThat(refunded.testBilling().refundState()).isEqualTo("REFUNDED");
         assertThat(refunded.offer().testCheckoutAvailable()).isFalse();
-        assertThat(plans.requestTestRefund(81L)).isEqualTo(refunded);
+        assertThat(plans.requestTestRefund(81L, original.proUntil())).isEqualTo(refunded);
         assertThat(plans.completeTestCheckout(81L, checkout(true))).isEqualTo(refunded);
     }
 
@@ -483,13 +484,13 @@ class MemberPlanTestCheckoutTest {
         member.setBusinessProUntil(LocalDateTime.ofInstant(end, ZoneOffset.UTC));
 
         assertThat(plans.get(81L).testBilling().fullRefundAvailable()).isFalse();
-        var review = plans.requestTestRefund(81L);
+        var review = plans.requestTestRefund(81L, end);
         assertThat(review.testBilling().amount()).isEqualTo(19_900);
         assertThat(review.testBilling().refundState()).isEqualTo("REVIEW");
         assertThat(review.testBilling().renew()).isFalse();
         assertThat(review.proUntil()).isEqualTo(end);
         assertThat(review.pro()).isTrue();
-        assertThat(plans.requestTestRefund(81L)).isEqualTo(review);
+        assertThat(plans.requestTestRefund(81L, end)).isEqualTo(review);
     }
 
     @Test
@@ -499,16 +500,74 @@ class MemberPlanTestCheckoutTest {
         var paid = plans.completeTestCheckout(81L, checkout(false));
         var extended = paid.proUntil().plus(10, ChronoUnit.DAYS);
         member.setBusinessProUntil(LocalDateTime.ofInstant(extended, ZoneOffset.UTC));
-        assertThat(plans.requestTestRefund(81L).testBilling().refundState()).isEqualTo("REVIEW");
+        assertThat(plans.requestTestRefund(81L, paid.proUntil()).testBilling().refundState()).isEqualTo("REVIEW");
         assertThat(plans.get(81L).proUntil()).isEqualTo(extended);
+    }
+
+    @Test
+    void renewsOnceOnTheKoreanAnniversaryAndRejectsStaleRefunds() {
+        environment.setActiveProfiles("local");
+        Member member = account(81L, "checkout@example.invalid");
+        Instant first = Instant.parse("2026-01-30T16:00:00Z");
+        Instant february = Instant.parse("2026-02-27T16:00:00Z");
+        Instant march = Instant.parse("2026-03-30T16:00:00Z");
+        new MemberPlanTestOrders(jdbc).create(81L, new MemberPlanTestOrders.Order(first, february, 9900, true,
+                MemberPlanTestOrders.Refund.NONE), "pro-test-v2");
+        member.setBusinessProUntil(LocalDateTime.ofInstant(february, ZoneOffset.UTC));
+        assertThat(plans.renewDueTestOrder(81L, february.minusSeconds(1))).isFalse();
+        assertThat(plans.renewDueTestOrder(81L, february.plusSeconds(5))).isTrue();
+        assertThat(plans.renewDueTestOrder(81L, february.plusSeconds(6))).isFalse();
+        assertThat(plans.get(81L).proUntil()).isEqualTo(march);
+        assertThat(plans.get(81L).testBilling().approvedAt()).isEqualTo(february.plusSeconds(5));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_plan_test_past_period", Long.class)).isEqualTo(1L);
+        assertThatThrownBy(() -> plans.requestTestRefund(81L, february)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> plans.endTestRenewal(81L, february)).isInstanceOf(BusinessException.class);
+        assertThat(plans.renewDueTestOrder(81L, march)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_plan_test_past_period", Long.class)).isEqualTo(2L);
+    }
+
+    @Test
+    void neverRenewsADeployedOrCardOrderAndRequiresRecordedConsent() {
+        environment.setActiveProfiles("local");
+        account(81L, "checkout@example.invalid");
+        var paid = plans.completeTestCheckout(81L, checkout(true));
+        environment.setActiveProfiles("blue");
+        assertThat(plans.renewDueTestOrder(81L, paid.proUntil())).isFalse();
+        environment.setActiveProfiles("local");
+        environment.setProperty("server.address", "127.0.0.1");
+        environment.setProperty("reserve.business-plan.test-card-channel-key", TEST_CARD);
+        assertThat(plans.renewDueTestOrder(81L, paid.proUntil())).isFalse();
+        environment.setProperty("reserve.business-plan.test-card-channel-key", "");
+        jdbc.update("UPDATE member_plan_test_order_consent SET renewal_consented = false");
+        assertThat(plans.renewDueTestOrder(81L, paid.proUntil())).isFalse();
+        assertThat(plans.get(81L).testBilling().renew()).isFalse();
+        assertThat(plans.get(81L).proUntil()).isEqualTo(paid.proUntil());
+    }
+
+    @Test
+    void refundsOnlyTheNewMonthAndStopsTheNextRenewal() {
+        environment.setActiveProfiles("local");
+        Member member = account(81L, "checkout@example.invalid");
+        Instant first = Instant.now().minus(32, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        Instant end = MemberPlanService.testPeriodEnd(first);
+        new MemberPlanTestOrders(jdbc).create(81L, new MemberPlanTestOrders.Order(first, end, 9900, true,
+                MemberPlanTestOrders.Refund.NONE), "pro-test-v2");
+        member.setBusinessProUntil(LocalDateTime.ofInstant(end, ZoneOffset.UTC));
+        assertThat(plans.renewDueTestOrder(81L, Instant.now())).isTrue();
+        Instant renewed = plans.get(81L).proUntil();
+        var refunded = plans.requestTestRefund(81L, renewed);
+        assertThat(refunded.testBilling().refundState()).isEqualTo("REFUNDED");
+        assertThat(refunded.pro()).isFalse();
+        assertThat(plans.renewDueTestOrder(81L, renewed)).isFalse();
+        assertThat(plans.requestTestRefund(81L, renewed)).isEqualTo(refunded);
     }
 
     private void assertDenied(Member member) {
         assertThatThrownBy(() -> plans.completeTestCheckout(member.getId(), checkout(false)))
                 .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
-        assertThatThrownBy(() -> plans.endTestRenewal(member.getId())).isInstanceOfSatisfying(BusinessException.class,
+        assertThatThrownBy(() -> plans.endTestRenewal(member.getId(), Instant.EPOCH)).isInstanceOfSatisfying(BusinessException.class,
                 failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
-        assertThatThrownBy(() -> plans.requestTestRefund(member.getId())).isInstanceOfSatisfying(BusinessException.class,
+        assertThatThrownBy(() -> plans.requestTestRefund(member.getId(), Instant.EPOCH)).isInstanceOfSatisfying(BusinessException.class,
                 failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
         assertThat(member.getBusinessProUntil()).isNull();
     }

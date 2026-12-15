@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Pagination from '../../components/common/Pagination';
 import { useSearchParams } from 'react-router-dom';
@@ -8,6 +8,7 @@ import StoreCard from '../../components/store/StoreCard';
 import StoreListRow from '../../components/store/StoreListRow';
 import LoadingStatus from '../../components/common/LoadingStatus';
 import RegionSheet from '../../components/discovery/RegionSheet';
+import { DiscoveryPreviewContext } from '../../components/layout/discoveryPreviewContext';
 import WaitingStoreToolbar from '../../components/waiting/WaitingStoreToolbar';
 import WaitingStoreSummary from '../../components/waiting/WaitingStoreSummary';
 import { WaitingPageSkeleton, WaitingStoresContentSkeleton } from '../../components/waiting/WaitingPageSkeleton';
@@ -29,8 +30,10 @@ import { writeQuerySelection } from '../../utils/querySelection';
 const PAGE_SIZE = 12;
 export default function Waiting() {
     useDocumentTitle('웨이팅');
+    const preview = useContext(DiscoveryPreviewContext);
     const live = useLiveUpdatesStatus();
-    useWaitingEvents();
+    const poll = !preview && !live.present;
+    useWaitingEvents(!preview);
     const isMobile = useWindowWidth() < 576;
     const reducedMotion = useReducedMotion();
     const [params, setParams] = useSearchParams();
@@ -56,8 +59,8 @@ export default function Waiting() {
             return previous;
         },
         retry: false, staleTime: 30_000,
-        refetchInterval: live.present ? false : 30_000,
-        refetchIntervalInBackground: false, refetchOnWindowFocus: live.present ? false : 'always', refetchOnReconnect: false });
+        refetchInterval: poll ? 30_000 : false,
+        refetchIntervalInBackground: false, refetchOnWindowFocus: poll ? 'always' : false, refetchOnReconnect: false });
     if (!settled && (result.isSuccess || result.isError)) setSettled(true);
     const change = (key, value) => {
         if (key === 'region' && !rememberRegion(value)) return;

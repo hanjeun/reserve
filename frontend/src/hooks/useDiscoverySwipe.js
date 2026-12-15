@@ -1,15 +1,17 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { DISCOVERY_NAV_ITEMS, isDiscoveryRootPath } from '../constants/discovery';
-import { discoveryPath, discoveryTabDestination, discoveryTabMotion, rememberDiscoveryLocation } from '../utils/discoveryNavigation';
+import { discoveryPath, discoveryTabDestination, rememberDiscoveryLocation } from '../utils/discoveryNavigation';
+import { clearRouteEntryMotion } from '../components/layout/routeEntryMotion';
 
 const EDGE_PX = 24;
 const AXIS_LOCK_PX = 10;
-const TOUCH_LOCK_PX = 22;
+const TOUCH_LOCK_PX = 12;
 const SETTLE_MS = 180;
 const DRAGGING = 'reserve-discovery-swipe-dragging';
 const SETTLING = 'reserve-discovery-swipe-settling';
 const OFFSET = '--reserve-discovery-swipe-x';
+const NEIGHBOR = '[data-discovery-swipe-neighbor]';
 const SWIPE_LINKS = 'a:is(.reserve-store-card-hit, .reserve-store-list-row-link, .reserve-discovery-shortcut)[href]';
 const PROTECTED_TARGETS = [
     'button', 'input', 'textarea', 'select', 'label', '[contenteditable]:not([contenteditable="false"])',
@@ -20,13 +22,12 @@ const PROTECTED_TARGETS = [
     '[class*="reserve-form-cal"]', '[class*="reserve-cal-"]', '.reserve-time-parts', '.reserve-time-wheels',
     '.ant-picker-panel', '.reserve-region-sheet-root',
 ].join(',');
-const PAGE_LOADING = '.reserve-route-skeleton, .reserve-skeleton-block:not(.reserve-skeleton-block--local)';
 const swipeViewport = () => window.innerWidth <= 767
     && (!window.visualViewport || Math.abs(window.visualViewport.scale - 1) < 0.01);
 
 function hasOpenOverlay() {
     return [...document.querySelectorAll('[role="dialog"], .ant-drawer-open, .reserve-messenger-panel-shell')]
-        .some(element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden');
+        .some(element => !element.closest(NEIGHBOR) && element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden');
 }
 
 function isProtectedTarget(target, content) {
@@ -46,45 +47,115 @@ function isProtectedTarget(target, content) {
 export default function useDiscoverySwipe(contentRef) {
     const location = useLocation();
     const navigate = useNavigate();
-    const lockedUntil = useRef(0);
     const suppressClickUntil = useRef(0);
+    const [neighbor, setNeighbor] = useState(null);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const content = contentRef.current;
         if (!content || !isDiscoveryRootPath(location.pathname, location.search)) return undefined;
         const index = DISCOVERY_NAV_ITEMS.findIndex(item => item.to === discoveryPath(location.pathname));
-        const adjacent = dx => DISCOVERY_NAV_ITEMS[index + (dx < 0 ? 1 : -1)];
-        const unavailable = () => !swipeViewport() || Date.now() < lockedUntil.current
-            || [...content.querySelectorAll(PAGE_LOADING)].some(element => element.getClientRects().length)
-            || hasOpenOverlay();
+        const adjacent = dx => dx && DISCOVERY_NAV_ITEMS[index + (dx < 0 ? 1 : -1)];
+        const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+        const unavailable = () => !swipeViewport() || hasOpenOverlay();
         let gesture = null;
+        let side = null;
+        let offset = 0;
         let frame = 0;
         let settleTimer = 0;
+        let onSettled;
+        let committing = false;
 
-        const clearMotion = () => {
+        const resetMotion = () => {
             cancelAnimationFrame(frame);
             clearTimeout(settleTimer);
+            frame = settleTimer = 0;
+            onSettled = undefined;
             content.classList.remove(DRAGGING, SETTLING);
             content.style.removeProperty(OFFSET);
+        };
+        const clearMotion = () => {
+            resetMotion();
+            if (side) setNeighbor(null);
+            side = null;
+        };
+        const showNeighbor = (destination, dx) => {
+            const nextSide = destination ? (dx < 0 ? 'next' : 'previous') : null;
+            if (side === nextSide) return;
+            if (side) content.style.setProperty(OFFSET, '0px');
+            side = nextSide;
+            if (!side) { setNeighbor(null); return; }
+            const top = content.getBoundingClientRect().top;
+            const navBottom = content.previousElementSibling?.matches('.reserve-discovery-top-nav')
+                ? content.previousElementSibling.getBoundingClientRect().bottom : 0;
+            const visibleTop = Math.max(0, top, navBottom);
+            setNeighbor({ origin: location, location: discoveryTabDestination(destination.to), side, container: content,
+                top: visibleTop - top, visibleTop });
+        };
+        const neighborReady = () => !side || content.querySelector(`[data-discovery-swipe-neighbor="${side}"]`);
+        const paint = () => {
+            frame = 0;
+            if (!neighborReady()) {
+                frame = requestAnimationFrame(paint);
+                return;
+            }
+            if (!content.classList.contains(DRAGGING)) {
+                clearRouteEntryMotion(content);
+                content.classList.add(DRAGGING);
+            }
+            content.style.setProperty(OFFSET, `${offset}px`);
+        };
+        const finishSettle = () => {
+            clearTimeout(settleTimer);
+            const done = onSettled;
+            onSettled = undefined;
+            done?.();
+        };
+        const settle = (target, done) => {
+            cancelAnimationFrame(frame);
+            frame = 0;
+            const startSettle = () => {
+                frame = 0;
+                content.classList.remove(DRAGGING);
+                content.classList.add(SETTLING);
+                content.style.setProperty(OFFSET, `${target}px`);
+                onSettled = done;
+                settleTimer = window.setTimeout(finishSettle, SETTLE_MS + 50);
+            };
+            if (content.classList.contains(DRAGGING) && neighborReady()) {
+                if (content.style.getPropertyValue(OFFSET) === `${target}px`) done();
+                else startSettle();
+                return;
+            }
+            // 첫 프레임 전에 손을 떼도 옆 탭을 붙이고 손을 뗀 위치에서 정착한다.
+            const paintBeforeSettle = () => {
+                if (!neighborReady()) {
+                    frame = requestAnimationFrame(paintBeforeSettle);
+                    return;
+                }
+                paint();
+                frame = requestAnimationFrame(startSettle);
+            };
+            frame = requestAnimationFrame(paintBeforeSettle);
         };
         const cancel = () => {
             const wasDragging = gesture?.horizontal;
             gesture = null;
             if (!wasDragging) return;
-            cancelAnimationFrame(frame);
-            if (!content.classList.replace(DRAGGING, SETTLING)) return;
-            content.style.removeProperty(OFFSET);
-            settleTimer = window.setTimeout(clearMotion, SETTLE_MS);
+            if (content.classList.contains(DRAGGING) && !reduced?.matches) settle(0, clearMotion);
+            else clearMotion();
         };
         const start = (event, point, input) => {
+            if (committing) return;
             cancel();
+            if (input === 'mouse' && event.target instanceof HTMLImageElement && event.target.getAttribute('draggable') === 'true') return;
             if (unavailable() || isProtectedTarget(event.target, content) || window.getSelection()?.toString()) return;
             const x = point.clientX;
             if (x <= EDGE_PX || x >= window.innerWidth - EDGE_PX) return;
             clearMotion();
             gesture = {
                 input, id: point.identifier ?? point.pointerId, x, y: point.clientY,
-                scrollY: window.scrollY, at: event.timeStamp, horizontal: false,
+                scrollY: window.scrollY, at: event.timeStamp, viewportWidth: window.innerWidth,
+                width: content.getBoundingClientRect().width || window.innerWidth, horizontal: false,
             };
         };
         const move = (event, point) => {
@@ -92,47 +163,44 @@ export default function useDiscoverySwipe(contentRef) {
             const dy = Math.abs(point.clientY - gesture.y);
             const touch = gesture.input === 'touch';
             if (!swipeViewport() || Math.abs(window.scrollY - gesture.scrollY) > 3) { cancel(); return; }
-            if (touch && dy >= AXIS_LOCK_PX && Math.abs(dx) <= dy * 1.5) { cancel(); return; }
             if (!gesture.horizontal) {
-                if (Math.max(Math.abs(dx), dy) < (touch ? TOUCH_LOCK_PX : AXIS_LOCK_PX)) return;
-                if (Math.abs(dx) <= dy * (touch ? 1.75 : 1.25)) { cancel(); return; }
+                if (touch && dy >= AXIS_LOCK_PX && Math.abs(dx) <= dy * 1.5) { cancel(); return; }
+                const lockDistance = touch ? TOUCH_LOCK_PX + dy * 1.5 : Math.max(AXIS_LOCK_PX, dy * 1.25);
+                if (Math.abs(dx) < lockDistance) return;
                 gesture.horizontal = true;
             }
-            // 터치의 세로 관성은 브라우저가 계속 처리하고 마우스 드래그에서만 기본 동작을 막는다.
-            if (!touch) {
-                if (!event.cancelable) { cancel(); return; }
-                event.preventDefault();
-            }
+            if (!event.cancelable) { cancel(); return; }
+            event.preventDefault();
             suppressClickUntil.current = Date.now() + 500;
+            if (reduced?.matches) return;
 
-            const hasNeighbor = Boolean(adjacent(dx));
-            const limit = window.innerWidth * (hasNeighbor ? 0.24 : 0.08);
-            const offset = Math.sign(dx) * Math.min(limit, Math.abs(dx) * (hasNeighbor ? 0.72 : 0.2));
-            cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(() => {
-                content.classList.add(DRAGGING);
-                content.style.setProperty(OFFSET, offset + 'px');
-            });
+            const destination = adjacent(dx);
+            showNeighbor(destination, dx);
+            const width = gesture.width;
+            offset = destination ? Math.max(-width, Math.min(width, dx)) : Math.sign(dx) * Math.min(24, Math.abs(dx) * 0.18);
+            if (!frame) frame = requestAnimationFrame(paint);
         };
         const end = (event, point) => {
-            const { horizontal, x, y, at, scrollY } = gesture;
+            const { horizontal, x, at, scrollY, width } = gesture;
             const dx = point.clientX - x;
-            const dy = Math.abs(point.clientY - y);
             const distance = Math.abs(dx);
             const duration = Math.max(1, event.timeStamp - at);
-            const threshold = Math.max(56, Math.min(94, window.innerWidth * 0.2));
+            const threshold = Math.max(56, Math.min(94, width * 0.2));
             const flick = distance >= 28 && duration <= 250 && distance / duration >= 0.45;
             const destination = adjacent(dx);
             if (horizontal) suppressClickUntil.current = Date.now() + 500;
-            if (!horizontal || distance <= dy * 1.5 || (distance < threshold && !flick)
+            if (!horizontal || (distance < threshold && !flick)
                 || !destination || unavailable() || Math.abs(window.scrollY - scrollY) > 3) { cancel(); return; }
             gesture = null;
-            clearMotion();
-            rememberDiscoveryLocation(location, { left: window.scrollX, top: window.scrollY });
-            lockedUntil.current = Date.now() + SETTLE_MS;
-            navigate(discoveryTabDestination(destination.to), {
-                state: { reserveRouteMotion: discoveryTabMotion(location.pathname, destination.to) },
-            });
+            committing = true;
+            const commit = () => {
+                rememberDiscoveryLocation(location, { left: window.scrollX, top: window.scrollY });
+                navigate(discoveryTabDestination(destination.to), { state: { reserveRouteMotion: 'swipe-settled' } });
+            };
+            if (reduced?.matches) { commit(); return; }
+            showNeighbor(destination, dx);
+            offset = Math.sign(dx) * Math.min(distance, width);
+            settle(Math.sign(dx) * width, commit);
         };
 
         const listeners = new window.AbortController();
@@ -141,7 +209,7 @@ export default function useDiscoverySwipe(contentRef) {
         const capture = { capture: true, signal: listeners.signal };
         document.addEventListener('touchstart', event => {
             if (event.touches.length !== 1) { cancel(); return; }
-            if (!content.contains(event.target)) return;
+            if (committing || !content.contains(event.target)) return;
             suppressClickUntil.current = 0;
             start(event, event.touches[0], 'touch');
         }, { ...passive, capture: true });
@@ -150,7 +218,7 @@ export default function useDiscoverySwipe(contentRef) {
             const touch = event.touches[0];
             if (event.touches.length !== 1 || touch.identifier !== gesture.id) { cancel(); return; }
             move(event, touch);
-        }, passive);
+        }, active);
         content.addEventListener('touchend', event => {
             if (gesture?.input !== 'touch') return;
             const touch = [...event.changedTouches].find(item => item.identifier === gesture.id);
@@ -158,7 +226,11 @@ export default function useDiscoverySwipe(contentRef) {
             end(event, touch);
         }, passive);
         content.addEventListener('touchcancel', cancel, passive);
+        content.addEventListener('transitionend', event => {
+            if (event.target === content && event.propertyName === 'translate') finishSettle();
+        }, passive);
         content.addEventListener('pointerdown', event => {
+            if (committing) return;
             suppressClickUntil.current = 0;
             if (event.pointerType === 'mouse' && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
                 start(event, event, 'mouse');
@@ -177,6 +249,11 @@ export default function useDiscoverySwipe(contentRef) {
             if (gesture?.input === 'mouse' && event.pointerId === gesture.id) cancel();
         }, passive);
         window.addEventListener('blur', cancel, passive);
+        // 모바일 주소창이 접히면 높이만 변하므로 가로 이동을 이어 간다.
+        window.addEventListener('resize', () => {
+            if (gesture && (window.innerWidth !== gesture.viewportWidth || !swipeViewport())) cancel();
+        }, passive);
+        reduced?.addEventListener('change', cancel, passive);
         content.addEventListener('dragstart', event => {
             if (gesture?.input === 'mouse') event.preventDefault();
         }, capture);
@@ -188,7 +265,8 @@ export default function useDiscoverySwipe(contentRef) {
         }, capture);
         return () => {
             listeners.abort();
-            clearMotion();
+            resetMotion();
         };
     }, [contentRef, location, navigate]);
+    return neighbor?.origin === location ? neighbor : null;
 }

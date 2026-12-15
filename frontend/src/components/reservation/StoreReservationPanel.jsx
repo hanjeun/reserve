@@ -285,6 +285,7 @@ export const ReservationPanel = ({
     editLoadError = null, editRetrying = false, onRetryEditLoad, preview = false, bookingSectionRef, openingObservedAt, submitInChat = false,
 }) => {
     const labelPrefix = React.useId();
+    const mobilePage = !isPC && !preview && !submitInChat;
     const queryClient = useQueryClient();
     const storeId = store?.id;
     const refreshOpening = React.useCallback(() => {
@@ -313,6 +314,7 @@ export const ReservationPanel = ({
     const FieldsContainer = isPC ? 'div' : React.Fragment;
     const fields = <Form form={form} component={preview || submitInChat ? false : 'form'} layout="vertical" onFinish={preview ? undefined : onFinish}
             initialValues={{ guestCount: 1 }} requiredMark={false}
+            data-reserve-messenger-clearance={mobilePage ? '' : undefined}
             className={isPC ? 'reserve-booking-panel-form' : undefined} scrollToFirstError={isPC ? { block: 'nearest', focus: true } : undefined}
             style={{ fontWeight: fontWeight.medium }}>
             {/* 수정할 예약을 못 불러왔으면 빈 폼을 보여 주지 않는다. 채워지지 않은 폼에서 "변경하기"를
@@ -329,7 +331,7 @@ export const ReservationPanel = ({
                         {/*
                          * 예약 가능 여부·불가 사유는 서버 달력 응답을 표시하고 프론트에서 재판정하지 않는다.
                          */}
-                        <BookingCalendar storeId={reservationStore?.id} reservationId={editingReservation?.id} disabled={preview} />
+                        <BookingCalendar storeId={reservationStore?.id} reservationId={editingReservation?.id} disabled={preview} mobilePage={mobilePage} />
                     </Form.Item>
                     {/* 라벨·에러 문구가 예약 방식을 따라간다. DAY 는 시간을 고르는 게 아니라
                         "이 날 예약이 되는지"를 보는 칸이라, "시간을 선택해주세요"가 말이 안 된다. */}

@@ -5,8 +5,9 @@ import LoadingStatus from '../common/LoadingStatus';
 import React, { useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import RollingFieldValue from '../common/RollingFieldValue';
+import ResponsiveModal from '../common/ResponsiveModal';
 import Tooltip from '../common/Tooltip';
-import { Form, Modal } from 'antd';
+import { Form } from 'antd';
 import { LeftOutlined, RightOutlined, DoubleLeftOutlined, DoubleRightOutlined, CalendarOutlined } from '../common/icons';
 import dayjs from 'dayjs';
 import { useBookingCalendar } from '../../hooks';
@@ -26,11 +27,13 @@ const BLOCKED_LABEL = {
     NOT_OPEN_YET: '오픈 예정',
 };
 
-const BookingCalendarField = ({ id, storeId, reservationId, value, onChange, style, disabled = false, onFocus, onBlur, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid }) => {
+const BookingCalendarField = ({ id, storeId, reservationId, value, onChange, style, disabled = false, mobilePage = false, onFocus, onBlur, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid }) => {
     const { status } = Form.Item.useStatus();
     const isError = status === 'error';
 
     const [open, setOpen] = useState(false);
+    const triggerRef = useRef(null);
+    const openingHeight = useRef(0);
     const [month, setMonth] = useState(() => (value ?? dayjs()).startOf('month'));
     /** 스와이프 판정용 시작점. 모바일에서 좌우로 밀면 달이 넘어간다. */
     const touchRef = useRef(null);
@@ -56,10 +59,24 @@ const BookingCalendarField = ({ id, storeId, reservationId, value, onChange, sty
     for (let d = 1; d <= daysInMonth; d += 1) cells.push({ blank: false, date: month.date(d) });
 
     const openCalendar = () => {
+        openingHeight.current = window.visualViewport?.height ?? window.innerHeight;
         // 열 때는 항상 고른 날짜(없으면 이번 달)로 돌아간다 —
         // 지난번에 넘겨 둔 달이 그대로 뜨면 "내가 고른 날이 어디 갔지"가 된다.
         setMonth((value ?? dayjs()).startOf('month'));
         setOpen(true);
+    };
+
+    const revealDate = () => {
+        // 도구막대가 펼쳐졌을 때만 배경 스크롤 복원 후 날짜칸의 가려진 부분을 보여줘요.
+        requestAnimationFrame(() => {
+            const trigger = triggerRef.current;
+            const viewport = window.visualViewport;
+            const height = viewport?.height ?? window.innerHeight;
+            if (!trigger?.isConnected || document.documentElement.dataset.reserveModalOpen
+                || height >= openingHeight.current || (viewport && viewport.scale !== 1)) return;
+            const overlap = trigger.getBoundingClientRect().bottom - (height + (viewport?.offsetTop ?? 0));
+            if (overlap > 0) window.scrollBy({ top: Math.ceil(overlap), behavior: 'instant' });
+        });
     };
 
     /*
@@ -175,6 +192,7 @@ const BookingCalendarField = ({ id, storeId, reservationId, value, onChange, sty
         <>
             {/* 필드는 항상 자리를 지킨다 — 다른 입력칸과 같은 높이·같은 채움색. */}
             <button
+                ref={triggerRef}
                 type="button"
                 className="rsv-tap-btn reserve-cal-trigger"
                 id={id} onFocus={onFocus} onBlur={onBlur} aria-describedby={describedBy} aria-invalid={ariaInvalid}
@@ -193,8 +211,12 @@ const BookingCalendarField = ({ id, storeId, reservationId, value, onChange, sty
                 }} />
             </button>
 
-            <Modal
+            <ResponsiveModal
                 open={open}
+                mobileSheet={false}
+                keepPageLayout={mobilePage}
+                transitionName="ant-zoom"
+                afterClose={mobilePage ? revealDate : undefined}
                 onCancel={() => setOpen(false)}
                 footer={null}
                 centered
@@ -244,7 +266,7 @@ const BookingCalendarField = ({ id, storeId, reservationId, value, onChange, sty
                 <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
                 {renderDayGrid()}
                 </div>
-            </Modal>
+            </ResponsiveModal>
         </>
     );
 };
@@ -321,6 +343,7 @@ const styles = {
 const BookingCalendar = props => <Form.Item noStyle><BookingCalendarField {...props} /></Form.Item>;
 
 BookingCalendar.propTypes = {
+    mobilePage: PropTypes.bool,
     storeId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     reservationId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     /** dayjs. Form.Item 이 주입한다. */

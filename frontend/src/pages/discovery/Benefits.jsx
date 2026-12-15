@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import Pagination from '../../components/common/Pagination';
 import AnimatedContent from '../../components/common/AnimatedContent';
 import { ArrowRightOutlined } from '../../components/common/icons';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataState, FilterMenu, RefreshButton } from '../../components/common';
+import { DiscoveryPreviewContext } from '../../components/layout/discoveryPreviewContext';
 import useStoreNewsEvents from '../../hooks/useStoreNewsEvents';
 import useListRefreshAnchor from '../../hooks/useListRefreshAnchor';
 import useListSelectionMotion from '../../hooks/useListSelectionMotion';
@@ -36,6 +37,7 @@ export { BenefitRow };
 
 export default function Benefits() {
     useDocumentTitle('혜택 · 가게 소식');
+    const preview = useContext(DiscoveryPreviewContext);
     const isMobile = useWindowWidth() < 576;
     const user = useAuthStore(state => state.user);
     const viewerId = user?.id ?? null;
@@ -44,7 +46,7 @@ export default function Benefits() {
     const approvalReady = config.data?.benefitApprovalEnabled === true;
     const listRef = useRef(null);
     const resultsRef = useRef(null);
-    useStoreNewsEvents(approvalReady && config.data?.benefitEventsEnabled === true);
+    useStoreNewsEvents(!preview && approvalReady && config.data?.benefitEventsEnabled === true);
     const [editor, setEditor] = useState({ mounted: false, open: false });
     const writeUnavailable = config.isPending ? '작성 가능 여부를 확인하고 있어요.'
         : config.isError ? '작성 상태를 불러오지 못했어요. 잠시 후 다시 시도해주세요.'

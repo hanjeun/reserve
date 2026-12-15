@@ -2,14 +2,11 @@ import PropTypes from 'prop-types';
 import PageContainer from '../common/PageContainer';
 import StoreCardSkeleton from '../common/StoreCardSkeleton';
 import StoreListRowSkeleton from '../store/StoreListRowSkeleton';
-import BenefitListSkeleton from '../common/BenefitListSkeleton';
-import { StoreNewsPublicToolbarSkeleton } from '../store-news/StoreNewsSkeleton';
 import { ListingToolbarSkeleton, RefreshToolbarSkeleton } from './routeSkeletonParts';
 import { SERVICE_DOMAIN_FILTER_OPTIONS, SORT_OPTIONS } from '../../constants';
 import { STORE_LIST_PAGE_SIZE } from '../../constants/storeListPageSize';
 import { readQuerySelection } from '../../utils/querySelection';
 import { resolveViewMode } from '../../utils/viewMode';
-import useAuthStore from '../../store/useAuthStore';
 
 export function StoreDirectoryToolbarSkeleton({ search, sortOptions = SORT_OPTIONS, fallbackSort = 'recommended', region = false, count }) {
     const params = new URLSearchParams(search);
@@ -35,12 +32,3 @@ export function StoreListRouteSkeleton({ pathname = '/stores', search = '' }) {
     </PageContainer>;
 }
 StoreListRouteSkeleton.propTypes = { pathname: PropTypes.string, search: PropTypes.string };
-
-export function BenefitsRouteSkeleton({ search }) {
-    const business = useAuthStore(state => state.user?.role === 'BUSINESS');
-    const params = new URLSearchParams(search);
-    return <section className="reserve-benefits-page"><StoreNewsPublicToolbarSkeleton business={business} type={readQuerySelection('newsType', params.get('newsType')) || 'ALL'} period={readQuerySelection('period', params.get('period')) === 'ALL' ? 'ALL' : 'ONGOING'} /><section className="reserve-benefits-news">
-        <div className="reserve-benefits-news-content"><BenefitListSkeleton /></div>
-    </section></section>;
-}
-BenefitsRouteSkeleton.propTypes = { search: PropTypes.string };

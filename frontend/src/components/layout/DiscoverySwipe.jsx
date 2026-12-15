@@ -8,7 +8,8 @@ import { DiscoveryPreviewContext } from './discoveryPreviewContext';
 import { LoadingPresentationContext } from './loadingPresentation';
 import { RouteErrorBoundary } from './AppErrorBoundary';
 import DiscoveryRouteSkeleton from './DiscoveryRouteSkeleton';
-import { BenefitsRouteSkeleton, StoreListRouteSkeleton } from './DiscoveryListRouteSkeletons';
+import BenefitsRouteSkeleton from './BenefitsRouteSkeleton';
+import { StoreListRouteSkeleton } from './DiscoveryListRouteSkeletons';
 import WaitingRouteSkeleton from '../waiting/WaitingRouteSkeleton';
 import FeedRouteSkeleton from '../feed/FeedRouteSkeleton';
 

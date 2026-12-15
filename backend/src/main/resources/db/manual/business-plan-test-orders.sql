@@ -15,6 +15,14 @@ CREATE TABLE IF NOT EXISTS member_plan_test_order_consent (
     renewal_consented BOOLEAN NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS member_plan_test_past_period (
+    member_id BIGINT NOT NULL,
+    approved_epoch BIGINT NOT NULL,
+    end_epoch BIGINT NOT NULL,
+    amount INT NOT NULL,
+    PRIMARY KEY (member_id, end_epoch)
+);
+
 CREATE TABLE IF NOT EXISTS member_plan_gateway_test_order (
     member_id BIGINT NOT NULL,
     merchant_uid VARCHAR(40) NOT NULL PRIMARY KEY,

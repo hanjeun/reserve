@@ -27,17 +27,27 @@ async function setup(page, { holdInteractions = false } = {}) {
     let releaseInteractions;
     const interactions = holdInteractions ? new Promise(resolve => { releaseInteractions = resolve; }) : Promise.resolve();
     await page.addInitScript(() => {
-        window.reviewStreams = [];
-        window.EventSource = class extends EventTarget {
-            constructor() {
-                super();
-                this.readyState = 1;
-                window.reviewStreams.push(this);
-                queueMicrotask(() => this.dispatchEvent(new MessageEvent('ready', { data: JSON.stringify({
-                    epoch: 'review', domains: ['STORE', 'WAITING', 'FEED', 'COMMENT', 'LIKE', 'FAVORITE', 'REVIEW'], serverTime: new Date().toISOString(),
-                }) })));
-            }
-            close() { this.readyState = 2; }
+        const streams = new Set();
+        const nativeFetch = window.fetch.bind(window);
+        const encoder = new TextEncoder();
+        const send = (controller, type, data) => controller.enqueue(encoder.encode('event: ' + type
+            + '\ndata: ' + JSON.stringify(data) + '\n\n'));
+        window.fetch = (url, options) => {
+            if (typeof url !== 'string' || !/\/api\/(?:v1\/)?updates\/(?:public\/)?events$/.test(new URL(url, location.href).pathname))
+                return nativeFetch(url, options);
+            const body = new ReadableStream({ start(controller) {
+                streams.add(controller);
+                options?.signal?.addEventListener('abort', () => {
+                    if (streams.delete(controller)) controller.close();
+                }, { once: true });
+                send(controller, 'ready', { epoch: 'review', revision: 0,
+                    domains: ['STORE', 'WAITING', 'FEED', 'COMMENT', 'LIKE', 'FAVORITE', 'REVIEW'], serverTime: new Date().toISOString() });
+            } });
+            return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
+        };
+        window.publishWaitingUpdate = data => {
+            for (const controller of streams) send(controller, 'update', data);
+            return streams.size;
         };
     });
     await page.route('**/api/**', async route => {
@@ -104,11 +114,9 @@ test('waiting reuses exploration geometry and refreshes an open information bubb
     const bubble = page.locator('.reserve-info-hint-popup');
     await expect(bubble.getByText('대기 3팀', { exact: true })).toBeVisible();
     state.setTeams(7);
-    await page.evaluate(() => {
-        for (const stream of window.reviewStreams.filter(value => value.readyState === 1)) stream.dispatchEvent(new MessageEvent('update', {
-            data: JSON.stringify({ domain: 'WAITING', operation: 'UPDATED', epoch: 'review', revision: 1, eventId: 'review:1', entityId: 81, storeId: 81 }),
-        }));
-    });
+    await expect.poll(() => page.evaluate(() => window.publishWaitingUpdate({
+        domain: 'WAITING', operation: 'UPDATED', epoch: 'review', revision: 1, eventId: 'review:1', entityId: 81, storeId: 81,
+    }))).toBeGreaterThan(0);
     await expect(bubble.getByText('대기 7팀', { exact: true })).toBeVisible();
     await capture(page, 'waiting-cards-live', info);
     await page.getByRole('button', { name: '목록형 보기로 전환' }).click();

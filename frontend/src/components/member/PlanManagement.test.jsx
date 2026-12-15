@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import memberService from '../../services/memberService';
 import useAuthStore from '../../store/useAuthStore';
 import { memberKeys } from '../../hooks/queryKeys';
 import useMemberPlan from '../../hooks/useMemberPlan';
+import * as messages from '../../hooks/useMessage';
 
 vi.mock('../../hooks/usePlanTestPayment', () => ({ default: () => ({}) }));
 
@@ -25,6 +26,30 @@ function showMemberPlan() {
     render(<MemoryRouter><QueryClientProvider client={client}><MemberPlanFixture /></QueryClientProvider></MemoryRouter>);
     return client;
 }
+
+it.each([
+    ['정기결제 해지', 'endTestPlanRenewal', 'NONE', '이용 종료 예정'],
+    ['환불 요청', 'requestTestPlanRefund', 'REFUNDED', '모의 환불을 완료했어요'],
+    ['환불 요청', 'requestTestPlanRefund', 'REVIEW', '모의 환불 검토를 접수했어요'],
+])('%s 요청은 확인한 이용 기간에만 적용하고 서버 결과를 표시해요 (%s, %s)', async (label, method, state, result) => {
+    const confirm = vi.fn();
+    vi.spyOn(messages, 'default').mockReturnValue({ confirm });
+    const billing = { amount: 9900, renew: true, approvedAt: '2026-11-01T10:00:00Z', periodEnd: '2026-12-01T10:00:00Z',
+        fullRefundUntil: '2026-11-08T10:00:00Z', fullRefundAvailable: state !== 'REVIEW', refundState: 'NONE' };
+    vi.spyOn(memberService, 'getPlan').mockResolvedValue({ ...plan, testBilling: billing });
+    const change = vi.spyOn(memberService, method).mockResolvedValue({ ...plan, pro: state !== 'REFUNDED',
+        testBilling: { ...billing, renew: false, refundState: state } });
+    showMemberPlan();
+    const section = await screen.findByRole('region', { name: '모의 구독 관리' });
+    expect(section).toHaveTextContent('실제 청구는 없어요.');
+    fireEvent.click(within(section).getByRole('button', { name: label }));
+    expect(change).not.toHaveBeenCalled();
+    await act(async () => { await confirm.mock.calls[0][0].onOk(); });
+    expect(change).toHaveBeenCalledExactlyOnceWith(7, billing.periodEnd);
+    await waitFor(() => expect(section).toHaveTextContent(result));
+    expect(within(section).queryByRole('button', { name: '정기결제 해지' })).toBeNull();
+    if (state !== 'NONE') expect(within(section).queryByRole('button', { name: '환불 요청' })).toBeNull();
+});
 
 it('일반 회원에게 서버가 알려 준 무료 플랜을 표시하고 가게 한도와 배지 설정은 노출하지 않아요', async () => {
     const load = vi.spyOn(memberService, 'getPlan').mockResolvedValue({ business: false, pro: false, storeLimit: 0 });

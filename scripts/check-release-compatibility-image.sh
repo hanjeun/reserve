@@ -21,8 +21,17 @@ for image in "${images[@]}"; do
     echo 'Actual release compatibility refuses mutable image references' >&2
     exit 2
   fi
+  # 기존 복구 이미지의 검사기는 라이브러리를 모두 풀어요. 라벨은 자원 한도에만 사용해요.
+  loader=$(docker image inspect --format '{{index .Config.Labels "reserve.compat-loader"}}' "$image")
+  if [[ "$loader" == nested-jar-v1 ]]; then
+    memory=256m
+    temporary=32m
+  else
+    memory=384m
+    temporary=256m
+  fi
   docker run --rm --pull=never --network none --read-only --cap-drop ALL \
-    --security-opt no-new-privileges --pids-limit 64 --memory 384m --cpus 1 \
-    --tmpfs /tmp:rw,noexec,nosuid,size=256m --entrypoint java "$image" \
+    --security-opt no-new-privileges --pids-limit 64 --memory "$memory" --cpus 1 \
+    --tmpfs "/tmp:rw,noexec,nosuid,size=$temporary" --entrypoint java "$image" \
     -Xmx96m -cp /opt/reserve/compat VerifyReleaseCompatibility /app.jar "${contracts[@]}"
 done

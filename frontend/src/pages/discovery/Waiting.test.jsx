@@ -4,9 +4,12 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { beforeEach, expect, it, vi } from 'vitest';
 import Waiting from './Waiting';
 import waitingService from '../../services/waitingService';
+import { DiscoveryPreviewContext } from '../../components/layout/discoveryPreviewContext';
+import useWaitingEvents from '../../hooks/useWaitingEvents';
 
 const live = vi.hoisted(() => ({ present: false, connected: false, domains: [] }));
 vi.mock('../../hooks/useLiveUpdatesStatus', () => ({ default: () => live }));
+vi.mock('../../hooks/useWaitingEvents', () => ({ default: vi.fn() }));
 
 vi.mock('../../services/waitingService', () => ({ default: { getStores: vi.fn() } }));
 vi.mock('../../hooks/useDocumentTitle', () => ({ default: vi.fn() }));
@@ -22,15 +25,34 @@ function Probe() {
 }
 const page = (name, total = 1) => ({ content: [{ id: 1, name }], page: { totalElements: total } });
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
-const show = (url = '/waiting', options = {}) => {
+const show = (url = '/waiting', options = {}, preview = false) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, ...options } } });
     return { ...render(<QueryClientProvider client={client}>
+        <DiscoveryPreviewContext.Provider value={preview}>
         <MemoryRouter initialEntries={[url]}><Probe /><Routes><Route path="/waiting" element={<Waiting />} />
-            <Route path="/other" element={<div>다른 탭</div>} /></Routes></MemoryRouter></QueryClientProvider>), client };
+            <Route path="/other" element={<div>다른 탭</div>} /></Routes></MemoryRouter>
+        </DiscoveryPreviewContext.Provider></QueryClientProvider>), client };
 };
 const currentParams = () => new URLSearchParams(screen.getByTestId('route').textContent);
 
 beforeEach(() => { vi.resetAllMocks(); sessionStorage.clear(); Object.assign(live, { present: false, connected: false, domains: [] }); });
+
+it('shows the preview list without starting the waiting stream or 30-second refresh', async () => {
+    vi.useFakeTimers();
+    waitingService.getStores.mockResolvedValue(page('미리 보이는 웨이팅 가게'));
+    const { unmount, client } = show('/waiting', {}, true);
+    try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+        expect(screen.getByText('미리 보이는 웨이팅 가게')).toBeInTheDocument();
+        await act(async () => { await vi.advanceTimersByTimeAsync(65_000); });
+        expect(useWaitingEvents).toHaveBeenLastCalledWith(false);
+        expect(waitingService.getStores).toHaveBeenCalledTimes(1);
+    } finally {
+        unmount();
+        client.clear();
+        vi.useRealTimers();
+    }
+});
 
 it.each([false, true])('keeps manual refresh with the WAITING capability advertised (connected=%s)', async connected => {
     Object.assign(live, { present: true, connected, domains: ['WAITING'] });

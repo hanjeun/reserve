@@ -1,3 +1,4 @@
+import java.io.File;
 import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
@@ -5,9 +6,10 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.net.URI;
+import java.net.URLStreamHandler;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -25,6 +27,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 /** 운영 설정·Spring·DB 없이 실제 JAR의 공개 범위와 리뷰 작성 이력 계약을 검사해요. */
@@ -45,37 +48,31 @@ public final class VerifyReleaseCompatibility {
                     || contracts.stream().distinct().count() != contracts.size()) throw new IllegalArgumentException("Invalid contract");
             Path release = Path.of(args[0]).toRealPath();
             if (!Files.isRegularFile(release) || Files.size(release) > MAX_BYTES) throw new IOException("Invalid JAR");
-            Path temporary = Files.createTempDirectory("reserve-release-contract-");
-            try {
-                List<URL> urls = dependencies(release, temporary);
-                // 테스트나 도구의 클래스 경로가 구버전 JAR의 누락된 구현을 대신하지 못하게 해요.
-                try (var classes = new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
-                    var verifier = new VerifyReleaseCompatibility(classes);
-                    boundary = "mapping";
-                    verifier.mappingContract();
-                    boundary = "author-privacy";
-                    verifier.authorPrivacy();
-                    boundary = "profile-visibility";
-                    verifier.profileVisibility();
-                    boundary = "single-visit";
-                    verifier.singleVisit();
-                    if (contracts.contains("--business-plan")) {
-                        boundary = "business-plan";
-                        verifier.businessPlan();
-                    }
-                    if (contracts.contains("--plan-badges-v2")) {
-                        boundary = "plan-badges-v2";
-                        verifier.enumValue("member.entity.PublicBadgePreference", "BOTH");
-                        verifier.enumValue("member.entity.PublicBadgePreference", "ADMINISTRATOR");
-                    }
-                    if (contracts.contains("--profile-controls")) {
-                        boundary = "profile-controls";
-                        verifier.profileControls();
-                    }
+            // 검사 도구나 테스트의 클래스 경로에서 누락된 구현을 가져오지 않아요.
+            ClassLoader platform = ClassLoader.getPlatformClassLoader();
+            try (var boot = new URLClassLoader(new URL[]{release.toUri().toURL()}, platform);
+                 var classes = new URLClassLoader(dependencies(release, boot), platform)) {
+                var verifier = new VerifyReleaseCompatibility(classes);
+                boundary = "mapping";
+                verifier.mappingContract();
+                boundary = "author-privacy";
+                verifier.authorPrivacy();
+                boundary = "profile-visibility";
+                verifier.profileVisibility();
+                boundary = "single-visit";
+                verifier.singleVisit();
+                if (contracts.contains("--business-plan")) {
+                    boundary = "business-plan";
+                    verifier.businessPlan();
                 }
-            } finally {
-                try (var paths = Files.walk(temporary)) {
-                    for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
+                if (contracts.contains("--plan-badges-v2")) {
+                    boundary = "plan-badges-v2";
+                    verifier.enumValue("member.entity.PublicBadgePreference", "BOTH");
+                    verifier.enumValue("member.entity.PublicBadgePreference", "ADMINISTRATOR");
+                }
+                if (contracts.contains("--profile-controls")) {
+                    boundary = "profile-controls";
+                    verifier.profileControls();
                 }
             }
             try (var input = Files.newInputStream(release)) {
@@ -94,33 +91,39 @@ public final class VerifyReleaseCompatibility {
         }
     }
 
-    private static List<URL> dependencies(Path release, Path temporary) throws Exception {
+    private static URL[] dependencies(Path release, ClassLoader boot) throws Exception {
         List<URL> urls = new ArrayList<>();
         urls.add(URI.create("jar:" + release.toUri().toURL() + "!/BOOT-INF/classes/").toURL());
-        long extracted = 0;
+        long total = 0;
         int libraries = 0;
+        Method nestedUrl = null;
         try (var jar = new JarFile(release.toFile())) {
             var entries = jar.entries();
             while (entries.hasMoreElements()) {
                 var entry = entries.nextElement();
                 if (!entry.getName().matches("BOOT-INF/lib/[^/]+\\.jar")) continue;
-                if (++libraries > 512 || entry.getSize() < 0 || entry.getSize() > MAX_BYTES - extracted) {
+                if (++libraries > 512 || entry.getSize() < 0 || entry.getSize() > MAX_BYTES - total) {
                     throw new IOException("Dependency budget exceeded");
                 }
-                Path library = temporary.resolve(libraries + ".jar");
-                try (var input = jar.getInputStream(entry); var output = Files.newOutputStream(library)) {
-                    byte[] buffer = new byte[8192];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) {
-                        if (count > MAX_BYTES - extracted) throw new IOException("Dependency budget exceeded");
-                        extracted += count;
-                        output.write(buffer, 0, count);
-                    }
+                total += entry.getSize();
+                // Spring Boot는 중첩 JAR을 압축하지 않아야 임시 사본 없이 직접 읽을 수 있어요.
+                if (entry.getMethod() != JarEntry.STORED || entry.getCompressedSize() != entry.getSize()) {
+                    throw new IOException("Unsupported nested JAR");
                 }
-                urls.add(library.toUri().toURL());
+                if (nestedUrl == null) nestedUrl = nestedJarFactory(boot);
+                urls.add((URL) nestedUrl.invoke(null, release.toFile(), entry));
             }
         }
-        return urls;
+        return urls.toArray(URL[]::new);
+    }
+
+    private static Method nestedJarFactory(ClassLoader boot) throws ReflectiveOperationException {
+        // JAR마다 별도 JVM에서 실행하므로 이 JAR에 포함된 로더만 nested 프로토콜에 연결해요.
+        String protocolPackage = "org.springframework.boot.loader.net.protocol.";
+        var handler = boot.loadClass(protocolPackage + "nested.Handler").asSubclass(URLStreamHandler.class)
+                .getConstructor().newInstance();
+        URL.setURLStreamHandlerFactory(protocol -> "nested".equals(protocol) ? handler : null);
+        return boot.loadClass(protocolPackage + "jar.JarUrl").getMethod("create", File.class, JarEntry.class);
     }
 
     private void mappingContract() throws Exception {

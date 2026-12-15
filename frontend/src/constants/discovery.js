@@ -9,8 +9,10 @@ export const DISCOVERY_NAV_ITEMS = [
     { to: '/feed', label: '피드' },
 ];
 
-export const isDiscoveryRootPath = pathname => {
+export const isDiscoveryRootPath = (pathname, search = '') => {
     const path = pathname.replace(/\/$/, '') || '/';
+    // 기존 임시보관함 링크는 피드 탭의 마지막 목록으로 저장하지 않아요.
+    if (path === '/feed' && new URLSearchParams(search).get('view') === 'drafts') return false;
     return DISCOVERY_NAV_ITEMS.some(item => item.to === path);
 };
 

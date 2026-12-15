@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 
 const MODAL_SELECTOR = '[role="dialog"][aria-modal="true"], .ant-image-preview';
 const POPUP_SELECTOR = '.ant-select-dropdown, .ant-picker-dropdown, .ant-dropdown, .ant-cascader-dropdown';
+const KEEP_PAGE_LAYOUT = '.reserve-modal-keep-page-layout';
 const BODY_PROPERTIES = ['position', 'top', 'left', 'right'];
 const pageIdentity = () => window.location.pathname + window.location.search;
 const isVisible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
@@ -34,13 +35,16 @@ export default function useModalScrollLock() {
 
         const release = () => {
             if (!saved) return;
-            for (const [property, value, priority] of saved.styles) {
+            for (const [property, value, priority] of saved.styles ?? []) {
                 if (value) body.style.setProperty(property, value, priority);
                 else body.style.removeProperty(property);
             }
             delete html.dataset.reserveModalOpen;
-            const position = saved.page === pageIdentity() ? saved : { x: 0, y: 0 };
-            window.scrollTo({ left: position.x, top: position.y, behavior: 'instant' });
+            const samePage = saved.page === pageIdentity();
+            if (saved.styles || samePage && (window.scrollX !== saved.x || window.scrollY !== saved.y)) {
+                const position = samePage ? saved : { x: 0, y: 0 };
+                window.scrollTo({ left: position.x, top: position.y, behavior: 'instant' });
+            }
             saved = null;
             touch = null;
             document.dispatchEvent(new CustomEvent('reserve:modal-unlocked'));
@@ -49,17 +53,18 @@ export default function useModalScrollLock() {
         const sync = () => {
             dialogs = [...document.querySelectorAll(MODAL_SELECTOR)].filter(isVisible);
             if (!dialogs.length) { release(); return; }
-            if (saved) return;
-            saved = {
-                x: window.scrollX, y: window.scrollY, page: pageIdentity(),
-                styles: BODY_PROPERTIES.map(property => [property, body.style.getPropertyValue(property), body.style.getPropertyPriority(property)]),
-            };
+            if (!saved) {
+                saved = { x: window.scrollX, y: Math.max(0, window.scrollY), page: pageIdentity(), styles: null };
+                html.dataset.reserveModalOpen = 'true';
+            }
+            // 안내창은 배경을 문서 흐름에 두고 AntD의 overflow와 터치 잠금을 사용한다.
+            if (saved.styles || dialogs.every(dialog => dialog.closest(KEEP_PAGE_LAYOUT))) return;
+            saved.styles = BODY_PROPERTIES.map(property => [property, body.style.getPropertyValue(property), body.style.getPropertyPriority(property)]);
             // overflow와 스크롤바 보정은 AntD가 관리한다.
             body.style.position = 'fixed';
             body.style.top = `${-saved.y}px`;
             body.style.left = `${-saved.x}px`;
             body.style.right = '0';
-            html.dataset.reserveModalOpen = 'true';
         };
 
         const onTouchStart = event => {

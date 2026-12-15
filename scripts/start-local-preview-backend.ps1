@@ -5,6 +5,8 @@ param(
     [switch]$StartupCheck,
     [switch]$DisableBackgroundJobs,
     [switch]$EnableUnpaidExpiry,
+    [ValidateRange(0, [long]::MaxValue)][long]$BusinessPlanTestMemberId = 0,
+    [switch]$EnableMockPlanRenewal,
     [switch]$AllowOneAdminMfaReset,
     [switch]$RequireAdminMfa,
     [ValidateRange(1, [long]::MaxValue)][long]$UnpaidExpiryReservationId,
@@ -23,6 +25,12 @@ if ($EnableUnpaidExpiry) {
     }
 } elseif ($hasExpiryTarget -or $hasExpiryLimit) {
     throw 'Unpaid expiry options require -EnableUnpaidExpiry.'
+}
+if ($BusinessPlanTestMemberId -ne 0 -and (-not $DisableBackgroundJobs -or $StartupCheck)) {
+    throw 'TEST plan checkout requires -DisableBackgroundJobs and cannot run during StartupCheck.'
+}
+if ($EnableMockPlanRenewal -and $BusinessPlanTestMemberId -eq 0) {
+    throw 'Mock renewal requires -BusinessPlanTestMemberId.'
 }
 if ($AllowOneAdminMfaReset -and (-not $DisableBackgroundJobs -or $StartupCheck)) {
     throw 'One-time admin MFA reset requires -DisableBackgroundJobs and cannot run during StartupCheck.'
@@ -106,6 +114,13 @@ try {
     }
     if ($AllowOneAdminMfaReset -or $RequireAdminMfa) {
         $launchArguments += '--reserve.mfa.enabled=true'
+    }
+    if ($BusinessPlanTestMemberId -ne 0) {
+        $launchArguments += "--reserve.business-plan.test-member-id=$BusinessPlanTestMemberId"
+        if ($EnableMockPlanRenewal) {
+            $launchArguments += '--reserve.business-plan.mock-renewal-enabled=true'
+        }
+        $launchArguments += '--sentry.dsn='
     }
     if ($StartupCheck) {
         # 진단 기동은 데이터 보정·예약·환불 작업을 실행하지 않는다.

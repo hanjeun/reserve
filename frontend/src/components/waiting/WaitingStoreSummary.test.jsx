@@ -63,3 +63,36 @@ it('polls only while the detail hint is open when public store updates are unava
     await act(async () => { vi.advanceTimersByTime(10000); });
     expect(invalidate).toHaveBeenCalledTimes(2);
 });
+
+it.each([{ queryKey: ['stores', 'detail', store.publicId] }, { queryKey: ['waiting-stores'] }])(
+    '표시 중인 $queryKey 데이터를 사용하고 별도 조회는 만들지 않아요', async ({ queryKey }) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const read = vi.fn();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    function Page() {
+        const { data } = useQuery({ queryKey, queryFn: read, initialData: store, staleTime: Infinity });
+        return <WaitingStoreSummary store={data} detail={queryKey[0] === 'stores'} />;
+    }
+
+    vi.useFakeTimers();
+    const view = render(<QueryClientProvider client={client}>
+        <LiveUpdatesContext.Provider value={{ present: true, connected: false, domains: [] }}><Page /></LiveUpdatesContext.Provider>
+    </QueryClientProvider>);
+    try {
+        fireEvent.click(screen.getByRole('button', { name: '웨이팅 정보: 접수 가능, 대기 2팀' }));
+        await act(async () => { vi.advanceTimersByTime(11_000); });
+        expect(read).not.toHaveBeenCalled();
+        expect(invalidate).not.toHaveBeenCalled();
+
+        await act(async () => {
+            client.setQueryData(queryKey, { ...store, waitingPaused: true, waitingTeams: 4 });
+            await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(screen.getByRole('button', { name: '웨이팅 정보: 접수 중지, 대기 4팀' })).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByText('대기 4팀')).toBeInTheDocument();
+    } finally {
+        view.unmount();
+        client.clear();
+        vi.useRealTimers();
+    }
+});

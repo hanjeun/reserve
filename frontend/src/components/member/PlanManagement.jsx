@@ -131,17 +131,18 @@ export default function PlanManagement({ query, returnedPaymentId, planReturnRef
     const confirmBilling = action => {
         const { epoch } = currentSession();
         const refund = action === 'refund';
-        const renewalMessage = `${expiryTime.format(new Date(billing.periodEnd))}까지 프로를 이용할 수 있어요. 다음 모의 갱신은 해지해요.`;
+        const renewalMessage = `다음 모의 정기결제를 중단해요. ${expiryTime.format(new Date(billing.periodEnd))}까지 프로를 이용할 수 있어요.`;
         const refundMessage = billing.fullRefundAvailable
             ? `${formatCurrency(billing.amount)} 전액을 모의 환불하고 프로 이용을 종료해요.`
             : '모의 환불을 검토 요청으로 접수해요. 갱신은 중단되고 현재 이용 기간은 유지돼요.';
         confirm({
-            title: refund ? '프로 모의 환불 요청' : '프로 모의 갱신 해지',
+            title: refund ? '프로 모의 환불 요청' : '프로 모의 정기결제 해지',
             content: refund ? refundMessage : renewalMessage,
             okText: refund ? '환불 요청' : '갱신 해지', cancelText: '닫기', centered: true,
             okButtonProps: { danger: refund },
-            onOk: () => isCurrentSession(epoch) ? update(action,
-                refund ? memberService.requestTestPlanRefund : memberService.endTestPlanRenewal) : undefined,
+            onOk: () => isCurrentSession(epoch) ? update(action, id => refund
+                ? memberService.requestTestPlanRefund(id, billing.periodEnd)
+                : memberService.endTestPlanRenewal(id, billing.periodEnd)) : undefined,
         });
     };
 
@@ -204,22 +205,24 @@ export default function PlanManagement({ query, returnedPaymentId, planReturnRef
                     })}
                 </ul>
             </section>}
-            {billing && <div className="reserve-plan-billing">
+            {billing && <section aria-label="모의 구독 관리" className="reserve-plan-billing">
                 <strong>모의 구독 관리</strong>
+                <p className="reserve-plan-description">{billing.renew ? '모의 정기결제 이용 중' : '모의 정기결제 없음'} · 실제 청구는 없어요.</p>
+                {billing.approvedAt && <p className="reserve-plan-description">최근 모의 결제 {expiryTime.format(new Date(billing.approvedAt))} · {formatCurrency(billing.amount)}</p>}
                 {billing.refundState === 'REFUNDED' ? <p role="status" className="reserve-plan-description">{formatCurrency(billing.amount)} 모의 환불을 완료했어요.</p>
                     : <>
-                        {plan.pro && <p className="reserve-plan-description">{billing.renew ? '다음 갱신 예정' : '이용 종료 예정'} {expiryDate.format(new Date(billing.periodEnd))}</p>}
+                        <p className="reserve-plan-description">{billing.renew ? '다음 결제 예정' : plan.pro ? '이용 종료 예정' : '이용 종료'} {expiryTime.format(new Date(billing.periodEnd))}</p>
                         {billing.refundState === 'REVIEW' && <p role="status" className="reserve-plan-description">모의 환불 검토를 접수했어요.</p>}
                         {billing.fullRefundAvailable && <p className="reserve-plan-description">전액 모의 환불 기한 {expiryTime.format(new Date(billing.fullRefundUntil))}</p>}
                         <div className="reserve-plan-billing-actions">
-                            {billing.renew && plan.pro && <Button variant="secondary" size="sm" disabled={changesDisabled}
-                                onClick={() => confirmBilling('renewal')}>갱신 해지</Button>}
+                            {billing.renew && <Button variant="secondary" size="sm" disabled={changesDisabled}
+                                onClick={() => confirmBilling('renewal')}>정기결제 해지</Button>}
                             {billing.refundState === 'NONE' && <Button variant="secondary" size="sm" disabled={changesDisabled}
                                 onClick={() => confirmBilling('refund')}>환불 요청</Button>}
                         </div>
                     </>}
                 {['renewal', 'refund'].includes(failure) && <p role="alert" className="reserve-field-error">결과를 확인하지 못했어요. 요금제를 새로고침해주세요.</p>}
-            </div>}
+            </section>}
             <PlanDialog management open={dialogOpen} onClose={() => setDialogOpen(false)} plan={plan}
                 onTestCheckout={canCheckout ? startCheckout : undefined} checkoutDisabled={changesDisabled}
                 testing={pending === 'checkout'} testError={!gatewayTest && failure === 'checkout'} />

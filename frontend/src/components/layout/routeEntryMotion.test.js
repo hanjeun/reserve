@@ -31,6 +31,12 @@ describe('resolveRouteEntryMotion', () => {
         })).toBe('from-left');
     });
 
+    it('keeps a settled swipe from starting a second entrance but animates back navigation', () => {
+        const swipe = { ...base, pathname: '/benefits', previousDiscoveryTabIndex: 1, currentDiscoveryTabIndex: 2, explicitDirection: 'swipe-settled' };
+        expect(resolveRouteEntryMotion(swipe)).toBeNull();
+        expect(resolveRouteEntryMotion({ ...swipe, navigationType: 'POP' })).toBe('from-right');
+    });
+
     it('uses the actual history direction for back and forward navigation', () => {
         expect(resolveRouteEntryMotion({ ...base, previousHistoryIndex: 4, historyIndex: 3, navigationType: 'POP' }))
             .toBe('from-left');

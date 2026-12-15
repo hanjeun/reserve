@@ -1,4 +1,5 @@
-import { useLayoutEffect } from 'react';
+import { useContext, useLayoutEffect } from 'react';
+import { DiscoveryPreviewContext } from '../components/layout/discoveryPreviewContext';
 
 const SITE_NAME = 'RESERVE';
 const DEFAULT_DESCRIPTION = '예약이 필요한 순간, 원하는 가게를 찾고 가장 빠르게 예약하세요.';
@@ -7,8 +8,10 @@ const DEFAULT_DESCRIPTION = '예약이 필요한 순간, 원하는 가게를 찾
  * 페이지 제목과 검색용 설명을 동기화한다. 제목이 없으면 홈 기본값을 사용한다.
  */
 const useDocumentTitle = (pageTitle, description) => {
+    const preview = useContext(DiscoveryPreviewContext);
     // 새 페이지가 보이는 프레임에 제목과 공유 메타정보도 함께 갱신한다.
     useLayoutEffect(() => {
+        if (preview) return undefined;
 
         const title = pageTitle
             ? `${pageTitle} | ${SITE_NAME}`
@@ -37,7 +40,7 @@ const useDocumentTitle = (pageTitle, description) => {
             setMeta('meta[name="twitter:title"]', `${SITE_NAME} | 예약이 필요한 순간`);
             setMeta('meta[name="twitter:description"]', DEFAULT_DESCRIPTION);
         };
-    }, [pageTitle, description]);
+    }, [pageTitle, description, preview]);
 };
 
 export default useDocumentTitle;

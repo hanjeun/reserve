@@ -15,8 +15,8 @@ const memberService = {
     dispatchTestPlanPayment: (memberId, merchantUid, reopen) => api.post('/api/member/plan/test-payment/dispatch', { merchantUid, reopen }, loginMethodMutationScope(memberId)),
     verifyTestPlanPayment: (memberId, merchantUid) => api.post('/api/member/plan/test-payment/verify', { merchantUid }, loginMethodMutationScope(memberId)),
     getTestPlanReceipt: (merchantUid, signal) => api.get('/api/member/plan/test-payment/receipt', { params: { merchantUid }, signal }),
-    endTestPlanRenewal: memberId => api.post('/api/member/plan/test-billing/end-renewal', undefined, loginMethodMutationScope(memberId)),
-    requestTestPlanRefund: memberId => api.post('/api/member/plan/test-billing/refund', undefined, loginMethodMutationScope(memberId)),
+    endTestPlanRenewal: (memberId, periodEnd) => api.post('/api/member/plan/test-billing/end-renewal', { periodEnd }, loginMethodMutationScope(memberId)),
+    requestTestPlanRefund: (memberId, periodEnd) => api.post('/api/member/plan/test-billing/refund', { periodEnd }, loginMethodMutationScope(memberId)),
     setBadgeVisibility: (memberId, visible) => api.patch('/api/member/plan/badge-visibility', { visible }, loginMethodMutationScope(memberId)),
     setBadgePreference: (memberId, preference) => api.patch('/api/member/plan/badge-preference', { preference }, loginMethodMutationScope(memberId)),
 

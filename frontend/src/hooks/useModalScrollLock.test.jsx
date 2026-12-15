@@ -87,6 +87,35 @@ describe('useModalScrollLock', () => {
         unmount();
     });
 
+    it('keeps the page in flow and still blocks background touch scroll for a centered notice', async () => {
+        document.body.style.position = 'relative';
+        document.body.style.top = '13px';
+        const notice = addDialog('reserve-modal-keep-page-layout');
+        renderHook(() => useModalScrollLock());
+        expect(document.documentElement).toHaveAttribute('data-reserve-modal-open', 'true');
+        expect(document.body.style.position).toBe('relative');
+        expect(document.body.style.top).toBe('13px');
+        expect(move(document.body, 0, -70).defaultPrevented).toBe(true);
+        notice.remove();
+        await flush();
+        expect(document.documentElement).not.toHaveAttribute('data-reserve-modal-open');
+        expect(window.scrollTo).not.toHaveBeenCalled();
+    });
+
+    it('can fix the background when a regular modal opens above an in-flow notice', async () => {
+        const notice = addDialog('reserve-modal-keep-page-layout');
+        renderHook(() => useModalScrollLock());
+        const dialog = addDialog();
+        await flush();
+        expect(document.body.style.top).toBe('-640px');
+        dialog.remove();
+        await flush();
+        expect(document.body.style.position).toBe('fixed');
+        notice.remove();
+        await flush();
+        expect(window.scrollTo).toHaveBeenCalledWith({ left: 0, top: 640, behavior: 'instant' });
+    });
+
     it('blocks touch scroll on the background and non-scrollable calendar surface', () => {
         const background = document.createElement('div');
         document.body.append(background);

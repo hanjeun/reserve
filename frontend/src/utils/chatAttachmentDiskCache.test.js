@@ -77,6 +77,49 @@ it('drops expired, removed and signed-out entries and skips stale writes', async
     expect(await disk.readChatAttachmentOnDisk(8, fixture.url)).toBeDefined();
 });
 
+it('keeps verified photos across reload for up to 90 days and renews a still-valid legacy photo', async () => {
+    const disk = await import('./chatAttachmentDiskCache');
+    const day = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const time = vi.spyOn(Date, 'now').mockReturnValue(now);
+    const photo = { ...fixture, url: '/api/chat/images/33', blob: new NativeBlob(['synthetic photo'], { type: 'image/png' }) };
+    await disk.rememberChatAttachmentOnDisk(photo);
+    const stored = await disk.readChatAttachmentOnDisk(7, photo.url);
+    expect(stored.expiresAt).toBe(now + 90 * day);
+    entries.set(stored.key, { ...stored, expiresAt: now + 7 * day });
+
+    time.mockReturnValue(now + 5 * day);
+    vi.resetModules();
+    const reopened = await import('./chatAttachmentDiskCache');
+    const previous = await reopened.readChatAttachmentOnDisk(7, photo.url);
+    const restored = await reopened.decryptChatAttachment(previous, photo.cacheKey);
+    expect(await restored.text()).toBe('synthetic photo');
+    await reopened.refreshVerifiedChatPhotoOnDisk(previous, () => true);
+    const renewed = await reopened.readChatAttachmentOnDisk(7, photo.url);
+    expect(renewed.expiresAt).toBe(now + 95 * day);
+    expect(renewed.encrypted).toBe(stored.encrypted);
+    time.mockReturnValue(now + 95 * day);
+    expect(await reopened.readChatAttachmentOnDisk(7, photo.url)).toBeUndefined();
+});
+
+it('does not renew a photo removed or replaced while it was being read', async () => {
+    const disk = await import('./chatAttachmentDiskCache');
+    const now = Date.now();
+    const time = vi.spyOn(Date, 'now').mockReturnValue(now);
+    const photo = { ...fixture, url: '/api/chat/images/33', blob: new NativeBlob(['synthetic photo'], { type: 'image/png' }) };
+    await disk.rememberChatAttachmentOnDisk(photo);
+    const read = await disk.readChatAttachmentOnDisk(7, photo.url);
+    await disk.removeChatAttachmentsOnDisk(['33']);
+    time.mockReturnValue(now + 2 * 24 * 60 * 60 * 1000);
+    await disk.refreshVerifiedChatPhotoOnDisk(read, () => true);
+    expect(entries.size).toBe(0);
+
+    const replacement = { ...read, iv: new Uint8Array(12) };
+    entries.set(read.key, replacement);
+    await disk.refreshVerifiedChatPhotoOnDisk(read, () => true);
+    expect(entries.get(read.key)).toBe(replacement);
+});
+
 it('waits for the account deletion to commit, coalesces duplicate cleanup and releases the timer', async () => {
     const disk = await import('./chatAttachmentDiskCache');
     await disk.rememberChatAttachmentOnDisk(fixture);

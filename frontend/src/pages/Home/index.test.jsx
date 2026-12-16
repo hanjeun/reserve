@@ -177,6 +177,46 @@ describe('app discovery home', () => {
         expect(storeService.getStores).toHaveBeenCalledTimes(2);
     });
 
+    it('지역별 BEST가 화면에 들어오면 교차 알림을 놓쳐도 목록을 한 번만 조회해요', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        client.setQueryData(storeKeys.regions(), [{ name: '서울', count: 2 }]);
+        renderHome(['/'], client);
+        const section = screen.getByRole('region', { name: '지역별 BEST' });
+        const regional = within(section);
+        expect(regional.getByRole('tab', { name: '서울' })).toBeVisible();
+        expect(regional.getByRole('status')).toHaveAttribute('aria-busy', 'true');
+        const bounds = vi.spyOn(section, 'getBoundingClientRect').mockReturnValue({
+            width: 400, height: 220, left: 20, right: 420, top: 1500, bottom: 1720,
+        });
+        fireEvent.scroll(window);
+        await waitFor(() => expect(bounds).toHaveBeenCalled());
+        expect(storeService.getStores).toHaveBeenCalledTimes(1);
+        bounds.mockReturnValue({ width: 400, height: 220, left: 20, right: 420, top: 240, bottom: 460 });
+        fireEvent.scroll(window);
+        fireEvent.resize(window);
+        expect(await regional.findByRole('list', { name: '서울 가게' })).toBeVisible();
+        expect(regional.queryByRole('status')).toBeNull();
+        expect(storeService.getRegions).not.toHaveBeenCalled();
+        expect(storeService.getStores).toHaveBeenCalledTimes(2);
+        bounds.mockRestore();
+    });
+
+    it('홈 복귀 직후에는 캐시를 표시하고 교차 알림 전에도 다른 지역을 선택할 수 있어요', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        client.setQueryData(storeKeys.regions(), [{ name: '서울', count: 1 }, { name: '경기', count: 1 }]);
+        client.setQueryData(storeKeys.list({ page: 0, size: 4, sort: 'rating', region: '서울' }), {
+            content: [{ id: 4, publicId: SECOND_STORE_PUBLIC_ID, name: '서울 가게' }],
+        });
+        renderHome(['/'], client);
+        const regional = within(screen.getByRole('region', { name: '지역별 BEST' }));
+        expect(regional.getByRole('link', { name: '서울 가게 상세 보기' })).toBeVisible();
+        expect(regional.queryByRole('status')).toBeNull();
+        fireEvent.click(regional.getByRole('tab', { name: '경기' }));
+        expect(await regional.findByRole('list', { name: '경기 가게' })).toBeVisible();
+        expect(storeService.getStores).toHaveBeenCalledTimes(2);
+        expect(storeService.getStores).toHaveBeenLastCalledWith(expect.objectContaining({ region: '경기' }), expect.any(AbortSignal));
+    });
+
     it('잘못된 지역 응답에서도 홈의 추천 목록과 빠른 메뉴를 유지해요', async () => {
         storeService.getRegions.mockResolvedValueOnce({ content: [] });
         renderHome(['/']);

@@ -35,4 +35,10 @@ it('인증과 지역 선택을 포함해 보이는 골격이 같은 강조선을
     expect(backgrounds).toHaveLength(1);
     expect(backgrounds[0].value).toContain('linear-gradient(110deg');
     expect(backgrounds[0].parent.parent).toBe(animated[0].parent);
+    const block = Object.fromEntries(backgrounds[0].parent.nodes.map(node => [node.prop, node.value]));
+    expect(block['background-size']).toBe('100% 100%');
+    expect(block['background-attachment']).toBe('fixed');
+    expect(block['background-position']).toBeUndefined();
+    expect(block['background-image']).toContain('transparent calc(var(--reserve-skeleton-position) - 30%)');
+    expect(block['background-image']).toContain('transparent calc(var(--reserve-skeleton-position) + 30%)');
 });

@@ -109,6 +109,7 @@ const FEATURED_SLIDES = [
 const FEATURED_AUTO_ADVANCE_MS = 6000;
 
 const HOME_STORE_LIMIT = 4;
+const REGIONAL_LOAD_MARGIN = 240;
 const REGIONAL_OPTIONS = ['서울', '경기', ...REGION_OPTIONS.map(({ value }) => value).filter(value => value !== '서울' && value !== '경기')];
 const REGION_SWIPE_MIN = 48;
 const ratedStoresQuery = region => {
@@ -414,19 +415,48 @@ function RegionalBest({ region = '' }) {
     const options = REGIONAL_OPTIONS.filter(value => available.has(value));
     const homeProvince = region.split(' ', 1)[0];
     const province = options.includes(selection.province) ? selection.province : options.includes(homeProvince) ? homeProvince : options[0] ?? '';
-    const { data, isLoading, isFetching, error, refetch } = useQuery({ ...ratedStoresQuery(province), enabled: ready && Boolean(province) });
+    const regionalStores = useQuery({ ...ratedStoresQuery(province), enabled: ready && Boolean(province) });
+    const { data, isFetching, error, refetch } = regionalStores;
     const stores = province ? storeContent(data) : [];
 
     useEffect(() => {
         if (ready) return undefined;
-        const observer = new IntersectionObserver(([entry]) => {
-            if (entry.isIntersecting) setReady(true);
-        }, { rootMargin: '240px 0px' });
-        observer.observe(sectionRef.current);
-        return () => observer.disconnect();
+        const section = sectionRef.current;
+        const observer = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) setReady(true);
+        }, { rootMargin: `${REGIONAL_LOAD_MARGIN}px 0px` });
+        observer.observe(section);
+
+        // 화면 복귀나 주소창 변화로 교차 알림을 놓쳐도 실제로 보이는 목록은 조회해요.
+        let frame;
+        const checkPosition = () => {
+            if (frame != null || document.hidden) return;
+            frame = window.requestAnimationFrame(() => {
+                frame = undefined;
+                const rect = section.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.left < window.innerWidth
+                    && rect.bottom > -REGIONAL_LOAD_MARGIN && rect.top < window.innerHeight + REGIONAL_LOAD_MARGIN) {
+                    setReady(true);
+                }
+            });
+        };
+        checkPosition();
+        window.addEventListener('scroll', checkPosition, { passive: true });
+        window.addEventListener('resize', checkPosition);
+        window.addEventListener('pageshow', checkPosition);
+        document.addEventListener('visibilitychange', checkPosition);
+        return () => {
+            observer.disconnect();
+            if (frame != null) window.cancelAnimationFrame(frame);
+            window.removeEventListener('scroll', checkPosition);
+            window.removeEventListener('resize', checkPosition);
+            window.removeEventListener('pageshow', checkPosition);
+            document.removeEventListener('visibilitychange', checkPosition);
+        };
     }, [ready]);
 
     const selectProvince = next => {
+        setReady(true);
         if (next === province) return;
         setSelection({ province: next, direction: options.indexOf(next) < options.indexOf(province) ? 'left' : 'right' });
     };
@@ -452,7 +482,8 @@ function RegionalBest({ region = '' }) {
         }
     };
 
-    const loading = !ready || regions.isLoading || isLoading;
+    const waiting = query => query.isLoading || (!ready && query.isPending);
+    const loading = waiting(regions) || (province && waiting(regionalStores));
     const rowCount = Math.min(available.get(province) ?? HOME_STORE_LIMIT, HOME_STORE_LIMIT);
     let results;
     if (loading) {

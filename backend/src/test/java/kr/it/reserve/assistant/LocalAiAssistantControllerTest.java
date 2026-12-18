@@ -3,6 +3,8 @@ package kr.it.reserve.assistant;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.validation.Validation;
+import kr.it.reserve.chat.service.ChatService;
+import kr.it.reserve.notification.service.ReservationNotificationService;
 import kr.it.reserve.favorite.service.FavoriteService;
 import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.global.error.BusinessException;
@@ -67,13 +69,78 @@ class LocalAiAssistantControllerTest {
     private final RestClient.Builder client = RestClient.builder();
     private final MockRestServiceServer responses = MockRestServiceServer.bindTo(client).build();
     private final OpenAiStoreSearch model = new OpenAiStoreSearch(new ObjectMapper(), client, "sk-proj-local-test");
-    private final LocalAiMcp mcp = new LocalAiMcp(stores, posts, reservations, favorites, new ObjectMapper());
+    private final ChatService chats = mock(ChatService.class);
+    private final ReservationNotificationService notifications = mock(ReservationNotificationService.class);
+    private final LocalAiMcp mcp = new LocalAiMcp(stores, posts, reservations, favorites, new ObjectMapper(), chats, notifications);
     private final LocalAiAssistantController controller = new LocalAiAssistantController(mcp, limits, model);
 
     @AfterEach
     void clearPrincipal() {
         controller.close();
         SecurityContextHolder.clearContext();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"내 안 읽은 메시지 보여줘", "읽지 않은 채팅 확인해 줘", "안 읽은 메시지가 몇 개나 있어?"})
+    void readsOnlyTheSignedInMembersUnreadCountsWithoutOpeningAConversation(String question) {
+        admitAdmin();
+        var me = (Member) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        when(chats.totalUnreadCount(me)).thenReturn(4L);
+        when(notifications.unread(me)).thenReturn(2L);
+        var answer = controller.search(new LocalAiAssistantController.Turn(id, question, true, "low", null, null)).getBody().getData();
+        assertThat(answer.privateData()).isTrue();
+        assertThat(answer.controls().kind()).isEqualTo("unread");
+        assertThat(answer.message()).contains("메시지 4개", "예약 알림 2개");
+        verify(chats).totalUnreadCount(me);
+        verify(notifications).unread(me);
+        org.mockito.Mockito.verifyNoMoreInteractions(chats, notifications);
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        verify(release).run();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"내 설정 보여줘,read,all,", "내 채팅 설정 확인해줘,read,bubble,", "말풍선 색을 보라색으로 바꿔줘,change,bubble,violet",
+            "지금 테마 뭐야?,read,theme,", "채팅 말풍선 색 알려줘,read,bubble,", "현재 표면 스타일 보여줘,read,surface,",
+            "다크 모드로 바꿔줘,change,theme,dark", "계절 효과 꺼 줘,change,season,off", "리퀴드 글래스 켜줘,change,surface,glass"})
+    void preparesOnlyTheRequestedDevicePreference(String question, String kind, String setting, String value) {
+        admitAdmin();
+        var answer = controller.search(new LocalAiAssistantController.Turn(id, question, true, "medium", null, null)).getBody().getData();
+        assertThat(answer.privateData()).isTrue();
+        assertThat(answer.controls().kind()).isEqualTo(kind);
+        assertThat(answer.controls().setting()).isEqualTo(setting);
+        assertThat(answer.controls().value()).isEqualTo(value);
+        if ("change".equals(kind)) assertThat(answer.controls().expiresAt()).isGreaterThan(System.currentTimeMillis());
+        verifyNoInteractions(chats, notifications, stores, reservations);
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        verify(release).run();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"수진이랑 나눈 대화 읽고 답장 초안 만들어 줘", "채팅 보여줘", "안 읽은 메시지에 답장해 줘"})
+    void requiresExplicitSelectionInsteadOfInferringARecipientOrSendingTextToTheProvider(String question) {
+        admitAdmin();
+        var result = controller.search(new LocalAiAssistantController.Turn(id, question, true, "low", null, null)).getBody().getData();
+        assertThat(result.privateData()).isTrue();
+        assertThat(result.controls().kind()).isEqualTo("reply");
+        assertThat(result.controls().value()).isNull();
+        assertThat(result.message()).doesNotContain(question);
+        verifyNoInteractions(chats, notifications);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+    }
+
+    @Test
+    void rejectsUntrustedTargetsAndAmbiguousMemberCommands() {
+        admitAdmin();
+        var me = (Member) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        assertThatThrownBy(() -> mcp.call(me, null, LocalAiMemberTools.UNREAD, Map.of("memberId", 9))).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> mcp.call(me, null, LocalAiMemberTools.CHANGE, Map.of("setting", "theme", "value", "rose"))).isInstanceOf(BusinessException.class);
+        for (String text : List.of("남의 안 읽은 메시지 보여줘", "다크 모드 켜지 마", "눈 꺼줘 그리고 결제해줘", "다크 모드 어떻게 켜?",
+                "알림 다 읽음 처리해줘", "확인해줘", "메신저 열어 줘", "답장하지 마", "답장하는 방법")) {
+            assertThat(LocalAiMemberTools.parse(text)).isNull();
+        }
+        verifyNoInteractions(chats, notifications);
     }
 
     @Test
@@ -489,7 +556,7 @@ class LocalAiAssistantControllerTest {
             "이 화면을 바로 닫아줘,현재 화면을 직접 닫을 수 없어요.,refusal,refusal"})
     void returnsTheModelsOwnWordsWithTheActualToolCatalogAndNoLookup(String question, String answer, String type, String field) {
         admitAdmin();
-        assertThat(mcp.tools()).extracting(io.modelcontextprotocol.spec.McpSchema.Tool::name)
+        assertThat(mcp.modelTools()).extracting(io.modelcontextprotocol.spec.McpSchema.Tool::name)
                 .containsExactlyInAnyOrder("search_stores", "search_available_stores", "search_public_posts", "get_store_availability", "list_my_reservations", "list_my_favorite_stores", "get_store_details", "search_help");
         responses.expect(requestTo("https://api.openai.com/v1/responses"))
                 .andExpect(jsonPath("$.tools.length()").value(9)).andExpect(jsonPath("$.input[2].content").value(question))
@@ -560,14 +627,15 @@ class LocalAiAssistantControllerTest {
         responses.verify();
     }
 
-    @Test
-    void blocksUnregisteredToolsAndRejectsAnUpstreamWriteRequest() {
+    @ParameterizedTest
+    @CsvSource({"make_reservation", "get_my_unread", "read_device_settings", "prepare_preference_change", "choose_reply_conversation"})
+    void blocksUnregisteredToolsAndInternalMemberToolsFromTheProvider(String name) {
         admitAdmin();
         responses.expect(requestTo("https://api.openai.com/v1/responses")).andRespond(withSuccess("""
-                {"status":"completed","output":[{"type":"function_call","name":"make_reservation","arguments":"{}"}]}
-                """, MediaType.APPLICATION_JSON));
+                {"status":"completed","output":[{"type":"function_call","name":"%s","arguments":"{}"}]}
+                """.formatted(name), MediaType.APPLICATION_JSON));
         assertThatThrownBy(() -> controller.search(turn(true))).isInstanceOf(BusinessException.class);
-        verifyNoInteractions(stores, posts);
+        verifyNoInteractions(stores, posts, chats, notifications, reservations);
         verify(release).run();
         responses.verify();
     }

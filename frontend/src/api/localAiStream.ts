@@ -4,7 +4,8 @@ import { isAiRecord, readAiResult } from './localAiResponse';
 
 const MAX_LINE = 96 * 1024;
 const phases: ReadonlySet<string> = new Set(['search_stores', 'search_available_stores', 'search_public_posts', 'get_store_details',
-    'get_store_availability', 'list_my_reservations', 'list_my_waiting', 'list_my_favorite_stores', 'search_help']);
+    'get_store_availability', 'list_my_reservations', 'list_my_waiting', 'list_my_favorite_stores', 'search_help',
+    'read_device_settings', 'prepare_preference_change', 'get_my_unread', 'choose_reply_conversation']);
 const interrupted = () => Object.assign(new Error('답변 연결이 끊겼어요.'), { isResponseUnconfirmed: true });
 
 type AiTurnRequest = {

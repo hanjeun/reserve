@@ -56,6 +56,8 @@
     .reserve-member-edit-tabs .reserve-route-panel-tab .reserve-skeleton-text { padding-inline-start: 0; }
 }
 .reserve-pill-tabs .ant-tabs-tab .ant-tabs-tab-btn {
+    /* 글래스 렌즈 준비 중에는 탭 안팎의 여백이 한 프레임에 바뀌어야 해요. */
+    transition-property: color;
     color: inherit !important;
     font-weight: 500;
     text-shadow: none !important;

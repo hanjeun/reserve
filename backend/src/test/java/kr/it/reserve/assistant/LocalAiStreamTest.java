@@ -108,6 +108,26 @@ class LocalAiStreamTest {
     }
 
     @Test
+    void streamsADeviceChangeForConfirmationWithoutContactingTheProvider() throws Exception {
+        admit();
+        long before = System.currentTimeMillis();
+        controller.stream(turn("다크 모드로 바꿔줘"), response);
+        var events = events();
+        assertThat(types(events)).containsExactly("phase", "done");
+        assertThat(events.getFirst().path("phase").asText()).isEqualTo("prepare_preference_change");
+        var result = events.getLast().path("result");
+        assertThat(result.path("privateData").asBoolean()).isTrue();
+        assertThat(result.hasNonNull("reservationAction")).isFalse();
+        var controls = result.path("controls");
+        assertThat(controls.path("kind").asText()).isEqualTo("change");
+        assertThat(controls.path("setting").asText()).isEqualTo("theme");
+        assertThat(controls.path("value").asText()).isEqualTo("dark");
+        assertThat(controls.path("expiresAt").asLong()).isBetween(before + 300_000L, System.currentTimeMillis() + 300_000L);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any(UUID.class));
+        upstream.verify();
+    }
+
+    @Test
     void continuesVisibleTextWithTheOriginalQuestionAndContext() throws Exception {
         admit();
         var previous = new LocalAiAssistantController.PreviousTurn("성수 카페 찾아줘", "공개 가게를 찾았어요.");

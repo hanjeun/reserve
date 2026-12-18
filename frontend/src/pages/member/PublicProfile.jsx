@@ -204,7 +204,7 @@ function PublicProfile({ own = false }) {
             for (const store of items) stores.set(store.publicId, store);
             const options = [{ value: 'all', label: '전체 가게' }, ...Array.from(stores.values(), store => ({ value: store.publicId, label: store.name }))];
             if (storeOptions.hasNextPage) options.push({ value: 'more', label: '가게 더 보기' });
-            return <>
+            return <div className="reserve-profile-stores">
                 <div className="reserve-favorites-toolbar">
                     <StoreListViewToggle view={storeView} cardsLabel="카드형 보기로 전환" onChange={value => setParams(previous => {
                         const next = new URLSearchParams(previous);
@@ -224,7 +224,7 @@ function PublicProfile({ own = false }) {
                             : <StoreCard key={item.publicId} store={store} />;
                     })}
                 </div> : <DataState state="empty" kind="store" title="이 가게를 볼 수 없어요." />}
-            </>;
+            </div>;
         }
         if (!items.length) return <DataState state="empty" kind={kind}
             title={ownPosts ? '아직 작성한 게시물이 없어요.' : ownReviews ? '아직 작성한 리뷰가 없어요.' : section.empty} />;
@@ -246,9 +246,9 @@ function PublicProfile({ own = false }) {
     }
 
     const storeListing = active === 'stores';
-    return <PageContainer ref={listRef} size={storeListing ? 'xl' : 'md'} paddingTop="12px" paddingX={storeListing ? '24px' : '0px'} paddingBottom="40px"
+    return <PageContainer ref={listRef} size={storeListing ? 'xl' : 'md'} paddingTop="12px" paddingX="0px" paddingBottom="40px"
         style={storeListing ? { backgroundColor: 'transparent' } : { maxWidth: 640, backgroundColor: 'transparent' }}
-        className={`reserve-feed-page${storeListing ? ' reserve-profile-store-page' : ''}`} aria-labelledby="feed-author-title">
+        className="reserve-feed-page" aria-labelledby="feed-author-title">
         <div className="reserve-profile-heading">
             <header className="reserve-feed-heading">
                 <IconTool kind="navigation" label="이전 화면으로 돌아가기" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={goBack} />

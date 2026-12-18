@@ -2,7 +2,7 @@ import PropTypes from 'prop-types';
 
 const particles = Array.from({ length: 18 }, (_, index) => ({
     left: `${3 + index * 29 % 93}%`,
-    '--season-height': `${12 + index * 11 % 76}%`,
+    '--season-height': `${6 + index * 17 % 94}%`,
     '--season-size': `${6 + index * 5 % 7}px`,
     '--season-drift': `${index * 17 % 57 - 28}px`,
     '--season-turn': `${(index % 2 ? -1 : 1) * (100 + index * 23 % 220)}deg`,

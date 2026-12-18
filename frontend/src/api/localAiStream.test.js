@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from './axios';
 import { advanceSession } from './sessionScope';
 import { streamLocalAiTurn } from './localAiStream';
+import { readAiResult } from './localAiResponse';
 
 const record = data => JSON.stringify(data) + '\n';
 const headers = { 'Content-Type': 'application/x-ndjson; charset=utf-8' };
@@ -29,6 +30,23 @@ afterEach(async () => {
 });
 
 describe('로컬 AI 응답 스트림', () => {
+    it('기기 설정 변경 단계와 확인 전 제안을 분리해서 전달해요', async () => {
+        const controls = { kind: 'change', setting: 'theme', value: 'dark', expiresAt: Date.now() + 300000 };
+        const result = { message: '바꿀까요?', privateData: true, controls };
+        server.once('request', (_request, reply) => {
+            reply.writeHead(200, headers);
+            reply.end(record({ type: 'phase', phase: 'prepare_preference_change' }) + record({ type: 'done', result }));
+        });
+        const onPhase = vi.fn();
+        await expect(start(controller.signal, vi.fn(), onPhase)).resolves.toEqual(result);
+        expect(onPhase).toHaveBeenCalledWith('prepare_preference_change');
+        for (const invalid of [
+            { privateData: false }, { bookingDraft: {} }, { reservationAction: {} }, { supportOffer: {} },
+            ...[{ value: 'admin' }, { setting: 'all' }, { setting: '__proto__' }, { kind: 'send' },
+                { expiresAt: Date.now() + 3600000 }].map(fields => ({ controls: { ...controls, ...fields } })),
+        ]) expect(readAiResult({ ...result, ...invalid })).toBeUndefined();
+    });
+
     it('실제 조회 상태와 한글 조각을 완료 전에 전달하고 연결 종료를 기다리지 않아요', async () => {
         let response;
         const bytes = Buffer.from(record({ type: 'delta', text: '서울 공방' }));

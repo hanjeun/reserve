@@ -20,6 +20,16 @@ it('renders no result subtree at all for an empty keyword', () => {
     const view = show(result({ keyword: '' }));
     expect(view.container).toBeEmptyDOMElement();
 });
+it('places the limit notice after the five visible rows only when more results exist', () => {
+    const items = Array.from({ length: 6 }, (_, id) => ({ id, title: '예약 ' + id, path: '/my-reservations' }));
+    const groups = [{ key: 'reservations', items, hasMore: true }, { key: 'waiting', items: items.slice(0, 1), hasMore: false }];
+    show(result({ personalData: { groups } }));
+    const list = screen.getByRole('list', { name: '내 예약 검색 결과' });
+    expect(list.children).toHaveLength(5);
+    const notice = screen.getByText('검색 결과를 최대 5개까지 보여드려요.');
+    expect(list.nextElementSibling).toBe(notice);
+    expect(notice).toHaveClass('reserve-search-result-limit');
+});
 it('uses the existing search action row during an unconfirmed draft without loaders or empty groups', () => {
     const view = show(result({ confirmed: false, remoteConfirmed: false }));
     const submit = screen.getByRole('button', { name: '공방 검색하기' });

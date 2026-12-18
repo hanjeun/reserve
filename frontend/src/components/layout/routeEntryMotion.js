@@ -57,6 +57,9 @@ export const resolveRouteEntryMotion = ({
     navigationType,
     explicitDirection,
 }) => {
+    // 대화 제목으로 연 상세 화면은 메신저가 닫힌 다음에 진입해요.
+    if (navigationType === 'PUSH' && explicitDirection === 'from-right'
+        && /^\/messages\/?$/.test(previousPathname) && /^\/(store|profile)\//.test(pathname)) return explicitDirection;
     if (skipsRouteMotion(previousPathname, pathname)) return null;
     if (navigationType === 'PUSH' && explicitDirection === 'swipe-settled') return null;
 

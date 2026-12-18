@@ -24,6 +24,7 @@ import useNotificationConversationVisibility from '../../hooks/useNotificationCo
 import { useMessage, useWindowWidth } from '../../hooks';
 import { chatKeys } from '../../hooks/queryKeys';
 import { chatService } from '../../services';
+import AssistantRoomReply from './AssistantRoomReply';
 import useAuthStore from '../../store/useAuthStore';
 import useMessengerStore, { messengerIdentityOf } from '../../store/useMessengerStore';
 import { isStoreReplyFilter } from './conversationFilters';
@@ -66,7 +67,7 @@ const STORE_OPEN_FAILURE_TITLES = {
     410: '현재 문의를 받을 수 없는 가게예요.',
 };
 
-const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initialSelection = null, coverImageSrc, onClose }) => {
+const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initialSelection = null, coverImageSrc, onClose, onFollowTitle }) => {
     // 고객지원 표시 이름·사진(채팅 관리 설정) — 제목 계산보다 먼저 읽는다.
     const supportIdentity = useSupportIdentity();
     const navigate = useNavigate();
@@ -103,6 +104,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const [openingThread, setOpeningThread] = useState(false);
     const [showHidden, setShowHidden] = useState(false);
     const [conversationFilter, setConversationFilter] = useState('all');
+    const [replyChoice, setReplyChoice] = useState(null);
     const filter = showHidden || (!canFilterStoreReplies && isStoreReplyFilter(conversationFilter)) ? 'all' : conversationFilter;
     const { data: hasUnreadNotification } = useQuery({ queryKey: chatKeys.unread(), queryFn: chatService.getUnread, enabled: false,
         select: hasUnreadReservationNotification });
@@ -151,6 +153,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const showThread = !showingNotifications && isConversations && ((isWide && activeThread) || mobileThreadVisible);
     const focusedMessageId = Number.isSafeInteger(selection.messageId) && selection.messageId > 0 ? selection.messageId : null;
     const threadKey = showThread ? selectionKey + (focusedMessageId ? ':message:' + focusedMessageId : '') : null;
+    const choosingReply = replyChoice?.identity === sessionIdentity && !replyChoice?.key && !threadKey && canAdminSupport;
     const imageDraft = useChatImageDraft(selection.kind === 'direct' ? null : threadKey);
     const sendRef = useRef(null);
     const sendScope = `${sessionIdentity}:${threadKey}`;
@@ -413,8 +416,10 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         }
     };
 
-    const choose = (next, { fromStoreSearch = false } = {}) => {
+    const choose = (next, { fromStoreSearch = false, fromHome = false } = {}) => {
         if (returningToList || openingThread) return;
+        setReplyChoice(choosingReply && !fromHome && !fromStoreSearch
+            ? { identity: sessionIdentity, key: selectionKeyOf(next) } : null);
         if (routeSelection) navigate('/messages', { replace: true });
         setNotificationOpen(false);
         select(next, { fromStoreSearch });
@@ -424,6 +429,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     };
     const openReservationNotifications = event => {
         if (showingNotifications || returningToList || openingThread) return;
+        setReplyChoice(null);
         notificationReturnFocusRef.current = event?.currentTarget;
         if (routeSelection) navigate('/messages', { replace: true });
         showConversations();
@@ -437,6 +443,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         select(next, { fromStoreSearch: Boolean(searchBackAvailable) });
     };
     const finishConversationList = useCallback(() => {
+        setReplyChoice(null);
         if (routeSelection) navigate('/messages', { replace: true });
         if (searchBackAvailable) returnToStoreSearch();
         else showConversations();
@@ -574,6 +581,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const changeDraft = value => setDraft(selectionKey, value, sessionIdentity);
 
     const findStore = () => {
+        setReplyChoice(null);
         if (openingThread || returningToList) return;
         if (routeSelection) navigate('/messages', { replace: true });
         setNotificationOpen(false);
@@ -592,6 +600,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     };
 
     const handleFooterChange = value => {
+        setReplyChoice(null);
         if (routeSelection) navigate('/messages', { replace: true });
         setNotificationOpen(false);
         setMobileThreadOpen(false);
@@ -626,12 +635,18 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
             <ChatNotificationControl state={notifications.state} onEnable={notifications.enable} onDisable={notifications.disable} />
         ) : null;
         const chooseFromHome = (next) => {
-            if (next.kind === 'admin-inbox') {
+            if (next.kind === 'admin-inbox' || next.kind === 'unread' || next.kind === 'reply') {
+                setReplyChoice(next.kind === 'reply' && canAdminSupport ? { identity: sessionIdentity } : null);
+                if (next.kind !== 'admin-inbox') {
+                    setShowHidden(false);
+                    setConversationFilter(next.kind === 'unread' ? 'unread' : 'all');
+                    setNotificationOpen(false);
+                }
                 showConversations();
                 setMobileThreadOpen(false);
                 return;
             }
-            choose(next);
+            choose(next, { fromHome: true });
         };
         return (
             <MessengerHomeView surface={surface} isSettings={isSettings} user={user}
@@ -656,6 +671,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
             {layout.showList && (
                 searchBackAvailable ? searchPanel(openingThread || returningToList, layout.showListNavigation && navigation)
                     : <ConversationListPanel headingLevel={headingLevel}
+                    onCancelReplyChoice={choosingReply ? () => setReplyChoice(null) : undefined}
                     inert={openingThread || returningToList}
                     lists={lists} showHidden={showHidden} filter={filter} onFilterChange={setConversationFilter}
                     onToggleHidden={() => setShowHidden(value => !value)}
@@ -664,7 +680,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                     rowProps={{ showThread, selection, onChoose: choose, onVisibilityChange: changeRowVisibility, onLeave: leaveRow }}
                     notificationVisible={notificationVisible}
                     notificationEntry={<CollapsibleContent id={notificationEntryId} open={notificationVisible}
-                        aria-hidden={!notificationVisible || undefined} retainHeight>
+                        aria-hidden={!notificationVisible || undefined} retainHeight animateOnMount={false}>
                         <ConversationRowActions key={sessionIdentity} title="RESERVE 알림" hidden={notificationHidden}
                             onVisibilityChange={changeNotificationVisibility}>
                             <ReservationNotificationEntry buttonRef={notificationEntryRef}
@@ -674,6 +690,11 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                     navigation={layout.showListNavigation && navigation} />
             )}
 
+            {showThread && !loading && !loadError && thread && canAdminSupport && !focusedMessageId
+                && replyChoice?.identity === sessionIdentity && replyChoice.key === threadKey &&
+                <AssistantRoomReply key={sendScope} identity={sessionIdentity} threadKey={threadKey}
+                    kind={selection.kind} title={title} thread={thread} messages={messages} load={load}
+                    send={sendAttachments} onClose={() => setReplyChoice(null)} reload={reload} />}
             {showingNotifications && <ReservationNotificationThread
                 onBack={showConversationList} onAnimationEnd={handleThreadAnimationEnd}
                 returningToList={returningToList}
@@ -691,7 +712,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                         : thread?.viewerRole === 'MEMBER' ? storeDetailPath({ publicId: thread.storePublicId })
                         : authorPath(thread?.counterpartPublicProfileId) || (thread?.viewerRole === 'OWNER'
                             && Number.isSafeInteger(thread.roomId) && thread.roomId > 0 ? `/profile/chat/${thread.roomId}` : null)}
-                    onFollowTitle={surface === 'panel' ? useMessengerStore.getState().closePanel : undefined}
+                    onFollowTitle={onFollowTitle}
                     threadKind={threadKind}
                     moderationProps={{
                         thread,
@@ -775,6 +796,7 @@ MessengerContentBody.propTypes = {
     initialSelection: PropTypes.shape({ kind: PropTypes.oneOf(['store', 'owner', 'support', 'direct']).isRequired, storeId: PropTypes.number, roomId: PropTypes.number }),
     coverImageSrc: PropTypes.string,
     onClose: PropTypes.func,
+    onFollowTitle: PropTypes.func,
 };
 
 /** 고객지원 표시 이름·사진(관리자 › 채팅 관리 설정)을 메신저 전체(헤더·목록·홈·답변 말풍선)에 한 번만 내려준다. */

@@ -17,7 +17,8 @@ vi.mock('../../services', () => ({
 }));
 
 vi.mock('./MessengerContent', () => ({
-    default: () => <div><button type="button">첫 작업</button><textarea aria-label="테스트 입력" />
+    default: ({ onFollowTitle }) => <div><button type="button">첫 작업</button><textarea aria-label="테스트 입력" />
+        <button type="button" onClick={() => onFollowTitle('/store/another')}>가게로 이동</button>
         <input aria-label="가게 검색어" onKeyDown={event => { if (event.key === 'Escape') event.preventDefault(); }} /></div>,
 }));
 
@@ -107,6 +108,31 @@ describe('MessengerShell accessibility', () => {
 
         expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/store/42');
         expect(useMessengerStore.getState().open).toBe(true);
+    });
+
+    it.each(['finish', 'reopen'])('waits for the desktop panel exit before following the title (%s)', async mode => {
+        renderShell();
+        fireEvent.click(await screen.findByRole('button', { name: /메시지, 읽지 않은 메시지 2개 열기/ }));
+        const title = await screen.findByText('가게로 이동');
+        const dialog = screen.getByRole('dialog', { name: '메시지' });
+        fireEvent.click(title);
+        expect(dialog).toHaveClass('is-closing');
+        expect(dialog).toHaveAttribute('inert');
+        const finish = target => {
+            for (const type of ['animationend', 'webkitAnimationEnd']) {
+                fireEvent(target, Object.assign(new Event(type, { bubbles: true }), { animationName: 'reserve-chat-out' }));
+            }
+        };
+        finish(title);
+        expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/store/42');
+        if (mode === 'reopen') {
+            act(() => useMessengerStore.getState().openPanel());
+            expect(dialog).not.toHaveClass('is-closing');
+            act(() => useMessengerStore.getState().closePanel());
+        }
+        finish(dialog);
+        expect(dialog).not.toBeInTheDocument();
+        expect(screen.getByLabelText('현재 경로')).toHaveTextContent(mode === 'finish' ? '/store/another' : '/store/42');
     });
 
     it('closes with Escape and restores focus to the launcher after its exit animation', async () => {

@@ -16,9 +16,16 @@
 .reserve-discovery-swipe-neighbor[data-discovery-swipe-neighbor="previous"] { left: -100%; }
 .reserve-app-layout:has(> .reserve-discovery-swipe-surface > .reserve-discovery-swipe-neighbor) { overflow-x: clip; }
 
-/* 헤더와 탐색 탭은 정지하고, 본문 부모가 스켈레톤을 포함해 한 번 들어온다.
-   자식 교체는 부모의 애니메이션을 다시 시작하지 않는다. */
+/* 탭 이름은 고정하고 밑줄은 본문과 함께 움직여요. */
 @media (prefers-reduced-motion: no-preference) {
+    .reserve-discovery-top-nav[data-swipe] a[aria-current="page"]::after {
+        transform: translateX(var(--reserve-nav-swipe-x, 0px));
+        visibility: visible;
+    }
+    .reserve-discovery-top-nav[data-swipe] .reserve-discovery-top-nav-indicator { visibility: hidden; }
+    .reserve-discovery-top-nav[data-swipe="settling"] a[aria-current="page"]::after {
+        transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
     .reserve-app-layout:has(> :is(.reserve-discovery-swipe-dragging, .reserve-discovery-swipe-settling)) { overflow-x: clip; }
     :is(.reserve-discovery-swipe-dragging, .reserve-discovery-swipe-settling) {
         translate: var(--reserve-discovery-swipe-x, 0px) 0;

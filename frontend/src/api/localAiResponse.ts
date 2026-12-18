@@ -72,8 +72,30 @@ export function readAiCollections(value: AiRecord) {
     };
 }
 
+const choices: Record<string, readonly string[]> = {
+    theme: ['dark', 'light', 'system'], surface: ['standard', 'glass'],
+    season: ['on', 'off'], bubble: ['blue', 'violet', 'teal', 'rose', 'neutral'],
+};
+
+function readControls(input: unknown) {
+    if (!isAiRecord(input)) return undefined;
+    const { kind, setting, value, expiresAt } = input;
+    if (kind === 'unread' || kind === 'reply') return { kind } as const;
+    if (typeof setting !== 'string' || !(Object.hasOwn(choices, setting) || setting === 'all')) return undefined;
+    if (kind === 'read') return { kind, setting } as const;
+    if (kind !== 'change' || setting === 'all' || typeof value !== 'string' || !choices[setting]?.includes(value)
+        || typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= 0
+        || expiresAt > Date.now() + 10 * 60_000) return undefined;
+    return { kind, setting, value, expiresAt } as const;
+}
+
 export function readAiResult(value: unknown) {
     if (!isAiRecord(value) || typeof value.message !== 'string') return undefined;
+    if (value.controls != null) {
+        const controls = readControls(value.controls);
+        if (!controls || value.privateData !== true || value.bookingDraft || value.reservationAction || value.supportOffer) return undefined;
+        return { message: value.message, controls, privateData: true };
+    }
     // 개인 예약은 이전 응답에서 표시 값이 누락된 경우에도 대화 문맥이나 기록에 저장하지 않는다.
     const personal = Array.isArray(value.reservations) && value.reservations.length > 0;
     return {

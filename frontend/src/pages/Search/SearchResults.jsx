@@ -68,7 +68,7 @@ function ResultGroup({ group, items, hasMore = false, onChoose }) {
                 </li>;
             })}
         </ul>
-        {hasMore && <p className="reserve-search-recent-empty">검색 결과를 최대 {SEARCH_GROUP_LIMIT}개까지 보여드려요.</p>}
+        {hasMore && <p className="reserve-search-result-limit">검색 결과를 최대 {SEARCH_GROUP_LIMIT}개까지 보여드려요.</p>}
     </section>;
 }
 ResultGroup.propTypes = {

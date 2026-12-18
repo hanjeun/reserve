@@ -6,7 +6,7 @@
 .reserve-season-preview {
     position: absolute;
     inset: 0;
-    max-block-size: 100svh;
+    overflow: clip;
     pointer-events: none;
 }
 .reserve-season-preview-paint {
@@ -15,24 +15,23 @@
     z-index: -1;
     overflow: hidden;
 }
-@media (max-width: 767.98px) {
-    /* 눈은 본문 전체에서 보이되 캔버스는 헤더와 탐색 탭 아래 한 화면만 그려요. */
-    .reserve-discovery-home > .reserve-season-preview[data-season-preview="snowfall"] {
-        --snow-top: calc(var(--reserve-home-header-height, 64px) + 44px);
-        max-block-size: none;
-        overflow: clip;
-    }
-    .reserve-discovery-home > [data-season-preview="snowfall"] > .reserve-season-preview-paint {
-        position: sticky;
-        inset: auto;
-        inset-block-start: var(--snow-top);
-        block-size: min(100%, calc(100svh - var(--snow-top)));
-        block-size: min(100%, calc(100dvh - var(--snow-top)));
-    }
+/* 푸터에서 끝나는 본문을 따라가되, 장식은 헤더와 탐색 탭 아래 한 화면만 그려요. */
+.reserve-discovery-home > .reserve-season-preview > .reserve-season-preview-paint {
+    --season-top: calc(var(--reserve-home-header-height, 64px) + 44px);
+    position: sticky;
+    inset: auto;
+    inset-block-start: var(--season-top);
+    block-size: min(100%, calc(100svh - var(--season-top)));
+    block-size: min(100%, calc(100dvh - var(--season-top)));
 }
 .reserve-season-particles {
     position: absolute;
     inset: 0;
+    container-type: size;
+    --season-travel: 100svh;
+}
+@supports (height: 100cqh) {
+    .reserve-season-particles { --season-travel: 100cqh; }
 }
 .reserve-season-particles > span {
     position: absolute;
@@ -69,8 +68,8 @@
 }
 @keyframes reserve-season-fall {
     from { opacity: 0; transform: translate3d(0, 0, 0) rotate(0deg); }
-    15%, 75% { opacity: .56; }
-    to { opacity: 0; transform: translate3d(var(--season-drift), calc(100svh + 20px), 0) rotate(var(--season-turn)); }
+    15%, 92% { opacity: .56; }
+    to { opacity: 0; transform: translate3d(var(--season-drift), calc(var(--season-travel) + 20px), 0) rotate(var(--season-turn)); }
 }
 @keyframes reserve-season-glint {
     from { opacity: 0; transform: translate3d(0, 0, 0); }

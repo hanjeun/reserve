@@ -4,7 +4,7 @@ import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 const read = file => readFileSync(resolve('src', file), 'utf8');
-const stylesheets = ['styles/global/feature-surfaces.css', 'styles/global/feed.css']
+const stylesheets = ['styles/global/navigation-and-media.css', 'styles/global/feature-surfaces.css', 'styles/global/feed.css']
     .map(file => postcss.parse(read(file)));
 
 // 소스의 배치 계약을 비교하며 브라우저의 픽셀 측정으로 해석하지 않아요.
@@ -43,6 +43,26 @@ const toolbarOffsets = (style, controlHeight) => {
 };
 
 describe('feed directory toolbar alignment source contracts', () => {
+    it('aligns the profile favorites skeleton and results with the profile tabs', () => {
+        for (const width of [320, 402, 575, 576, 768, 1280]) {
+            const tabs = styleAtWidth(['.reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note)'], width);
+            const favorites = styleAtWidth(['.reserve-profile-favorites'], width);
+            const stores = styleAtWidth(['.reserve-profile-stores'], width);
+            expect(tabs['margin-inline']).toBe(width <= 575 ? '16px' : '24px');
+            expect(favorites['margin-inline']).toBe(tabs['margin-inline']);
+            expect(stores['margin-inline']).toBe(tabs['margin-inline']);
+        }
+    });
+
+    it('글래스 준비와 탭 이동 중에 프로필 머리글의 너비를 유지해요', () => {
+        const tab = styleAtWidth(['.reserve-pill-tabs .ant-tabs-tab .ant-tabs-tab-btn'], 402);
+        expect(tab['transition-property']).toBe('color');
+        for (const file of ['pages/member/PublicProfile.jsx', 'components/feed/FeedSkeleton.jsx']) {
+            expect(read(file)).toContain('reserve-profile-stores');
+            expect(read(file)).not.toContain('reserve-profile-store-page');
+        }
+    });
+
     it('aligns the control row and following content with discovery and waiting at each breakpoint', () => {
         const referencePages = ['pages/store/StoreList.jsx', 'pages/discovery/Waiting.jsx'];
         for (const width of [320, 359, 390, 575, 576, 767, 768, 1280]) {

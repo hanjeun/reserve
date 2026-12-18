@@ -37,7 +37,7 @@ export async function readAiHistory(memberId, before, activeId) {
 }
 
 export function persistableAiTurn(turn) {
-    if (turn.answer?.privateData || Array.isArray(turn.answer?.reservations) && turn.answer.reservations.length) {
+    if (turn.answer?.privateData || turn.answer?.controls || Array.isArray(turn.answer?.reservations) && turn.answer.reservations.length) {
         return { id: turn.id, createdAt: turn.createdAt, question: '내 정보 조회',
             answer: { privateData: true, message: '내 정보는 다시 조회할 수 있어요.' }, standalone: true };
     }

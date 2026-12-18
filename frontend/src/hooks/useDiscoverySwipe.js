@@ -54,6 +54,7 @@ export default function useDiscoverySwipe(contentRef) {
         const content = contentRef.current;
         if (!content || !isDiscoveryRootPath(location.pathname, location.search)) return undefined;
         const index = DISCOVERY_NAV_ITEMS.findIndex(item => item.to === discoveryPath(location.pathname));
+        const nav = content.previousElementSibling?.matches('.reserve-discovery-top-nav') ? content.previousElementSibling : null;
         const adjacent = dx => dx && DISCOVERY_NAV_ITEMS[index + (dx < 0 ? 1 : -1)];
         const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
         const unavailable = () => !swipeViewport() || hasOpenOverlay();
@@ -64,6 +65,14 @@ export default function useDiscoverySwipe(contentRef) {
         let settleTimer = 0;
         let onSettled;
         let committing = false;
+        let indicatorStep = 0;
+
+        // 탭 간 거리만 측정하고, 이후 프레임은 본문과 같은 이동 비율을 써요.
+        const moveIndicator = (distance, settling = false) => {
+            if (!nav) return;
+            nav.dataset.swipe = settling ? 'settling' : 'dragging';
+            nav.style.setProperty('--reserve-nav-swipe-x', `${Math.abs(distance) * indicatorStep}px`);
+        };
 
         const resetMotion = () => {
             cancelAnimationFrame(frame);
@@ -72,21 +81,29 @@ export default function useDiscoverySwipe(contentRef) {
             onSettled = undefined;
             content.classList.remove(DRAGGING, SETTLING);
             content.style.removeProperty(OFFSET);
+            if (nav) {
+                delete nav.dataset.swipe;
+                nav.style.removeProperty('--reserve-nav-swipe-x');
+            }
+            indicatorStep = 0;
         };
         const clearMotion = () => {
             resetMotion();
             if (side) setNeighbor(null);
             side = null;
         };
-        const showNeighbor = (destination, dx) => {
+        const showNeighbor = (destination, dx, width) => {
             const nextSide = destination ? (dx < 0 ? 'next' : 'previous') : null;
             if (side === nextSide) return;
             if (side) content.style.setProperty(OFFSET, '0px');
             side = nextSide;
+            indicatorStep = 0;
             if (!side) { setNeighbor(null); return; }
             const top = content.getBoundingClientRect().top;
-            const navBottom = content.previousElementSibling?.matches('.reserve-discovery-top-nav')
-                ? content.previousElementSibling.getBoundingClientRect().bottom : 0;
+            const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
+            const from = nav?.querySelector('[aria-current="page"]')?.getBoundingClientRect();
+            const to = nav?.querySelector(`[data-discovery-tab="${destination.to}"]`)?.getBoundingClientRect();
+            if (from && to) indicatorStep = (to.left - from.left + (to.width - from.width) / 2) / width;
             const visibleTop = Math.max(0, top, navBottom);
             setNeighbor({ origin: location, location: discoveryTabDestination(destination.to), side, container: content,
                 top: visibleTop - top, visibleTop });
@@ -103,6 +120,7 @@ export default function useDiscoverySwipe(contentRef) {
                 content.classList.add(DRAGGING);
             }
             content.style.setProperty(OFFSET, `${offset}px`);
+            moveIndicator(offset);
         };
         const finishSettle = () => {
             clearTimeout(settleTimer);
@@ -118,6 +136,7 @@ export default function useDiscoverySwipe(contentRef) {
                 content.classList.remove(DRAGGING);
                 content.classList.add(SETTLING);
                 content.style.setProperty(OFFSET, `${target}px`);
+                moveIndicator(target, true);
                 onSettled = done;
                 settleTimer = window.setTimeout(finishSettle, SETTLE_MS + 50);
             };
@@ -175,8 +194,8 @@ export default function useDiscoverySwipe(contentRef) {
             if (reduced?.matches) return;
 
             const destination = adjacent(dx);
-            showNeighbor(destination, dx);
             const width = gesture.width;
+            showNeighbor(destination, dx, width);
             offset = destination ? Math.max(-width, Math.min(width, dx)) : Math.sign(dx) * Math.min(24, Math.abs(dx) * 0.18);
             if (!frame) frame = requestAnimationFrame(paint);
         };
@@ -198,7 +217,7 @@ export default function useDiscoverySwipe(contentRef) {
                 navigate(discoveryTabDestination(destination.to), { state: { reserveRouteMotion: 'swipe-settled' } });
             };
             if (reduced?.matches) { commit(); return; }
-            showNeighbor(destination, dx);
+            showNeighbor(destination, dx, width);
             offset = Math.sign(dx) * Math.min(distance, width);
             settle(Math.sign(dx) * width, commit);
         };

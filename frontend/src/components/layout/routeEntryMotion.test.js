@@ -67,6 +67,17 @@ describe('resolveRouteEntryMotion', () => {
         expect(resolveRouteEntryMotion({ ...base, previousPathname: '/login', pathname: '/my-page', navigationType: 'REPLACE' })).toBeNull();
     });
 
+    it('enters a detail only after a deliberate title navigation from messages', () => {
+        const entry = { ...base, previousPathname: '/messages', explicitDirection: 'from-right' };
+        expect(resolveRouteEntryMotion(entry)).toBe('from-right');
+        expect(resolveRouteEntryMotion({ ...entry, previousPathname: '/messages/', pathname: '/profile/chat/42' })).toBe('from-right');
+        expect(resolveRouteEntryMotion({ ...entry, explicitDirection: undefined })).toBeNull();
+        expect(resolveRouteEntryMotion({ ...entry, navigationType: 'POP' })).toBeNull();
+        expect(resolveRouteEntryMotion({ ...entry, navigationType: 'REPLACE' })).toBeNull();
+        expect(resolveRouteEntryMotion({ ...entry, pathname: '/' })).toBeNull();
+        expect(resolveRouteEntryMotion({ ...entry, previousPathname: '/search' })).toBeNull();
+    });
+
     it('leaves the mobile messages screen to its own open and close motion', () => {
         const base = { previousDiscoveryTabIndex: -1, currentDiscoveryTabIndex: -1, previousHistoryIndex: 3, historyIndex: 4 };
         expect(resolveRouteEntryMotion({ ...base, previousPathname: '/', pathname: '/messages', navigationType: 'PUSH' })).toBeNull();

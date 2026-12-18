@@ -21,6 +21,9 @@ import MessengerSettings from './MessengerSettings';
 import ChatIntro from './ChatIntro';
 import ConversationRow from './MessengerConversationRow';
 import MessengerAvatar from './MessengerAvatar';
+import { getMessengerImageUrl } from './messengerImages';
+import useImagePreview from '../../hooks/useImagePreview';
+import useTouchTapGuard from '../../hooks/useTouchTapGuard';
 import { SupportAvatar, SupportBadge } from './SupportIdentity';
 import ChatBubbleList from './ChatBubbleList';
 import ChatComposer from './ChatComposer';
@@ -93,6 +96,8 @@ export function MessengerHomeView({
     return (
         <div ref={screenRef} className={`reserve-messenger reserve-messenger--${surface} is-home${showAssistant ? ' is-ai-thread' : ''}`}>
             {showAssistant ? <LocalAiAssistant key={`${memberId}:${sessionRevision}`} memberId={memberId} canSend={canSend}
+                onOpenUnread={() => onChoose({ kind: 'unread' })}
+                onPrepareReply={() => onChoose({ kind: 'reply' })}
                 headingLevel={headingLevel} onBack={() => motion.navigate('back', () => {
                 restoreAiFocus.current = true;
                 setAssistantSession(null);
@@ -270,7 +275,7 @@ function ConversationSections({ lists, canAdminSupport, canOwnStores, showHidden
 }
 
 export function ConversationListPanel({
-    headingLevel, inert, lists, showHidden, onToggleHidden, onFindStore, canAdminSupport, canOwnStores,
+    headingLevel, inert, lists, showHidden, onToggleHidden, onFindStore, canAdminSupport, canOwnStores, onCancelReplyChoice,
     canFilterStoreReplies, rowProps, notificationEntry, notificationVisible, navigation, filter, onFilterChange,
 }) {
     const options = conversationFilters(canOwnStores || canAdminSupport, canFilterStoreReplies);
@@ -286,6 +291,10 @@ export function ConversationListPanel({
             </div>}
 
             <div className="reserve-messenger-list-scroll" aria-busy={lists.conversationListsLoading}>
+                {onCancelReplyChoice && <div className="reserve-messenger-reply-picker">
+                    <span role="status">답장할 대화를 선택해 주세요. 대화를 열면 읽음으로 표시돼요.</span>
+                    <Button variant="ghost-sm" size="sm" onClick={onCancelReplyChoice}>취소</Button>
+                </div>}
                 {notificationEntry}
                 {lists.allConversationListsFailed ? (
                     <DataState state="error" kind="message" subject="대화 목록" error={lists.allConversationListsError}
@@ -301,7 +310,31 @@ export function ConversationListPanel({
     );
 }
 
-// 대화창 헤더 아바타: 고객지원 → 상대 사람(관리자·사업자 시점) → 가게 사진 → 기본 아이콘.
+function StoreThreadPhoto({ src }) {
+    const { handlePreview, handleCancel, previewNode, previewOpen } = useImagePreview({ showImageLoading: true });
+    const tap = useTouchTapGuard();
+    const [failed, setFailed] = useState(null);
+    if (failed === src) return <MessengerAvatar variant="store" className="reserve-messenger-thread-avatar" />;
+
+    // 작은 사진은 Avatar에 맡기고 확대할 때만 같은 대표 사진 주소로 브라우저 캐시를 사용해요.
+    return <>
+        <button {...tap} type="button" className="reserve-profile-image-button reserve-messenger-store-photo"
+            aria-label="가게 대표 사진 크게 보기" aria-haspopup="dialog" aria-expanded={previewOpen}
+            onErrorCapture={event => {
+                if (event.target.getAttribute('src') === src) setFailed(src);
+            }}
+            onClick={() => { if (!previewOpen) handlePreview({ url: src }); }}
+            onKeyDown={event => {
+                if (event.key !== 'Escape' || !previewOpen) return;
+                event.stopPropagation();
+                handleCancel();
+            }}>
+            <MessengerAvatar imageSrc={src} variant="store" className="reserve-messenger-thread-avatar" />
+        </button>
+        {previewNode}
+    </>;
+}
+
 function ThreadAvatar({ selection, thread, selectedRow }) {
     if (selection.kind === 'support') return <SupportAvatar className="reserve-messenger-thread-avatar" />;
     if (selection.kind === 'admin' || selection.kind === 'owner' || selection.kind === 'direct') {
@@ -310,6 +343,8 @@ function ThreadAvatar({ selection, thread, selectedRow }) {
                 variant="person" className="reserve-messenger-thread-avatar" />
         );
     }
+    const src = getMessengerImageUrl(thread?.storeImageUrl);
+    if (src) return <StoreThreadPhoto src={src} />;
     return <MessengerAvatar imageSrc={thread?.storeImageUrl || selectedRow?.storeImageUrl} variant="store" className="reserve-messenger-thread-avatar" />;
 }
 
@@ -478,7 +513,10 @@ export function ThreadPanel({
                             draggable={false} aria-description={avatarProps.thread?.type === 'STORE' && avatarProps.thread.viewerRole === 'MEMBER' ? '가게 상세로 이동'
                                 : titlePath.startsWith('/profile/chat/') ? '대화 상대 프로필로 이동' : '공개 프로필로 이동'}
                             onClick={event => {
-                                if (!event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) onFollowTitle?.();
+                                if (!onFollowTitle || event.defaultPrevented || event.button !== 0
+                                    || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                                event.preventDefault();
+                                onFollowTitle(titlePath);
                             }}>{title}</Link> : <span id="reserve-messenger-thread-title" className="reserve-messenger-title-text">{title}</span>}
                         {isSupport ? <SupportBadge /> : <IdentityBadges
                             badges={(avatarProps.thread || avatarProps.selectedRow)?.counterpartBadges}

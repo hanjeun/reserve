@@ -57,7 +57,7 @@ RESERVE는 가게 탐색부터 예약·웨이팅·결제·문의까지 제공하
 |---|---|
 | **Backend** | Spring Boot 4.1.2 · Java 21 · Spring Security · JWT · OAuth2 |
 | **Frontend** | React 19 · Vite · Ant Design 6 · TanStack Query 5 · Zustand · Recharts |
-| **Database** | MySQL 8.0 · Redis 8.2 |
+| **Database** | MySQL 8.0 · Redis 8.2 · Qdrant |
 | **Infra** | AWS Lightsail · Docker · Nginx · GitHub Actions · S3 + CloudFront |
 | **결제 · 메일** | 포트원 V2 · Resend |
 | **모니터링** | Grafana · Loki · Alloy · Sentry · UptimeRobot |

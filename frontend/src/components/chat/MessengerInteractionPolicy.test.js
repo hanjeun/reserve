@@ -71,7 +71,16 @@ describe('messenger interaction roles', () => {
             expect(declarations(selector)['grid-area']).toBe('1 / 1 / -1 / 2');
         }
         expect(declarations('.reserve-chat-attachment-preview:hover::after', '(hover: hover) and (pointer: fine)').opacity).toBe('0.2');
-        expect(declarations('.reserve-messenger-thread-heading .reserve-messenger-thread-avatar:hover::after').opacity).toBe('0.16');
+    });
+
+    it('keeps avatar hover feedback and offers zoom only on interactive store photos', () => {
+        const avatar = '.reserve-messenger-thread-heading .reserve-messenger-thread-avatar';
+        const photo = '.reserve-messenger-store-photo';
+        expect(declarations(`${avatar}:not(.reserve-messenger-avatar--store):hover::after`).opacity).toBe('0.16');
+        expect(declarations(`${avatar}:hover::after`).opacity).toBeUndefined();
+        expect(declarations(`${photo}:is(:hover, :focus-visible) .reserve-messenger-thread-avatar::after`).opacity).toBe('0.16');
+        expect(declarations(photo).cursor).toBe('zoom-in');
+        expect(declarations(`${photo}::before`)).toMatchObject({ width: '44px', height: '44px' });
     });
     it('opens threads with the same smooth duration and easing as returning to the list', () => {
         const entering = declarations('.reserve-messenger.is-opening-thread > .reserve-messenger-thread').animation;

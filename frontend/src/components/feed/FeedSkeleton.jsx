@@ -31,7 +31,7 @@ FeedPreparationSkeleton.propTypes = { title: PropTypes.string, description: Prop
 
 export function ProfileStoreSkeleton({ list = false, favorites = false }) {
     const grid = favorites ? 'rsv-fav-grid' : 'rsv-store-grid';
-    return <div className={favorites ? 'reserve-profile-favorites' : undefined} aria-hidden="true">
+    return <div className={favorites ? 'reserve-profile-favorites' : 'reserve-profile-stores'} aria-hidden="true">
         {favorites ? <FilterToolbarSkeleton extra={<IconToolSkeleton />} extraSkeleton={<IconToolSkeleton />} />
             : <div className="reserve-favorites-toolbar"><IconToolSkeleton /></div>}
         <div className={list ? 'reserve-store-list-rows' : grid}>
@@ -57,9 +57,9 @@ export function FeedPageSkeleton({ kind = 'feed', view = 'all', enabled = true, 
     </section>;
     const stores = profile && profileTab === 'stores';
     const favorites = profile && profileTab === 'favorites';
-    return <PageContainer size={stores ? 'xl' : 'md'} paddingTop="12px" paddingX={stores ? '24px' : '0px'} paddingBottom="40px"
+    return <PageContainer size={stores ? 'xl' : 'md'} paddingTop="12px" paddingX="0px" paddingBottom="40px"
         style={stores ? { backgroundColor: 'transparent' } : { maxWidth: 640, backgroundColor: 'transparent' }}
-        className={`reserve-feed-page${stores ? ' reserve-profile-store-page' : ''}`} aria-label={profile ? '프로필을 불러오는 중' : '피드를 불러오는 중'} aria-busy="true">
+        className="reserve-feed-page" aria-label={profile ? '프로필을 불러오는 중' : '피드를 불러오는 중'} aria-busy="true">
         <div className={profile ? 'reserve-profile-heading' : undefined}>
             <header className="reserve-feed-heading"><IconToolSkeleton kind="navigation" /><PageTitle level={1} loading>{detail ? '게시물' : '프로필'}</PageTitle></header>
             {profile && <div className="reserve-feed-profile"><Bone width={64} height={64} borderRadius={50} />

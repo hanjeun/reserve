@@ -9,7 +9,8 @@ import { act, renderHook, fireEvent, render, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event';
 import { App as AntApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import MessagesPage from '../../pages/member/MessagesPage';
 import useTheme from '../../hooks/useTheme';
 import MessengerAvatar from './MessengerAvatar';
 import MessengerBrandCover from './MessengerBrandCover';
@@ -342,6 +343,83 @@ describe('messenger home and stable support identity wiring', () => {
         expect([...heading.querySelectorAll('img')].some(image => image.getAttribute('src') === outdatedPhoto)).toBe(false);
         expect(chatService.sendSupport).not.toHaveBeenCalled();
     });
+    it('shrinks to the mobile launcher only on title exit when motion is enabled', () => {
+        const css = postcss.parse(readFileSync(resolve(cwd(), 'src/styles/global/feature-surfaces.css'), 'utf8'));
+        const keyframes = css.nodes.find(node => node.name === 'keyframes' && node.params === 'reserve-chat-out');
+        const end = keyframes.nodes.find(node => node.selector === '100%');
+        expect(end.nodes.find(node => node.prop === 'transform').value).toContain('var(--reserve-chat-exit-transform,');
+        const rule = css.nodes.filter(node => node.name === 'media' && node.params === '(prefers-reduced-motion: no-preference)')
+            .flatMap(node => node.nodes).find(node => node.selector === '.reserve-messages-route.is-closing[data-close-to-launcher]');
+        expect(rule.nodes.find(node => node.prop === 'animation').value).toMatch(/^reserve-chat-out /);
+        expect(rule.nodes.find(node => node.prop === '--reserve-chat-exit-transform').value).toContain('safe-area-inset-bottom');
+    });
+
+    it('closes mobile messages before entering the store and leaves modified clicks alone', async () => {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+        const storePublicId = '00000000-0000-4000-8000-000000000042';
+        chatService.getStore.mockResolvedValue({ roomId: 42, type: 'STORE', storeId: 42, title: '한식당',
+            storePublicId, viewerRole: 'MEMBER', canSend: true, messages: [] });
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+        clients.push(client);
+        const Detail = () => <output>{useLocation().state?.reserveRouteMotion}</output>;
+        const { container } = render(<QueryClientProvider client={client}><AntApp>
+            <MemoryRouter initialEntries={['/messages?storeId=42']}><Routes>
+                <Route path="/messages" element={<MessagesPage />} />
+                <Route path={'/store/' + storePublicId} element={<Detail />} />
+            </Routes></MemoryRouter>
+        </AntApp></QueryClientProvider>);
+        const link = await screen.findByRole('link', { name: '한식당' });
+        expect(link).toHaveAttribute('href', '/store/' + storePublicId);
+        const page = container.querySelector('.reserve-messages-route');
+        expect(screen.queryByRole('button', { name: '가게 대표 사진 크게 보기' })).toBeNull();
+        const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+        window.addEventListener('click', event => {
+            expect(event.defaultPrevented).toBe(false);
+            event.preventDefault();
+        }, { once: true });
+        fireEvent(link, modified);
+        expect(page).not.toHaveClass('is-closing');
+        Object.defineProperties(page, { clientWidth: { value: 390 }, clientHeight: { value: 780 } });
+        fireEvent.click(link);
+        expect(page).toHaveClass('is-closing');
+        expect(page).toHaveAttribute('data-close-to-launcher');
+        expect(page.style.getPropertyValue('--reserve-launcher-scale')).toBe(`${48 / 390}, ${48 / 780}`);
+        const finish = target => {
+            for (const type of ['animationend', 'webkitAnimationEnd']) {
+                fireEvent(target, Object.assign(new Event(type, { bubbles: true }), { animationName: 'reserve-chat-out' }));
+            }
+        };
+        finish(link);
+        expect(screen.queryByText('from-right')).toBeNull();
+        finish(page);
+        expect(screen.getByText('from-right')).toBeInTheDocument();
+    });
+
+    it('opens the original store photo on demand and reuses its URL without another room request', async () => {
+        const src = 'https://cdn.reserve.it.kr/users/7/stores/42/thumbnails/00000000-0000-4000-8000-000000000042.cover-v2.jpg';
+        chatService.getStore.mockResolvedValue({ roomId: 42, type: 'STORE', storeId: 42, title: '한식당',
+            storeImageUrl: src, viewerRole: 'MEMBER', canSend: true, messages: [] });
+        const onFollowTitle = vi.fn();
+        renderContent({ initialStoreId: 42, onFollowTitle });
+        const photo = await screen.findByRole('button', { name: '가게 대표 사진 크게 보기' });
+        expect(photo.querySelector('img')).toHaveAttribute('src', src + '.512');
+        fireEvent.mouseOver(photo);
+        expect(document.querySelector('img[src="' + src + '"]')).toBeNull();
+        for (let i = 0; i < 2; i += 1) {
+            fireEvent.click(photo);
+            await waitFor(() => expect(document.querySelector('.ant-image-preview-img')).toHaveAttribute('src', src));
+            expect(photo).toHaveAttribute('aria-expanded', 'true');
+            fireEvent.keyDown(photo, { key: 'Escape' });
+            expect(photo).toHaveAttribute('aria-expanded', 'false');
+        }
+        expect(chatService.getStore).toHaveBeenCalledTimes(1);
+        expect(onFollowTitle).not.toHaveBeenCalled();
+        fireEvent.error(photo.querySelector('img'));
+        expect(photo.querySelector('img')).toHaveAttribute('src', src);
+        fireEvent.error(photo.querySelector('img'));
+        expect(screen.queryByRole('button', { name: '가게 대표 사진 크게 보기' })).toBeNull();
+    });
+
     it('shows the store representative image in the customer row and current image in its thread', async () => {
         const listImage = 'https://images.example.invalid/store-list.jpg';
         const currentImage = 'https://images.example.invalid/store-current.jpg';

@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import kr.it.reserve.chat.dto.ReplyDraftResponse.Action;
 import kr.it.reserve.chat.dto.ReplyDraftResponse.Topic;
+import kr.it.reserve.chat.service.ChatService;
+import kr.it.reserve.notification.service.ReservationNotificationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletResponse;
@@ -86,16 +88,16 @@ class LocalAiAssistantController {
 
     @Autowired
     LocalAiAssistantController(StoreService stores, SearchService search, ReservationService reservations, FavoriteService favorites,
-            CustomerWaitingService waiting, ObjectMapper mapper,
+            CustomerWaitingService waiting, ObjectMapper mapper, ChatService chats, ReservationNotificationService notifications,
             Environment environment, ObjectProvider<StringRedisTemplate> redis, ObjectProvider<RedisNamespace> namespace) {
         this(AiAssistantAccess.load(environment), environment, stores, search, reservations, favorites, waiting, mapper,
-                redis.getIfAvailable(), namespace.getIfAvailable());
+                redis.getIfAvailable(), namespace.getIfAvailable(), chats, notifications);
     }
 
     private LocalAiAssistantController(AiAssistantAccess access, Environment environment, StoreService stores, SearchService search,
             ReservationService reservations, FavoriteService favorites, CustomerWaitingService waiting,
-            ObjectMapper mapper, StringRedisTemplate redis, RedisNamespace namespace) {
-        this(new LocalAiMcp(stores, search, reservations, favorites, mapper), access.limits(redis, namespace, environment),
+            ObjectMapper mapper, StringRedisTemplate redis, RedisNamespace namespace, ChatService chats, ReservationNotificationService notifications) {
+        this(new LocalAiMcp(stores, search, reservations, favorites, mapper, chats, notifications), access.limits(redis, namespace, environment),
                 new OpenAiStoreSearch(mapper, access.apiKey(environment), access.terraEnabled(environment)), access, waiting);
     }
 
@@ -217,6 +219,11 @@ class LocalAiAssistantController {
     }
 
     private TurnResult answer(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
+        var intent = turn.continuing() ? null : LocalAiMemberTools.parse(turn.question());
+        if (intent != null) {
+            limits.reserveLookup(request.member().getId(), turn.requestId());
+            return lookup(turn, request, active, events, intent.tool(), intent.arguments());
+        }
         if (supportEnabled(turn)) {
             var confirmation = supportConfirmation(turn, request, active);
             if (confirmation != null) return confirmation;
@@ -394,7 +401,7 @@ class LocalAiAssistantController {
         if (PublicDialogue.TOOL.equals(call.name())) {
             return mcp.dialogue.answer(turn.question(), args.get("reply"));
         }
-        if (LocalAiMcp.HELP.equals(call.name())) throw aiUnavailable();
+        if (LocalAiMcp.HELP.equals(call.name()) || LocalAiMemberTools.internal(call.name())) throw aiUnavailable();
         if (named != null && LocalAiMcp.AVAILABILITY.equals(call.name())) {
             String exact = mcp.directStoreKey(named.store());
             if (exact != null) {
@@ -515,10 +522,11 @@ class LocalAiAssistantController {
                       List<ReservationSummary> reservations, List<HelpSource> sources, LocalAiSearchContext searchContext,
                       boolean privateData, @JsonInclude(JsonInclude.Include.NON_NULL) BookingDraft bookingDraft,
                       @JsonInclude(JsonInclude.Include.NON_NULL) ReservationAction reservationAction,
-                      @JsonInclude(JsonInclude.Include.NON_NULL) SupportOffer supportOffer) {
+                      @JsonInclude(JsonInclude.Include.NON_NULL) SupportOffer supportOffer,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) LocalAiMemberTools.Controls controls) {
         TurnResult(boolean needsCondition, List<StoreMatch> stores, List<PostMatch> posts, String message,
                    List<ReservationSummary> reservations, List<HelpSource> sources, LocalAiSearchContext searchContext) {
-            this(needsCondition, stores, posts, message, reservations, sources, searchContext, false, null, null, null);
+            this(needsCondition, stores, posts, message, reservations, sources, searchContext, false, null, null, null, null);
         }
         TurnResult(boolean needsCondition, List<StoreMatch> stores, List<PostMatch> posts, String message, List<ReservationSummary> reservations, List<HelpSource> sources) {
             this(needsCondition, stores, posts, message, reservations, sources, null);
@@ -526,17 +534,20 @@ class LocalAiAssistantController {
         TurnResult(boolean needsCondition, List<StoreMatch> stores, List<PostMatch> posts, String message) {
             this(needsCondition, stores, posts, message, List.of(), List.of());
         }
-        TurnResult withMessage(String text) { return new TurnResult(needsCondition, stores, posts, text, reservations, sources, searchContext, privateData, bookingDraft, reservationAction, supportOffer); }
-        TurnResult withSearchContext(LocalAiSearchContext context) { return new TurnResult(needsCondition, stores, posts, message, reservations, sources, context, privateData, bookingDraft, reservationAction, supportOffer); }
-        TurnResult forMember() { return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, true, bookingDraft, reservationAction, supportOffer); }
+        TurnResult withMessage(String text) { return new TurnResult(needsCondition, stores, posts, text, reservations, sources, searchContext, privateData, bookingDraft, reservationAction, supportOffer, controls); }
+        TurnResult withSearchContext(LocalAiSearchContext context) { return new TurnResult(needsCondition, stores, posts, message, reservations, sources, context, privateData, bookingDraft, reservationAction, supportOffer, controls); }
+        TurnResult forMember() { return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, true, bookingDraft, reservationAction, supportOffer, controls); }
+        TurnResult withControls(LocalAiMemberTools.Controls action) {
+            return new TurnResult(false, List.of(), List.of(), message, List.of(), List.of(), null, true, null, null, null, action);
+        }
         TurnResult withBookingDraft(BookingDraft draft) {
-            return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, privateData, draft, reservationAction, supportOffer);
+            return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, privateData, draft, reservationAction, supportOffer, controls);
         }
         TurnResult withReservationAction(ReservationAction action) {
-            return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, true, bookingDraft, action, supportOffer);
+            return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, true, bookingDraft, action, supportOffer, controls);
         }
         TurnResult withSupportOffer(SupportOffer offer) {
-            return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, privateData, bookingDraft, reservationAction, offer);
+            return new TurnResult(needsCondition, stores, posts, message, reservations, sources, searchContext, privateData, bookingDraft, reservationAction, offer, controls);
         }
         static TurnResult note(String message) { return new TurnResult(true, List.of(), List.of(), message); }
     }

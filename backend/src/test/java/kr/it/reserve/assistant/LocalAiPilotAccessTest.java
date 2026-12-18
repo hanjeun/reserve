@@ -1,5 +1,7 @@
 package kr.it.reserve.assistant;
 
+import kr.it.reserve.chat.service.ChatService;
+import kr.it.reserve.notification.service.ReservationNotificationService;
 import kr.it.reserve.favorite.service.FavoriteService;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -44,6 +46,8 @@ class LocalAiPilotAccessTest {
                 beans.registerSingleton("reservations", mock(ReservationService.class));
                 beans.registerSingleton("favorites", mock(FavoriteService.class));
                 beans.registerSingleton("waiting", mock(CustomerWaitingService.class));
+                beans.registerSingleton("chats", mock(ChatService.class));
+                beans.registerSingleton("notifications", mock(ReservationNotificationService.class));
                 beans.registerSingleton("inquiries", mock(AiSupportHandoffs.class));
                 beans.registerSingleton("mapper", new ObjectMapper());
                 beans.registerSingleton("metrics", new SimpleMeterRegistry());

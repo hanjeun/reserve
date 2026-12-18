@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import { Badge } from 'antd';
 import { CloseOutlined } from '../common/icons';
 import { useQuery } from '@tanstack/react-query';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { chatService } from '../../services';
 import { chatKeys } from '../../hooks/queryKeys';
 import { useWindowWidth } from '../../hooks';
@@ -42,7 +42,7 @@ const searchReturnElement = path => [...document.querySelectorAll('.reserve-sear
     .find(link => link.getAttribute('href') === path);
 
 // 패널을 실제로 연 한 번의 이동만 기록한다. 뒤쪽 페이지와 골격 표시 기록을 공유하지 않는다.
-function MessengerPanelBody({ coverImageSrc }) {
+function MessengerPanelBody({ coverImageSrc, onFollowTitle }) {
     const identity = useMessengerStore(state => state.sessionIdentity);
     const view = useMessengerStore(state => state.view);
     const activeThread = useMessengerStore(state => state.activeThread);
@@ -51,15 +51,16 @@ function MessengerPanelBody({ coverImageSrc }) {
     const presentation = useMemo(() => createLoadingPresentation(navigationKey), [navigationKey]);
     return <LoadingPresentationContext.Provider value={presentation}>
         <Suspense fallback={<MessengerPanelSkeleton view={view} thread={view === 'conversations' && activeThread} />}>
-            <MessengerContent surface="panel" coverImageSrc={coverImageSrc} />
+            <MessengerContent surface="panel" coverImageSrc={coverImageSrc} onFollowTitle={onFollowTitle} />
         </Suspense>
     </LoadingPresentationContext.Provider>;
 }
-MessengerPanelBody.propTypes = { coverImageSrc: PropTypes.string };
+MessengerPanelBody.propTypes = { coverImageSrc: PropTypes.string, onFollowTitle: PropTypes.func.isRequired };
 
 /** 로그인 영역 전체의 단일 런처. PC는 패널, 모바일은 /messages 화면으로 진입한다. */
 const MessengerShell = ({ launcherImageSrc = null, coverImageSrc }) => {
     const location = useLocation();
+    const navigate = useNavigate();
     const { pathname } = location;
     const { openMessages } = useMessagesEntry();
     const width = useWindowWidth();
@@ -91,6 +92,7 @@ const MessengerShell = ({ launcherImageSrc = null, coverImageSrc }) => {
     const searchPanelAllowed = settledSession && searchReturnPath && searchPanelVisit.key === location.key
         && searchPanelVisit.identity === identity && searchPanelVisit.path === searchReturnPath;
     const panelRef = useRef(null);
+    const closeTargetRef = useRef(null);
     const panelEntryRef = useRef(null);
     const launcherRef = useRef(null);
     const returnFocusRef = useRef(null);
@@ -172,21 +174,39 @@ const MessengerShell = ({ launcherImageSrc = null, coverImageSrc }) => {
         replayPanelEntry(panelRef.current?.getAnimations?.().find(item => item.animationName === 'reserve-chat-in')
             ?? panelEntryRef.current);
     }, [open, storeOpenRevision, isMobile, isMessagesPage]);
-    const handleAnimationEnd = (event) => {
-        if (event.target === event.currentTarget && !open) {
-            setPanelState({ open: false, visible: false });
+    const followTitle = to => {
+        if (!panelOpen || closeTargetRef.current) return;
+        closeTargetRef.current = { to, key: location.key, identity };
+        closePanel();
+    };
+    useLayoutEffect(() => {
+        if (open) closeTargetRef.current = null;
+    }, [open]);
+    const finishClose = useCallback(() => {
+        if (useMessengerStore.getState().open) return;
+        const target = closeTargetRef.current;
+        closeTargetRef.current = null;
+        setPanelState({ open: false, visible: false });
+        if (!panelVisible) return;
+        if (!target) {
             restoreFocus();
+            return;
         }
+        // 패널을 닫는 사이 바뀐 화면이나 계정에 이전 이동을 적용하지 않아요.
+        if (target.key !== location.key || target.identity !== identity || !settledSession) return;
+        launcherRef.current?.focus({ preventScroll: true });
+        if (target.to !== location.pathname + location.search + location.hash) navigate(target.to);
+    }, [panelVisible, restoreFocus, location, identity, settledSession, navigate]);
+    const handleAnimationEnd = event => {
+        if (event.target === event.currentTarget && !open
+            && (!event.animationName || event.animationName === 'reserve-chat-out')) finishClose();
     };
     // 브라우저가 animationend를 생략하는 예외(탭 전환·스타일 재계산)에도 닫힌 DOM이 남지 않게 한다.
     useEffect(() => {
         if (open || !panelState.visible) return undefined;
-        const timer = setTimeout(() => {
-            setPanelState({ open: false, visible: false });
-            if (panelVisible) restoreFocus();
-        }, 360);
+        const timer = setTimeout(finishClose, 360);
         return () => clearTimeout(timer);
-    }, [open, panelState.visible, panelVisible, restoreFocus]);
+    }, [open, panelState.visible, finishClose]);
     useEffect(() => {
         const wasOpen = previousOpenRef.current;
         previousOpenRef.current = panelOpen;
@@ -232,6 +252,7 @@ const MessengerShell = ({ launcherImageSrc = null, coverImageSrc }) => {
                 <div
                     ref={panelRef}
                     className={`reserve-messenger-panel-shell reserve-chat-panel${view === 'home' ? ' is-home' : ''}${open ? '' : ' is-closing'}`}
+                    inert={!open || undefined}
                     onAnimationEnd={handleAnimationEnd}
                     onKeyDown={keepFocusInside}
                     role="dialog"
@@ -246,7 +267,7 @@ const MessengerShell = ({ launcherImageSrc = null, coverImageSrc }) => {
                     >
                         <CloseOutlined />
                     </button>
-                    <MessengerPanelBody coverImageSrc={coverImageSrc} />
+                    <MessengerPanelBody coverImageSrc={coverImageSrc} onFollowTitle={followTitle} />
                 </div>
             )}
             {!isSearchPage && <div className="reserve-messenger-launcher-wrap"

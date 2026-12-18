@@ -35,11 +35,9 @@ const MessagesPage = () => {
     const documentEntry = useDocumentEntry();
     const [entryRequested] = useState(() => !skeletonShown && !documentEntry);
     const animateEntry = entryRequested && !documentEntry;
-    const [closing, setClosing] = useState(false);
+    const [closing, setClosing] = useState(null);
     const pageRef = useRef(null);
     const completedRef = useRef(false);
-    // 닫기 요청이 목적지를 주면(로고 → 홈) 닫힘 애니메이션 뒤 그곳으로 간다. 없으면 이전 화면.
-    const closeTargetRef = useRef(null);
     const navigate = useNavigate();
     const handOffToDesktopPanel = width >= breakpoints.tablet;
 
@@ -61,24 +59,27 @@ const MessagesPage = () => {
     }, [goBack, handOffToDesktopPanel, openPanel, openStore, openOwnerRoom, openSupport, params, userRole]);
 
     const finishClose = useCallback(() => {
-        if (completedRef.current) return;
+        if (completedRef.current || !closing) return;
         completedRef.current = true;
-        if (closeTargetRef.current) navigate(closeTargetRef.current);
+        if (closing.to) navigate(closing.to, closing.followTitle ? { state: { reserveRouteMotion: 'from-right' } } : undefined);
         else goBack();
-    }, [goBack, navigate]);
-    const requestClose = useCallback(() => {
+    }, [closing, goBack, navigate]);
+    const requestClose = useCallback((to, followTitle = false) => {
         if (completedRef.current) return;
         // 닫히는 본문의 포커스를 해제한 뒤 상호작용을 막아요.
         const focused = document.activeElement;
         if (pageRef.current?.contains(focused)) focused.blur();
-        setClosing(true);
+        // 제목을 누른 경우에만 현재 화면을 모바일 메시지 버튼 크기로 축소해요.
+        const page = pageRef.current;
+        const scale = followTitle && page?.clientWidth && page.clientHeight
+            ? `${48 / page.clientWidth}, ${48 / page.clientHeight}` : null;
+        setClosing(previous => previous ?? { to, followTitle, scale });
     }, []);
 
     useEffect(() => {
         const handleRouteClose = (event) => {
             event.preventDefault();
-            closeTargetRef.current = event.detail?.to || null;
-            requestClose();
+            requestClose(event.detail?.to);
         };
         window.addEventListener(MESSENGER_ROUTE_CLOSE_EVENT, handleRouteClose);
         return () => window.removeEventListener(MESSENGER_ROUTE_CLOSE_EVENT, handleRouteClose);
@@ -96,13 +97,18 @@ const MessagesPage = () => {
     return (
         <div
             ref={pageRef}
+            data-close-to-launcher={closing?.followTitle || undefined}
+            style={closing?.scale ? { '--reserve-launcher-scale': closing.scale } : undefined}
             className={`reserve-messages-page reserve-messages-route${closing ? ' is-closing' : animateEntry ? ' is-opening' : ''}`}
             onAnimationEnd={(event) => {
-                if (event.target === event.currentTarget && closing) finishClose();
+                if (event.target === event.currentTarget && closing
+                    && (!event.animationName || event.animationName === 'reserve-messages-route-out'
+                        || event.animationName === 'reserve-chat-out')) finishClose();
             }}
             inert={closing ? true : undefined}
         >
-            <MessengerContent surface="page" initialSelection={initialSelection} onClose={requestClose} />
+            <MessengerContent surface="page" initialSelection={initialSelection} onClose={() => requestClose()}
+                onFollowTitle={to => requestClose(to, true)} />
         </div>
     );
 };

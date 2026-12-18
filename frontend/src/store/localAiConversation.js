@@ -436,7 +436,7 @@ function createConversation(memberId) {
             if (controller.signal.aborted) return;
             retry = null;
             stoppedAttempt = null;
-            const { message, needsCondition, stores, posts, reservations, sources, privateData } = result;
+            const { message, needsCondition, stores, posts, reservations, sources, privateData, controls } = result;
             const bookingDraft = readAiBookingDraft(result.bookingDraft);
             const reservationAction = readAiReservationAction(result.reservationAction);
             const supportOffer = readSupportOffer(result.supportOffer);
@@ -446,6 +446,7 @@ function createConversation(memberId) {
             const completed = { ...turn, ...(!includeContext && { standalone: true }), answer: { message: (prefix + message).slice(0, MAX_PARTIAL_CHARS),
                 needsCondition, stores, posts, reservations, sources, searchContext: answerContext,
                 ...(inlineAvailability && { inlineAvailability: true }),
+                ...(controls && privateData === true && { controls }),
                 ...((privateData === true || reservationAction) && { privateData: true }), ...(bookingDraft && { bookingDraft }),
                 ...(reservationAction && { reservationAction }), ...(supportOffer && { supportOffer }) } };
             flight = null;
@@ -497,6 +498,17 @@ function createConversation(memberId) {
             if (!active || !efforts.includes(effort)) return;
             state.setState({ effort });
             try { localStorage.setItem(effortKey, effort); } catch { /* 저장이 차단된 기기에서는 현재 대화에서만 기억한다. */ }
+        },
+        resolveControls(turnId, controls, text, apply) {
+            const { turns, pendingId, clearing } = state.getState();
+            const turn = turns.at(-1);
+            const auth = useAuthStore.getState();
+            if (!active || pendingId || clearing || !auth.isLoggedIn || auth.authRestoring || auth.isLoggingOut
+                || auth.user?.id !== memberId || auth.user?.role !== 'ADMIN'
+                || turn?.id !== turnId || !turn.answer?.privateData || turn.answer.controls !== controls) return;
+            if (apply && (controls.kind !== 'change' || !(controls.expiresAt > Date.now()))) return;
+            apply?.();
+            state.setState({ turns: [...turns.slice(0, -1), { ...turn, answer: { message: text, privateData: true } }] });
         },
         completeReservationAction(turnId, text) {
             if (!active) return;

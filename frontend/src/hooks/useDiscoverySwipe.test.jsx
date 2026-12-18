@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import DiscoverySwipe from '../components/layout/DiscoverySwipe';
+import DiscoveryNav from '../components/layout/DiscoveryNav';
 import useDocumentTitle from './useDocumentTitle';
 import { discoveryTabDestination } from '../utils/discoveryNavigation';
 
@@ -19,7 +20,7 @@ const renderNeighbor = location => <Routes location={location}><Route path="*" e
 function Page({ openCard }) {
     const content = useRef(null);
     const location = useLocation();
-    return <><main ref={content}>
+    return <><DiscoveryNav /><main ref={content}>
         <output aria-label="현재 경로">{location.pathname}{location.search}</output>
         <a href="/store/example" className="reserve-store-card-hit"
             onClick={event => { event.preventDefault(); openCard(); }}>가게 카드<img src="/fixture.png" alt="목록 사진" draggable /></a>
@@ -49,6 +50,31 @@ function mouse(target, type, clientX, timeStamp) {
 }
 beforeEach(() => { vi.stubGlobal('innerWidth', 390); });
 afterEach(() => vi.unstubAllGlobals());
+
+it('tracks the underline with the adjacent page and resets it on cancellation and commit', async () => {
+    const { card } = show();
+    const nav = screen.getByRole('navigation', { name: '서비스 탐색' });
+    nav.querySelectorAll('a').forEach((link, index) => {
+        vi.spyOn(link, 'getBoundingClientRect').mockReturnValue({ width: 70, left: index * 70 });
+    });
+    const offset = () => nav.style.getPropertyValue('--reserve-nav-swipe-x');
+    touch(card, 'touchstart', 230, 90, 0);
+    touch(card, 'touchmove', 35, 90, 200);
+    await waitFor(() => expect(parseFloat(offset())).toBeCloseTo(35));
+    expect(nav).toHaveAttribute('data-swipe', 'dragging');
+    expect(nav.querySelector('[aria-current]')).toHaveTextContent('혜택');
+    touch(card, 'touchcancel', 35, 90, 260);
+    expect(parseFloat(offset())).toBe(0);
+    await waitFor(() => expect(offset()).toBe(''));
+    touch(card, 'touchstart', 50, 60, 500);
+    touch(card, 'touchmove', 245, 60, 750);
+    await waitFor(() => expect(parseFloat(offset())).toBeCloseTo(-35));
+    touch(card, 'touchend', 245, 60, 810);
+    expect(nav).toHaveAttribute('data-swipe', 'settling');
+    expect(parseFloat(offset())).toBeCloseTo(-70);
+    await waitFor(() => expect(nav.querySelector('[aria-current]')).toHaveTextContent('탐색'));
+    expect(nav).not.toHaveAttribute('data-swipe');
+});
 
 it('keeps a horizontal touch after pointer cancellation and changes one tab on a short flick', async () => {
     const { card, content, openCard } = show();

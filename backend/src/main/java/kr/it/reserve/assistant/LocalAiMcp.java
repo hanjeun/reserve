@@ -7,6 +7,8 @@ import io.modelcontextprotocol.server.McpStatelessServerHandler;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpStatelessServerTransport;
+import kr.it.reserve.chat.service.ChatService;
+import kr.it.reserve.notification.service.ReservationNotificationService;
 import kr.it.reserve.favorite.service.FavoriteService;
 import kr.it.reserve.global.common.PublicId;
 import kr.it.reserve.global.error.StoreException;
@@ -57,8 +59,14 @@ final class LocalAiMcp implements AutoCloseable {
     final PublicDialogue dialogue;
     private final AtomicLong sequence = new AtomicLong();
     private final List<McpSchema.Tool> catalog;
+    private final List<McpSchema.Tool> modelTools;
 
     LocalAiMcp(StoreService stores, SearchService posts, ReservationService reservations, FavoriteService favorites, ObjectMapper mapper) {
+        this(stores, posts, reservations, favorites, mapper, null, null);
+    }
+
+    LocalAiMcp(StoreService stores, SearchService posts, ReservationService reservations, FavoriteService favorites,
+               ObjectMapper mapper, ChatService chats, ReservationNotificationService notifications) {
         this.mapper = mapper;
         this.stores = stores;
         help = new PublicHelp(mapper);
@@ -92,8 +100,24 @@ final class LocalAiMcp implements AutoCloseable {
                         "reuseConditions", reuseConditions), List.of("keyword", "region", "date", "guests", "fromTime", "untilTime", "period", "reuseConditions"));
         var myReservationsTool = tool(MY_RESERVATIONS, "내 최근 예약", "로그인한 본인이 최근 신청한 예약을 최대 5건 조회해요. 가게와 방문 일시, 상태를 앱에서 보여줘요.", Map.of(), List.of());
         var myFavoritesTool = tool(MY_FAVORITES, "내 관심 가게", "로그인한 본인이 최근 저장한 공개 가게를 최대 5곳 보여줘요.", Map.of(), List.of());
+        var settingsTool = tool(LocalAiMemberTools.READ, "내 화면 설정", "현재 브라우저에서 선택한 화면과 채팅 설정을 표시해요.",
+                Map.of("setting", Map.of("type", "string", "enum", LocalAiMemberTools.SETTINGS)), List.of("setting"));
+        var changeTool = tool(LocalAiMemberTools.CHANGE, "설정 변경 확인", "선택한 설정을 바꾸기 전에 이 브라우저에서 확인해요.",
+                Map.of("setting", Map.of("type", "string", "enum", LocalAiMemberTools.OPTIONS.keySet().stream().sorted().toList()),
+                        "value", Map.of("type", "string", "enum", LocalAiMemberTools.OPTIONS.values().stream()
+                                .flatMap(List::stream).sorted().toList())), List.of("setting", "value"));
+        var unreadTool = tool(LocalAiMemberTools.UNREAD, "안 읽은 메시지", "현재 계정의 안 읽은 메시지와 예약 알림 수를 확인해요.",
+                Map.of(), List.of());
+        var replyTool = tool(LocalAiMemberTools.REPLY, "답장할 대화 선택", "직접 선택한 대화의 답장 작성을 시작해요.", Map.of(), List.of());
         server = McpServer.sync(transport).serverInfo("reserve-local", "1.0").immediateExecution(true)
                 .validateToolInputs(true)
+                .toolCall(replyTool, (context, request) -> result(LocalAiMemberTools.chooseReply((Member) context.get("member"))))
+                .toolCall(settingsTool, (context, request) -> result(LocalAiMemberTools.settings(
+                        (Member) context.get("member"), text(request.arguments(), "setting"), null)))
+                .toolCall(changeTool, (context, request) -> result(LocalAiMemberTools.settings(
+                        (Member) context.get("member"), text(request.arguments(), "setting"), text(request.arguments(), "value"))))
+                .toolCall(unreadTool, (context, request) -> result(LocalAiMemberTools.unread(
+                        (Member) context.get("member"), chats, notifications)))
                 .toolCall(storeTool, (context, request) -> {
                     String keyword = text(request.arguments(), "keyword"), region = text(request.arguments(), "region");
                     if (keyword.isEmpty() && region.isEmpty()) return result(TurnResult.note("어떤 가게나 지역을 찾고 계세요?"));
@@ -141,13 +165,15 @@ final class LocalAiMcp implements AutoCloseable {
                     new McpSchema.JSONRPCNotification("2.0", "notifications/initialized", Map.of())).block(TIMEOUT);
             catalog = mapper.convertValue(rpc(McpTransportContext.EMPTY, "tools/list", Map.of()), McpSchema.ListToolsResult.class).tools().stream()
                     .sorted(Comparator.comparing(McpSchema.Tool::name)).toList();
+            // 기기 설정과 메시지 건수는 사용자 요청을 직접 해석한 경우에만 처리해요.
+            modelTools = catalog.stream().filter(tool -> !LocalAiMemberTools.internal(tool.name())).toList();
         } catch (RuntimeException failure) {
             server.close();
             throw failure;
         }
     }
 
-    List<McpSchema.Tool> tools() { return catalog; }
+    List<McpSchema.Tool> modelTools() { return modelTools; }
     PublicHelp help() { return help; }
 
     TurnResult call(Member member, String currentStore, String name, Map<String, Object> arguments) {

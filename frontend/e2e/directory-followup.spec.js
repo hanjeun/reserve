@@ -218,7 +218,8 @@ test('optional advertisement presets allow custom writing without discarding the
 test('feed detail, profile and notifications return through the shared back control', async ({ page }, info) => {
     await setup(page);
     await page.goto('/feed?view=all&page=1&region=서울+종로구');
-    const origin = page.url();
+    const origin = new URL('/feed?view=all&region=서울+종로구&page=1', page.url()).href;
+    await expect(page).toHaveURL(origin);
     await page.getByRole('link', { name: '게시물 상세 보기', exact: true }).click();
     await expect(page.getByRole('heading', { name: '게시물', exact: true })).toBeVisible();
     await capture(page, 'feed-detail-back', info);

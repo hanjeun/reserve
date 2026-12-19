@@ -192,7 +192,7 @@ describe('actual photo benefits banners without invented campaign or general sto
         expect(benefitService.getList).toHaveBeenCalledWith({ page: 2, size: 12, newsType: undefined, period: 'ONGOING' }, expect.any(AbortSignal));
         await waitFor(() => expect(benefitService.getList).toHaveBeenCalledWith({ page: 1, size: 12, newsType: undefined, period: 'ONGOING' }, expect.any(AbortSignal)));
         expect(await screen.findByRole('link', { name: '첫 페이지로' }))
-            .toHaveAttribute('href', '/benefits?page=1&utm_source=campaign&newsType=all&period=ONGOING');
+            .toHaveAttribute('href', '/benefits?newsType=all&period=ONGOING&page=1&utm_source=campaign');
         expect(screen.getByText('이 페이지에는 소식이 없어요.')).toBeInTheDocument();
         expect(screen.queryByText('아직 등록된 가게 소식이 없어요.')).not.toBeInTheDocument();
         expect(document.querySelector('.reserve-benefits-empty img')).toBeNull();

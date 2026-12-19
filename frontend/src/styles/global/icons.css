@@ -131,17 +131,18 @@
 .ant-modal-root .ant-modal-close:focus-visible:not(:disabled)::before,
 .reserve-workspace-drawer .ant-drawer-header > .ant-drawer-close:focus-visible:not(:disabled)::before { opacity: 1; }
 
-/* 보내기의 채운 표면도 같은 44px 클릭 영역 안에 둔다. */
-.reserve-chat-send {
+/* 중지·재시작·전송 중에만 상태 표시를 유지해요. */
+.reserve-chat-send:is([data-action], [aria-busy="true"]) {
     --reserve-icon-persistent-surface-opacity: 1;
     --reserve-icon-surface-color: var(--c-gray-100, #f2f4f6);
 }
 @media (hover: hover) and (pointer: fine) {
-    .reserve-chat-send:hover:not(:disabled) { --reserve-icon-surface-color: var(--c-gray-200, #e5e8eb); }
+    .reserve-chat-send:is([data-action], [aria-busy="true"]):hover:not(:disabled) { --reserve-icon-surface-color: var(--c-gray-200, #e5e8eb); }
 }
-.reserve-chat-send:focus-visible:not(:disabled) { --reserve-icon-surface-color: var(--c-gray-200, #e5e8eb); }
+.reserve-chat-send:is([data-action], [aria-busy="true"]):focus-visible:not(:disabled) { --reserve-icon-surface-color: var(--c-gray-200, #e5e8eb); }
 
-.reserve-chat-composer--compact .reserve-chat-tool {
+.reserve-chat-composer--compact .reserve-chat-tool,
+.reserve-chat-composer--compact .reserve-chat-send:not([data-action], [aria-busy="true"]) {
     --reserve-icon-persistent-surface-opacity: 0;
     --reserve-icon-surface-radius: 50%;
     --reserve-icon-surface-color: var(--c-gray-100, #f2f4f6);
@@ -149,7 +150,8 @@
 .reserve-chat-composer--compact .reserve-chat-tool:is(:hover, :focus-visible):enabled {
     --reserve-icon-surface-color: var(--c-gray-100, #f2f4f6);
 }
-.reserve-chat-composer--compact .reserve-chat-tool:is(:active, [aria-expanded='true']):enabled {
+.reserve-chat-composer--compact .reserve-chat-tool:is(:active, [aria-expanded='true']):enabled,
+.reserve-chat-composer--compact .reserve-chat-send:active:enabled {
     --reserve-icon-surface-opacity: 1;
     --reserve-icon-surface-color: var(--c-gray-200, #e5e8eb);
 }

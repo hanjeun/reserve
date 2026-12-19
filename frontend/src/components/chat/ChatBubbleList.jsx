@@ -2,16 +2,16 @@
  * 발신자·시간 간격별 묶음에서 마지막 시각만 표시하며 전송 대기는 시각과 구분한다.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { colors, fontSize, radius } from '../../styles/tokens';
-import { SupportAvatar, SupportName } from './SupportIdentity';
+import { colors } from '../../styles/tokens';
+import { SupportAvatar, SupportBadge, SupportName } from './SupportIdentity';
 import ChatImage from './ChatImage';
 import ChatFileDownload from './ChatFileDownload';
 import useChatPreferences from '../../hooks/useChatPreferences';
 import ChatMessageActions from './ChatMessageActions';
 import useChatMessageHold from './useChatMessageHold';
 import useReducedMotion from '../../hooks/useReducedMotion';
-import { chatAttachmentKind } from '../../utils/chatAttachments';
 import DataState from '../common/DataState';
+import { chatAttachmentKind } from '../../utils/chatAttachments';
 import { RollbackOutlined } from '../common/icons';
 import ChatReplyQuote from './ChatReplyQuote';
 import { canReplyToMessage } from './chatReply';
@@ -49,22 +49,31 @@ export const ChatMessageRow = memo(function ChatMessageRow({
     message, isMine, first, last, atStart, searchMessageId, palette, roomId, reportRole, onRetracted, onHidden, thumbnailReadStartedAt,
     readOnly, timeTitle, onReply, replyTarget, onOpenReply,
 }) {
-    const { id, senderRole, content, createdAt, localSendId, pending, retracted, expired } = message;
+    const { id, senderRole, content, localSendId, pending, retracted, expired } = message;
     const attached = hasAttachment(message);
-    const timestamp = pending ? !attached || last ? '보내는 중' : '' : last ? formatTime(createdAt) : '';
     const supportReply = senderRole === 'ADMIN' && !isMine;
     const corner = first && (isMine ? { borderTopRightRadius: 6 } : { borderTopLeftRadius: 6 });
     const marginTop = atStart ? 0 : first ? 10 : 2;
+    const timestamp = pending ? !attached || last ? '보내는 중' : '' : last ? formatTime(message.createdAt) : '';
     const replyable = Boolean(onReply) && !readOnly && canReplyToMessage(message);
-    const quote = message.replyToMessageId && <ChatReplyQuote target={replyTarget}
-        onOpen={canReplyToMessage(replyTarget) && onOpenReply ? () => onOpenReply(replyTarget.id) : undefined} />;
-    const meta = readOnly ? timestamp && <time className="reserve-chat-message-time" dateTime={createdAt} title={timeTitle}>{timestamp}</time>
-        : <ChatMessageActions message={message} roomId={roomId} onReply={replyable ? onReply : undefined}
-        onRetracted={isMine ? onRetracted : undefined} onHidden={onHidden}
-        reportRole={isMine ? undefined : reportRole} timestamp={timestamp} />;
+    const meta = readOnly ? timestamp && <time className="reserve-chat-message-time" dateTime={message.createdAt} title={timeTitle}>{timestamp}</time>
+        : <ChatMessageActions message={message} roomId={roomId}
+            onReply={replyable ? onReply : undefined}
+            onRetracted={isMine ? onRetracted : undefined} onHidden={onHidden} reportRole={isMine ? undefined : reportRole} timestamp={timestamp} />;
+    const bubble = (!attached || content) && <div className={`reserve-chat-message-bubble reserve-chat-text-bubble${isMine ? '' : ' is-received'}`} style={{
+        ...(isMine ? { background: palette.background, color: palette.foreground } : null),
+        ...corner,
+        ...(pending ? styles.bubblePending : null),
+        ...(retracted || expired ? styles.bubbleUnavailable : null),
+        ...(id === searchMessageId ? styles.bubbleHighlighted : null),
+    }}>
+        {message.replyToMessageId && <ChatReplyQuote target={replyTarget}
+            onOpen={canReplyToMessage(replyTarget) && onOpenReply ? () => onOpenReply(replyTarget.id) : undefined} />}
+        <span>{content}</span>
+    </div>;
     return (
         <div className={attached ? 'reserve-chat-message-row reserve-chat-attachment-row' : 'reserve-chat-message-row'}
-            data-message-id={id} data-replyable={replyable || undefined} aria-busy={pending || undefined}
+            data-message-id={id} data-own={isMine || undefined} data-replyable={replyable || undefined} aria-busy={pending || undefined}
             style={{ display: 'flex', justifyContent: isMine ? 'flex-end' : 'flex-start', alignItems: 'flex-end', gap: 6, marginTop }}>
             {supportReply && <span className="reserve-chat-sender-avatar-slot">
                 {first && <SupportAvatar />}
@@ -74,17 +83,13 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                 + (attached ? ' has-photos' : '') + (isMine ? ' is-mine' : '')}
                 style={{ maxWidth: supportReply ? '72%' : '78%' }}>
                 {replyable && <span className="reserve-chat-swipe-reply-icon" aria-hidden="true"><RollbackOutlined /></span>}
-                {supportReply && first && <span className="reserve-chat-sender-name"><SupportName /></span>}
+                {supportReply && first && <span className="reserve-chat-sender-name">
+                    <SupportName /><SupportBadge />
+                </span>}
                 {message.storeAiReply && first && !retracted && !expired && <span className="reserve-chat-sender-name">AI 답변</span>}
-                {(!attached || content) && <div className="reserve-chat-message-bubble" style={{
-                    ...styles.bubble,
-                    ...(isMine ? { background: palette.background, color: palette.foreground } : styles.bubbleTheirs),
-                    ...corner,
-                    ...(pending ? styles.bubblePending : null),
-                    ...(retracted || expired ? styles.bubbleUnavailable : null),
-                    ...(id === searchMessageId ? styles.bubbleHighlighted : null),
-                }}>{quote}<span>{content}</span></div>}
-                {attached && !content && quote}
+                {bubble}
+                {!bubble && message.replyToMessageId && <ChatReplyQuote target={replyTarget}
+                    onOpen={canReplyToMessage(replyTarget) && onOpenReply ? () => onOpenReply(replyTarget.id) : undefined} />}
                 {attached && <div className="reserve-chat-attachment-line">
                     {isMine && meta}
                     <div className="reserve-chat-attachment-surface" data-pending={pending || undefined}
@@ -183,18 +188,6 @@ const ChatBubbleList = ({ messages, mine, roomId, onRetracted, onHidden = onRetr
 };
 
 const styles = {
-    bubble: {
-        padding: '9px 13px',
-        borderTopLeftRadius: radius.lg,
-        borderTopRightRadius: radius.lg,
-        borderBottomLeftRadius: radius.lg,
-        borderBottomRightRadius: radius.lg,
-        fontSize: fontSize.sm, lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-    },
-    bubbleTheirs: {
-        background: colors.background.paper, color: colors.text.primary,
-        border: `1px solid ${colors.border.light}`,
-    },
     // 미확정 메시지는 색상을 유지하고 투명도로 구분한다.
 
     bubblePending: { opacity: 0.55 },

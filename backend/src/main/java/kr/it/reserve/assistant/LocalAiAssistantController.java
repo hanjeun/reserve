@@ -219,20 +219,27 @@ class LocalAiAssistantController {
     }
 
     private TurnResult answer(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
+        // 명시한 공개 FAQ 범위에서만 답하고 개인 조회·문의·일반 모델로 넘기지 않아요.
+        var faq = PublicFaqQuery.parse(turn.question(), mcp.help());
+        if (faq.isPresent()) {
+            if (supportEnabled(turn)) supportOffers.forget(request.member(), request.sessionId(), Instant.now());
+            var query = faq.get();
+            if (!query.searchable()) return localFaq(turn, request, active, "scope", Optional.empty());
+            if (query.direct() != null) return localFaq(turn, request, active, "exact", Optional.of(query.direct()));
+            if (faqVectors == null) return localFaq(turn, request, active, "unavailable", Optional.empty());
+            return vectorFaqAnswer(turn, request, active, events, query);
+        }
         var intent = turn.continuing() ? null : LocalAiMemberTools.parse(turn.question());
         if (intent != null) {
             limits.reserveLookup(request.member().getId(), turn.requestId());
-            return lookup(turn, request, active, events, intent.tool(), intent.arguments());
+            var result = lookup(turn, request, active, events, intent.tool(), intent.arguments());
+            return turn.supportsChatPreferences() ? result : legacyPreferences(result);
         }
         if (supportEnabled(turn)) {
             var confirmation = supportConfirmation(turn, request, active);
             if (confirmation != null) return confirmation;
             var response = supportAnswer(turn, request, active, events);
             if (response != null) return response;
-        }
-        if (faqVectors != null) {
-            var faq = PublicFaqQuery.parse(turn.question(), mcp.help());
-            if (faq.isPresent()) return vectorFaqAnswer(turn, request, active, events, faq.get());
         }
         var named = turn.continuing() ? null : LocalAiAvailability.namedBooking(turn.question());
         Supplier<TurnResult> local = localAnswer(turn, request, active, events, named);
@@ -242,6 +249,18 @@ class LocalAiAssistantController {
             return local.get();
         }
         return providerAnswer(turn, request, active, events, named);
+    }
+
+    // 이전 탭은 알 수 없는 설정 키가 포함된 응답 전체를 거부해요.
+    private static TurnResult legacyPreferences(TurnResult result) {
+        var controls = result.controls();
+        if (controls == null || controls.setting() == null) return result;
+        return switch (controls.setting()) {
+            case "chat" -> result.withControls(new LocalAiMemberTools.Controls("read", "bubble", null, 0));
+            case "background", "font", "preview" -> new TurnResult(false, List.of(), List.of(),
+                    "새 채팅 설정을 사용하려면 화면을 새로고침한 뒤 다시 요청해 주세요.").forMember();
+            default -> result;
+        };
     }
 
     private boolean supportEnabled(Turn turn) {
@@ -377,8 +396,9 @@ class LocalAiAssistantController {
 
     private TurnResult providerAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active,
                                       LocalAiNdjson events, LocalAiAvailability.NamedBooking named) {
-        var evidence = mcp.help().forQuestion(turn.question(), turn.previous());
-        boolean verifyFirst = PublicHelp.requiresVerification(turn.question(), turn.previous(), evidence);
+        var previous = PublicFaqQuery.modelHistory(turn.previous(), mcp.help());
+        var evidence = mcp.help().forQuestion(turn.question(), previous);
+        boolean verifyFirst = PublicHelp.requiresVerification(turn.question(), previous, evidence);
         OpenAiStoreSearch.Answer answer;
         try {
             answer = active.callModel(() -> {
@@ -423,8 +443,6 @@ class LocalAiAssistantController {
 
     private TurnResult vectorFaqAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active,
                                        LocalAiNdjson events, PublicFaqQuery question) {
-        if (!question.searchable()) return localFaq(turn, request, active, "scope", Optional.empty());
-        if (question.direct() != null) return localFaq(turn, request, active, "exact", Optional.of(question.direct()));
         var cached = faqVectors.cached(question.text());
         if (cached.isPresent()) return localFaq(turn, request, active, "cache", cached);
         Runnable heartbeat = () -> { if (events != null) events.heartbeat(); };
@@ -455,7 +473,7 @@ class LocalAiAssistantController {
         if (metrics != null) metrics.publicFaq(route, article.isPresent());
         if (article.isPresent()) return PublicHelp.excerpts(List.of(article.get()));
         if ("unavailable".equals(route)) return TurnResult.note("지금은 공개 FAQ를 검색할 수 없어요. 고객지원에서 확인해주세요.");
-        if ("scope".equals(route)) return TurnResult.note("공개 FAQ에서 확인하기 어려운 질문이에요. 개별 처리가 필요하면 고객지원에서 확인할 수 있어요.");
+        if ("scope".equals(route)) return TurnResult.note("공개 FAQ에서 확인하기 어려운 질문이에요. 개별 처리가 필요하면 고객지원에서 확인할 수 있어요.").forMember();
         return TurnResult.note(NO_PUBLIC_FAQ_MATCH);
     }
 
@@ -486,7 +504,8 @@ class LocalAiAssistantController {
 
     record Turn(@NotNull UUID requestId, @NotBlank @Size(max = MAX_MESSAGE_LENGTH) String question,
                 @JsonAlias("shareWithOpenAi") boolean shareWithAi, String reasoningEffort, @Valid PreviousTurn previous, @Size(max = 36) String currentStorePublicId,
-                @Valid LocalAiSearchContext searchContext, @Size(max = 2_000) String resumeText, UUID supportOfferId) {
+                @Valid LocalAiSearchContext searchContext, @Size(max = 2_000) String resumeText, UUID supportOfferId,
+                boolean supportsChatPreferences) {
         Turn(UUID requestId, String question, boolean shareWithAi, String reasoningEffort, PreviousTurn previous, String currentStorePublicId) {
             this(requestId, question, shareWithAi, reasoningEffort, previous, currentStorePublicId, null);
         }
@@ -499,6 +518,11 @@ class LocalAiAssistantController {
         Turn(UUID requestId, String question, boolean shareWithAi, String reasoningEffort, PreviousTurn previous, String currentStorePublicId,
                 LocalAiSearchContext searchContext, String resumeText) {
             this(requestId, question, shareWithAi, reasoningEffort, previous, currentStorePublicId, searchContext, resumeText, null);
+        }
+
+        Turn(UUID requestId, String question, boolean shareWithAi, String reasoningEffort, PreviousTurn previous, String currentStorePublicId,
+                LocalAiSearchContext searchContext, String resumeText, UUID supportOfferId) {
+            this(requestId, question, shareWithAi, reasoningEffort, previous, currentStorePublicId, searchContext, resumeText, supportOfferId, false);
         }
 
         boolean continuing() { return resumeText != null && !resumeText.isEmpty(); }

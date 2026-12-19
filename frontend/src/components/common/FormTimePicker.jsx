@@ -190,6 +190,7 @@ const FormTimePickerField = ({
                 disabled={disabled}
                 aria-haspopup="dialog"
                 aria-expanded={open}
+                data-field-invalid={fieldInvalid}
                 aria-describedby={describedBy}
                 className={`rsv-tap-btn reserve-cal-trigger reserve-form-date-trigger reserve-form-time-trigger ${className}`.trim()}
                 onClick={openPicker}

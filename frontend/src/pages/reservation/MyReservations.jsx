@@ -24,6 +24,7 @@ import { useReservations, useMessage, usePayment } from '../../hooks';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import { storeDetailPath } from '../../utils/storePublicAddress';
 import useViewModeParam from '../../hooks/useViewModeParam';
+import { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import useQueryParamsState from '../../hooks/useQueryParamState';
 import useListRefreshAnchor from '../../hooks/useListRefreshAnchor';
 import useListSelectionMotion from '../../hooks/useListSelectionMotion';
@@ -40,6 +41,7 @@ import { API_ENDPOINTS, RESERVATION_STATUS_FILTER_OPTIONS, RESERVATION_SORT_OPTI
 import { colors, fontSize } from '../../styles/tokens';
 import Pagination from '../../components/common/Pagination';
 import { DEFAULT_PAGE_SIZE, MOBILE_PAGINATION_BREAKPOINT } from '../../constants/pagination';
+import { lastQueryPage, readQueryPage } from '../../utils/querySelection';
 
 const { Text } = Typography;
 const ServiceReportForm = React.lazy(() => import('../../components/report/ServiceReportForm'));
@@ -121,15 +123,6 @@ const createReservationActions = ({ res, paying, payingReservationId, onPay, onE
 
 const resolveOptionValue = (value, options, fallback) => (options.some(option => option.value === value) ? value : fallback);
 
-// 상태·정렬의 모든 선택을 같은 방식으로 URL에 표시한다.
-const withToolbarParam = (current, key, value) => {
-    const next = new URLSearchParams(current);
-    if (value != null) next.set(key, String(value));
-    else next.delete(key);
-    if (key !== 'page') next.set('page', '1');
-    return next;
-};
-
 // 목록 결과 — 빈 안내 또는 카드/목록형 항목들.
 const ReservationResults = ({ filtered, view, filtersActive, renderItem, onResetFilters, resultRef }) => {
     if (filtered.length === 0) {
@@ -158,7 +151,7 @@ const ReservationResults = ({ filtered, view, filtersActive, renderItem, onReset
 const ReservationHistory = () => {
     const navigate = useNavigate();
     const location = useLocation();
-    const [urlSearchParams, setUrlSearchParams] = useSearchParams();
+    const [urlSearchParams] = useSearchParams();
     const { message, confirm } = useMessage();
     const { user } = useAuthStore();
     const { pay, paying, payingReservationId, paymentDialog } = usePayment();
@@ -166,14 +159,13 @@ const ReservationHistory = () => {
     useDocumentTitle('내 예약');
 
     const [applied, setApplied] = useQueryParamsState({ reservationKeyword: '', page: '1', status: 'ALL', sort: 'recent' },
-        { privateKeys: ['reservationKeyword'] });
+        { privateKeys: ['reservationKeyword'], normalize: false });
     const keyword = applied.reservationKeyword;
     const statusFilter = resolveOptionValue(applied.status, STATUS_OPTIONS, 'ALL');
     const sort = resolveOptionValue(applied.sort, SORT_OPTIONS, 'recent');
     const [view, setView] = useViewModeParam(urlSearchParams, 'list');
     const setToolbarParam = (key, value) => setApplied({ [key]: value, ...(key !== 'page' ? { page: '1' } : {}) });
-    const requestedPage = Number(applied.page);
-    const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const page = readQueryPage(applied.page, lastQueryPage(DEFAULT_PAGE_SIZE));
     const isMobile = useWindowWidth() < MOBILE_PAGINATION_BREAKPOINT;
     const { reservations, total, totalPages, loading, refetching, error, cancelReservation, refetch, sorting, resultPage = page, resultSort = sort,
         hasData = reservations.length > 0 || !loading && !error } = useReservations({
@@ -200,8 +192,8 @@ const ReservationHistory = () => {
     });
     useEffect(() => {
         if (!hasData || loading || sorting || refetching || error || page <= Math.max(totalPages, 1)) return;
-        setUrlSearchParams(current => withToolbarParam(current, 'page', Math.max(totalPages, 1)), { replace: true });
-    }, [hasData, loading, sorting, refetching, error, page, totalPages, setUrlSearchParams]);
+        setApplied({ page: String(Math.max(totalPages, 1)) });
+    }, [hasData, loading, sorting, refetching, error, page, totalPages, setApplied]);
     if (accessDenied) {
         if (qrReservationId !== null) setQrReservationId(null);
         if (detailReservation !== null) setDetailReservation(null);
@@ -215,11 +207,12 @@ const ReservationHistory = () => {
     // 명시적 refetch 진입만 캐시를 무시해 다시 조회한다.
 
     useEffect(() => {
-        if (location.state?.warnMsg) {
-            message.warning({ content: location.state.warnMsg, key: 'review_warn' });
+        const { warnMsg, refetch: refresh, paymentIncomplete, reservationCompletion, ...state } = location.state ?? {};
+        if (warnMsg) message.warning({ content: warnMsg, key: 'review_warn' });
+        if (refresh) void refetch();
+        if (warnMsg || refresh || paymentIncomplete || reservationCompletion) {
+            navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state });
         }
-        if (location.state?.refetch) void refetch();
-        if (location.state) navigate(`${location.pathname}${location.search}`, { replace: true, state: {} });
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handlePay = async (res) => {
@@ -405,7 +398,7 @@ const ReservationHistory = () => {
 };
 
 const MyReservations = () => {
-    const [params, setParams] = useSearchParams();
+    const [params, setParams] = useListSearchParams();
     const [reports, setReports] = useState(null);
     const { state } = useLocation();
     const revision = useAuthStore(auth => auth.sessionRevision);

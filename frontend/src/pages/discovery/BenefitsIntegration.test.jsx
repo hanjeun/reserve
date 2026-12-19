@@ -101,13 +101,11 @@ describe('benefits-only query integration; general store pagination remains on /
         expect(client.getQueryCache().findAll({ queryKey: ['stores'] })).toHaveLength(0);
         expect(storeService.getStores).not.toHaveBeenCalled();
         expect(screen.queryByRole('region', { name: '일반 가게 탐색' })).not.toBeInTheDocument();
-        const locationCount = onLocation.mock.calls.length;
+        expect(onLocation).toHaveBeenCalledTimes(2);
         await act(async () => { await Promise.resolve(); });
-        expect(onLocation).toHaveBeenCalledTimes(locationCount);
-        expect(onLocation.mock.calls.map(([search]) => Object.fromEntries(new URLSearchParams(search)))).toEqual([
-            { page: '-1', domain: 'bad', sort: 'bad', storePage: 'bad', utm_source: 'campaign' },
-            { page: '1', domain: 'bad', sort: 'bad', storePage: 'bad', utm_source: 'campaign' },
-            { page: '1', newsType: 'all', period: 'ONGOING', utm_source: 'campaign' },
+        expect(onLocation.mock.calls).toEqual([
+            ['?page=-1&domain=bad&sort=bad&storePage=bad&utm_source=campaign'],
+            ['?newsType=all&period=ONGOING&page=1&utm_source=campaign'],
         ]);
         expect(benefitService.getList).toHaveBeenCalledTimes(1);
     });

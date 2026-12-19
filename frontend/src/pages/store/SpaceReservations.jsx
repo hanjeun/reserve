@@ -6,7 +6,7 @@ import FilterMenu from '../../components/common/FilterMenu';
 import useListSelectionMotion from '../../hooks/useListSelectionMotion';
 import { heights } from '../../styles/tokens';
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import RefreshButton from '../../components/common/RefreshButton';
 import FormDatePicker from '../../components/common/FormDatePicker';
 import DataState from '../../components/common/DataState';
@@ -35,7 +35,7 @@ function slotColumns(dayBooking) {
 }
 
 export default function SpaceReservations({ store }) {
-    const [params, setParams] = useSearchParams();
+    const [params, setParams] = useListSearchParams();
     const selected = params.get('date');
     const date = isSpaceDate(selected) ? selected : koreanSearchDate();
     const memberId = useAuthStore(state => state.user?.id);

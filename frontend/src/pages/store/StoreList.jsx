@@ -1,5 +1,5 @@
 import LoadingStatus from '../../components/common/LoadingStatus';
-import React, { useCallback, useState } from 'react';
+import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import Pagination from '../../components/common/Pagination';
 import { useQuery } from '@tanstack/react-query';
@@ -13,7 +13,7 @@ import StoreListRowSkeleton from '../../components/store/StoreListRowSkeleton';
 import StoreListingToolbar from '../../components/store/StoreListingToolbar';
 import RegionSheet from '../../components/discovery/RegionSheet';
 import AdBanner from '../../components/advertisement/AdBanner';
-import { useStoreList, useGeolocation, useMessage, useWindowWidth } from '../../hooks';
+import { useStoreList, useWindowWidth } from '../../hooks';
 import { STORE_LIST_PAGE_SIZE } from '../../hooks/useStoreList';
 import useAuthStore from '../../store/useAuthStore';
 import useLocationStore from '../../store/useLocationStore';
@@ -28,7 +28,7 @@ import adService from '../../services/adService';
 import { adKeys } from '../../hooks/queryKeys';
 import { SERVICE_DOMAIN_FILTER_OPTIONS, SORT_OPTIONS } from '../../constants';
 import { formatRegionLabel } from '../../constants/regions';
-import { distanceSortParams, hasDistanceCoordinates } from '../../utils/distanceSort';
+import useDistanceSort from '../../hooks/useDistanceSort';
 
 // 같은 결과의 보기만 바꿔도 카드/행은 재마운트된다. 노출 집계는 안정적인 결과 관문에서 한다.
 function StoreListResult({ children, isAdvertised, adId, onImpression }) {
@@ -92,10 +92,9 @@ const StoreList = () => {
 
     useDocumentTitle('가게 목록', '원하는 조건으로 최고의 가게를 찾아보세요. RESERVE에서 다양한 업종을 간편하게 예약할 수 있어요.');
 
-    const { request: requestLocation, requesting: locating } = useGeolocation();
     const { user } = useAuthStore();
-    const { message } = useMessage();
     const { liveLocation, setLiveLocation } = useLocationStore();
+    const { sortByDistance, locating } = useDistanceSort(user, setLiveLocation, setSearchParams);
 
     // 우리동네 배지는 저장된 위치를 우선하고 없을 때만 라이브 위치를 사용한다. 거리순 정렬과 구분한다.
     const nearbyUserLocation = React.useMemo(() => {
@@ -126,39 +125,10 @@ const StoreList = () => {
         enabled: !preview,
     });
 
-    /* 거리 좌표를 기다릴 때 선택 라벨을 먼저 반영하고 오류 시 URL의 정렬로 복구한다. */
-    const [pendingSort, setPendingSort] = useState(null);
-
-    const handleSortChange = useCallback(async (value) => {
-        if (value !== 'distance') {
-            setPendingSort(null);
-            setSearchParams({ sort: value, lat: null, lng: null });
-            return;
-        }
-
-        // 라벨을 먼저 "거리순"으로 — 좌표를 기다리는 동안에도 선택이 유지된다
-        setPendingSort('distance');
-
-        const hasSavedLocation = hasDistanceCoordinates(user?.latitude, user?.longitude);
-        const position = await requestLocation({ showError: !hasSavedLocation });
-        if (position) {
-            setLiveLocation(position);
-            const distanceParams = distanceSortParams(position);
-            if (distanceParams) setSearchParams(distanceParams);
-            setPendingSort(null);
-            return;
-        }
-        if (hasSavedLocation) {
-            message.info('마이페이지에 등록된 위치 기준으로 정렬할게요.');
-            const distanceParams = distanceSortParams({ latitude: user.latitude, longitude: user.longitude });
-            if (distanceParams) setSearchParams(distanceParams);
-            setPendingSort(null);
-            return;
-        }
-        // 둘 다 없으면 sort를 바꾸지 않음 — useGeolocation이 이미 상황별 토스트를 보여줌.
-        // 낙관적으로 바꿔둔 라벨도 원래 값으로 되돌린다.
-        setPendingSort(null);
-    }, [setSearchParams, requestLocation, user, message, setLiveLocation]);
+    const handleSortChange = value => {
+        if (value === 'distance') return sortByDistance();
+        setSearchParams({ sort: value, lat: null, lng: null });
+    };
 
     // 결과 영역: 로딩 → 오류 → 빈 목록 → 목록 순으로 하나만 그린다.
     const renderResult = () => {
@@ -222,7 +192,7 @@ const StoreList = () => {
                 onRegionOpen={() => setRegionOpen(true)}
                 domain={searchParams.domain}
                 onDomainChange={domain => setSearchParams({ domain })}
-                sort={pendingSort ?? searchParams.sort}
+                sort={locating ? 'distance' : searchParams.sort}
                 onSortChange={handleSortChange}
                 sortOptions={SORT_OPTIONS}
                 disabled={initialLoading}

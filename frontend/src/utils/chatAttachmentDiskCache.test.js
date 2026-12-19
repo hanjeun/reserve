@@ -14,7 +14,10 @@ vi.mock('./localDraftDatabase', () => ({
             getAll: () => request([...entries.values()]),
             put: entry => entries.set(entry.key, entry),
             delete: key => entries.delete(key),
-            index: name => ({ getAllKeys: value => request([...entries.values()].filter(entry => entry[name] === value).map(entry => entry.key)) }),
+            index: name => ({
+                getAll: value => request([...entries.values()].filter(entry => entry[name] === value)),
+                getAllKeys: value => request([...entries.values()].filter(entry => entry[name] === value).map(entry => entry.key)),
+            }),
         });
         for (const read of requests) read.onsuccess?.();
         return result;
@@ -56,6 +59,20 @@ it('keeps only ciphertext across reload, scoped to the same account and authoriz
     expect(await pdf.text()).toBe(await fixture.blob.text());
     expect(await reopened.decryptChatAttachment(entry, Buffer.alloc(32, 3).toString('base64'))).toBeUndefined();
     expect(await reopened.readChatAttachmentOnDisk(7, fixture.url)).toBeUndefined();
+});
+
+it('counts encrypted bytes and clears only the selected member without exposing file data', async () => {
+    const disk = await import('./chatAttachmentDiskCache');
+    await disk.rememberChatAttachmentOnDisk(fixture);
+    await disk.rememberChatAttachmentOnDisk({ ...fixture, memberId: 8 });
+    const usage = { count: 1, bytes: fixture.blob.size + 16 };
+    expect(await disk.readChatAttachmentUsage(7)).toEqual(usage);
+    await disk.clearMemberChatAttachments(7);
+    expect(await disk.readChatAttachmentUsage(7)).toEqual({ count: 0, bytes: 0 });
+    expect(await disk.readChatAttachmentUsage(8)).toEqual(usage);
+    expect(await disk.readChatAttachmentUsage(null)).toBeNull();
+    beforeTransaction.mockRejectedValueOnce(new Error('blocked'));
+    expect(await disk.readChatAttachmentUsage(8)).toBeNull();
 });
 
 it('drops expired, removed and signed-out entries and skips stale writes', async () => {

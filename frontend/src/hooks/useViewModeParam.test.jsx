@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import useViewModeParam from './useViewModeParam';
+import { WorkspaceActivityContext } from '../components/layout/workspaceActivity';
 
 function Probe({ defaultView }) {
     const [params] = useSearchParams();
@@ -24,6 +25,19 @@ function Probe({ defaultView }) {
 describe('explicit view URL contract', () => {
     beforeEach(() => {
         sessionStorage.clear();
+    });
+
+    it('does not let a hidden business list write to a different workspace tab or its saved view', async () => {
+        const user = userEvent.setup();
+        sessionStorage.setItem('reserve:view-mode:/business', 'cards');
+        render(<MemoryRouter initialEntries={['/business?tab=analytics&view=list']}>
+            <WorkspaceActivityContext.Provider value={false}>
+                <Probe defaultView="list" />
+            </WorkspaceActivityContext.Provider>
+        </MemoryRouter>);
+        expect(sessionStorage.getItem('reserve:view-mode:/business')).toBe('cards');
+        await user.click(screen.getByRole('button', { name: 'cards' }));
+        expect(screen.getByTestId('search').textContent).toBe('?tab=analytics&view=list');
     });
 
     it('displays both page-specific default and alternate views while preserving filters', async () => {

@@ -44,6 +44,17 @@ class SupportReplyDraftsTest {
     }
 
     @Test
+    void onlyDraftsPoliciesWithEvidenceForTheRequestedDetails() {
+        for (String question : List.of("예약 취소 위약금 기준이 어떻게 되나요?", "후기 수정 방법은 어떻게 되나요?",
+                "사업자 인증 서류를 첨부하는 절차", "결제 영수증 발급 방법을 알려주세요.")) {
+            assertThat(drafts.fromChat(List.of(customer(2L, question))).answer()).as(question).isNull();
+            assertThat(drafts.fromInquiry(question, null, true, 22L, false).answer()).as(question).isNull();
+        }
+        var answer = drafts.fromInquiry("처음 방문할 매장의 자리를 미리 잡는 절차", null, true, 22L, false);
+        assertThat(answer.answer()).isEqualTo(new PublicHelp(mapper).exactArticle("예약은 어떻게 하나요?").orElseThrow().a());
+    }
+
+    @Test
     void sendsPaymentDisputesToReviewEvenIfTheyMentionPublishedInstructions() {
         var result = drafts.fromChat(List.of(customer(2L, "예약 취소 방법 말고 결제가 두 번 빠졌어요.")));
         assertThat(result.nextStep()).isEqualTo(new NextStep(Topic.BILLING, Action.STAFF_REVIEW));

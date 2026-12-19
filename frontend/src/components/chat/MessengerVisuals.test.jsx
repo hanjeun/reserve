@@ -5,27 +5,35 @@ import { resolve } from 'node:path';
 import { cwd } from 'node:process';
 import postcss from 'postcss';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { createStore } from 'zustand/vanilla';
 import userEvent from '@testing-library/user-event';
 import { App as AntApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import MessagesPage from '../../pages/member/MessagesPage';
-import useTheme from '../../hooks/useTheme';
 import MessengerAvatar from './MessengerAvatar';
 import MessengerBrandCover from './MessengerBrandCover';
 import MessengerListHeading from './MessengerListHeading';
 import MessengerHome from './MessengerHome';
 import MessengerConversationRow from './MessengerConversationRow';
 import MessengerContent from './MessengerContent';
-import api from '../../api/axios';
+import LocalAiAssistant from './LocalAiAssistant';
+import * as localAi from '../../store/localAiConversation';
 import ChatBubbleList from './ChatBubbleList';
 import { conversationTitle, SUPPORT_LABEL } from './messengerIdentity';
-import { getMessengerImageUrl, MESSENGER_BRAND_AVATAR, MESSENGER_COVER_IMAGE, MESSENGER_DARK_BRAND_AVATAR, MESSENGER_DARK_COVER_IMAGE } from './messengerImages';
+import { getMessengerImageUrl, MESSENGER_BRAND_AVATAR, MESSENGER_COVER_IMAGE,
+    MESSENGER_DARK_BRAND_AVATAR, MESSENGER_DARK_COVER_IMAGE } from './messengerImages';
+import useTheme from '../../hooks/useTheme';
+import { useChatBackground, useChatFlag, useChatFont } from '../../hooks/useChatPreferences';
 import { getImageUrl } from '../../utils/image';
 import { chatService } from '../../services';
+import api from '../../api/axios';
 import useAuthStore from '../../store/useAuthStore';
 import useMessengerStore, { messengerIdentityOf } from '../../store/useMessengerStore';
+
+const orbFrame = vi.hoisted(() => vi.fn());
+vi.mock('thinking-orbs', () => ({ ThinkingOrb: ({ frame }) => { orbFrame(frame); return <canvas />; } }));
 
 vi.mock('../../services', () => ({
     chatService: {
@@ -268,6 +276,22 @@ describe('messenger home and stable support identity wiring', () => {
         expect(onSelect).not.toHaveBeenCalled();
         await userEvent.setup().click(row);
         expect(onSelect).toHaveBeenCalledOnce();
+    });
+
+    it('omits the last message from the row and its accessible name without hiding the unread count', () => {
+        const preview = renderHook(() => useChatFlag('preview'));
+        const { container } = render(<MessengerConversationRow row={{
+            type: 'SUPPORT', lastMessagePreview: '미리보기 검증', unread: 2,
+        }} onSelect={vi.fn()} />);
+        const row = container.querySelector('.reserve-messenger-row');
+        expect(row).toHaveTextContent('미리보기 검증');
+        try {
+            act(() => preview.result.current[1](false));
+            expect(row).not.toHaveTextContent('미리보기 검증');
+            expect(row).not.toHaveAccessibleName(/미리보기 검증/);
+            expect(row).toHaveTextContent('2');
+        } finally { act(() => preview.result.current[1](true)); }
+        expect(row).toHaveTextContent('미리보기 검증');
     });
 
     it('guides an unsent support conversation without inventing a message', () => {
@@ -652,6 +676,213 @@ describe('messenger list heading', () => {
     });
 });
 
+describe('live AI conversation presentation', () => {
+    const question = { id: 'recent', question: '가게를 찾아주세요' };
+    function renderAssistant(initial) {
+        const state = createStore(() => ({ turns: [question], draft: '', effort: 'medium', ...initial }));
+        const conversation = {
+            state, open: vi.fn(), ask: vi.fn(), restart: vi.fn(), cancel: vi.fn(), selectStore: vi.fn(),
+            setDraft: vi.fn(), setEffort: vi.fn(), loadOlder: vi.fn(() => state.setState({ loadingOlder: true })),
+        };
+        vi.spyOn(localAi, 'getLocalAiConversation').mockReturnValue(conversation);
+        render(<AntApp><MemoryRouter><LocalAiAssistant headingLevel={2} memberId={71} canSend onBack={vi.fn()} /></MemoryRouter></AntApp>);
+        return { ...conversation, update: fields => act(() => state.setState(fields)) };
+    }
+    it('tints the AI conversation and restores the default background without clearing the draft', () => {
+        const picker = renderHook(() => useChatBackground());
+        const previous = picker.result.current.background;
+        try {
+            renderAssistant({ draft: '작성 중' });
+            const root = document.querySelector('.reserve-messenger-ai');
+            act(() => picker.result.current.setBackground('mint'));
+            expect(root.style.backgroundColor).toContain('color-mix');
+            act(() => picker.result.current.setBackground('default'));
+            expect(root.style.backgroundColor).toBe('');
+            expect(screen.getByDisplayValue('작성 중')).toBeInTheDocument();
+        } finally {
+            act(() => picker.result.current.setBackground(previous));
+        }
+    });
+    it('changes text size and disables progress motion while still showing the current tool and answer', () => {
+        const motion = renderHook(() => useChatFlag('progress'));
+        const font = renderHook(() => useChatFont());
+        try {
+            act(() => { motion.result.current[1](false); font.result.current.setSize('largest'); });
+            const conversation = renderAssistant({ pendingId: question.id });
+            expect(document.querySelector('.reserve-messenger-ai')).toHaveAttribute('data-chat-font', 'largest');
+            const visible = document.querySelector('.reserve-messenger-ai-progress');
+            expect(visible).toHaveAttribute('data-still');
+            visible.animate = vi.fn();
+            const initial = visible.textContent;
+            conversation.update({ phase: 'search_available_stores' });
+            expect(visible.textContent).not.toBe(initial);
+            expect(visible.animate).not.toHaveBeenCalled();
+            conversation.update({ pendingId: null, turns: [{ ...question, stopped: true, partialText: '현재 답변' }] });
+            expect(screen.getByText('현재 답변')).toBeInTheDocument();
+        } finally {
+            act(() => { motion.result.current[1](true); font.result.current.setSize('default'); });
+        }
+    });
+    it('moves only changed progress text upward in 160ms and releases the answer without waiting for that motion', () => {
+        const conversation = renderAssistant({ pendingId: question.id });
+        const visible = document.querySelector('.reserve-messenger-ai-progress');
+        visible.animate = vi.fn(() => ({ cancel: vi.fn() }));
+        conversation.update({ phase: 'search_available_stores' });
+        expect(visible.animate).toHaveBeenCalledExactlyOnceWith([
+            { opacity: 0.5, transform: 'translateY(8px)' },
+            { opacity: 1, transform: 'translateY(0)' },
+        ], expect.objectContaining({ duration: 160 }));
+        conversation.update({ pendingId: null, turns: [{ ...question, stopped: true, partialText: '지금까지 받은 답변' }] });
+        expect(screen.getByText('지금까지 받은 답변')).toBeInTheDocument();
+        expect(visible).not.toBeInTheDocument();
+    });
+    it.each([
+        ['내 대기 순서가 궁금해', '대기 관련 질문을 살펴보고 있어요'],
+        ['내 예약을 보여줘', '내 예약에 관한 질문을 읽고 있어요'],
+        ['내 채팅 설정 알려줘', '어떤 설정인지 살펴보고 있어요'],
+        ['안 읽은 메시지 있어?', '어떤 대화를 찾으시는지 살펴보고 있어요'],
+        ['안녕하세요', '질문을 확인하고 있어요'],
+    ])('gives a topic-specific introduction for %s without claiming a tool already ran', (text, label) => {
+        renderAssistant({ turns: [{ ...question, question: text }], pendingId: question.id });
+        const status = screen.getByRole('status', { name: label });
+        expect(status.querySelector('.reserve-messenger-ai-progress')).toHaveTextContent(label);
+        expect(status.querySelector('.reserve-rolling-field-value')).toBeNull();
+    });
+    it('changes topic copy silently and holds each server-reported lookup until the first text arrives', () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        try {
+            const conversation = renderAssistant({ pendingId: question.id });
+            const status = screen.getByRole('status', { name: '어떤 가게를 찾으시는지 살펴보고 있어요' });
+            const visible = status.querySelector('.reserve-messenger-ai-progress');
+            const advance = ms => act(() => vi.advanceTimersByTime(ms));
+            expect(visible).toHaveTextContent('어떤 가게를 찾으시는지 살펴보고 있어요');
+            advance(3200);
+            expect(visible).toHaveTextContent('가게를 고를 조건을 정리하고 있어요');
+            expect(visible.closest('[aria-hidden="true"]')).toBeTruthy();
+            expect(status).toHaveAccessibleName('어떤 가게를 찾으시는지 살펴보고 있어요');
+            advance(3200);
+            expect(visible).toHaveTextContent('어떤 가게를 찾으시는지 살펴보고 있어요');
+            conversation.update({ phase: 'search_available_stores' });
+            advance(6400);
+            expect(visible).toHaveTextContent('예약 가능한 가게를 찾고 있어요');
+            conversation.update({ phase: 'get_store_availability' });
+            expect(status).toHaveAccessibleName('예약 가능한 시간을 확인하고 있어요');
+            expect(visible).toHaveTextContent('예약 가능한 시간을 확인하고 있어요');
+            conversation.update({ turns: [{ ...question, partialText: '오후' }], phase: null });
+            advance(6400);
+            expect(status).toHaveAccessibleName('답변을 작성하고 있어요');
+            expect(screen.queryByText('오후')).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+    it('names the actual tool and reveals received text when stopped', () => {
+        const conversation = renderAssistant({ pendingId: question.id });
+        expect(screen.getByRole('status', { name: '어떤 가게를 찾으시는지 살펴보고 있어요' })).toBeInTheDocument();
+        for (const [phase, name] of Object.entries({
+            search_stores: '가게를 찾고 있어요', search_public_posts: '공개 게시물을 찾고 있어요',
+            get_store_details: '가게 정보를 확인하고 있어요', get_store_availability: '예약 가능한 시간을 확인하고 있어요',
+            list_my_reservations: '내 최근 예약을 확인하고 있어요', search_help: '도움말을 찾고 있어요',
+        })) {
+            conversation.update({ phase });
+            expect(screen.getByRole('status', { name })).toBeInTheDocument();
+        }
+        const turn = { ...question, partialText: '찾은 가게' };
+        conversation.update({ phase: null, turns: [turn] });
+        const status = screen.getByRole('status', { name: '답변을 작성하고 있어요' });
+        const mark = status.querySelector('.reserve-messenger-ai-orb');
+        expect(screen.queryByText(turn.partialText)).toBeNull();
+        conversation.update({ turns: [{ ...turn, partialText: '찾은 가게는 두 곳이에요.' }] });
+        expect(screen.queryByText('찾은 가게는 두 곳이에요.')).toBeNull();
+        expect(status.querySelector('.reserve-messenger-ai-orb')).toBe(mark);
+        conversation.update({ pendingId: null, turns: [{ ...turn, stopped: true, partialText: '찾은 가게는 두 곳이에요.' }] });
+        const group = screen.getByRole('group', { name: 'AI 도우미 답변' });
+        expect(within(group).getByText('찾은 가게는 두 곳이에요.')).toBeInTheDocument();
+        expect(mark).not.toHaveAttribute('data-assembling');
+        expect(within(group).getByText('답변을 중지했어요.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '답변 이어서 받기' }));
+        expect(conversation.restart).toHaveBeenCalledOnce();
+        expect(conversation.ask).not.toHaveBeenCalled();
+    });
+    it('keeps one particle layer through writing and assembles it once when a reply completes', async () => {
+        vi.stubGlobal('CanvasRenderingContext2D', function CanvasContext() {});
+        try {
+            const conversation = renderAssistant({ pendingId: question.id });
+            const mark = screen.getByRole('status', { name: '어떤 가게를 찾으시는지 살펴보고 있어요' }).querySelector('.reserve-messenger-ai-orb');
+            await waitFor(() => expect(mark.querySelector('canvas')).toBeInTheDocument());
+            const canvas = mark.querySelector('canvas');
+            const frame = orbFrame.mock.lastCall[0];
+            const distanceToTip = dot => Math.hypot(dot.x - 10 * 20 / 24, dot.y - 4.5 * 20 / 24);
+            const moving = frame(20, 4).dots[0];
+            expect(distanceToTip(moving)).toBeGreaterThan(0.5);
+            expect(frame(20, 5).dots[0]).not.toEqual(moving);
+            expect(mark.querySelector('.reserve-messenger-ai-sparkle')).toBeNull();
+            conversation.update({ phase: 'search_stores' });
+            conversation.update({ turns: [{ ...question, partialText: '가게를 찾았어요' }] });
+            expect(screen.getByRole('status', { name: '가게를 찾고 있어요' }).querySelector('canvas')).toBe(canvas);
+            expect(screen.queryByText('가게를 찾았어요')).toBeNull();
+            expect(mark).not.toHaveAttribute('data-assembling');
+
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+            conversation.update({ pendingId: null, arrivedId: question.id, turns: [{ ...question, answer: { message: '가게를 찾았어요.' } }] });
+            expect(mark).toHaveAttribute('data-assembling', 'true');
+            expect(mark.querySelector('canvas')).toBe(canvas);
+            expect(screen.queryByText('가게를 찾았어요.')).toBeNull();
+            const startingDistance = distanceToTip(frame(20, 6).dots[0]);
+            act(() => vi.advanceTimersByTime(190));
+            expect(distanceToTip(frame(20, 7).dots[0])).toBeLessThan(startingDistance / 2);
+            act(() => vi.advanceTimersByTime(190));
+            expect(mark.querySelector('canvas')).toBeNull();
+            expect(mark.querySelector('.reserve-messenger-ai-sparkle')).toBeInTheDocument();
+            expect(screen.getByText('가게를 찾았어요.')).toBeInTheDocument();
+            conversation.update({ draft: '다음 질문' });
+            expect(mark).not.toHaveAttribute('data-assembling');
+        } finally {
+            vi.useRealTimers();
+            vi.unstubAllGlobals();
+        }
+    });
+    it('preserves the reading position when an upward scroll prepends older turns', () => {
+        const conversation = renderAssistant({ hasOlder: true });
+        const first = screen.getByText(question.question).closest('.reserve-messenger-ai-turn');
+        const feed = first.closest('.reserve-messenger-thread-body');
+        let contentOffset = 50;
+        vi.spyOn(first, 'getBoundingClientRect').mockImplementation(() => ({ top: contentOffset - feed.scrollTop }));
+        feed.scrollTop = 86;
+        fireEvent.scroll(feed);
+        feed.scrollTop = 12;
+        fireEvent.scroll(feed);
+        expect(conversation.loadOlder).toHaveBeenCalledOnce();
+        expect(screen.getByRole('button', { name: '이전 대화 더 보기' })).toBeDisabled();
+        contentOffset += 180;
+        conversation.update({ turns: [{ id: 'older', question: '예전 질문' }, question], hasOlder: false, loadingOlder: false });
+        expect(feed.scrollTop).toBe(192);
+        expect(screen.getByText('예전 질문')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '이전 대화 더 보기' })).not.toBeInTheDocument();
+    });
+    it('returns keyboard focus to the reading position when the last history page removes the button', async () => {
+        const conversation = renderAssistant({ hasOlder: true });
+        const pager = screen.getByRole('button', { name: '이전 대화 더 보기' });
+        const first = screen.getByText(question.question).closest('.reserve-messenger-ai-turn');
+        pager.focus();
+        await userEvent.setup().keyboard('{Enter}');
+        expect(conversation.loadOlder).toHaveBeenCalledOnce();
+        conversation.update({ hasOlder: false, loadingOlder: false, turns: [{ id: 'old', question: '앞쪽 질문' }, question] });
+        expect(first).toHaveFocus();
+    });
+    it('remembers a public store only on ordinary same-tab navigation', () => {
+        const store = { publicId: '663c0bf6-e4f5-4323-8568-fa3712d67ac6', name: '예시 가게' };
+        const conversation = renderAssistant({ turns: [{ ...question, answer: { stores: [store] } }] });
+        const link = screen.getByRole('link', { name: store.name });
+        expect(link).toHaveAttribute('href', '/store/' + store.publicId);
+        document.addEventListener('click', event => event.preventDefault(), { once: true });
+        fireEvent.click(link, { ctrlKey: true });
+        expect(conversation.selectStore).not.toHaveBeenCalled();
+        fireEvent.click(link);
+        expect(conversation.selectStore).toHaveBeenCalledExactlyOnceWith(store);
+    });
+});
+
 describe('shared composer source contract', () => {
     it('places tools below the input with a fixed touch target and a mobile-safe font', () => {
         const css = postcss.parse(readFileSync(resolve(cwd(), 'src/styles/global/feature-surfaces.css'), 'utf8'));
@@ -665,7 +896,9 @@ describe('shared composer source contract', () => {
             return result;
         };
         expect(declarations('.reserve-messenger-composer')).toMatchObject({ 'min-height': '104px', padding: '8px', 'flex-direction': 'column', 'align-items': 'stretch' });
-        expect(declarations('.reserve-messenger-composer textarea')).toMatchObject({ height: '56px', padding: '8px 10px', 'line-height': '24px' });
+        expect(declarations('.reserve-messenger-composer :is(textarea, .reserve-chat-composer-text-skeleton)')).toMatchObject({
+            height: '56px', padding: '8px 10px', 'line-height': '24px',
+        });
         expect(declarations('.reserve-chat-send')).toMatchObject({ width: '44px', height: '44px', 'border-radius': '10px' });
         expect(declarations('.reserve-messenger-send')).toMatchObject({ flex: '0 0 44px', width: '44px', height: '44px' });
         expect(declarations('.reserve-messenger-composer textarea', true)['font-size']).toBe('16px');

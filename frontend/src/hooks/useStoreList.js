@@ -3,7 +3,7 @@
  * 한 번에 12건만 표시하며 검색·필터 변경은 첫 페이지로 돌아간다.
  */
 import { useCallback, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useListSearchParams } from './useListQueryNormalization';
 import { useQuery } from '@tanstack/react-query';
 import storeService from '../services/storeService';
 import { storeKeys } from './queryKeys';
@@ -13,17 +13,13 @@ import { STORE_LIST_PAGE_SIZE } from '../constants/storeListPageSize';
 import { normalizeListQueryParams } from '../utils/listQueryParams';
 import useDiscoveryRegion from './useDiscoveryRegion';
 import { isListQueryLoading, isReadAccessDenied, queryErrorStatus } from './liveUpdateQueries';
-import { readQuerySelection, writeQuerySelection } from '../utils/querySelection';
+import { lastQueryPage, readQueryPage, readQuerySelection, writeQuerySelection } from '../utils/querySelection';
 import { keepListForSort } from './listSortPlaceholder';
 
 export { STORE_LIST_PAGE_SIZE };
 const FILTER_KEYS = new Set(['keyword', 'domain', 'region', 'sort', 'lat', 'lng']);
 
-const readPage = (value) => {
-    if (!/^[1-9]\d*$/.test(value ?? '')) return 1;
-    const number = Number(value);
-    return Number.isSafeInteger(number) && number <= 2147483647 ? number : 1;
-};
+const readPage = value => readQueryPage(value, lastQueryPage(STORE_LIST_PAGE_SIZE));
 
 const readCount = (value, fallback) =>
     Number.isSafeInteger(value) && value >= 0 ? value : fallback;
@@ -31,7 +27,7 @@ const readCount = (value, fallback) =>
 const orderKey = ({ sort, lat, lng }) => JSON.stringify(sort === 'distance' ? [sort, lat, lng] : [sort]);
 
 const useStoreList = () => {
-    const [urlSearchParams, setUrlSearchParams] = useSearchParams();
+    const [urlSearchParams, setUrlSearchParams] = useListSearchParams();
     const normalizedParams = normalizeListQueryParams('/stores', urlSearchParams);
 
     const keyword = (normalizedParams.get('keyword') || '').trim();
@@ -86,7 +82,7 @@ const useStoreList = () => {
     const totalElements = hasData ? readCount(data?.page?.totalElements ?? data?.totalElements, stores.length) : 0;
     const totalPages = hasData ? readCount(data?.page?.totalPages ?? data?.totalPages, Math.ceil(totalElements / STORE_LIST_PAGE_SIZE)) : 0;
     const lastPage = Math.max(1, totalPages);
-    const pageOutOfRange = isSuccess && !isPlaceholderData && !error && page > lastPage;
+    const pageOutOfRange = isSuccess && !isFetching && !isPlaceholderData && !error && page > lastPage;
 
     // 목록 캐시가 없어도 상세 골격이 실제 사진 비율을 유지하도록 크기 힌트를 별도 보관한다.
     useEffect(() => {

@@ -124,6 +124,13 @@
 .reserve-list-search .ant-input-affix-wrapper:not(.ant-input-affix-wrapper-disabled) {
     background-color: var(--c-bg-paper);
 }
+.reserve-list-search .ant-input-affix-wrapper:focus-within:not(.ant-input-affix-wrapper-disabled, [class*="status-"]) {
+    box-shadow: inset 0 0 0 2px var(--c-text-secondary);
+}
+.reserve-list-search input:not(:disabled)::placeholder {
+    color: var(--c-text-secondary);
+    opacity: 1;
+}
 .reserve-list-search input::-webkit-search-decoration,
 .reserve-list-search input::-webkit-search-cancel-button { display: none; }
 

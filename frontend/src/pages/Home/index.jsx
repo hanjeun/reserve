@@ -23,16 +23,16 @@ import { DISCOVERY_ASSET_ROOT as ASSET_ROOT, SERVICE_DOMAIN_IMAGES } from '../..
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import useDiscoveryRegion from '../../hooks/useDiscoveryRegion';
 import useListQueryNormalization from '../../hooks/useListQueryNormalization';
-import useGeolocation from '../../hooks/useGeolocation';
-import useMessage from '../../hooks/useMessage';
+import useDistanceSort from '../../hooks/useDistanceSort';
 import useMessagesEntry from '../../hooks/useMessagesEntry';
 import useReducedMotion from '../../hooks/useReducedMotion';
 import useAuthStore from '../../store/useAuthStore';
 import useLocationStore from '../../store/useLocationStore';
+import { normalizeListQueryParams } from '../../utils/listQueryParams';
+import { resolveViewMode } from '../../utils/viewMode';
 import { isBlockingListReadError } from '../../hooks/liveUpdateQueries';
 import { storeKeys } from '../../hooks/queryKeys';
 import { storeService } from '../../services';
-import { distanceSortParams, hasDistanceCoordinates } from '../../utils/distanceSort';
 import { formatRegionLabel, REGION_OPTIONS } from '../../constants/regions';
 import { getSeasonEffect } from '../../components/common/seasonal-preview/seasonEffect';
 import useSeasonEffectPreference from '../../components/common/seasonal-preview/useSeasonEffectPreference';
@@ -528,8 +528,6 @@ export default function Home() {
     const preview = useContext(DiscoveryPreviewContext);
     useDocumentTitle(null);
     const navigate = useNavigate();
-    const { request: requestLocation, requesting: locating } = useGeolocation();
-    const { message } = useMessage();
     const user = useAuthStore(state => state.user);
     const setLiveLocation = useLocationStore(state => state.setLiveLocation);
     const [homeParams, setHomeParams] = useSearchParams();
@@ -552,24 +550,11 @@ export default function Home() {
         setRegionOpen(false);
     };
 
-    const handleCurrentLocation = useCallback(async () => {
-        const hasSavedLocation = hasDistanceCoordinates(user?.latitude, user?.longitude);
-        const position = await requestLocation({ showError: !hasSavedLocation });
-        let location = position;
-        if (position) {
-            setLiveLocation(position);
-        } else if (hasSavedLocation) {
-            location = { latitude: user.latitude, longitude: user.longitude };
-            message.info('마이페이지에 등록된 위치 기준으로 정렬할게요.');
-        }
-        if (!location) return;
-
-        const distanceParams = distanceSortParams(location);
-        if (!distanceParams) return;
-        const params = new URLSearchParams(distanceParams);
-        params.set('region', region || 'all');
-        navigate('/stores?' + params.toString());
-    }, [requestLocation, setLiveLocation, user, message, navigate, region]);
+    const { sortByDistance: handleCurrentLocation, locating } = useDistanceSort(user, setLiveLocation, distanceParams => {
+        const params = new URLSearchParams({ ...distanceParams, region: region || 'all' });
+        params.set('view', resolveViewMode('/stores', params, 'cards'));
+        navigate('/stores?' + normalizeListQueryParams('/stores', params));
+    });
 
     useEffect(() => { if (!preview) window.scrollTo(0, 0); }, [preview]);
 

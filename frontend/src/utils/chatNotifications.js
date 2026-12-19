@@ -154,7 +154,7 @@ export function createChatNotifier({
         return change(availability());
     };
 
-    const notify = ({ roomId, messages, viewerRole } = {}) => {
+    const notify = ({ roomId, messages, viewerRole, muted = false, silent = false } = {}) => {
         if (disposed || positiveId(roomId) === null
             || !ROLES.has(viewerRole) || !Array.isArray(messages)) return false;
         const { highest, hasIncoming } = scanMessages(messages, seen.get(roomId) ?? 0, viewerRole);
@@ -163,9 +163,9 @@ export function createChatNotifier({
             seen.set(roomId, highest);
             if (seen.size > MAX_ROOMS) seen.delete(seen.keys().next().value);
         }
-        // OFF·포그라운드·스로틀 중에 받은 메시지도 seen 처리하여 나중에 다시 알리지 않는다.
+        // 끈 대화와 포그라운드·스로틀 중에 받은 메시지도 다시 알리지 않는다.
         const current = getState();
-        if (!hasIncoming || !current.enabled || readFlag(isForeground, true)) return false;
+        if (!hasIncoming || muted || !current.enabled || readFlag(isForeground, true)) return false;
         let timestamp;
         try { timestamp = now(); } catch { return false; }
         if (!Number.isFinite(timestamp) || (lastDisplayedAt !== null
@@ -175,7 +175,7 @@ export function createChatNotifier({
         try {
             // payload는 이 고정 문구뿐이다. room id도 OS tag/data에 넣지 않는다.
             closeDisplayed();
-            const notification = new NotificationApi(TITLE, { body: BODY, tag: TAG });
+            const notification = new NotificationApi(TITLE, { body: BODY, tag: TAG, ...(silent && { silent: true }) });
             displayed = notification;
             lastDisplayedAt = timestamp;
             notification.onclick = () => {

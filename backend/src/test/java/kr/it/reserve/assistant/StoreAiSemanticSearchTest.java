@@ -49,6 +49,40 @@ class StoreAiSemanticSearchTest {
     }
 
     @Test
+    void addingStoreEvidenceDoesNotSendTheSameQuestionAgainWithinItsCacheLifetime() {
+        var parking = new ReplySource("주차 가능 여부", "인근 공영 주차장을 이용해주세요.", null);
+        String query = "강아지와 같이 가요";
+        var first = List.of(query, firstStore.question());
+        when(embeddings.dimensions()).thenReturn(2);
+        when(embeddings.embed(first)).thenReturn(List.of(new float[]{1, 0}, new float[]{1, 0}));
+        when(embeddings.embed(List.of(parking.question()))).thenReturn(List.of(new float[]{0, 1}));
+
+        assertThat(search.find(8L, 31L, query, List.of(firstStore))).isEqualTo(firstStore);
+        assertThat(search.find(8L, 31L, query, List.of(firstStore, parking))).isEqualTo(firstStore);
+        assertThat(search.find(8L, 31L, query, List.of(parking))).isNull();
+        verify(embeddings).embed(first);
+        verify(embeddings).embed(List.of(parking.question()));
+        verify(limits, times(2)).reserveProvider(eq(8L), any());
+    }
+
+    @Test
+    void eachLocalModelMustSupplyAUsableVectorBeforeScoring() {
+        int size = LocalStoreEmbeddingWorker.MODEL_DIMENSIONS;
+        when(embeddings.dimensions()).thenReturn(size * 2);
+        for (int empty : List.of(0, size)) {
+            var local = new StoreAiSemanticSearch(embeddings, null);
+            var complete = new float[size * 2];
+            complete[0] = complete[size] = 1;
+            var partial = complete.clone();
+            partial[empty] = 0;
+            var input = List.of("반려견과 방문", firstStore.question());
+            when(embeddings.embed(input)).thenReturn(List.of(complete, partial));
+            assertThatThrownBy(() -> local.find(8L, 31L, input.getFirst(), List.of(firstStore)))
+                    .isInstanceOfSatisfying(ChatException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        }
+    }
+
+    @Test
     void aTieOrProviderErrorCannotSelectAnAnswerAndErrorsPauseRequests() {
         var anotherTopic = new ReplySource("강아지 입장", "실외만 가능해요.", null);
         var topics = List.of(firstStore, anotherTopic);

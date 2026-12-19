@@ -46,6 +46,23 @@ describe('useGeolocation failure recovery', () => {
         expect(result.current.requesting).toBe(false);
     });
 
+    it('cancels a pending sort and ignores its late position after a new request', async () => {
+        const { result } = renderHook(() => useGeolocation());
+        let first;
+        act(() => { first = result.current.request(); });
+        act(() => { result.current.cancel(); });
+        expect(await first).toBeNull();
+        expect(result.current.requesting).toBe(false);
+        let next;
+        act(() => { next = result.current.request(); });
+        await act(async () => {
+            getCurrentPosition.mock.calls[0][0]({ coords: { latitude: 1, longitude: 2 } });
+            getCurrentPosition.mock.calls[1][0]({ coords: { latitude: 3, longitude: 4 } });
+            expect(await next).toEqual({ latitude: 3, longitude: 4 });
+        });
+        expect(warning).not.toHaveBeenCalled();
+    });
+
     it('settles a closed screen silently without accepting a late permission result', async () => {
         const { result, unmount } = renderHook(() => useGeolocation());
         let pending;

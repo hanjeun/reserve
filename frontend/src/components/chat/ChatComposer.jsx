@@ -242,8 +242,12 @@ export default function ChatComposer({ value, onChange, onSend, sending = false,
         else if (canRestart) onRestart();
         else onSend();
         if (stopAnswer && (!usesTouchInput() || event.detail === 0)) input.current?.focus({ preventScroll: true });
-    }} disabled={!stopAnswer && (disabled || (sending ? !canCancel : (!canRestart && !value.trim() && !hasAttachments)))}
-        aria-label={sendLabel} aria-busy={sending && !stopAnswer || undefined}>{sendIcon}</button>;
+    }}
+        disabled={!stopAnswer && (disabled || (sending ? !canCancel : (!canRestart && !value.trim() && !hasAttachments)))} aria-label={sendLabel}
+        data-action={stopAnswer ? 'stop' : canRestart ? 'restart' : undefined} aria-busy={sending && !stopAnswer || undefined}>
+        {sendIcon}
+    </button>;
+    const onPaste = onStageFiles ? pasteFiles : undefined;
     const renderComposer = (control, previews, expanded, fileAction) => {
         const tools = <ComposerTools input={input} trigger={trigger} value={value} onChange={onChange} maxLength={maxLength}
             blocked={blocked} draftScope={draftScope} fileAction={fileAction} />;
@@ -256,7 +260,7 @@ export default function ChatComposer({ value, onChange, onSend, sending = false,
             {attachmentError && <span role="alert" className="reserve-chat-attachment-error">{attachmentError}</span>}
         </>;
         return <ComposerSurface value={value} above={above} attachment={<>{control}{tools}</>} editor={editor}
-            onPaste={onStageFiles ? pasteFiles : undefined} actions={<>{modeControl}{send}</>} />;
+            onPaste={onPaste} actions={<>{modeControl}{send}</>} />;
     };
     return <ChatImagePicker file={file} onChange={onFileChange} files={files} onFilesChange={onFilesChange} onRemoveFile={onRemoveFile}
         enabled={imageEnabled || imageLoading || Boolean(imageError)}

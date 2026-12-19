@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Avatar, DataState, FilterMenu, PageContainer, PageTitle } from '../../components/common';
 import IconTool from '../../components/common/IconTool';
 import Pagination from '../../components/common/Pagination';
@@ -9,7 +9,7 @@ import AnimatedContent from '../../components/common/AnimatedContent';
 import { interactionKeys, useFeedInteractions } from '../../hooks/feedInteractionQueries';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import useGoBack from '../../hooks/useGoBack';
-import useListQueryNormalization from '../../hooks/useListQueryNormalization';
+import useListQueryNormalization, { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import useListRefreshAnchor from '../../hooks/useListRefreshAnchor';
 import { httpStatusOf } from '../../utils/listErrorMessage';
 import { postCommentsPath } from '../../utils/feed';
@@ -26,7 +26,7 @@ const actionText = kind => ({ COMMENT: '내 글에 댓글을 남겼어요.', REP
 
 export default function FeedNotifications() {
     useDocumentTitle('피드 알림');
-    const [params, setParams] = useSearchParams();
+    const [params, setParams] = useListSearchParams();
     useListQueryNormalization(params);
     const page = feedPage(params.get('page'));
     const view = params.get('view') === 'unread' ? 'unread' : 'all';

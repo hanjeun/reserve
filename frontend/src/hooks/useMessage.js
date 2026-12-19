@@ -33,13 +33,13 @@ const splitIntoSentenceLines = (content) => {
 };
 
 /** AntD App.useApp() 래퍼 — message, modal, notification 제공 */
-const useMessage = () => {
+const useMessage = ({ confirmModal } = {}) => {
     const { message, modal, notification } = App.useApp();
     return {
         message: React.useMemo(() => swipeMessageApi(message), [message]),
         modal,
         notification,
-        confirm: (options) => modal.confirm({
+        confirm: (options) => (confirmModal ?? modal).confirm({
             title: '확인',
             okText: '확인',
             cancelText: '취소',

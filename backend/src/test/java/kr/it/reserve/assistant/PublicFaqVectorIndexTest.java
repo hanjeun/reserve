@@ -56,6 +56,24 @@ class PublicFaqVectorIndexTest {
     }
 
     @Test
+    void publishedQuestionsAndExamplesResolveToTheirOwnSourceWithoutEmbeddings() {
+        var missing = new ArrayList<String>();
+        for (var article : help.articles()) {
+            var questions = Stream.concat(Stream.of(article.q()), article.searchQuestions().stream()).toList();
+            for (int i = 0; i < questions.size(); i++) {
+                var question = questions.get(i);
+                if (query(question).direct() != article || help.exactArticle(question).orElse(null) != article) {
+                    missing.add(article.id() + "-" + i);
+                }
+            }
+        }
+        assertThat(missing).isEmpty();
+        assertThat(query("제가 운영하는 가게는 어떻게 등록하나요? 제 계정 승인 상태도요").searchable()).isFalse();
+        assertThat(query("제가 운영하는 가게는 어떻게 등록하나요?@").searchable()).isFalse();
+        assertThat(query("다녀온 매장을 평가하고 싶어요. 리뷰도 수정할 수 있나요?").searchable()).isFalse();
+    }
+
+    @Test
     void onlyExplicitPublicHelpQuestionsAreSentToVectorSearch() {
         assertThat(query("다녀온 뒤 감상은 어디서 남기나요?").searchable()).isTrue();
         assertThat(PublicFaqQuery.parse("reserve 가게에 오늘 자리 있어요?", help)).isEmpty();

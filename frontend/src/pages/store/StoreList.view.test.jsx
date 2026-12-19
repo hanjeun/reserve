@@ -8,10 +8,11 @@ import storeService from '../../services/storeService';
 import adService from '../../services/adService';
 import { createLoadingPresentation, LoadingPresentationContext } from '../../components/layout/loadingPresentation';
 
-const { viewport, locationState, locationRequest, setLiveLocation, messageInfo } = vi.hoisted(() => ({
+const { viewport, locationState, locationRequest, cancelLocation, setLiveLocation, messageInfo } = vi.hoisted(() => ({
     viewport: { width: 390 },
     locationState: { user: null },
     locationRequest: vi.fn(),
+    cancelLocation: vi.fn(),
     setLiveLocation: vi.fn(),
     messageInfo: vi.fn(),
 }));
@@ -21,10 +22,10 @@ vi.mock('../../services/adService', () => ({ default: { getActiveAds: vi.fn(), r
 vi.mock('../../hooks/useDocumentTitle', () => ({ default: vi.fn() }));
 vi.mock('../../store/useAuthStore', () => ({ default: () => ({ user: locationState.user }) }));
 vi.mock('../../store/useLocationStore', () => ({ default: () => ({ liveLocation: null, setLiveLocation }) }));
+vi.mock('../../hooks/useGeolocation', () => ({ default: () => ({ request: locationRequest, requesting: false, cancel: cancelLocation }) }));
+vi.mock('../../hooks/useMessage', () => ({ default: () => ({ message: { error: vi.fn(), info: messageInfo } }) }));
 vi.mock('../../hooks', async () => ({
     useStoreList: (await import('../../hooks/useStoreList')).default,
-    useGeolocation: () => ({ request: locationRequest, requesting: false }),
-    useMessage: () => ({ message: { error: vi.fn(), info: messageInfo } }),
     useWindowWidth: () => viewport.width,
 }));
 vi.mock('../../components/common/FilterMenu', () => ({
@@ -80,6 +81,7 @@ describe('store list view selection with real URL pagination', () => {
         viewport.width = 390;
         locationState.user = null;
         locationRequest.mockReset().mockResolvedValue(null);
+        cancelLocation.mockClear();
         setLiveLocation.mockReset();
         messageInfo.mockReset();
         storeService.getStores.mockReset();
@@ -138,6 +140,57 @@ describe('store list view selection with real URL pagination', () => {
         expect(routeParams().get('page')).toBe('1');
         expect(setLiveLocation).toHaveBeenCalledWith(coordinates);
         expect(messageInfo).not.toHaveBeenCalled();
+    });
+
+    it('lands on the same address from the home location link and the distance option, including after back', async () => {
+        const user = userEvent.setup();
+        locationRequest.mockResolvedValue({ latitude: 37.321234, longitude: 126.812876 });
+        const home = renderList('/stores?sort=distance&lat=37.321&lng=126.813&region=all');
+        await screen.findByTestId('original-card');
+        const expected = '?view=cards&region=all&domain=all&sort=distance&lat=37.321&lng=126.813&page=1';
+        expect(screen.getByTestId('route').textContent).toBe(expected);
+        home.unmount();
+        renderList('/stores');
+        await screen.findByTestId('original-card');
+        await user.selectOptions(screen.getByLabelText('가게 정렬'), 'distance');
+        await waitFor(() => expect(screen.getByTestId('route').textContent).toBe(expected));
+        await user.selectOptions(screen.getByLabelText('가게 정렬'), 'rating');
+        expect(routeParams().has('lat')).toBe(false);
+        expect(routeParams().has('lng')).toBe(false);
+        await user.click(screen.getByRole('button', { name: '이전 보기' }));
+        expect(screen.getByTestId('route').textContent).toBe(expected);
+        expect(locationRequest).toHaveBeenCalledOnce();
+    });
+
+    it('keeps a newer view choice while the browser resolves the distance origin', async () => {
+        const user = userEvent.setup();
+        let finish;
+        locationRequest.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+        renderList('/stores?keyword=coffee&domain=FOOD&region=all&utm_source=home');
+        await screen.findByTestId('original-card');
+        await user.selectOptions(screen.getByLabelText('가게 정렬'), 'distance');
+        await user.click(screen.getByRole('button', { name: '목록형 보기로 전환' }));
+        await act(async () => finish({ latitude: 37, longitude: 127 }));
+        expect(screen.getByTestId('route').textContent).toBe(
+            '?view=list&keyword=coffee&region=all&domain=FOOD&sort=distance&lat=37&lng=127&page=1&utm_source=home');
+    });
+
+    it('keeps a restored address when location permission arrives after browser back', async () => {
+        const user = userEvent.setup();
+        let finish;
+        locationRequest.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+        locationState.user = { latitude: 37, longitude: 127 };
+        renderList('/stores?sort=rating&view=cards');
+        await screen.findByTestId('original-card');
+        const first = screen.getByTestId('route').textContent;
+        await user.click(screen.getByRole('button', { name: '목록형 보기로 전환' }));
+        await user.selectOptions(screen.getByLabelText('가게 정렬'), 'distance');
+        await user.click(screen.getByRole('button', { name: '이전 보기' }));
+        await act(async () => finish({ latitude: 35, longitude: 129 }));
+        expect(cancelLocation).toHaveBeenCalledOnce();
+        expect(setLiveLocation).not.toHaveBeenCalled();
+        expect(messageInfo).not.toHaveBeenCalled();
+        expect(screen.getByTestId('route').textContent).toBe(first);
     });
 
     it('silences the live failure only when a valid saved address can supply distance sort', async () => {

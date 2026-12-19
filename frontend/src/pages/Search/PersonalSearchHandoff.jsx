@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
+import { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import useAuthStore from '../../store/useAuthStore';
 import searchService from '../../services/searchService';
 import ReservationDetailModal from '../../components/reservation/ReservationDetailModal';
@@ -21,14 +22,14 @@ const targetOf = params => {
     const kind = waiting != null ? 'waiting' : 'reservation';
     const id = positiveSearchId(waiting ?? reservation);
     const token = `${reservation}:${waiting}`;
-    return { token, kind, id: id && !(reservation != null && waiting != null)
+    return { token, kind, id: id && !params.has('notification') && !(reservation != null && waiting != null)
         && params.getAll('reservationId').length <= 1 && params.getAll('entryId').length <= 1
-        && (kind !== 'waiting' || params.get('tab') === 'waiting') ? id : null };
+        && (kind === 'waiting') === (params.get('tab') === 'waiting') ? id : null };
 };
 
 /* 검색 목적지는 한 번 쓰는 힌트이며 본인 상세 조회가 권한 관문이다. */
 function PersonalSearchHandoffBody() {
-    const [params, setParams] = useSearchParams();
+    const [params, setParams] = useListSearchParams();
     const target = targetOf(params);
     const auth = useAuthStore();
     const capture = value => value ? { ...value, ownerId: auth.user?.id, revision: auth.sessionRevision } : null;
@@ -69,7 +70,7 @@ function PersonalSearchHandoffBody() {
         consumed.current = token;
         setParams(current => {
             const next = new URLSearchParams(current);
-            next.delete('reservationId'); next.delete('entryId');
+            next.delete('reservationId'); next.delete('entryId'); next.delete('notification');
             return next;
         }, { replace: true });
     }, [token, setParams]);

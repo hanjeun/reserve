@@ -5,6 +5,7 @@ import { DeleteStoreModal } from './MyStores';
 
 const service = vi.hoisted(() => ({ getClosureReadiness: vi.fn() }));
 vi.mock('../../services/storeService', () => ({ default: service }));
+vi.mock('../../hooks', () => ({ useMyStores: vi.fn() }));
 vi.mock('../../components/common', () => ({
     PageContainer: () => null, Button: () => null, Card: () => null, DataState: () => null,
     StoreCardSkeleton: () => null, ModalLoading: () => <div role="status">확인 중</div>,

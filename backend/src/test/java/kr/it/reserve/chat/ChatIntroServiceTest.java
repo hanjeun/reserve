@@ -118,6 +118,50 @@ class ChatIntroServiceTest {
     }
 
     @Test
+    void storeIntroAndAiKnowledgeRequireTheSameEvidenceForAddedConditions() {
+        Member owner = business(8L);
+        when(memberPlans.canPreviewStoreFaq(owner)).thenReturn(true);
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
+        for (var intro : List.of(ChatIntro.forStore(31L), ChatIntro.forStoreAi(31L))) {
+            intro.replace(null, null, null, null, List.of(
+                    new ChatIntroItem("주차", "건물 뒤 공영 주차장을 이용해요."),
+                    new ChatIntroItem("대여", "요가 매트를 무료로 빌릴 수 있어요."),
+                    new ChatIntroItem("짐 보관", "안내 창구에서 맡아드려요.")), owner.getId());
+            when(introRepository.findByScopeKey("STORE:31")).thenReturn(Optional.empty());
+            when(introRepository.findByScopeKey("STORE_AI:31")).thenReturn(Optional.empty());
+            when(introRepository.findByScopeKey(intro.getScopeKey())).thenReturn(Optional.of(intro));
+            for (String question : List.of("주차비가 얼마예요?", "주차할 때 충전도 가능한가요?",
+                    "주차는 무료예요?", "주차 시간이 몇 시간인가요?", "수건 대여도 되나요?",
+                    "주차와 짐 보관도 가능한가요?", "주차와 반려동물 동반 가능한가요?",
+                    "짐 보관은 일요일에도 되나요?", "짐 보관은 몇 시까지인가요?")) {
+                var preview = introService.previewStoreReply(owner, 31L, question);
+                assertThat(preview.reply()).as(question).isNull();
+                assertThat(preview.candidates()).as(question).isEmpty();
+            }
+            assertThat(introService.previewStoreReply(owner, 31L, "주차는 어디에 하나요?").reply().answer()).contains("공영");
+            assertThat(introService.previewStoreReply(owner, 31L, "요가 매트 대여 비용은요?").reply().answer()).contains("무료");
+        }
+    }
+
+    @Test
+    void durationAndFeeQuestionsRequireDifferentPublishedEvidence() {
+        Member owner = business(8L);
+        when(memberPlans.canPreviewStoreFaq(owner)).thenReturn(true);
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store(31L, owner)));
+        var intro = ChatIntro.forStoreAi(31L);
+        intro.replace(null, null, null, null, List.of(
+                new ChatIntroItem("수업 시간", "수업 시간은 두 시간이에요."),
+                new ChatIntroItem("영업 시간", "평일 오전 10시부터 오후 7시까지 영업해요."),
+                new ChatIntroItem("주차", "주차 요금은 1,500원이에요.")), owner.getId());
+        when(introRepository.findByScopeKey("STORE_AI:31")).thenReturn(Optional.of(intro));
+        assertThat(introService.previewStoreReply(owner, 31L, "수업 시간은 얼마나 되나요?").reply().answer()).contains("두 시간");
+        assertThat(introService.previewStoreReply(owner, 31L, "주차료가 얼마예요?").reply().answer()).contains("1,500원");
+        assertThat(introService.previewStoreReply(owner, 31L, "영업 시간은 몇 시부터인가요?").reply().answer()).contains("10시");
+        assertThat(introService.previewStoreReply(owner, 31L, "주차는 얼마나 오래 되나요?").reply()).isNull();
+        assertThat(introService.previewStoreReply(owner, 31L, "영업 시간은 토요일에 몇 시부터인가요?").reply()).isNull();
+    }
+
+    @Test
     void storeAiKeepsOppositeAnswersSeparateEvenWhenTheSameMemberOwnsBothStores() {
         Member owner = business(8L);
         when(memberPlans.canPreviewStoreFaq(owner)).thenReturn(true);

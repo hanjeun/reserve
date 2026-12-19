@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import MessengerFooter from './MessengerFooter';
 import MessengerStoreSearch from './MessengerStoreSearch';
+import useMessengerNavigationMotion from './useMessengerNavigationMotion';
 import useChatIntro, { chatIntroScope } from '../../hooks/useChatIntro';
 import { SUPPORT_LABEL, SupportIdentityContext, useSupportIdentity } from './messengerIdentity';
 import ChatNotificationControl from './ChatNotificationControl';
@@ -75,6 +76,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const { message } = useMessage();
     const user = useAuthStore((state) => state.user);
     const sessionIdentity = useMessengerStore((state) => state.sessionIdentity);
+    const mutedRoomIds = useMessengerStore((state) => state.mutedRoomIds);
     const { hidden: notificationHidden, setHidden: setNotificationHidden } = useNotificationConversationVisibility(user?.id);
     const { visible: retentionNoticeVisible, dismiss: dismissRetentionNotice } = useChatRetentionNotice(user?.id, sessionIdentity);
     const storedSelection = useMessengerStore((state) => state.selection);
@@ -151,6 +153,9 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const mobileThreadVisible = isConversations && (mobileThreadOpen || inRoute);
     const showingNotifications = isConversations && notificationOpen && !inRoute && !activeThread;
     const showThread = !showingNotifications && isConversations && ((isWide && activeThread) || mobileThreadVisible);
+    const screenKey = isHome ? 'home' : isSettings ? 'settings' : isStoreSearch ? 'search' : showingNotifications ? 'notifications' : showThread ? selectionKey : 'conversations';
+    const screenRef = useRef(null);
+    const screenMotion = useMessengerNavigationMotion(screenRef, sessionIdentity, screenKey);
     const focusedMessageId = Number.isSafeInteger(selection.messageId) && selection.messageId > 0 ? selection.messageId : null;
     const threadKey = showThread ? selectionKey + (focusedMessageId ? ':message:' + focusedMessageId : '') : null;
     const choosingReply = replyChoice?.identity === sessionIdentity && !replyChoice?.key && !threadKey && canAdminSupport;
@@ -174,12 +179,16 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         const target = notificationTargetRef.current;
         if (target?.roomId !== roomId
             || target.identity !== messengerIdentityOf(useAuthStore.getState())) return;
-        if (routeSelection) navigate('/messages', { replace: true });
-        setNotificationOpen(false);
-        select(target.selection);
-        setMobileThreadOpen(true);
         window.focus();
-    }, [navigate, routeSelection, select]);
+        if (showThread && selectionKey === selectionKeyOf(target.selection)) return;
+        screenMotion.navigate('forward', () => {
+            if (target.identity !== messengerIdentityOf(useAuthStore.getState())) return;
+            if (routeSelection) navigate('/messages', { replace: true });
+            setNotificationOpen(false);
+            select(target.selection);
+            setMobileThreadOpen(true);
+        });
+    }, [navigate, routeSelection, select, showThread, selectionKey, screenMotion]);
     const notifications = useChatNotifications(openNotifiedConversation);
     const notify = notifications.notify;
 
@@ -425,22 +434,26 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         select(next, { fromStoreSearch });
         setMobileThreadOpen(true);
         // 한 화면에 목록·대화가 같이 보이는 넓은 메시지 페이지는 자리만 바뀌므로 애니메이션이 없다.
-        if (!(surface === 'page' && isWide)) setOpeningThread(true);
+        if (!fromHome && !(surface === 'page' && isWide)) setOpeningThread(true);
     };
     const openReservationNotifications = event => {
         if (showingNotifications || returningToList || openingThread) return;
         setReplyChoice(null);
         notificationReturnFocusRef.current = event?.currentTarget;
-        if (routeSelection) navigate('/messages', { replace: true });
-        showConversations();
-        setNotificationOpen(true);
-        setMobileThreadOpen(true);
-        if (!(surface === 'page' && isWide)) setOpeningThread(true);
+        const open = () => {
+            if (routeSelection) navigate('/messages', { replace: true });
+            showConversations();
+            setNotificationOpen(true);
+            setMobileThreadOpen(true);
+            if (isConversations && !(surface === 'page' && isWide)) setOpeningThread(true);
+        };
+        if (isConversations) open();
+        else screenMotion.navigate('forward', open);
     };
     const leaveMessageContext = () => {
         const next = { ...selection };
         delete next.messageId;
-        select(next, { fromStoreSearch: Boolean(searchBackAvailable) });
+        screenMotion.navigate('forward', () => select(next, { fromStoreSearch: Boolean(searchBackAvailable) }));
     };
     const finishConversationList = useCallback(() => {
         setReplyChoice(null);
@@ -583,30 +596,47 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     const findStore = () => {
         setReplyChoice(null);
         if (openingThread || returningToList) return;
-        if (routeSelection) navigate('/messages', { replace: true });
-        setNotificationOpen(false);
-        setMobileThreadOpen(false);
-        openStoreSearch();
+        screenMotion.navigate('forward', () => {
+            if (routeSelection) navigate('/messages', { replace: true });
+            setNotificationOpen(false);
+            setMobileThreadOpen(false);
+            openStoreSearch();
+        }, false);
     };
     const closeSearch = () => {
         const origin = storeSearch?.origin;
         closeStoreSearch();
         cancelAnimationFrame(searchFocusFrame.current);
         searchFocusFrame.current = requestAnimationFrame(() => {
-            if (useMessengerStore.getState().sessionIdentity !== sessionIdentity) return;
+            const state = useMessengerStore.getState();
+            if (state.sessionIdentity !== sessionIdentity || state.storeSearch?.visible || state.view !== origin) return;
+            screenMotion.enter('back');
             const selector = origin === 'home' ? '.reserve-messenger-footer [aria-label="홈"]' : '.reserve-messenger-list-actions [aria-label="채팅 검색"]';
             document.querySelector(selector)?.focus();
         });
     };
 
+    const screenFocusTab = view => {
+        cancelAnimationFrame(searchFocusFrame.current);
+        searchFocusFrame.current = requestAnimationFrame(() => {
+            if (useMessengerStore.getState().view === view && useMessengerStore.getState().sessionIdentity === sessionIdentity) {
+                screenRef.current?.querySelector('.reserve-messenger-footer [aria-current="page"]')?.focus({ preventScroll: true });
+            }
+        });
+    };
     const handleFooterChange = value => {
+        if (value === screenKey) return;
         setReplyChoice(null);
-        if (routeSelection) navigate('/messages', { replace: true });
-        setNotificationOpen(false);
-        setMobileThreadOpen(false);
-        if (value === 'home') showHome();
-        else if (value === 'settings') showSettings();
-        else showConversations();
+        const direction = value === 'home' || isSettings || isStoreSearch ? 'back' : 'forward';
+        screenMotion.navigate(direction, () => {
+            if (routeSelection) navigate('/messages', { replace: true });
+            setNotificationOpen(false);
+            setMobileThreadOpen(false);
+            if (value === 'home') showHome();
+            else if (value === 'settings') showSettings();
+            else showConversations();
+            screenFocusTab(value);
+        });
     };
     const navigation = (
         <MessengerFooter view={footerViewOf(isHome, isSettings)} disabled={openingThread || returningToList}
@@ -625,7 +655,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         onChoose={next => choose(next, { fromStoreSearch: true })} />;
 
     if (isStoreSearch) {
-        return <div className={`reserve-messenger reserve-messenger--${surface} is-store-search`}>
+        return <div ref={screenRef} className={`reserve-messenger reserve-messenger--${surface} is-store-search`}>
             {closeAction()}{searchPanel()}{navigation}
         </div>;
     }
@@ -634,8 +664,8 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         const notificationControl = isWide ? (
             <ChatNotificationControl state={notifications.state} onEnable={notifications.enable} onDisable={notifications.disable} />
         ) : null;
-        const chooseFromHome = (next) => {
-            if (next.kind === 'admin-inbox' || next.kind === 'unread' || next.kind === 'reply') {
+        const chooseFromHome = (next) => screenMotion.navigate('forward', () => {
+            if (next.kind === 'admin-inbox' || next.kind === 'unread' || next.kind === 'reply' || next.kind === 'history') {
                 setReplyChoice(next.kind === 'reply' && canAdminSupport ? { identity: sessionIdentity } : null);
                 if (next.kind !== 'admin-inbox') {
                     setShowHidden(false);
@@ -644,12 +674,13 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                 }
                 showConversations();
                 setMobileThreadOpen(false);
+                screenFocusTab('conversations');
                 return;
             }
             choose(next, { fromHome: true });
-        };
+        });
         return (
-            <MessengerHomeView surface={surface} isSettings={isSettings} user={user}
+            <MessengerHomeView surface={surface} isSettings={isSettings} user={user} motion={screenMotion} screenRef={screenRef}
                 notificationControl={notificationControl} coverImageSrc={coverImageSrc}
                 admin={canAdminSupport} onChoose={chooseFromHome}
                 closeAction={closeAction({ showNotification: !isHome })} navigation={navigation} />
@@ -664,10 +695,14 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         if (returningToList) finishConversationList();
         else if (openingThread) setOpeningThread(false);
     };
+    const roomId = thread?.roomId;
+    const roomMuted = mutedRoomIds.has(roomId);
+    const toggleRoomMute = () => useMessengerStore.getState().toggleRoomMute(roomId, sessionIdentity);
+    const notificationActionDisabled = returningToList || openingThread;
 
     return (
-        <div className={layout.className}>
-            {closeAction({ toggleRow: layout.showList && !searchBackAvailable })}
+        <div ref={screenRef} className={layout.className}>
+            {closeAction({ toggleRow: layout.showList && !searchBackAvailable, showNotification: !isWide || !showThread })}
             {layout.showList && (
                 searchBackAvailable ? searchPanel(openingThread || returningToList, layout.showListNavigation && navigation)
                     : <ConversationListPanel headingLevel={headingLevel}
@@ -677,6 +712,9 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                     onToggleHidden={() => setShowHidden(value => !value)}
                     onFindStore={findStore}
                     canAdminSupport={canAdminSupport} canOwnStores={canOwnStores} canFilterStoreReplies={canFilterStoreReplies}
+                    notificationToggle={isWide && <ChatNotificationControl iconOnly scope="전체 채팅 알림"
+                        state={notifications.state} onEnable={notifications.enable} onDisable={notifications.disable}
+                        disabled={notificationActionDisabled} />}
                     rowProps={{ showThread, selection, onChoose: choose, onVisibilityChange: changeRowVisibility, onLeave: leaveRow }}
                     notificationVisible={notificationVisible}
                     notificationEntry={<CollapsibleContent id={notificationEntryId} open={notificationVisible}
@@ -714,6 +752,9 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                             && Number.isSafeInteger(thread.roomId) && thread.roomId > 0 ? `/profile/chat/${thread.roomId}` : null)}
                     onFollowTitle={onFollowTitle}
                     threadKind={threadKind}
+                    notificationToggle={isWide && <ChatNotificationControl iconOnly scope="이 대화 알림"
+                        state={{ status: roomMuted ? 'off' : 'enabled', enabled: !roomMuted }} onEnable={toggleRoomMute} onDisable={toggleRoomMute}
+                        disabled={notificationActionDisabled || loading || !Number.isSafeInteger(roomId) || roomId <= 0} />}
                     moderationProps={{
                         thread,
                         onChanged: handleModerationChanged,
@@ -756,7 +797,6 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                     composerAreaProps={{
                         closed: Boolean(focusedMessageId) || !loading && !loadError && thread?.canSend === false,
                         disabledMessage: focusedMessageId ? '최신 대화로 이동하면 답장할 수 있어요.' : disabledMessageOf(thread?.sendDisabledReason),
-                        showOwnerReplies: selection.kind === 'owner' && thread?.viewerRole === 'OWNER',
                         replyDraftTarget,
                         messageReply: replyId == null ? null : { target: selectedReply },
                         onCancelReply: () => { setReplyId(null); replyInput.current?.focus({ preventScroll: true }); },

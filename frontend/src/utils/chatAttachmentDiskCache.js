@@ -140,6 +140,16 @@ function removeByIndex(indexName, ids) {
     });
 }
 
+export async function readChatAttachmentUsage(memberId) {
+    const owner = String(memberId);
+    if (!MEMBER_ID.test(owner) || typeof indexedDB === 'undefined') return null;
+    try {
+        const request = await run(STORE, 'readonly', store => store.index('memberId').getAll(owner));
+        const records = request.result;
+        return { count: records.length, bytes: records.reduce((sum, entry) => sum + entry.encrypted.size, 0) };
+    } catch { return null; }
+}
+
 export function clearMemberChatAttachments(memberId) {
     if (memberId == null) return Promise.resolve();
     const owner = String(memberId);

@@ -37,6 +37,16 @@ const currentParams = () => new URLSearchParams(screen.getByTestId('route').text
 
 beforeEach(() => { vi.resetAllMocks(); sessionStorage.clear(); Object.assign(live, { present: false, connected: false, domains: [] }); });
 
+it('공유 주소의 검색어와 페이지가 잘못되면 처음부터 유효한 조건으로만 조회해요', async () => {
+    waitingService.getStores.mockResolvedValue(page('웨이팅 가게', 30));
+    show('/waiting?status=OPEN&keyword=' + '가'.repeat(101) + '&page=2e0');
+    await screen.findByText('웨이팅 가게');
+    expect(waitingService.getStores).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ status: 'OPEN', keyword: '', page: 0 }), expect.any(AbortSignal));
+    expect(currentParams().has('keyword')).toBe(false);
+    expect(currentParams().get('page')).toBe('1');
+});
+
 it('shows the preview list without starting the waiting stream or 30-second refresh', async () => {
     vi.useFakeTimers();
     waitingService.getStores.mockResolvedValue(page('미리 보이는 웨이팅 가게'));

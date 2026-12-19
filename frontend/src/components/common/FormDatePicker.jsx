@@ -502,6 +502,7 @@ const FormDatePickerField = ({
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 aria-label={ariaLabel}
+                data-field-invalid={fieldInvalid}
                 aria-describedby={describedBy}
                 className={`rsv-tap-btn reserve-cal-trigger reserve-form-date-trigger ${className}`.trim()}
                 onClick={openPicker}

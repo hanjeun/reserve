@@ -12,6 +12,7 @@ const isEmptySelection = key => writeQuerySelection(key, '') === 'all' || /Store
 export const useQueryParamsState = (defaults, options = Object.keys(defaults)) => {
     const activeKeys = Array.isArray(options) ? options : options.keys ?? Object.keys(defaults);
     const privateKeys = Array.isArray(options) ? [] : options.privateKeys ?? [];
+    const normalize = Array.isArray(options) || options.normalize !== false;
     const [searchParams] = useSearchParams();
     const location = useLocation();
     const { pathname, hash, state } = location;
@@ -32,7 +33,7 @@ export const useQueryParamsState = (defaults, options = Object.keys(defaults)) =
     if (memory.pending && memory.pending.from !== location.key) setMemory({ ...memory, pending: null });
 
     useEffect(() => {
-        if (!active || !activeRef.current) return;
+        if (!normalize || !active || !activeRef.current) return;
         const params = new URLSearchParams(searchParams);
         const visibleKeys = new Set(JSON.parse(activeKeysKey));
         const memoryKeys = new Set(JSON.parse(privateKeysKey));
@@ -50,7 +51,7 @@ export const useQueryParamsState = (defaults, options = Object.keys(defaults)) =
         });
         if (params.toString() === searchParams.toString()) return;
         navigate({ pathname, search: params.size ? `?${params}` : '', hash }, { replace: true, state });
-    }, [active, activeKeysKey, defaultsKey, hash, navigate, pathname, privateKeysKey, searchParams, state]);
+    }, [active, activeKeysKey, defaultsKey, hash, navigate, normalize, pathname, privateKeysKey, searchParams, state]);
 
     const values = {};
     Object.keys(defaults).forEach((key) => {

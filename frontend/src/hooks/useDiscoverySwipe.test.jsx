@@ -26,7 +26,8 @@ function Page({ openCard }) {
             onClick={event => { event.preventDefault(); openCard(); }}>가게 카드<img src="/fixture.png" alt="목록 사진" draggable /></a>
         <div data-discovery-swipe-ignore="true">배너</div>
         <input aria-label="검색" />
-    </main><DiscoverySwipe contentRef={content} renderNeighbor={renderNeighbor} /></>;
+    </main><DiscoverySwipe contentRef={content} renderNeighbor={renderNeighbor} />
+        <footer className="reserve-app-footer">현재 푸터</footer></>;
 }
 
 const show = (path = '/benefits') => {
@@ -51,6 +52,39 @@ function mouse(target, type, clientX, timeStamp) {
 beforeEach(() => { vi.stubGlobal('innerWidth', 390); });
 afterEach(() => vi.unstubAllGlobals());
 
+it('moves the live footer with the page and keeps the preview footer inert until cancellation or commit', async () => {
+    const { card, content } = show('/stores');
+    const footer = screen.getByText('현재 푸터');
+    const offset = element => element.style.getPropertyValue('--reserve-discovery-swipe-x');
+    touch(card, 'touchstart', 52, 230, 10);
+    touch(card, 'touchmove', 210, 232, 140);
+    await waitFor(() => expect(offset(footer)).toBe('158px'));
+    expect(offset(footer)).toBe(offset(content));
+    expect(footer).toHaveClass('reserve-discovery-swipe-dragging');
+    const home = content.querySelector('[data-discovery-swipe-neighbor] .reserve-app-footer');
+    expect(home).toHaveTextContent('이용안내');
+    expect(home.closest('.reserve-discovery-preview-page')).toHaveClass('reserve-app-layout--home');
+    expect(home.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    touch(card, 'touchcancel', 210, 232, 160);
+    expect(offset(footer)).toBe('0px');
+    dispatch(content, 'transitionend', { propertyName: 'translate' });
+    expect(offset(footer)).toBe('');
+    expect(home).not.toBeInTheDocument();
+    touch(card, 'touchstart', 280, 230, 300);
+    touch(card, 'touchmove', 95, 230, 420);
+    await waitFor(() => expect(offset(footer)).toBe('-185px'));
+    touch(card, 'touchend', 95, 230, 440);
+    expect(offset(footer)).toBe('-390px');
+    expect(footer).toHaveClass('reserve-discovery-swipe-settling');
+    dispatch(footer, 'transitionend', { propertyName: 'translate' });
+    expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/stores');
+    dispatch(content, 'transitionend', { propertyName: 'translate' });
+    await waitFor(() => expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/benefits'));
+    expect(offset(footer)).toBe('');
+    expect(footer).not.toHaveClass('reserve-discovery-swipe-settling');
+    expect(content.querySelector('.reserve-app-footer')).toBeNull();
+});
+
 it('tracks the underline with the adjacent page and resets it on cancellation and commit', async () => {
     const { card } = show();
     const nav = screen.getByRole('navigation', { name: '서비스 탐색' });
@@ -74,6 +108,28 @@ it('tracks the underline with the adjacent page and resets it on cancellation an
     expect(parseFloat(offset())).toBeCloseTo(-70);
     await waitFor(() => expect(nav.querySelector('[aria-current]')).toHaveTextContent('탐색'));
     expect(nav).not.toHaveAttribute('data-swipe');
+});
+
+it('respects reduced motion without losing the destination or moving the footer and underline', async () => {
+    const match = window.matchMedia;
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+        ...match.call(window, query), matches: query === '(prefers-reduced-motion: reduce)',
+    }));
+    try {
+        const { card, content } = show();
+        const footer = screen.getByText('현재 푸터');
+        const nav = screen.getByRole('navigation', { name: '서비스 탐색' });
+        touch(card, 'touchstart', 260, 100, 10);
+        touch(card, 'touchmove', 125, 101, 100);
+        expect(nav).not.toHaveAttribute('data-swipe');
+        expect(footer.style.getPropertyValue('--reserve-discovery-swipe-x')).toBe('');
+        expect(content.querySelector('[data-discovery-swipe-neighbor]')).toBeNull();
+        touch(card, 'touchend', 110, 102, 120);
+        await waitFor(() => expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/waiting'));
+        expect(footer).not.toHaveClass('reserve-discovery-swipe-settling');
+    } finally {
+        media.mockRestore();
+    }
 });
 
 it('keeps a horizontal touch after pointer cancellation and changes one tab on a short flick', async () => {

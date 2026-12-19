@@ -14,6 +14,9 @@ describe('distance sort URL contract', () => {
         expect(distanceSortParams({ latitude: 0, longitude: 0 }))
             .toEqual({ sort: 'distance', lat: '0', lng: '0' });
         expect(hasDistanceCoordinates('north', '127')).toBe(false);
+        for (const invalid of [' ', '0x25', '0b101', '1e2', '37,5']) {
+            expect(hasDistanceCoordinates('37', invalid)).toBe(false);
+        }
         expect(hasDistanceCoordinates(91, 127)).toBe(false);
         expect(distanceSortParams({ latitude: 37, longitude: null })).toBeNull();
     });

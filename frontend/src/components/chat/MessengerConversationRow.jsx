@@ -4,6 +4,7 @@ import { conversationTitle, useSupportIdentity } from './messengerIdentity';
 import { SupportAvatar, SupportBadge } from './SupportIdentity';
 import ConversationRowActions from './ConversationRowActions';
 import IdentityBadges from '../common/IdentityBadges';
+import { useChatFlag } from '../../hooks/useChatPreferences';
 
 const formatWhen = (iso) => {
     if (!iso) return '';
@@ -18,7 +19,7 @@ const formatWhen = (iso) => {
 export default function MessengerConversationRow({ row, selected = false, owner = false, onSelect, hidden = false, onVisibilityChange, onLeave }) {
     const supportIdentity = useSupportIdentity();
     const title = conversationTitle(row, supportIdentity.name);
-    const preview = row.lastMessagePreview || '아직 메시지가 없어요.';
+    const [previewEnabled] = useChatFlag('preview');
     const unread = Number.isSafeInteger(row.unread) ? Math.max(0, row.unread) : 0;
     const aiAnswered = owner && row.replyState === 'AI_ANSWERED';
     const unreadLabel = aiAnswered ? 'AI가 답변한 새 문의' : owner && row.replyState === 'NEEDS_REPLY'
@@ -46,7 +47,7 @@ export default function MessengerConversationRow({ row, selected = false, owner 
                     <time dateTime={row.lastMessageAt || undefined}>{formatWhen(row.lastMessageAt)}</time>
                 </span>
                 {row.blocked && <span className="reserve-messenger-sr-only">차단됨</span>}
-                <span className="reserve-messenger-row-preview">{preview}</span>
+                {previewEnabled && <span className="reserve-messenger-row-preview">{row.lastMessagePreview || '아직 메시지가 없어요.'}</span>}
             </span>
             {unread > 0 && <span className={`reserve-messenger-unread${aiAnswered ? ' is-ai-answered' : ''}`}
                 aria-label={`${unreadLabel} ${unread}개`}>{unread > 99 ? '99+' : unread}</span>}

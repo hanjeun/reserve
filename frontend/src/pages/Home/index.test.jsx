@@ -7,6 +7,7 @@ import Home from './index';
 import { storeKeys } from '../../hooks/queryKeys';
 import { storeService, tourismService } from '../../services';
 import { saveDiscoveryRegion } from '../../utils/discoveryRegion';
+import { viewStorageKey } from '../../utils/viewMode';
 
 const FIRST_STORE_PUBLIC_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const SECOND_STORE_PUBLIC_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -120,6 +121,7 @@ describe('app discovery home', () => {
 
     afterEach(() => {
         visibilityByElement.clear();
+        sessionStorage.removeItem(viewStorageKey('/stores'));
         vi.unstubAllGlobals();
     });
 
@@ -585,6 +587,19 @@ describe('app discovery home', () => {
         expect(storeService.getStores).toHaveBeenCalledTimes(1);
     });
 
+    it('does not navigate with a saved position when leaving home cancels the pending request', async () => {
+        let finish;
+        locationState.user = { id: 17, latitude: 37, longitude: 127 };
+        locationRequest.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+        const home = renderHome();
+        fireEvent.click(screen.getByRole('button', { name: '현재 위치로' }));
+        expect(locationRequest).toHaveBeenCalledWith({ showError: false });
+        home.unmount();
+        await act(async () => finish(null));
+        expect(navigate).not.toHaveBeenCalledWith(expect.stringMatching(/^\/stores/));
+        expect(messageInfo).not.toHaveBeenCalled();
+    });
+
     it('requests location only after a click and opens nearby stores with rounded coordinates', async () => {
         const user = userEvent.setup();
         const position = { latitude: 37.321234, longitude: 126.812876 };
@@ -597,17 +612,18 @@ describe('app discovery home', () => {
         expect(locationRequest).toHaveBeenCalledTimes(1);
         expect(locationRequest).toHaveBeenCalledWith({ showError: true });
         expect(setLiveLocation).toHaveBeenCalledWith(position);
-        expect(navigate).toHaveBeenCalledWith('/stores?sort=distance&lat=37.321&lng=126.813&region=all');
+        expect(navigate).toHaveBeenCalledWith('/stores?view=cards&region=all&domain=all&sort=distance&lat=37.321&lng=126.813&page=1');
     });
 
-    it('keeps the selected region when moving from home to distance sort', async () => {
+    it('keeps the selected region and saved list view on the first distance URL', async () => {
         const user = userEvent.setup();
+        sessionStorage.setItem(viewStorageKey('/stores'), 'list');
         locationRequest.mockResolvedValue({ latitude: 37.321234, longitude: 126.812876 });
         renderHome(['/\u003fregion=서울 종로구']);
 
         await user.click(screen.getByRole('button', { name: '현재 위치로' }));
 
-        expect(navigate).toHaveBeenCalledWith('/stores?sort=distance&lat=37.321&lng=126.813&region=%EC%84%9C%EC%9A%B8+%EC%A2%85%EB%A1%9C%EA%B5%AC');
+        expect(navigate).toHaveBeenCalledWith('/stores?view=list&region=%EC%84%9C%EC%9A%B8+%EC%A2%85%EB%A1%9C%EA%B5%AC&domain=all&sort=distance&lat=37.321&lng=126.813&page=1');
     });
 
     it('stays on home when location is unavailable and no saved address exists', async () => {
@@ -632,7 +648,7 @@ describe('app discovery home', () => {
 
         expect(locationRequest).toHaveBeenCalledWith({ showError: false });
         expect(messageInfo).toHaveBeenCalledWith('마이페이지에 등록된 위치 기준으로 정렬할게요.');
-        expect(navigate).toHaveBeenCalledWith('/stores?sort=distance&lat=37.581&lng=126.979&region=all');
+        expect(navigate).toHaveBeenCalledWith('/stores?view=cards&region=all&domain=all&sort=distance&lat=37.581&lng=126.979&page=1');
         expect(setLiveLocation).not.toHaveBeenCalled();
     });
 

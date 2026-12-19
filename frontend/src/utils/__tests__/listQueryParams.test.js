@@ -47,6 +47,58 @@ describe('list URL conventions', () => {
         expect(normalizeListQueryParams('/stores', input)).toEqual(input);
     });
 
+    it.each([
+        ['/stores', 'sort=distance&lat=37.321&lng=126.813&region=all', 'page=1&domain=all&view=cards&region=all&lng=126.813&lat=37.321&sort=distance'],
+        ['/waiting', 'keyword=coffee&region=all', 'region=all&view=cards&sort=recommended&page=1&keyword=coffee&status=all'],
+        ['/benefits', 'period=ALL&newsType=EVENT&keyword=offer', 'keyword=offer&page=1&newsType=EVENT&period=all'],
+        ['/feed', 'region=all&view=all', 'page=1&view=all&region=all'],
+    ])('serializes the same discovery choices once in a stable order on %s', (path, link, selection) => {
+        const expected = clean(path, link);
+        expect(clean(path, selection)).toBe(expected);
+        expect(clean(path, expected)).toBe(expected);
+        expect(clean(path, 'utm_source=first&' + selection + '&utm_source=second&gclid=a'))
+            .toBe(expected + '&utm_source=first&utm_source=second&gclid=a');
+    });
+
+    it.each([
+        ['/my-stores', 'view=list&tab=spaces&domain=OTHER', 'domain=OTHER&sort=recent&tab=spaces&view=list'],
+        ['/my-favorites', 'view=list&kind=news', 'kind=news&view=list'],
+        ['/my-reservations', 'page=2&status=CONFIRMED', 'tab=reservation&view=list&sort=recent&status=CONFIRMED&page=2'],
+        ['/my-reservations', 'waitingPage=3&tab=waiting', 'tab=waiting&waitingPage=3&view=list'],
+        ['/profile', 'view=list&tab=favorites&kind=posts', 'tab=favorites&kind=posts&view=list'],
+        ['/profile/someone', 'page=3&tab=stores&view=list', 'view=list&tab=stores&page=3'],
+        ['/feed/notifications', 'page=2&view=unread', 'view=unread&page=2'],
+    ])('keeps list order stable through direct links and filter changes on %s', (path, first, second) => {
+        const expected = clean(path, first);
+        expect(clean(path, second)).toBe(expected);
+        expect(clean(path, expected)).toBe(expected);
+        expect(clean(path, 'utm_source=a&' + second + '&utm_source=b')).toBe(expected + '&utm_source=a&utm_source=b');
+    });
+
+    it('allows a single valid reservation notification only on the reservation tab', () => {
+        const notification = input => normalizeListQueryParams('/my-reservations', new URLSearchParams(input)).get('notification');
+        expect(notification('notification=12')).toBe('12');
+        for (const query of ['tab=waiting&notification=12', 'notification=0', 'notification=01', 'notification=9007199254740992',
+            'notification=12&notification=13', 'notification=12&reservationId=7', 'notification=12&entryId=7']) {
+            expect(notification(query)).toBeNull();
+        }
+    });
+
+    it('rejects page numbers that overflow the server offset', () => {
+        expect(clean('/stores', 'page=2147483647')).toBe(clean('/stores', 'page=1'));
+        expect(clean('/my-reservations', 'page=2147483647')).toBe(clean('/my-reservations', ''));
+    });
+
+    it('removes unused coordinates and mirrors the server sort for incomplete distance links', () => {
+        for (const query of ['sort=distance&lat=37', 'sort=distance&lat=+&lng=127', 'sort=distance&lat=99&lng=0',
+            'sort=distance&lat=0x25&lng=127']) {
+            expect(clean('/stores', query)).toBe(clean('/stores', 'sort=rating'));
+        }
+        expect(clean('/stores', 'sort=reviewCount&lat=37&lng=128')).toBe(clean('/stores', 'sort=reviewCount'));
+        expect(clean('/stores', 'sort=distance&lat=37.321234&lng=126.812876'))
+            .toBe(clean('/stores', 'sort=distance&lat=37.321&lng=126.813'));
+    });
+
     it('cleans duplicate, invalid and unknown options without mutating the caller', () => {
         const original = 'kind=posts&kind=news&view=list&unknown=yes&gclid=source';
         const input = new URLSearchParams(original);

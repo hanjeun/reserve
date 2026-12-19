@@ -53,7 +53,7 @@ async function* frames(reader: ReadableStreamDefaultReader<unknown>, signal: Abo
 
 export async function streamLocalAiTurn(payload: AiTurnRequest, { signal, onPhase, onDelta }: AiStreamCallbacks) {
     const scoped = AbortSignal.any([currentSession().signal, signal]);
-    const stream = await api.post<unknown>('/api/ai/turns/stream', payload, {
+    const stream = await api.post<unknown>('/api/ai/turns/stream', { ...payload, supportsChatPreferences: true }, {
         adapter: 'fetch', responseType: 'stream', signal: scoped, headers: { Accept: 'application/x-ndjson, application/json;q=0.9' },
         maxContentLength: 512 * 1024, timeout: 45000,
     });

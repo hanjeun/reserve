@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -93,6 +93,51 @@ describe('MessengerFooter', () => {
 describe('MessengerSettings', () => {
     const renderSettings = props => render(<MemoryRouter><MessengerSettings {...props} /></MemoryRouter>);
 
+    it('exposes the available assistant processor and a per-account context choice in settings', async () => {
+        const user = { id: 472, role: 'ADMIN' };
+        const key = 'reserve:local-ai-context:472';
+        localStorage.removeItem(key);
+        const { rerender } = renderSettings({ user, showAiPreferences: true, aiProviderName: '테스트 업체',
+            aiCacheUsage: { measuredResponses: 1, unreportedResponses: 0, measuredInputTokens: 1000, readTokens: 70, writtenTokens: 24 } });
+        const select = screen.getByRole('combobox', { name: 'AI 대화 문맥' });
+        expect(select.closest('.ant-select')).toHaveClass('reserve-form-select', 'ant-select-filled');
+        expect(screen.getByText('대화 이어가기')).toBeInTheDocument();
+        fireEvent.keyDown(select, { key: 'ArrowDown', keyCode: 40, which: 40 });
+        fireEvent.keyDown(select, { key: 'ArrowDown', keyCode: 40, which: 40 });
+        fireEvent.keyDown(select, { key: 'Enter', keyCode: 13, which: 13 });
+        await waitFor(() => expect(localStorage.getItem(key)).toBe('false'));
+        expect(select).toHaveAccessibleDescription('지금 질문만 테스트 업체로 보내요.');
+        const cache = screen.getByRole('button', { name: '캐시 사용량' });
+        const body = document.getElementById(cache.getAttribute('aria-controls'));
+        expect(cache).toHaveAttribute('aria-expanded', 'false');
+        expect(cache.querySelector('.reserve-disclosure-chevron')).toBeInTheDocument();
+        expect(body).toHaveAttribute('hidden');
+        fireEvent.click(cache);
+        expect(cache).toHaveAttribute('aria-expanded', 'true');
+        expect(body).toHaveClass('reserve-collapse-motion');
+        const text = within(body).getByText('읽기 70/1,000토큰 (7%) · 보고된 쓰기 24토큰');
+        fireEvent.click(cache);
+        expect(body).toHaveAttribute('data-closing');
+        expect(body).toHaveAttribute('inert');
+        expect(text).toBeInTheDocument();
+        fireEvent.click(cache);
+        expect(body).not.toHaveAttribute('inert');
+        expect(body).toContainElement(text);
+        fireEvent.click(cache);
+        await waitFor(() => expect(body).toHaveAttribute('hidden'));
+        expect(text).not.toBeInTheDocument();
+        rerender(<MemoryRouter><MessengerSettings user={user} showAiPreferences
+            aiCacheUsage={{ measuredResponses: 0, unreportedResponses: 1, measuredInputTokens: 0, readTokens: 0, writtenTokens: 0 }} /></MemoryRouter>);
+        fireEvent.click(screen.getByRole('button', { name: '캐시 사용량' }));
+        expect(screen.getByText('읽기 수치 미보고 · 보고된 쓰기 0토큰')).toBeInTheDocument();
+        rerender(<MemoryRouter><MessengerSettings user={user} showAiPreferences
+            aiCacheUsage={{ measuredResponses: 0, unreportedResponses: 0, measuredInputTokens: 0, readTokens: 0, writtenTokens: null }} /></MemoryRouter>);
+        expect(screen.queryByText('캐시 사용량')).not.toBeInTheDocument();
+        rerender(<MemoryRouter><MessengerSettings user={{ id: 473 }} /></MemoryRouter>);
+        expect(screen.queryByRole('combobox', { name: 'AI 대화 문맥' })).not.toBeInTheDocument();
+        localStorage.removeItem(key);
+    });
+
     it('reuses the account Avatar renderer instead of a separately cropped settings image', () => {
         const source = 'https://example.test/account-photo.png';
         const { container } = render(<MemoryRouter>
@@ -115,6 +160,7 @@ describe('MessengerSettings', () => {
         expect(screen.getByRole('link', { name: '내 정보 관리' })).toHaveAttribute('href', '/my-page');
         expect(screen.getByRole('region', { name: '대화 환경' })).toBeInTheDocument();
         expect(screen.getByRole('combobox', { name: '내 말풍선 색' })).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: '대화 배경색' })).toHaveAttribute('inputmode', 'none');
         expect(container.querySelector('.reserve-messenger-settings-note')).toBeNull();
     });
 
@@ -129,14 +175,14 @@ describe('MessengerSettings', () => {
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
-    it('places the supplied notification control in the environment section without triggering it', () => {
+    it('places the supplied notification control in notifications without triggering it', () => {
         const onEnable = vi.fn();
         renderSettings({ notificationControl: <button onClick={onEnable}>PC 알림 켜기</button> });
-        const environment = screen.getByRole('region', { name: '대화 환경' });
-        expect(within(environment).getByRole('button', { name: 'PC 알림 켜기' })).toBeInTheDocument();
+        const notifications = screen.getByRole('region', { name: '알림' });
+        expect(within(notifications).getByRole('button', { name: 'PC 알림 켜기' })).toBeInTheDocument();
         expect(screen.queryByText('PC 세션 알림은 PC 브라우저에서 설정할 수 있어요.')).not.toBeInTheDocument();
         expect(onEnable).not.toHaveBeenCalled();
-        fireEvent.click(within(environment).getByRole('button', { name: 'PC 알림 켜기' }));
+        fireEvent.click(within(notifications).getByRole('button', { name: 'PC 알림 켜기' }));
         expect(onEnable).toHaveBeenCalledOnce();
     });
 
@@ -144,9 +190,43 @@ describe('MessengerSettings', () => {
         renderSettings({ headingLevel: 1, notificationControl: <button type="button">PC 알림 켜기</button> });
         expect(screen.getByRole('heading', { name: '설정', level: 1 })).toBeInTheDocument();
         expect(screen.getByRole('heading', { name: '대화 환경', level: 2 })).toBeInTheDocument();
-        expect(within(screen.getByRole('region', { name: '대화 환경' })).getByRole('button', { name: 'PC 알림 켜기' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: '알림', level: 2 })).toBeInTheDocument();
+        expect(within(screen.getByRole('region', { name: '알림' })).getByRole('button', { name: 'PC 알림 켜기' })).toBeInTheDocument();
         expect(screen.queryByText(/대화 초안은 이번 세션/)).not.toBeInTheDocument();
         expect(screen.queryByText(/PC 세션 알림은 PC 브라우저/)).not.toBeInTheDocument();
+    });
+
+    it('groups chat, assistant, notification and privacy preferences with independent local switches', async () => {
+        const onEnable = vi.fn();
+        const user = { id: 484, role: 'ADMIN' };
+        const { rerender } = renderSettings({ user, showAiPreferences: true, notificationControl: <button onClick={onEnable}>PC 알림 켜기</button> });
+        expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent))
+            .toEqual(['대화 환경', 'AI 도우미', '알림', '개인정보']);
+        expect(screen.getByRole('combobox', { name: '글자 크기' })).toBeInTheDocument();
+        const effort = screen.getByRole('combobox', { name: '답변 방식' });
+        const colors = screen.getByRole('combobox', { name: '내 말풍선 색' }).closest('.reserve-chat-setting-grid');
+        expect(colors).toContainElement(screen.getByRole('combobox', { name: '대화 배경색' }));
+        const assistant = effort.closest('.reserve-chat-setting-grid');
+        expect(assistant).toContainElement(screen.getByRole('combobox', { name: 'AI 대화 문맥' }));
+        expect(assistant.nextElementSibling).toHaveTextContent('보내요.');
+        fireEvent.keyDown(effort, { key: 'ArrowDown', keyCode: 40, which: 40 });
+        fireEvent.keyDown(effort, { key: 'ArrowDown', keyCode: 40, which: 40 });
+        fireEvent.keyDown(effort, { key: 'Enter', keyCode: 13, which: 13 });
+        await waitFor(() => expect(localStorage.getItem('reserve:local-ai-effort:484')).toBe('high'));
+        localStorage.removeItem('reserve:local-ai-effort:484');
+        for (const name of ['진행 애니메이션', 'PC 알림음', '메시지 미리보기', '방해 금지']) {
+            const toggle = screen.getByRole('switch', { name });
+            const initial = name !== '방해 금지';
+            expect(toggle).toHaveAttribute('aria-checked', String(initial));
+            fireEvent.click(toggle);
+            expect(toggle).toHaveAttribute('aria-checked', String(!initial));
+            fireEvent.click(toggle);
+        }
+        expect(onEnable).not.toHaveBeenCalled();
+        rerender(<MemoryRouter><MessengerSettings user={user} headingLevel={1} /></MemoryRouter>);
+        expect(screen.getByRole('switch', { name: '메시지 미리보기' })).toBeInTheDocument();
+        expect(screen.queryByRole('switch', { name: 'PC 알림음' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('switch', { name: '방해 금지' })).not.toBeInTheDocument();
     });
 
     it.each([undefined, null, false, '', 0])('keeps real color preferences without rendering an absent notification control: %s', notificationControl => {

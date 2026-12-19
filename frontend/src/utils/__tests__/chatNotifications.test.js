@@ -218,6 +218,29 @@ describe('session chat notifications', () => {
         expect(notifier.notify(packet(4))).toBe(true);
     });
 
+    it('keeps the fixed PC copy in silent mode and never replays quiet messages', async () => {
+        const { notifier, instances } = setup();
+        await notifier.enable();
+        expect(notifier.notify({ ...packet(10), muted: true })).toBe(false);
+        expect(notifier.notify(packet(10))).toBe(false);
+        expect(notifier.notify({ ...packet(11), silent: true })).toBe(true);
+        expect(instances).toHaveLength(1);
+        expect(instances[0].options).toEqual({
+            body: '새 메시지가 도착했어요. RESERVE에서 확인해주세요.', tag: 'reserve-chat', silent: true,
+        });
+    });
+
+    it('keeps the global preference on and remembers new messages from a muted room', async () => {
+        const { notifier, context } = setup();
+        await notifier.enable();
+        expect(notifier.notify({ ...packet(1, 10), muted: true })).toBe(false);
+        expect(notifier.getState().enabled).toBe(true);
+        expect(notifier.notify(packet(1, 11))).toBe(true);
+        context.timestamp += 60000;
+        expect(notifier.notify(packet(1, 10))).toBe(false);
+        expect(notifier.notify(packet(2, 10))).toBe(true);
+    });
+
     it('throttles globally for 60 seconds and does not defer suppressed messages', async () => {
         const { notifier, context, instances } = setup();
         await notifier.enable();

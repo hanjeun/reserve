@@ -1,5 +1,6 @@
 package kr.it.reserve.assistant;
 
+import kr.it.reserve.assistant.LocalAiAssistantController.PreviousTurn;
 import kr.it.reserve.chat.service.ReplyDraftPolicy;
 
 import java.text.Normalizer;
@@ -12,6 +13,8 @@ record PublicFaqQuery(String text, PublicHelp.Article direct, PublicHelp.Article
             "^(?:reserve|리저브)\\s*(?:앱\\s*|서비스\\s*)?(?:공개\\s*)?faq(?![a-z])\\s*[:：]?\\s*(.*)$",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern PRIVATE_INPUT = Pattern.compile("[@\\p{Cc}\\p{Cf}]|https?://|www\\.|연락처|주민등록|카드번호", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PRIVATE_CONVERSATION = Pattern.compile(
+            "(?:대화|채팅|메시지|메세지|쪽지)(?:방|내용|내역|기록|원문|미리보기)|(?:받은|보낸|나눈)(?:대화|채팅|메시지|메세지|쪽지)");
     private static final Pattern MULTIPLE = Pattern.compile("둘\\s*다|각각|(?:와|과|하고)\\s+.+모두|[?？]\\s*\\S");
     private static final Pattern REGISTRATION = Pattern.compile("입점(?!한|된|해있)|사업자(?:인증|심사)|점주(?:등록|심사)|(?:가게|매장|업체)(?:를|을)?등록");
     private static final Pattern FEE = Pattern.compile("(?:가입|등록|입점)(?:비(?!교)|료)|연회비|비용|수수료|무료|유료|얼마(?:예요|에요|인가요|죠)");
@@ -30,13 +33,20 @@ record PublicFaqQuery(String text, PublicHelp.Article direct, PublicHelp.Article
         if (!match.matches()) return Optional.empty();
         String text = match.group(1).strip();
         if (text.isEmpty() || text.length() > 160 || PRIVATE_INPUT.matcher(text).find()
-                || MULTIPLE.matcher(text).find() || ReplyDraftPolicy.needsManualReview(text)) {
+                || MULTIPLE.matcher(text).find()) {
             return Optional.of(DECLINED);
         }
         var exact = help.exactArticle(text);
+        String normalized = PublicHelp.normalize(text);
+        // '제가', '언제 예약' 등은 공개 제목·예문 전체와 일치하는 경우만 허용해요.
+        if ((exact.isEmpty() || !help.isPublishedQuestion(normalized))
+                && (PRIVATE_CONVERSATION.matcher(normalized).find() || ReplyDraftPolicy.needsManualReview(text)
+                || LocalAiMemberTools.parse(text) != null
+                || SupportTriage.requestsStaff(text) || SupportTriage.forLiveChat(text) != null)) {
+            return Optional.of(DECLINED);
+        }
         if (exact.isPresent()) return Optional.of(new PublicFaqQuery(text, exact.get(), exact.get(), true));
 
-        String normalized = PublicHelp.normalize(text);
         var topics = help.matchingTopics(normalized);
         if (normalized.isEmpty() || topics.size() > 1) return Optional.of(DECLINED);
         var topic = topics.isEmpty() ? null : topics.getFirst();
@@ -44,6 +54,19 @@ record PublicFaqQuery(String text, PublicHelp.Article direct, PublicHelp.Article
         if (candidates.stream().noneMatch(article -> coversDetails(normalized, article))) return Optional.of(DECLINED);
         boolean exactKeyword = topic != null && topic.keywords().stream().map(PublicHelp::normalize).anyMatch(normalized::equals);
         return Optional.of(new PublicFaqQuery(text, exactKeyword ? topic : null, topic, true));
+    }
+
+    static PreviousTurn modelHistory(PreviousTurn previous, PublicHelp help) {
+        if (previous == null) return null;
+        var query = parse(previous.question(), help).orElse(null);
+        if (query == null) return previous;
+        if (!query.searchable()) return null;
+        // 이전 버전 기록에도 원문이 남을 수 있어 공개 문서로 확인된 문답만 다시 구성해요.
+        return help.articles().stream()
+                .filter(article -> query.topic() == null || article.equals(query.topic()))
+                .filter(article -> previous.answer().equals(article.a()) || previous.answer().equals(article.a() + "\n" + article.q()))
+                .map(article -> new PreviousTurn(article.q(), article.a()))
+                .findFirst().orElse(null);
     }
 
     boolean covers(PublicHelp.Article article) {

@@ -238,6 +238,27 @@ describe('shared chat composer', () => {
         fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
         expect(inputProps.onSend).not.toHaveBeenCalled();
     });
+    it('restarts only with the explicit restart button and restores sending for a new draft', () => {
+        const inputProps = { ...props(), onRestart: vi.fn(), onCancel: vi.fn(), cancelText: '답변 중지' };
+        const view = render(<ChatComposer {...inputProps} value="" />);
+        const input = screen.getByRole('textbox');
+        const action = screen.getByRole('button', { name: '답변 이어서 받기' });
+        fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(inputProps.onRestart).not.toHaveBeenCalled();
+        expect(inputProps.onSend).not.toHaveBeenCalled();
+        fireEvent.click(action);
+        expect(inputProps.onRestart).toHaveBeenCalledOnce();
+        view.rerender(<ChatComposer {...inputProps} value="다른 질문" />);
+        expect(action).toHaveAccessibleName('보내기');
+        fireEvent.click(action);
+        expect(inputProps.onSend).toHaveBeenCalledOnce();
+        view.rerender(<ChatComposer {...inputProps} value="" sending />);
+        expect(action).toHaveAccessibleName('답변 중지');
+        fireEvent.click(action);
+        expect(inputProps.onCancel).toHaveBeenCalledOnce();
+        expect(inputProps.onRestart).toHaveBeenCalledOnce();
+    });
     it('uses the shared spinner when a sending request cannot be interrupted', () => {
         const inputProps = { ...props(), sending: true };
         render(<ChatComposer {...inputProps} />);

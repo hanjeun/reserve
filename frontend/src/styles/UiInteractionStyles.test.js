@@ -17,6 +17,53 @@ const findRule = (root, selector, media) => {
 };
 
 describe('scoped UI interaction styles', () => {
+    it('keeps text readable during theme switches and menu entry', () => {
+        const theme = parse('../theme.css');
+        const changes = declarations(theme.nodes.find(rule => rule.selectors?.includes('[data-theme-changing] *')));
+        expect(changes.transition).toMatch(/^border-color /);
+        expect(declarations(findRule(theme, '[data-theme-changing] *', '(prefers-reduced-motion: reduce)')).transition).toBe('none');
+        const select = parse('liquid-glass-select.css');
+        const pill = findRule(select, 'html[data-surface="glass"] :is(.ant-select.ant-select-single, .reserve-feed-region-input, .reserve-filter-menu > .reserve-filter-menu-surface)');
+        expect(declarations(pill)['border-radius']).toBe('999px');
+        const entry = [];
+        select.walkAtRules('keyframes', rule => {
+            if (rule.params === 'reserve-glass-select-in') rule.walkRules(frame => entry.push(declarations(frame)));
+        });
+        expect(entry).toHaveLength(2);
+        for (const frame of entry) {
+            expect(frame.opacity).toBe('1');
+            expect(frame.transform).toMatch(/^translateY\(.+\)$/);
+        }
+    });
+
+    it('keeps focus inside search fields and reserves glass for supported surfaces', () => {
+        for (const [file, focus, hint] of [
+            ['store-listing-toolbar.css', '.reserve-list-search .ant-input-affix-wrapper:focus-within:not(.ant-input-affix-wrapper-disabled, [class*="status-"])', '.reserve-list-search input:not(:disabled)::placeholder'],
+            ['feature-surfaces.css', '.reserve-search-field:focus-within', '.reserve-search-field input::placeholder'],
+        ]) {
+            const css = parse(file);
+            expect(declarations(findRule(css, focus))['box-shadow']).toBe('inset 0 0 0 2px var(--c-text-secondary)');
+            expect(declarations(findRule(css, hint))).toMatchObject({ color: 'var(--c-text-secondary)', opacity: '1' });
+        }
+        const glass = parse('liquid-glass.css');
+        const multiline = findRule(glass, 'html[data-surface="glass"] .reserve-form-field:is(textarea, :has(textarea))');
+        expect(declarations(multiline)['border-radius']).toBe('20px');
+        const single = multiline.prev();
+        expect(single.selector).toContain(':where(.reserve-list-search) .ant-input-affix-wrapper');
+        expect(declarations(single)['border-radius']).toBe('999px');
+        let surfaces;
+        glass.walkRules(rule => {
+            if (declarations(rule)['box-shadow']?.includes('--reserve-field-edge')) surfaces = rule;
+        });
+        expect(surfaces.parent.params).toContain('prefers-reduced-transparency: reduce');
+        expect(surfaces.parent.params).toContain('forced-colors: active');
+        expect(surfaces.selector).toContain('input:disabled:not([type="file"])');
+        for (const condition of ['[data-surface="glass"]', '.reserve-form-field', '.reserve-form-date-trigger',
+            '.reserve-search-field', '.reserve-chat-composer', ':disabled', 'status-error', 'status-warning', 'aria-invalid']) {
+            expect(surfaces.selector).toContain(condition);
+        }
+    });
+
     it('preserves each retry button variant press rule and the shared reduced-motion gates', () => {
         const buttons = parse('components-and-forms.css');
         const element = document.createElement('button');

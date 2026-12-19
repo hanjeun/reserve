@@ -171,7 +171,7 @@ test('feed keeps the notification slot, explicit optional choice and previous fi
     await page.getByRole('link', { name: '게시물 상세 보기', exact: true }).click();
     await expect(page.getByRole('heading', { name: '게시물', exact: true })).toBeVisible();
     await page.locator('.reserve-feed-heading').getByRole('button', { name: '이전 화면으로 돌아가기' }).click();
-    await expect(page).toHaveURL(/\/feed\?view=all&page=1&region=all$/);
+    await expect(page).toHaveURL(/\/feed\?view=all&region=all&page=1$/);
     await page.getByRole('button', { name: '새 글 작성', exact: true }).click();
     const select = page.getByRole('combobox', { name: '연결할 내 가게', exact: true });
     await select.click();
@@ -218,7 +218,8 @@ test('optional advertisement presets allow custom writing without discarding the
 test('feed detail, profile and notifications return through the shared back control', async ({ page }, info) => {
     await setup(page);
     await page.goto('/feed?view=all&page=1&region=서울+종로구');
-    const origin = page.url();
+    const origin = new URL('/feed?view=all&region=서울+종로구&page=1', page.url()).href;
+    await expect(page).toHaveURL(origin);
     await page.getByRole('link', { name: '게시물 상세 보기', exact: true }).click();
     await expect(page.getByRole('heading', { name: '게시물', exact: true })).toBeVisible();
     await capture(page, 'feed-detail-back', info);

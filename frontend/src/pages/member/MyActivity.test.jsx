@@ -223,7 +223,7 @@ it('rejects an open deletion confirmation for an own hidden review after the ses
 it('preserves favorite deep links including filters and replaces the alias in history', async () => {
     open(['/', '/my-favorites?view=list&kind=stores&utm_source=guide#liked']);
     expect(await screen.findByRole('region', { name: '찜 목록' })).toBeVisible();
-    expect(screen.getByTestId('route')).toHaveTextContent('/profile?view=list&kind=stores&utm_source=guide&tab=favorites#liked');
+    expect(screen.getByTestId('route').textContent).toBe('/profile?tab=favorites&view=list&kind=stores&utm_source=guide#liked');
     expect(posts).not.toHaveBeenCalled();
     expect(reviews).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: '뒤로' }));

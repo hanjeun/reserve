@@ -100,12 +100,14 @@ describe('my stores shared toolbar', () => {
     });
 });
 
-it('sends the previous store drafts address to the store category', async () => {
-    render(<MemoryRouter initialEntries={['/my-stores?view=drafts']}>
+it.each([
+    ['', '?tab=stores&view=list'], ['&page=3', '?tab=stores&page=3&view=list'], ['&page=-1', '?tab=stores&view=list'],
+])('sends the previous store drafts address with %s to the matching draft page', async (page, search) => {
+    render(<MemoryRouter initialEntries={[`/my-stores?view=drafts${page}`]}>
         <Routes>
             <Route path="/my-stores" element={<MyStores />} />
             <Route path="/drafts" element={<RouteProbe />} />
         </Routes>
     </MemoryRouter>);
-    expect(await screen.findByTestId('route')).toHaveTextContent('?tab=stores');
+    expect((await screen.findByTestId('route')).textContent).toBe(search);
 });

@@ -1,44 +1,38 @@
-import { conversationFilters, isStoreReplyFilter } from './conversationFilters';
-import localAiStatusQuery from './localAiStatusQuery';
-import { hasAiHistory } from '../../utils/localAiHistory';
-import useAuthStore from '../../store/useAuthStore';
-import LocalAiAssistant from './LocalAiAssistant';
-import useMessengerNavigationMotion from './useMessengerNavigationMotion';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import SupportReplyDraft from '../common/SupportReplyDraft';
-import React, { useId, useLayoutEffect, useState, useEffect, useRef } from 'react';
-import { ArrowLeftOutlined, CloseOutlined, DownOutlined, MessageOutlined } from '../common/icons';
-import { Bone, Button, DataState, Tooltip } from '../common';
 import { Link } from 'react-router-dom';
-import IdentityBadges from '../common/IdentityBadges';
+import { ArrowLeftOutlined, CloseOutlined, MessageOutlined } from '../common/icons';
+import { Bone, Button, DataState, Tooltip } from '../common';
 import IconTool from '../common/IconTool';
 import ConversationListSkeleton from './ConversationListSkeleton';
+import { conversationFilters, isStoreReplyFilter } from './conversationFilters';
 import SegmentedControl from '../common/SegmentedControl';
 import MessengerThreadSkeleton from './MessengerThreadSkeleton';
 import MessengerListHeading from './MessengerListHeading';
 import MessengerHome from './MessengerHome';
+import LocalAiAssistant from './LocalAiAssistant';
+import IdentityBadges from '../common/IdentityBadges';
+import SupportReplyDraft from '../common/SupportReplyDraft';
 import MessengerSettings from './MessengerSettings';
 import ChatIntro from './ChatIntro';
 import ConversationRow from './MessengerConversationRow';
 import MessengerAvatar from './MessengerAvatar';
 import { getMessengerImageUrl } from './messengerImages';
 import useImagePreview from '../../hooks/useImagePreview';
+import { useChatBackground, useChatFont } from '../../hooks/useChatPreferences';
 import useTouchTapGuard from '../../hooks/useTouchTapGuard';
 import { SupportAvatar, SupportBadge } from './SupportIdentity';
 import ChatBubbleList from './ChatBubbleList';
 import ChatComposer from './ChatComposer';
 import ChatReplyQuote from './ChatReplyQuote';
 import useMessengerStore from '../../store/useMessengerStore';
+import useAuthStore from '../../store/useAuthStore';
+import { hasAiHistory } from '../../utils/localAiHistory';
 import ChatModerationMenu from './ChatModerationMenu';
 import ChatRetentionNotice from './ChatRetentionNotice';
 import { matchesSelection, viewerRoleOf } from './messengerContentModel';
 import { filesFromTransfer, hasFileTransfer } from '../../utils/chatAttachments';
-
-const OWNER_REPLIES = [
-    { label: '인사', text: '안녕하세요. 문의해주셔서 감사해요. 확인 후 안내해드릴게요.' },
-    { label: '방문 정보 확인', text: '원하시는 방문 날짜와 시간, 인원을 알려주시면 확인 후 안내해드릴게요.' },
-    { label: '확인 중', text: '문의하신 내용을 확인하고 있어요. 확인이 끝나면 이 대화에서 안내해드릴게요.' },
-];
+import localAiStatusQuery from './localAiStatusQuery';
 
 // PC 패널의 X는 Shell이 제공한다. 모바일 페이지는 내부 화면과 무관하게 같은 닫기 관문을 쓴다.
 export function MessengerCloseButton({ surface, onClose }) {
@@ -52,10 +46,9 @@ export function MessengerCloseButton({ surface, onClose }) {
 }
 
 export function MessengerHomeView({
-    surface, isSettings, user, notificationControl, coverImageSrc, admin, onChoose, closeAction, navigation,
+    surface, isSettings, user, notificationControl, coverImageSrc, admin, onChoose, closeAction, navigation, motion, screenRef,
 }) {
     const headingLevel = surface === 'page' ? 1 : 2;
-    const screenRef = useRef(null);
     const memberId = user?.id;
     const sessionRevision = useAuthStore(state => state.sessionRevision);
     const settled = useAuthStore(state => state.isLoggedIn && !state.authRestoring && !state.isLoggingOut);
@@ -70,14 +63,16 @@ export function MessengerHomeView({
     const [assistantSession, setAssistantSession] = useState(null);
     const aiButton = useRef(null);
     const restoreAiFocus = useRef(false);
+    const settingsScroll = useRef(null);
+    const settingsScrollTop = useRef(0);
     const statusCode = statusError?.response?.status ?? statusError?.status;
     const denied = [401, 403, 404].includes(statusCode);
     const allowed = canCheckAssistant && !denied && (status?.pilot === true
         || (import.meta.env.DEV && (typeof status?.available === 'boolean' || Boolean(statusError))));
     const canSend = allowed && status?.available === true && !statusError;
     const localReadOnly = import.meta.env.DEV && canCheckAssistant && (statusCode === 404 || (allowed && status?.available === false));
-    const showAssistant = !isSettings && (allowed || localReadOnly) && assistantSession === sessionRevision;
-    const motion = useMessengerNavigationMotion(screenRef, sessionRevision, isSettings ? 'settings' : showAssistant ? 'assistant' : 'home');
+    const showAssistant = (allowed || localReadOnly) && assistantSession?.revision === sessionRevision
+        && assistantSession?.fromSettings === isSettings;
     const { data: hasHistory } = useQuery({
         queryKey: ['local-ai-history-exists', memberId, sessionRevision],
         queryFn: () => hasAiHistory(memberId),
@@ -85,10 +80,15 @@ export function MessengerHomeView({
         retry: false,
     });
     const assistantAvailable = Boolean(canSend || localReadOnly || (allowed && hasHistory));
+    const openAssistant = assistantAvailable ? () => motion.navigate('forward', () => {
+        settingsScrollTop.current = settingsScroll.current?.scrollTop ?? 0;
+        setAssistantSession({ revision: sessionRevision, fromSettings: isSettings });
+    }) : undefined;
 
     useLayoutEffect(() => {
         if (!showAssistant && restoreAiFocus.current) {
             restoreAiFocus.current = false;
+            if (settingsScroll.current) settingsScroll.current.scrollTop = settingsScrollTop.current;
             aiButton.current?.focus({ preventScroll: true });
         }
     }, [showAssistant]);
@@ -96,6 +96,7 @@ export function MessengerHomeView({
     return (
         <div ref={screenRef} className={`reserve-messenger reserve-messenger--${surface} is-home${showAssistant ? ' is-ai-thread' : ''}`}>
             {showAssistant ? <LocalAiAssistant key={`${memberId}:${sessionRevision}`} memberId={memberId} canSend={canSend}
+                backLabel={isSettings ? '메시지 설정으로 돌아가기' : undefined}
                 onOpenUnread={() => onChoose({ kind: 'unread' })}
                 onPrepareReply={() => onChoose({ kind: 'reply' })}
                 headingLevel={headingLevel} onBack={() => motion.navigate('back', () => {
@@ -104,13 +105,14 @@ export function MessengerHomeView({
             })} /> : <>
                 {closeAction}
                 {isSettings ? <MessengerSettings user={user} notificationControl={notificationControl} headingLevel={headingLevel}
+                    onViewHistory={() => onChoose({ kind: 'history' })} onViewAiHistory={openAssistant} aiButtonRef={aiButton} scrollRef={settingsScroll}
                     showAiPreferences={assistantAvailable} aiProviderName={canSend ? status.providerName : undefined}
                     aiCacheUsage={allowed && !statusError ? status?.cache : undefined} /> : <MessengerHome
                     headingLevel={headingLevel}
                     coverImageSrc={coverImageSrc}
                     admin={admin}
                     onChoose={onChoose}
-                    onOpenAssistant={assistantAvailable ? () => motion.navigate('forward', () => setAssistantSession(sessionRevision)) : undefined}
+                    onOpenAssistant={openAssistant}
                     checkingAssistant={canCheckAssistant && checkingStatus && !status && !statusError}
                     aiButtonRef={aiButton}
                 />}
@@ -276,7 +278,7 @@ function ConversationSections({ lists, canAdminSupport, canOwnStores, showHidden
 
 export function ConversationListPanel({
     headingLevel, inert, lists, showHidden, onToggleHidden, onFindStore, canAdminSupport, canOwnStores, onCancelReplyChoice,
-    canFilterStoreReplies, rowProps, notificationEntry, notificationVisible, navigation, filter, onFilterChange,
+    canFilterStoreReplies, rowProps, notificationEntry, notificationVisible, notificationToggle, navigation, filter, onFilterChange,
 }) {
     const options = conversationFilters(canOwnStores || canAdminSupport, canFilterStoreReplies);
     return (
@@ -285,7 +287,7 @@ export function ConversationListPanel({
             <MessengerListHeading headingLevel={headingLevel}
                 refreshing={lists.conversationListsFetching}
                 onRefresh={lists.refreshConversationLists}
-                showHidden={showHidden} onToggleHidden={onToggleHidden} onFindStore={onFindStore} />
+                showHidden={showHidden} onToggleHidden={onToggleHidden} onFindStore={onFindStore} notificationToggle={notificationToggle} />
             {!showHidden && <div className="reserve-messenger-list-filters">
                 <SegmentedControl options={options} value={filter} onChange={onFilterChange} block={false} aria-label="대화 목록 필터" />
             </div>}
@@ -363,10 +365,11 @@ function ThreadMessages({ messages, thread, selection, history, onLoadOlder, onR
                     </Button>
                 </div>
             )}
-            <ChatBubbleList messages={messages} initialMessages={thread?.messages} thumbnailReadStartedAt={thread?.thumbnailReadStartedAt}
-                mine={thread?.viewerRole || viewerRoleOf(selection)}
-                searchMessageId={searchMessageId} onReply={onReply}
+            <ChatBubbleList messages={messages} mine={thread?.viewerRole || viewerRoleOf(selection)}
+                searchMessageId={searchMessageId}
+                initialMessages={thread?.messages} thumbnailReadStartedAt={thread?.thumbnailReadStartedAt}
                 roomId={thread?.roomId} onRetracted={onRetracted} emptyText={emptyText}
+                onReply={onReply}
                 reportRole={thread?.type === 'STORE' ? thread.viewerRole : undefined} />
         </div>
     );
@@ -395,38 +398,7 @@ function ThreadBody({ loading, loadError, openError, onReload, intro, emptyText,
     return <ThreadMessages {...messageProps} emptyText={emptyText} />;
 }
 
-function OwnerReplies({ draft, sending, onInsert }) {
-    const [open, setOpen] = useState(false);
-    const contentId = useId();
-    return (
-        <div className={`reserve-messenger-replies${open ? ' is-open' : ''}`}>
-            <button type="button" className="reserve-messenger-replies-toggle"
-                aria-expanded={open} aria-controls={contentId} onClick={() => setOpen(value => !value)}>
-                <span>답변 문구</span>
-                <DownOutlined className="reserve-messenger-replies-chevron" aria-hidden="true" />
-            </button>
-            <div id={contentId} className="reserve-messenger-replies-content"
-                aria-hidden={!open} inert={!open ? true : undefined}>
-                <div className="reserve-messenger-replies-inner">
-                    <p>직접 만든 안내 문구예요. 수정 후 보내기를 눌러주세요.</p>
-                    <div className="reserve-messenger-replies-options">
-                        {OWNER_REPLIES.map(reply => (
-                            <Button
-                                key={reply.label}
-                                variant="ghost-sm"
-                                size="sm"
-                                disabled={sending || draft.length + reply.text.length + (draft ? 1 : 0) > 2000}
-                                onClick={() => onInsert(draft ? `${draft}\n${reply.text}` : reply.text)}
-                            >{reply.label}</Button>
-                        ))}
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-}
-
-function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, replyDraftTarget, messageReply, onCancelReply, draftKey, sending, onDraftChange, composerProps }) {
+function ThreadComposerArea({ closed, disabledMessage, replyDraftTarget, messageReply, onCancelReply, draftKey, sending, onDraftChange, composerProps }) {
     const draft = useMessengerStore(state => closed ? '' : state.drafts[draftKey] ?? '');
     if (closed) {
         return (
@@ -445,19 +417,18 @@ function ThreadComposerArea({ closed, disabledMessage, showOwnerReplies, replyDr
                 <SupportReplyDraft key={`${draftKey}:${replyDraftTarget.messageId}`} path={replyDraftTarget.path}
                     messageId={replyDraftTarget.messageId} canInsert={!sending && !draft.trim()} onInsert={onDraftChange} />
             )}
-            {showOwnerReplies && (
-                <OwnerReplies draft={draft} sending={sending} onInsert={onDraftChange} />
-            )}
             <ChatComposer value={draft} onChange={onDraftChange} sending={sending} {...composerProps} />
         </div>
     );
 }
 
 export function ThreadPanel({
-    onAnimationEnd, onBack, returningToList, avatarProps, title, titlePath, onFollowTitle, threadKind, moderationProps,
+    onAnimationEnd, onBack, returningToList, avatarProps, title, titlePath, onFollowTitle, threadKind, moderationProps, notificationToggle,
     threadBodyRef, isSupport, bodyProps, composerAreaProps, retentionNoticeVisible = true, backLabel = '대화 목록으로 돌아가기', searchContext,
 }) {
     const [fileOver, setFileOver] = useState(false);
+    const { backgroundStyle } = useChatBackground();
+    const { size } = useChatFont();
     const { composerProps, closed, sending } = composerAreaProps;
     const canAttach = !closed && !sending && !composerProps.disabled && composerProps.imageEnabled
         && !composerProps.imageError && Boolean(composerProps.onStageFiles);
@@ -496,7 +467,7 @@ export function ThreadPanel({
         <section className="reserve-messenger-thread" aria-labelledby="reserve-messenger-thread-title"
             onAnimationEnd={onAnimationEnd} data-file-over={fileOver && canAttach || undefined}
             onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
-            <header className="reserve-messenger-thread-heading">
+            <header className="reserve-messenger-thread-heading" data-room-notifications={Boolean(notificationToggle) || undefined}>
                 <button
                     type="button"
                     className="reserve-messenger-mobile-back"
@@ -526,12 +497,14 @@ export function ThreadPanel({
                 </span>
                 <span className="reserve-messenger-thread-actions">
                     <ChatModerationMenu {...moderationProps} />
+                    {notificationToggle}
                 </span>
             </header>
 
             {searchContext && <div className="reserve-messenger-search-context"><span>검색한 메시지</span>
-                <Button variant="ghost-sm-primary" onClick={searchContext.onLatest}>최신 대화로 이동</Button></div>}
-            <div ref={threadBodyRef} className={`reserve-messenger-thread-body${isSupport ? ' reserve-messenger-thread-body--support' : ''}`}>
+                <Button variant="ghost-sm" onClick={searchContext.onLatest}>최신 대화로 이동</Button></div>}
+            <div ref={threadBodyRef} style={backgroundStyle} data-chat-font={size}
+                className={`reserve-messenger-thread-body${isSupport ? ' reserve-messenger-thread-body--support' : ''}`}>
                 <ChatRetentionNotice visible={retentionNoticeVisible} />
                 <ThreadBody {...bodyProps} />
             </div>

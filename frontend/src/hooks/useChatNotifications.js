@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useAuthStore from '../store/useAuthStore';
-import { messengerIdentityOf } from '../store/useMessengerStore';
+import useMessengerStore, { messengerIdentityOf } from '../store/useMessengerStore';
 import { createChatNotifier } from '../utils/chatNotifications';
+import { chatNotificationOptions } from './useChatPreferences';
 
 const OFF = { status: 'off', enabled: false, permission: 'default' };
 
@@ -28,6 +29,7 @@ export default function useChatNotifications(onOpen) {
             },
         });
         notifierRef.current = instance;
+        setSnapshot({ identity, state: instance.getState() });
         return () => {
             if (notifierRef.current === instance) notifierRef.current = null;
             instance.dispose();
@@ -47,7 +49,10 @@ export default function useChatNotifications(onOpen) {
     }, [identity]);
     const notify = useCallback(payload => {
         if (messengerIdentityOf(useAuthStore.getState()) !== identity) return false;
-        return notifierRef.current?.notify(payload) ?? false;
+        const { mutedRoomIds, sessionIdentity } = useMessengerStore.getState();
+        if (sessionIdentity !== identity) return false;
+        const { quiet, silent } = chatNotificationOptions();
+        return notifierRef.current?.notify({ ...payload, silent, muted: quiet || mutedRoomIds.has(payload?.roomId) }) ?? false;
     }, [identity]);
 
     return { state: snapshot.identity === identity ? snapshot.state : OFF, enable, disable, notify };

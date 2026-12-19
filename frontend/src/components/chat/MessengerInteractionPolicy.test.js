@@ -123,6 +123,16 @@ describe('messenger interaction roles', () => {
         expect(declarations('.reserve-messenger-footer-tab:active').opacity).toBe('0.7');
     });
 
+    it('shows the same round surface for send and attachment only during interaction', () => {
+        const tool = declarations('.reserve-chat-composer--compact .reserve-chat-tool', null, iconCss);
+        const send = declarations('.reserve-chat-composer--compact .reserve-chat-send:not([data-action], [aria-busy="true"])', null, iconCss);
+        expect(send).toEqual(tool);
+        expect(send).toMatchObject({ '--reserve-icon-persistent-surface-opacity': '0', '--reserve-icon-surface-radius': '50%' });
+        expect(iconDeclarations('.reserve-chat-send', iconHover, '(hover: hover) and (pointer: fine)').opacity).toBe('1');
+        expect(iconDeclarations('.reserve-chat-send', "):focus-visible:not(:disabled):not([aria-disabled='true'])::before").opacity).toBe('1');
+        expect(declarations('.reserve-chat-send:is([data-action], [aria-busy="true"])', null, iconCss)['--reserve-icon-persistent-surface-opacity']).toBe('1');
+    });
+
     it('keeps CTA press feedback and keyboard focus while removing blue mouse focus outlines', () => {
         expect(declarations('.reserve-messenger-primary-action:active').transform).toBe('scale(0.98)');
         expect(declarations('.reserve-chat-send:active:not(:disabled)')).not.toHaveProperty('transform');

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import Pagination from '../common/Pagination';
 import { Button, DataState, FilterToolbar } from '../common';
 import { CloseOutlined, QrcodeOutlined } from '../common/icons';
@@ -25,6 +25,7 @@ import { isBlockingListReadError, isReadAccessDenied } from '../../hooks/liveUpd
 import useMessage from '../../hooks/useMessage';
 import useAuthStore from '../../store/useAuthStore';
 import useViewModeParam from '../../hooks/useViewModeParam';
+import { readQueryPage, writeQuerySelection } from '../../utils/querySelection';
 import useQueryParamsState from '../../hooks/useQueryParamState';
 import LoadingStatus from '../common/LoadingStatus';
 import { useWindowWidth } from '../../hooks/useWindowWidth';
@@ -49,13 +50,12 @@ function MyWaitingSession({ revision, loggedIn, memberId }) {
     const client = useQueryClient();
     const listRef = useRef(null);
     const { message, confirm } = useMessage();
-    const [params, setParams] = useSearchParams();
+    const [params, setParams] = useListSearchParams();
     const [view, setView] = useViewModeParam(params, 'list');
     const [{ waitingKeyword: keyword, waitingPage }, setSearch] = useQueryParamsState({ waitingKeyword: '', waitingPage: '1' },
-        { privateKeys: ['waitingKeyword'] });
+        { privateKeys: ['waitingKeyword'], normalize: false });
     const search = keyword.trim();
-    const rawPage = Number(waitingPage);
-    const page = Number.isSafeInteger(rawPage) && rawPage > 0 && rawPage <= 100_000 ? rawPage - 1 : 0;
+    const page = readQueryPage(waitingPage, 100_000) - 1;
     const status = STATUS_OPTIONS.some(option => option.value === params.get('waitingStatus')) ? params.get('waitingStatus') : 'ALL';
     const sort = SORT_OPTIONS.some(option => option.value === params.get('waitingSort')) ? params.get('waitingSort') : 'recent';
     const [qrId, setQrId] = useState(null);
@@ -123,8 +123,9 @@ function MyWaitingSession({ revision, loggedIn, memberId }) {
     };
     const setWaitingFilter = (key, value) => setParams(current => {
         const next = new URLSearchParams(current);
-        next.set(key, value);
-        if ((current.get(key) ?? FILTER_DEFAULTS[key]) !== value) next.set('waitingPage', '1');
+        const selected = writeQuerySelection(key, value);
+        next.set(key, selected);
+        if (writeQuerySelection(key, current.get(key) ?? FILTER_DEFAULTS[key]) !== selected) next.set('waitingPage', '1');
         return next;
     }, { replace: true });
     const changeEntry = (entry, removing = false) => {
@@ -178,13 +179,13 @@ function MyWaitingSession({ revision, loggedIn, memberId }) {
     const total = loggedIn ? mine.data?.page?.totalElements ?? mine.data?.totalElements ?? 0 : 0;
     useEffect(() => {
         const lastPage = Math.max(0, Math.ceil(total / 20) - 1);
-        if (!loggedIn || !mine.isSuccess || mine.isPlaceholderData || page <= lastPage) return;
+        if (!loggedIn || !mine.isSuccess || mine.isFetching || mine.isPlaceholderData || page <= lastPage) return;
         setParams(current => {
             const next = new URLSearchParams(current);
             next.set('waitingPage', String(lastPage + 1));
             return next;
         }, { replace: true });
-    }, [loggedIn, total, page, mine.isSuccess, mine.isPlaceholderData, setParams]);
+    }, [loggedIn, total, page, mine.isSuccess, mine.isFetching, mine.isPlaceholderData, setParams]);
     const qrActive = rows.some(item => item.entry.id === qrId && item.entry.status === 'CALLED');
     const detail = rows.find(item => item.entry.id === detailId) ?? null;
     const render = (item, index) => {

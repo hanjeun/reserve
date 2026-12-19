@@ -14,27 +14,25 @@
 @media not ((prefers-reduced-transparency: reduce) or (forced-colors: active)) {
     :where(html[data-surface="glass"]) {
         --reserve-glass-paper: color-mix(in srgb, var(--c-bg-paper) 81%, transparent);
-        --reserve-glass-field: color-mix(in srgb, var(--c-bg-paper) 66%, transparent);
-        --reserve-glass-frost: color-mix(in srgb, var(--c-bg-paper) 91%, transparent);
+        --reserve-glass-field: color-mix(in srgb, var(--c-gray-50) 86%, transparent);
+        --reserve-glass-frost: color-mix(in srgb, var(--c-bg-paper) 98%, transparent);
         --reserve-glass-track: rgb(110 110 110 / .1);
         --reserve-glass-selection: rgb(0 0 0 / .075);
         --reserve-glass-choice-face: color-mix(in srgb, var(--c-bg-paper) 96%, var(--c-primary));
-        --reserve-glass-glint: rgb(255 255 255 / .94);
-        --reserve-glass-shade: color-mix(in srgb, var(--c-text-primary) 13%, transparent);
-        --reserve-glass-lens:
-            radial-gradient(ellipse at 23% 0%, var(--reserve-glass-glint), transparent 52%),
-            linear-gradient(155deg, var(--reserve-glass-light) 16%, transparent 41%, var(--reserve-glass-shade) 78%, var(--reserve-glass-light));
+        --reserve-glass-glint: rgb(255 255 255 / .85);
+        --reserve-glass-shade: color-mix(in srgb, var(--c-text-primary) 12%, transparent);
+        --reserve-glass-lens: linear-gradient(158deg, var(--reserve-glass-light), transparent 49%, var(--reserve-glass-track) 120%);
         --reserve-glass-rim: inset 0 1px 0 var(--reserve-glass-glint), inset 0 -1px 1px var(--reserve-glass-light),
             inset 0 0 0 1px var(--reserve-glass-shade);
         --reserve-glass-control-edge: var(--reserve-glass-rim), var(--reserve-glass-depth);
         --reserve-glass-choice-shadow: var(--reserve-glass-rim), 0 2px 4px rgb(0 0 0 / .13);
         --reserve-glass-knob: var(--reserve-glass-choice-face);
         --reserve-glass-track-shadow: inset 0 1px 3px rgb(0 0 0 / .09), inset 0 -1px 0 var(--reserve-glass-light);
-        --reserve-glass-focus: inset 0 0 0 2px color-mix(in srgb, var(--c-text-primary) 62%, transparent);
+        --reserve-glass-focus: inset 0 0 0 2px var(--c-text-secondary);
         --reserve-glass-option: linear-gradient(158deg, var(--reserve-glass-light), transparent 62%),
             color-mix(in srgb, var(--c-primary) 9%, var(--reserve-glass-paper));
         --reserve-glass-light: rgb(255 255 255 / .52);
-        --reserve-glass-depth: 0 3px 8px rgb(0 0 0 / .08);
+        --reserve-glass-depth: 0 2px 6px rgb(0 0 0 / .06);
         --reserve-glass-panel: 0 12px 36px rgb(0 0 0 / .13);
         --reserve-glass-reflection: linear-gradient(172deg, var(--reserve-glass-light), transparent 70%);
         --reserve-glass-pane: linear-gradient(136deg, var(--reserve-glass-light), transparent 46%, var(--reserve-glass-track));
@@ -43,17 +41,58 @@
         --reserve-glass-track: rgb(255 255 255 / .1);
         --reserve-glass-selection: rgb(255 255 255 / .16);
         --reserve-glass-choice-face: color-mix(in srgb, var(--c-bg-paper) 84%, var(--c-text-primary));
-        --reserve-glass-light: rgb(255 255 255 / .11);
-        --reserve-glass-glint: rgb(255 255 255 / .32);
+        --reserve-glass-light: rgb(255 255 255 / .08);
+        --reserve-glass-glint: rgb(255 255 255 / .22);
         --reserve-glass-knob: var(--c-text-primary);
-        --reserve-glass-shade: rgb(0 0 0 / .24);
-        --reserve-glass-depth: 0 3px 9px rgb(0 0 0 / .24);
+        --reserve-glass-shade: rgb(255 255 255 / .12);
+        --reserve-glass-depth: 0 2px 6px rgb(0 0 0 / .18);
         --reserve-glass-panel: 0 14px 38px rgb(0 0 0 / .4);
+    }
+    /* 입력은 바깥 면에만 적용해 접두 아이콘과 안쪽 입력이 겹치지 않게 해요. */
+    html[data-surface="glass"] :is(.reserve-form-field, .reserve-form-date-trigger, .ant-picker-filled,
+        :where(.reserve-list-search) .ant-input-affix-wrapper, .reserve-search-field) {
+        border-radius: 999px !important;
+    }
+    html[data-surface="glass"] .reserve-form-field:is(textarea, :has(textarea)),
+    html[data-surface="glass"] .ant-picker-filled.ant-picker-multiple {
+        border-radius: 20px !important;
+    }
+    html[data-surface="glass"] .reserve-form-field-with-button > .reserve-form-field {
+        border-radius: 999px 0 0 999px !important;
+    }
+    html[data-surface="glass"] .reserve-form-field-with-button > .reserve-form-field-button {
+        border-radius: 0 999px 999px 0 !important;
+    }
+    html[data-surface="glass"] :is(.reserve-form-field, .reserve-form-date-trigger, .ant-picker-filled,
+        .reserve-list-search .ant-input-affix-wrapper, .reserve-search-field, .reserve-chat-composer):not(
+        :disabled, [aria-disabled="true"], [aria-invalid="true"], [data-field-invalid="true"], [class*="status-error"], [class*="status-warning"],
+        .ant-picker-disabled, .ant-input-affix-wrapper-disabled, .ant-input-number-disabled, :has(input:disabled:not([type="file"]), textarea:disabled)) {
+        background: var(--reserve-glass-lens), var(--reserve-glass-field) !important;
+        box-shadow: var(--reserve-field-edge, var(--reserve-glass-control-edge));
+    }
+    html[data-surface="glass"] :is(.reserve-form-field, .ant-picker-filled, .reserve-list-search .ant-input-affix-wrapper,
+        .reserve-search-field, .reserve-chat-composer):focus-within,
+    html[data-surface="glass"] .reserve-form-date-trigger:focus-visible {
+        --reserve-field-edge: var(--reserve-glass-focus), var(--reserve-glass-depth);
+    }
+    /* 강조 버튼은 글자 뒤의 원래 색과 오류·비활성 상태를 유지해요. */
+    html[data-surface="glass"] .reserve-btn:is(.reserve-btn--primary, .reserve-btn--hero, .reserve-btn--danger,
+        .reserve-btn--secondary, .reserve-btn--outline) {
+        border-radius: 999px !important;
+    }
+    html[data-surface="glass"] :is(.reserve-btn--primary, .reserve-btn--hero, .reserve-btn--danger,
+        .reserve-form-field-button):not(:disabled, [aria-disabled="true"]) {
+        box-shadow: inset 0 1px 1px rgb(255 255 255 / .3), inset 0 -1px 1px rgb(0 0 0 / .1),
+            var(--reserve-glass-depth) !important;
+    }
+    html[data-surface="glass"] .reserve-btn:is(.reserve-btn--outline, .reserve-btn--secondary):not(:disabled, [aria-disabled="true"]) {
+        background-image: var(--reserve-glass-lens) !important;
+        box-shadow: var(--reserve-glass-control-edge) !important;
     }
     /* 클릭 영역은 유지하고 아이콘 안쪽 면만 둥글게 그린다. */
     html[data-surface="glass"] :is(.reserve-icon-tool, .reserve-store-view-toggle, .reserve-explore-region-trigger,
         .reserve-header-search, .reserve-header-back, .reserve-header-workspace-menu, .reserve-messenger-mobile-back,
-        .reserve-chat-close, .reserve-chat-tool, .reserve-chat-icon-button, .reserve-messenger-list-refresh,
+        .reserve-chat-close, .reserve-chat-tool:not(.reserve-chat-composer--compact *), .reserve-chat-icon-button, .reserve-messenger-list-refresh,
         .reserve-search-icon, .reserve-search-clear, .reserve-chat-message-actions, .reserve-feed-more,
         .reserve-btn--ghost.reserve-btn--icon-only, .reserve-btn--ghost-sm.reserve-btn--icon-only,
         .ant-modal-root .ant-modal-close, .reserve-workspace-drawer .ant-drawer-close):not(:disabled, [aria-disabled="true"], .reserve-icon-tool--skeleton) {

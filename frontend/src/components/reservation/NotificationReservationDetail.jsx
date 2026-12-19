@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import Bone from '../common/Bone';
 import DataState from '../common/DataState';
 import LoadingStatus from '../common/LoadingStatus';
 import ReservationDetailModal from './ReservationDetailModal';
 import chatService from '../../services/chatService';
 import useAuthStore from '../../store/useAuthStore';
+import { reservationNotificationId } from '../../utils/listQueryParams';
 
 function NotificationReservationModal({ id, open, onClose }) {
     const memberId = useAuthStore(state => state.isLoggedIn ? state.user?.id : null);
+    const revision = useAuthStore(state => state.sessionRevision);
     const detail = useQuery({
-        queryKey: ['notification-reservation', id],
+        queryKey: ['notification-reservation', id, memberId, revision],
         queryFn: ({ signal }) => chatService.getNotificationReservation(id, signal),
-        enabled: open,
+        enabled: open && memberId != null,
         staleTime: 0,
         gcTime: 0,
         retry: false,
@@ -40,10 +42,8 @@ NotificationReservationModal.propTypes = {
 };
 
 export default function NotificationReservationDetail() {
-    const [params, setParams] = useSearchParams();
-    const value = params.get('notification');
-    const parsed = Number(value);
-    const id = /^[1-9]\d*$/.test(value ?? '') && Number.isSafeInteger(parsed) ? parsed : null;
+    const [params, setParams] = useListSearchParams();
+    const id = reservationNotificationId(params);
     const [lastId, setLastId] = useState(id);
     if (id != null && id !== lastId) setLastId(id);
     const target = id ?? lastId;

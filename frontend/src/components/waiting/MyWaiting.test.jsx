@@ -53,6 +53,15 @@ const showMine = (path = '/my-reservations?tab=waiting&view=list') => {
 };
 const currentParams = () => new URLSearchParams(screen.getByTestId('waiting-search-params').textContent);
 
+it('내 웨이팅의 잘못된 페이지를 첫 조회와 주소에 똑같이 적용해요', async () => {
+    waitingService.getMine.mockResolvedValue(pageWith('선택한 웨이팅', 41));
+    showMine('/my-reservations?tab=waiting&waitingPage=02&waitingStatus=CALLED&waitingKeyword=비공개');
+    await screen.findByText('선택한 웨이팅');
+    expect(currentParams().get('waitingPage')).toBe('1');
+    expect(currentParams().has('waitingKeyword')).toBe(false);
+    expect(waitingService.getMine.mock.calls.map(([page]) => page)).toEqual([0]);
+});
+
 it('refreshes my waiting on a live signal and removes entry QR after seating without a page reload', async () => {
     const streams = [];
     class Source {
@@ -319,7 +328,8 @@ it('keeps search focus after a failed initial request instead of replacing the t
 it('normalizes waiting keys independently while preserving the existing reservation options', () => {
     const input = new URLSearchParams('tab=waiting&waitingPage=3&waitingStatus=CALLED&waitingSort=oldest&waitingKeyword=가게&status=CONFIRMED&sort=visit');
     const result = normalizeListQueryParams('/my-reservations', input);
-    expect(result.toString()).toBe(input.toString() + '&view=list');
+    expect(result.toString()).toBe('tab=waiting&view=list&status=CONFIRMED&sort=visit&waitingStatus=CALLED&waitingSort=oldest&waitingPage=3');
+    expect(result.has('waitingKeyword')).toBe(false);
     const invalid = normalizeListQueryParams('/my-reservations', new URLSearchParams({
         tab: 'waiting', waitingStatus: 'CONFIRMED', waitingSort: 'visit', waitingKeyword: '가'.repeat(101), waitingPage: '100001',
         status: 'CONFIRMED', sort: 'visit',

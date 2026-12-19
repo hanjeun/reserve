@@ -3,6 +3,7 @@ package kr.it.reserve.reservation;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import kr.it.reserve.config.jwt.JwtProperties;
+import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.global.error.ReservationException;
 import kr.it.reserve.reservation.util.QrCheckinTokenProvider;
 import org.junit.jupiter.api.DisplayName;
@@ -10,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
 import java.util.Date;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,7 +39,7 @@ class QrCheckinTokenSecretTest {
     void 라운드트립() {
         QrCheckinTokenProvider provider = provider("");
 
-        String token = provider.generateToken(42L, LocalDate.now());
+        String token = provider.generateToken(42L, ServiceTime.today());
 
         assertThat(provider.parseReservationId(token)).isEqualTo(42L);
     }
@@ -76,9 +76,9 @@ class QrCheckinTokenSecretTest {
         QrCheckinTokenProvider derived = provider("");
         QrCheckinTokenProvider explicit = provider("a-dedicated-qr-secret-value-32chars-or-more!!");
 
-        String fromDerived = derived.generateToken(7L, LocalDate.now());
+        String fromDerived = derived.generateToken(7L, ServiceTime.today());
 
-        assertThat(explicit.parseReservationId(explicit.generateToken(7L, LocalDate.now()))).isEqualTo(7L);
+        assertThat(explicit.parseReservationId(explicit.generateToken(7L, ServiceTime.today()))).isEqualTo(7L);
         assertThatThrownBy(() -> explicit.parseReservationId(fromDerived))
                 .isInstanceOf(ReservationException.class);
     }

@@ -11,6 +11,8 @@ import { benefitPath, publicPath } from '../../utils/publicAddress';
 import { readAiReservationReply } from '../../utils/aiBookingDraft';
 import useMessage from '../../hooks/useMessage';
 import useTheme from '../../hooks/useTheme';
+import { useChatBackground, useChatFlag, useChatFont } from '../../hooks/useChatPreferences';
+import { EFFORT_OPTIONS } from './aiReplyOptions';
 import { ArrowLeftOutlined, DeleteOutlined, LogoutOutlined, MoreOutlined, SparkleOutlined } from '../common/icons';
 import AnimatedContent from '../common/AnimatedContent';
 import Bone from '../common/Bone';
@@ -75,11 +77,6 @@ function waitingCopy(question) {
     return WAIT_TOPICS.find(([pattern]) => pattern.test(text))?.[1] ?? DEFAULT_WAIT;
 }
 const WAIT_MESSAGE_MS = 3200;
-const EFFORT_OPTIONS = [
-    { value: 'low', label: '빠르게' },
-    { value: 'medium', label: '기본' },
-    { value: 'high', label: '깊게 생각하기', triggerLabel: '깊게' },
-];
 
 function availabilityLabel(availability) {
     if (availability.dayBooking) return '날짜 단위로 예약할 수 있어요.';
@@ -199,8 +196,7 @@ function AiReplyMark({ pending, assembling, animated, interrupted }) {
 }
 AiReplyMark.propTypes = { pending: PropTypes.bool, assembling: PropTypes.bool, animated: PropTypes.bool, interrupted: PropTypes.bool };
 
-function AiPendingStatus({ toolMessage, messages }) {
-    const still = useSyncExternalStore(subscribeStillMedia, prefersStill, () => true);
+function AiPendingStatus({ toolMessage, messages, still }) {
     const [index, setIndex] = useState(0);
     useEffect(() => {
         if (toolMessage || still) return undefined;
@@ -210,19 +206,19 @@ function AiPendingStatus({ toolMessage, messages }) {
     const message = toolMessage ?? messages[still ? 0 : index % messages.length];
     return <>
         <span className="reserve-messenger-sr-only">{toolMessage ?? messages[0]}</span>
-        <AnimatedContent as="span" className="reserve-messenger-ai-progress" aria-hidden="true" ready={!still}
+        <AnimatedContent as="span" className="reserve-messenger-ai-progress" aria-hidden="true" ready={!still} data-still={still || undefined}
+            direction="up" duration={160}
             motionKey={message} style={{ '--reserve-ai-shimmer-spread': `${message.length * 2}px` }}>
             {message}
         </AnimatedContent>
     </>;
 }
 
-AiPendingStatus.propTypes = { toolMessage: PropTypes.string, messages: PropTypes.arrayOf(PropTypes.string).isRequired };
+AiPendingStatus.propTypes = { toolMessage: PropTypes.string, messages: PropTypes.arrayOf(PropTypes.string).isRequired, still: PropTypes.bool.isRequired };
 
-function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, actionRef, onCompleteReservation, onReservationBusy,
+function AiReply({ turn, pending, phase, arrived, still, onNavigate, onReveal, actionRef, onCompleteReservation, onReservationBusy,
     onResolveControls, onOpenUnread, onPrepareReply }) {
     const { answer, partialText } = turn;
-    const still = useSyncExternalStore(subscribeStillMedia, prefersStill, () => true);
     const [assembled, setAssembled] = useState(false);
     const animated = !still && typeof window.CanvasRenderingContext2D === 'function';
     const assembling = animated && arrived && Boolean(answer) && !assembled;
@@ -240,7 +236,7 @@ function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, actionRe
         const messages = waitingCopy(turn.question);
         return <div className="reserve-messenger-ai-pending" role="status" aria-label={status ?? messages[0]}>
             <AiReplyMark pending={pending} assembling={assembling} animated={animated} />
-            <AiPendingStatus toolMessage={status} messages={messages} />
+            <AiPendingStatus toolMessage={status} messages={messages} still={still} />
         </div>;
     }
     if (turn.stopped && !partialText) return <p className="reserve-messenger-ai-stopped"
@@ -258,7 +254,7 @@ function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, actionRe
     const message = inactive ? '이 설정 변경 요청은 끝났어요.'
         : !showBooking && controls?.kind !== 'change' && (answer?.message || partialText);
     return <div className="reserve-messenger-ai-answer" role="group" aria-label="AI 도우미 답변"
-        data-arrived={arrived || undefined}>
+        data-arrived={(!still && arrived) || undefined}>
         <AiReplyMark animated={animated} interrupted={turn.stopped || Boolean(turn.error)} />
         {message && <p className="reserve-chat-message-bubble reserve-chat-text-bubble">{message}</p>}
         {controls?.kind === 'unread' && onOpenUnread && <Button variant="ghost-sm-primary" size="sm"
@@ -292,14 +288,19 @@ function AiReply({ turn, pending, phase, arrived, onNavigate, onReveal, actionRe
 }
 
 AiReply.propTypes = {
+    still: PropTypes.bool.isRequired,
     onResolveControls: PropTypes.func, onOpenUnread: PropTypes.func, onPrepareReply: PropTypes.func,
     turn: PropTypes.object.isRequired, pending: PropTypes.bool.isRequired, phase: PropTypes.string, arrived: PropTypes.bool.isRequired,
     onNavigate: PropTypes.func.isRequired, onReveal: PropTypes.func.isRequired, actionRef: PropTypes.object,
     onCompleteReservation: PropTypes.func.isRequired, onReservationBusy: PropTypes.func.isRequired,
 };
 
-export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBack, onOpenUnread, onPrepareReply }) {
+export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBack, backLabel = '메시지 홈으로 돌아가기', onOpenUnread, onPrepareReply }) {
     const titleId = useId();
+    const { backgroundStyle } = useChatBackground();
+    const { size } = useChatFont();
+    const [progress] = useChatFlag('progress');
+    const still = useSyncExternalStore(subscribeStillMedia, prefersStill, () => true) || !progress;
     const backButton = useRef(null);
     const feedRef = useRef(null);
     const followLatest = useRef(true);
@@ -416,9 +417,9 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBa
         if (store) conversation.selectStore(store);
         closePanel();
     };
-    return <section className="reserve-messenger-ai sentry-block" aria-labelledby={titleId}>
+    return <section className="reserve-messenger-ai sentry-block" aria-labelledby={titleId} style={backgroundStyle} data-chat-font={size}>
         <header className="reserve-messenger-thread-heading">
-            <button ref={backButton} type="button" className="reserve-messenger-mobile-back" aria-label="메시지 홈으로 돌아가기" onClick={onBack}>
+            <button ref={backButton} type="button" className="reserve-messenger-mobile-back" aria-label={backLabel} onClick={onBack}>
                 <ArrowLeftOutlined aria-hidden="true" />
             </button>
             <Heading id={titleId} className="reserve-messenger-ai-heading"><SparkleOutlined className="reserve-messenger-ai-sparkle" aria-hidden="true" /> AI 도우미</Heading>
@@ -454,7 +455,7 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBa
                 {turns.map(turn => <div key={turn.id} className="reserve-messenger-ai-turn" tabIndex={-1}>
                     <p className="reserve-chat-message-bubble reserve-chat-text-bubble reserve-messenger-ai-question"
                         data-sent={turn.id === sentId || undefined}>{turn.question}</p>
-                    <AiReply key={sessionRevision} turn={turn} pending={turn.id === pendingId} phase={turn.id === pendingId ? phase : null}
+                    <AiReply key={sessionRevision} turn={turn} still={still} pending={turn.id === pendingId} phase={turn.id === pendingId ? phase : null}
                         arrived={turn.id === arrivedId} onNavigate={closeForLink} onReveal={scrollToLatest}
                         onOpenUnread={canSend && !pendingId && !clearing && turn === lastTurn ? onOpenUnread : undefined}
                         onPrepareReply={canSend && !pendingId && !clearing && turn === lastTurn ? onPrepareReply : undefined}
@@ -487,4 +488,5 @@ LocalAiAssistant.propTypes = {
     memberId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired,
     canSend: PropTypes.bool.isRequired,
     onBack: PropTypes.func.isRequired,
+    backLabel: PropTypes.string,
 };

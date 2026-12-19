@@ -165,13 +165,29 @@ describe('공개 가게 서버 페이지네이션', () => {
         expect(storeService.getStores).toHaveBeenCalledTimes(1);
     });
 
-    it.each(['0', '-2', '1.5', 'NaN', '01', '99999999999999999999'])('잘못된 page=%s를 첫 페이지로 정규화한다', async value => {
+    it.each(['0', '-2', '1.5', 'NaN', '01', '2147483647', '99999999999999999999'])('잘못된 page=%s를 첫 페이지로 정규화한다', async value => {
         const { result } = renderList(`/stores?page=${value}&keyword=보존`);
         await waitFor(() => expect(result.current.loading).toBe(false));
         expect(result.current.page).toBe(1);
         expect(routeParams().get('page')).toBe('1');
         expect(routeParams().get('keyword')).toBe('보존');
         expect(storeService.getStores.mock.calls[0][0].page).toBe(0);
+    });
+
+    it('오래된 목록의 건수로 재조회 중인 페이지를 되돌리지 않아요', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const key = storeKeys.list({ keyword: '', sort: 'recommended', lat: null, lng: null,
+            domain: '', region: '', page: 2, size: 12 });
+        client.setQueryData(key, serverPage(2, 0), { updatedAt: 1 });
+        let finish;
+        storeService.getStores.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+        const { result } = renderList('/stores?page=3', client);
+        await waitFor(() => expect(result.current.refetching).toBe(true));
+        expect(routeParams().get('page')).toBe('3');
+        await act(async () => finish(serverPage(2, 25)));
+        await waitFor(() => expect(result.current.stores[0]?.id).toBe(25));
+        expect(storeService.getStores).toHaveBeenCalledTimes(1);
+        expect(routeParams().get('page')).toBe('3');
     });
 
     it('범위를 벗어난 공유 URL은 마지막 유효 페이지로 replace한다', async () => {

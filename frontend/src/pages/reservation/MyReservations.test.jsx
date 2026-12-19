@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import MyReservations from './MyReservations';
@@ -6,6 +7,7 @@ import api from '../../api/axios';
 
 const mocks = vi.hoisted(() => ({
     read: vi.fn(),
+    notification: vi.fn(),
     payment: vi.fn(),
     auth: { sessionRevision: 1, isLoggedIn: true, user: { id: 7 } },
     message: { message: { warning: vi.fn(), success: vi.fn(), error: vi.fn() }, confirm: vi.fn(), modal: { info: vi.fn() } },
@@ -21,7 +23,11 @@ vi.mock('../../store/useAuthStore', () => {
 });
 vi.mock('../../components/waiting/MyWaiting', () => ({ default: () => null }));
 vi.mock('../../components/reservation/QrCodeModal', () => ({ default: () => null }));
-vi.mock('../../components/reservation/ReservationDetailModal', () => ({ default: () => null }));
+vi.mock('../../services/chatService', () => ({ default: { getNotificationReservation: mocks.notification } }));
+vi.mock('../../components/reservation/ReservationDetailModal', () => ({
+    default: ({ open, reservation, onClose }) => open && reservation
+        ? <button onClick={onClose}>{reservation.storeName} 상세 닫기</button> : null,
+}));
 vi.mock('../../hooks/useLiveUpdatesStatus', () => ({ default: () => ({ connected: true, domains: ['RESERVATION'] }) }));
 
 const row = (id, storeName) => ({ id, storeName, storeId: id, status: 'CONFIRMED', reservationCode: `R-${id}`,
@@ -30,7 +36,8 @@ const reply = overrides => ({ reservations: [row(9, '서버 첫 예약'), row(24
     loading: false, refetching: false, error: null, hasData: true, refetch: vi.fn(), cancelReservation: vi.fn(), ...overrides });
 const params = () => new URLSearchParams(screen.getByTestId('reservation-location').textContent);
 function LocationProbe() {
-    return <output data-testid="reservation-location">{useLocation().search}</output>;
+    const { search, hash, state } = useLocation();
+    return <output data-testid="reservation-location" data-hash={hash} data-state={JSON.stringify(state)}>{search}</output>;
 }
 const show = path => render(<MemoryRouter initialEntries={[path]}><MyReservations /><LocationProbe /></MemoryRouter>);
 
@@ -39,6 +46,36 @@ beforeEach(() => {
     sessionStorage.clear();
     mocks.payment.mockReturnValue({ pay: vi.fn(), paying: false, payingReservationId: null });
     mocks.read.mockReturnValue(reply());
+});
+
+it('알림으로 연 예약 상세는 주소가 정리돼도 직접 닫을 때까지 유지해요', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    mocks.notification.mockResolvedValue({ ...row(17, '알림 예약'), memberId: 7 });
+    render(<QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/my-reservations?notification=17&page=2&status=CONFIRMED&utm_source=app']}>
+            <MyReservations /><LocationProbe />
+        </MemoryRouter>
+    </QueryClientProvider>);
+    const close = await screen.findByRole('button', { name: '알림 예약 상세 닫기' });
+    expect(mocks.notification).toHaveBeenCalledExactlyOnceWith(17, expect.any(AbortSignal));
+    expect(params().get('notification')).toBe('17');
+    fireEvent.click(close);
+    await waitFor(() => expect(params().has('notification')).toBe(false));
+    expect(Object.fromEntries(params())).toMatchObject({ page: '2', status: 'CONFIRMED', utm_source: 'app' });
+});
+
+it('알림이 둘 이상인 주소로 임의의 예약을 먼저 조회하지 않아요', async () => {
+    show('/my-reservations?notification=17&notification=18');
+    await waitFor(() => expect(params().has('notification')).toBe(false));
+    expect(mocks.notification).not.toHaveBeenCalled();
+});
+
+it('비공개 검색어와 잘못된 페이지를 첫 예약 조회부터 제외해요', async () => {
+    show('/my-reservations?waitingKeyword=비공개&reservationKeyword=비공개&page=02');
+    await waitFor(() => expect(params().get('page')).toBe('1'));
+    expect(params().has('waitingKeyword')).toBe(false);
+    expect(params().has('reservationKeyword')).toBe(false);
+    expect(mocks.read.mock.calls.every(([query]) => query.page === 0 && query.search === undefined)).toBe(true);
 });
 
 it('검색 확정에서 이전 페이지를 조회하지 않아요', async () => {
@@ -57,12 +94,15 @@ it('검색 확정에서 이전 페이지를 조회하지 않아요', async () =>
 
 it('같은 계정의 미결제 안내를 내 예약에서 한 번 표시하고 목록을 다시 조회해요', async () => {
     const result = reply(); mocks.read.mockReturnValue(result);
-    show({ pathname: '/my-reservations', search: '?page=2&status=PENDING',
+    show({ pathname: '/my-reservations', search: '?page=2&status=PENDING', hash: '#recent',
         state: { refetch: true, reserveRouteMotion: 'from-left', paymentIncomplete: { merchantUid: 'ORDfixture', memberId: 7 } } });
     await waitFor(() => expect(mocks.message.modal.info).toHaveBeenCalledTimes(1));
     expect(mocks.message.modal.info).toHaveBeenCalledWith(expect.objectContaining({ title: '결제가 완료되지 않았어요' }));
     expect(result.refetch).toHaveBeenCalledTimes(1);
     expect(params().get('page')).toBe('2');
+    const route = screen.getByTestId('reservation-location');
+    expect(route.dataset.hash).toBe('#recent');
+    expect(JSON.parse(route.dataset.state)).toEqual({ reserveRouteMotion: 'from-left' });
 });
 
 it('이전 계정의 결제 실패 안내는 새 계정에 표시하지 않아요', () => {

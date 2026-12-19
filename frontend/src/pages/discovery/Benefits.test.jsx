@@ -25,6 +25,14 @@ const renderPage = (path = '/benefits') => {
 
 describe('public store news and benefit guidance', () => {
     beforeEach(() => { vi.clearAllMocks(); window.scrollTo = vi.fn(); });
+    it('공유 주소의 검색어와 페이지가 잘못돼도 잘린 검색어나 다른 페이지를 먼저 조회하지 않아요', async () => {
+        benefitService.getList.mockResolvedValue({ content: [item], page: { totalElements: 30 } });
+        renderPage('/benefits?page=0x2&keyword=' + '가'.repeat(101));
+        await screen.findByRole('link', { name: '가게 이름 · 신메뉴 안내 소식 보기' });
+        expect(benefitService.getList).toHaveBeenCalledTimes(1);
+        expect(benefitService.getList.mock.calls[0][0]).toMatchObject({ page: 0, period: 'ONGOING' });
+        expect(benefitService.getList.mock.calls[0][0]).not.toHaveProperty('keyword');
+    });
     it('소식 기간이 바뀌면 기존 행을 가리고 결과 자리에서만 조회를 기다린다', async () => {
         let complete;
         benefitService.getList.mockResolvedValueOnce({ content: [item] })

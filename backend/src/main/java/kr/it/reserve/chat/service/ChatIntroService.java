@@ -264,7 +264,9 @@ public class ChatIntroService {
         Set<String> words = faqWords(learningActive ? StoreFaqConditions.withoutQuantities(normalized) : normalized);
         var related = items.stream().filter(item -> sharesTopic(words, item, learningActive)).toList();
         var matched = related.stream().filter(item -> supports(normalized, conditions, item)).toList();
-        if (matched.size() == 1 && (!learningActive || related.size() == 1)) {
+        // 세부 조건 검사로 복합 질문의 일부 문답만 남아도 단일 질문으로 바꾸지 않아요.
+        boolean disambiguateByQuantity = !learningActive && !conditions.isEmpty();
+        if (matched.size() == 1 && (related.size() == 1 || disambiguateByQuantity)) {
             return StoreAiKnowledge.Preview.immediate(matched.getFirst());
         }
         // 근거에 없는 조건을 발견했으면 다른 자료나 의미 검색으로 덮어쓰지 않는다.
@@ -296,8 +298,8 @@ public class ChatIntroService {
     private static boolean supports(String question, StoreFaqConditions conditions, ReplySource source) {
         String evidence = faqText(source.question() + " " + source.answer());
         return conditions.isSupportedBy(question, evidence)
-                && (source.sourceUrl() != null || StoreFaqConditions.supportsDetails(question, evidence)
-                        && StoreFaqConditions.supportsSemanticDetails(question, evidence));
+                && StoreFaqConditions.supportsDetails(question, evidence)
+                && StoreFaqConditions.supportsSemanticDetails(question, evidence);
     }
 
     private static boolean supportsSemantic(String question, ReplySource source) {

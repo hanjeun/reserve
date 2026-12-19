@@ -13,6 +13,8 @@ import { chatService } from '../../services';
 import attachmentService from '../../services/chatService';
 import storeService from '../../services/storeService';
 import useAuthStore from '../../store/useAuthStore';
+import * as diskCache from '../../utils/chatAttachmentDiskCache';
+import * as imageCache from '../../utils/chatImageCache';
 import useMessengerStore, { messengerIdentityOf } from '../../store/useMessengerStore';
 
 vi.mock('../../api/localAiStream', () => ({ streamLocalAiTurn: vi.fn() }));
@@ -115,6 +117,7 @@ describe('MessengerContent', () => {
             view: 'conversations',
             activeThread: true,
             drafts: {},
+            mutedRoomIds: new Set(),
             selection: { kind: 'support' },
             storeSearch: null,
             sessionIdentity: messengerIdentityOf(useAuthStore.getState()),
@@ -143,6 +146,54 @@ describe('MessengerContent', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
+    });
+
+    it('opens the ordinary conversation list from privacy without opening a room', async () => {
+        useMessengerStore.setState({ view: 'settings', activeThread: false });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(screen.getByRole('button', { name: '대화 기록 보기' }));
+        await waitFor(() => expect(useMessengerStore.getState()).toMatchObject({ view: 'conversations', activeThread: false }));
+        expect(chatService.getSupport).not.toHaveBeenCalled();
+    });
+
+    it('reads only expanded attachment storage, confirms clearing and verifies the member total', async () => {
+        const read = vi.spyOn(diskCache, 'readChatAttachmentUsage').mockResolvedValueOnce({ count: 2, bytes: 2048 })
+            .mockResolvedValue({ count: 0, bytes: 0 });
+        const clear = vi.spyOn(diskCache, 'clearMemberChatAttachments').mockResolvedValue();
+        const memory = vi.spyOn(imageCache, 'clearChatImageCache').mockImplementation(() => {});
+        useMessengerStore.setState({ view: 'settings', activeThread: false });
+        renderMessenger({ surface: 'panel' });
+        expect(read).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: '첨부파일 캐시' }));
+        expect(await screen.findByText(/사진·문서 2개 · 2 KB/)).toBeInTheDocument();
+        expect(read).toHaveBeenCalledWith(7);
+        fireEvent.click(screen.getByRole('button', { name: '캐시 비우기' }));
+        const confirm = await screen.findByRole('button', { name: '비우기' });
+        expect(clear).not.toHaveBeenCalled();
+        expect(memory).not.toHaveBeenCalled();
+        fireEvent.click(confirm);
+        await waitFor(() => expect(clear).toHaveBeenCalledExactlyOnceWith(7));
+        expect(memory).toHaveBeenCalledOnce();
+        expect(await screen.findByText(/사진·문서 0개 · 0 B/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '캐시 비우기' })).toBeDisabled();
+    });
+
+    it('allows a failed storage read to retry and cancels a pending clear when the session ends', async () => {
+        const read = vi.spyOn(diskCache, 'readChatAttachmentUsage').mockResolvedValueOnce(null).mockResolvedValue({ count: 1, bytes: 12 });
+        const clear = vi.spyOn(diskCache, 'clearMemberChatAttachments').mockResolvedValue();
+        useMessengerStore.setState({ view: 'settings', activeThread: false });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(screen.getByRole('button', { name: '첨부파일 캐시' }));
+        fireEvent.click(await screen.findByRole('button', { name: '다시 확인' }));
+        fireEvent.click(await screen.findByRole('button', { name: '캐시 비우기' }));
+        const confirm = await screen.findByRole('button', { name: '비우기' });
+        expect(read).toHaveBeenCalledTimes(2);
+        try {
+            act(() => useAuthStore.setState({ isLoggingOut: true }));
+            expect(screen.getByText('로그인 상태를 확인해 주세요.')).toBeInTheDocument();
+            await waitFor(() => expect(confirm).not.toBeInTheDocument());
+            expect(clear).not.toHaveBeenCalled();
+        } finally { act(() => useAuthStore.setState({ isLoggingOut: false })); }
     });
 
     it('hides the old direct heading and profile link when the room refuses a fresh read', async () => {
@@ -1060,28 +1111,36 @@ describe('MessengerContent', () => {
         expect(screen.getByRole('textbox')).toHaveValue('새로 입력한 초안');
     });
 
-    it('offers manual reply insertion only for the owner, without automatically sending', async () => {
+    it('links an owner conversation to the public profile and omits canned replies', async () => {
         const user = userEvent.setup();
         useAuthStore.setState({ user: { id: 8, role: 'BUSINESS' }, isLoggedIn: true });
         useMessengerStore.getState().openOwnerRoom(77);
+        const publicId = '00000000-0000-4000-8000-000000000007';
         chatService.getStoreInboxRoom.mockResolvedValue({
             roomId: 77, type: 'STORE', storeId: 31, title: '회원7', viewerRole: 'OWNER', canSend: true, messages: [],
+            counterpartPublicProfileId: publicId,
         });
         renderMessenger();
-        await screen.findByText('답변 문구');
+        const profileLink = await screen.findByRole('link', { name: '회원7' });
+        expect(profileLink).toHaveAttribute('href', '/profile/' + publicId);
+        expect(profileLink).toHaveAccessibleDescription('공개 프로필로 이동');
+        expect(screen.queryByText('답변 문구')).not.toBeInTheDocument();
         await user.type(screen.getByRole('textbox'), '제가 쓴 문장');
-        await user.click(screen.getByText('답변 문구'));
-        const toggle = screen.getByRole('button', { name: '답변 문구' });
-        const replies = document.getElementById(toggle.getAttribute('aria-controls'));
-        expect(toggle).toHaveAttribute('aria-expanded', 'true');
-        await user.click(screen.getByRole('button', { name: '인사' }));
-        expect(screen.getByRole('textbox')).toHaveValue('제가 쓴 문장\n안녕하세요. 문의해주셔서 감사해요. 확인 후 안내해드릴게요.');
+        expect(screen.getByRole('textbox')).toHaveValue('제가 쓴 문장');
         expect(chatService.sendStoreInbox).not.toHaveBeenCalled();
-        await user.click(toggle);
-        expect(toggle).toHaveAttribute('aria-expanded', 'false');
-        expect(replies).toHaveAttribute('aria-hidden', 'true');
-        expect(replies).toHaveAttribute('inert');
-        expect(replies.isConnected).toBe(true);
+    });
+
+    it('links a guest without a public profile using the authorized conversation', async () => {
+        useAuthStore.setState({ user: { id: 8, role: 'BUSINESS' }, isLoggedIn: true });
+        useMessengerStore.getState().openOwnerRoom(77);
+        chatService.getStoreInboxRoom.mockResolvedValue({
+            roomId: 77, type: 'STORE', storeId: 31, title: '예시 손님', viewerRole: 'OWNER', canSend: true, messages: [],
+        });
+        renderMessenger();
+        const profileLink = await screen.findByRole('link', { name: '예시 손님' });
+        expect(profileLink).toHaveAttribute('href', '/profile/chat/77');
+        expect(profileLink).toHaveClass('reserve-identity-link');
+        expect(profileLink).toHaveAccessibleDescription('대화 상대 프로필로 이동');
     });
 
     it('requires explicit notification opt-in and uses new polling, not initial history', async () => {

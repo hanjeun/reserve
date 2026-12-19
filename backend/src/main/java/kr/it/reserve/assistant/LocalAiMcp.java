@@ -105,7 +105,7 @@ final class LocalAiMcp implements AutoCloseable {
         var changeTool = tool(LocalAiMemberTools.CHANGE, "설정 변경 확인", "선택한 설정을 바꾸기 전에 이 브라우저에서 확인해요.",
                 Map.of("setting", Map.of("type", "string", "enum", LocalAiMemberTools.OPTIONS.keySet().stream().sorted().toList()),
                         "value", Map.of("type", "string", "enum", LocalAiMemberTools.OPTIONS.values().stream()
-                                .flatMap(List::stream).sorted().toList())), List.of("setting", "value"));
+                                .flatMap(List::stream).distinct().sorted().toList())), List.of("setting", "value"));
         var unreadTool = tool(LocalAiMemberTools.UNREAD, "안 읽은 메시지", "현재 계정의 안 읽은 메시지와 예약 알림 수를 확인해요.",
                 Map.of(), List.of());
         var replyTool = tool(LocalAiMemberTools.REPLY, "답장할 대화 선택", "직접 선택한 대화의 답장 작성을 시작해요.", Map.of(), List.of());

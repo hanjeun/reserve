@@ -1,8 +1,9 @@
 import { useCallback, useContext, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { DiscoveryPreviewContext } from '../components/layout/discoveryPreviewContext';
+import { WorkspaceActivityContext } from '../components/layout/workspaceActivity';
 import { VIEW_MODES, viewStorageKey, resolveViewMode } from '../utils/viewMode';
-import { normalizeListQueryParams } from '../utils/listQueryParams';
+import { normalizeListQueryParams, orderListQueryParams } from '../utils/listQueryParams';
 import { readDiscoveryRegion } from '../utils/discoveryRegion';
 
 const writeStoredView = (storageKey, view) => {
@@ -14,10 +15,17 @@ const writeStoredView = (storageKey, view) => {
 };
 
 const viewQueryParams = (pathname, params, view) => {
-    const next = normalizeListQueryParams(pathname, params);
-    next.set('view', view);
-    if (/^\/(stores|waiting)\/?$/.test(pathname) && !next.has('region')) {
+    const selected = new URLSearchParams(params);
+    selected.set('view', view);
+    const next = normalizeListQueryParams(pathname, selected);
+    const path = pathname.replace(/\/+$/, '').toLowerCase();
+    if ((path === '/stores' || path === '/waiting') && !next.has('region')) {
         next.set('region', readDiscoveryRegion() || 'all');
+        return orderListQueryParams(path, next);
+    }
+    if (path === '/my-reservations' && next.get('tab') !== 'waiting' && !next.has('page')) {
+        next.set('page', '1');
+        return orderListQueryParams(path, next);
     }
     return next;
 };
@@ -27,6 +35,7 @@ const viewQueryParams = (pathname, params, view) => {
  */
 export default function useViewModeParam(searchParams, defaultView) {
     const preview = useContext(DiscoveryPreviewContext);
+    const active = useContext(WorkspaceActivityContext);
     const { pathname, hash, state } = useLocation();
     const navigate = useNavigate();
     const storageKey = viewStorageKey(pathname);
@@ -36,19 +45,19 @@ export default function useViewModeParam(searchParams, defaultView) {
     const search = searchParams.toString();
 
     useEffect(() => {
-        if (preview) return;
+        if (preview || !active) return;
         const normalized = viewQueryParams(pathname, searchParams, view);
         writeStoredView(storageKey, view);
         if (normalized.toString() === search) return;
         navigate({ pathname, search: normalized.size ? `?${normalized}` : '', hash }, { replace: true, state });
-    }, [defaultView, hash, navigate, pathname, preview, search, searchParams, state, storageKey, view]);
+    }, [active, hash, navigate, pathname, preview, search, searchParams, state, storageKey, view]);
 
     const setView = useCallback((nextView) => {
-        if (!VIEW_MODES.has(nextView)) return;
+        if (!active || preview || !VIEW_MODES.has(nextView) || view === nextView) return;
         writeStoredView(storageKey, nextView);
         const next = viewQueryParams(pathname, searchParams, nextView);
         navigate({ pathname, search: next.size ? `?${next}` : '', hash }, { state });
-    }, [hash, navigate, pathname, searchParams, state, storageKey]);
+    }, [active, hash, navigate, pathname, preview, searchParams, state, storageKey, view]);
 
     return [view, setView];
 }

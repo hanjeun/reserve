@@ -3,7 +3,7 @@ import Pagination from '../../components/common/Pagination';
 import AnimatedContent from '../../components/common/AnimatedContent';
 import { ArrowRightOutlined } from '../../components/common/icons';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { DataState, FilterMenu, RefreshButton } from '../../components/common';
 import { DiscoveryPreviewContext } from '../../components/layout/discoveryPreviewContext';
 import useStoreNewsEvents from '../../hooks/useStoreNewsEvents';
@@ -25,7 +25,7 @@ import { benefitKeys } from '../../hooks/queryKeys';
 import benefitService from '../../services/benefitService';
 import useAuthStore from '../../store/useAuthStore';
 import { STORE_NEWS_TYPES } from '../../utils/storeNews';
-import useListQueryNormalization from '../../hooks/useListQueryNormalization';
+import useListQueryNormalization, { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import { isBlockingListReadError, isReadAccessDenied, refetchFailedReads } from '../../hooks/liveUpdateQueries';
 import { readQuerySelection, writeQuerySelection } from '../../utils/querySelection';
 
@@ -52,12 +52,11 @@ export default function Benefits() {
         : config.isError ? '작성 상태를 불러오지 못했어요. 잠시 후 다시 시도해주세요.'
             : config.data?.enabled !== true ? '가게 소식 작성을 준비하고 있어요.'
                 : config.data?.benefitApprovalEnabled !== true ? '관리자 승인형 혜택 신청을 준비하고 있어요.' : '';
-    const [params, setParams] = useSearchParams();
-    useListQueryNormalization(params);
-    const requested = Number(params.get('page') ?? 1);
-    const page = Number.isSafeInteger(requested) && requested > 0 && requested <= 10000 ? requested : 1;
-    const type = STORE_NEWS_TYPES.some(option => option.value === params.get('newsType')) ? params.get('newsType') : 'ALL';
-    const period = readQuerySelection('period', params.get('period')) === 'ALL' ? 'ALL' : 'ONGOING';
+    const [params, setParams] = useListSearchParams();
+    const selected = useListQueryNormalization(params);
+    const page = Number(selected.get('page'));
+    const type = readQuerySelection('newsType', selected.get('newsType'));
+    const period = readQuerySelection('period', selected.get('period'));
     const queryParams = { page: page - 1, size: BENEFIT_PAGE_SIZE, newsType: type === 'ALL' ? undefined : type, period };
     const changeFilter = (key, value) => {
         const updated = new URLSearchParams(params);
@@ -92,15 +91,14 @@ export default function Benefits() {
     firstPageParams.set('page', '1');
     const firstPageTo = { pathname: '/benefits', search: firstPageParams.toString() };
     useEffect(() => {
-        if (isPlaceholderData || requested === page && (!isSuccess || isFetching || page <= totalPages)) return;
-        const next = isSuccess ? Math.min(page, totalPages) : page;
+        if (preview || isPlaceholderData || !isSuccess || isFetching || page <= totalPages) return;
         setParams(previous => {
             if (previous.get('page') !== params.get('page')) return previous;
             const updated = new URLSearchParams(previous);
-            updated.set('page', String(next));
+            updated.set('page', String(totalPages));
             return updated;
         }, { replace: true });
-    }, [requested, page, isSuccess, isFetching, isPlaceholderData, totalPages, params, setParams]);
+    }, [preview, page, isSuccess, isFetching, isPlaceholderData, totalPages, params, setParams]);
 
     const renderNews = () => {
         if (config.isPending) return <BenefitsSkeleton />;

@@ -1,30 +1,34 @@
 import PropTypes from 'prop-types';
-import { BellOutlined } from '../common/icons';
+import { BellOffOutlined, BellOutlined } from '../common/icons';
 import { Button } from '../common';
+import IconTool from '../common/IconTool';
 
 const NOTES = {
-    denied: '브라우저 알림 권한이 차단되어 있어요. 사이트 설정에서 변경할 수 있어요.',
-    unsupported: '이 브라우저에서는 PC 세션 알림을 지원하지 않아요.',
+    denied: '브라우저에서 알림을 차단했어요.',
+    unsupported: '이 브라우저에서 알림을 지원하지 않아요.',
     insecure: '보안 연결에서만 알림을 사용할 수 있어요.',
-    error: '알림을 켜지 못했어요. 브라우저 설정을 확인해주세요.',
+    error: '알림을 켜지 못했어요.',
 };
 
-export default function ChatNotificationControl({ state, onEnable, onDisable }) {
+export default function ChatNotificationControl({ state, onEnable, onDisable, iconOnly = false, scope = 'PC 알림', disabled = false }) {
     const unavailable = ['denied', 'unsupported', 'insecure', 'disposed'].includes(state.status);
-    let toggleLabel = 'PC 알림 켜기';
-    if (state.enabled) toggleLabel = 'PC 알림 끄기';
-    else if (state.status === 'requesting') toggleLabel = '권한 확인 중';
+    const requesting = state.status === 'requesting';
+    const toggleLabel = requesting ? '권한 확인 중' : `${scope} ${state.enabled ? '끄기' : '켜기'}`;
+    const icon = state.enabled ? <BellOutlined aria-hidden="true" /> : <BellOffOutlined aria-hidden="true" />;
+    const onToggle = state.enabled ? onDisable : onEnable;
+    if (iconOnly) return <IconTool label={toggleLabel} icon={icon} onClick={onToggle}
+        active={state.enabled} disabled={disabled || unavailable} loading={requesting} unavailableReason={unavailable ? NOTES[state.status] : undefined} />;
     return (
         <section className="reserve-messenger-notification-control" aria-label="PC 세션 알림">
             <Button
                 variant="ghost-sm"
                 size="sm"
-                icon={<BellOutlined aria-hidden="true" />}
+                icon={icon}
                 aria-pressed={state.enabled}
-                disabled={unavailable || state.status === 'requesting'}
-                onClick={state.enabled ? onDisable : onEnable}
+                disabled={disabled || unavailable || requesting}
+                onClick={onToggle}
             >{toggleLabel}</Button>
-            <p><output>{NOTES[state.status] || '대화를 열어둔 동안만 알림 · 이름과 메시지 내용은 표시하지 않아요.'}</output></p>
+            {NOTES[state.status] ? <p role="status">{NOTES[state.status]}</p> : state.enabled && <p>열어둔 대화의 새 메시지만 알려요.</p>}
         </section>
     );
 }
@@ -33,4 +37,7 @@ ChatNotificationControl.propTypes = {
     state: PropTypes.shape({ status: PropTypes.string.isRequired, enabled: PropTypes.bool.isRequired }).isRequired,
     onEnable: PropTypes.func.isRequired,
     onDisable: PropTypes.func.isRequired,
+    iconOnly: PropTypes.bool,
+    scope: PropTypes.string,
+    disabled: PropTypes.bool,
 };

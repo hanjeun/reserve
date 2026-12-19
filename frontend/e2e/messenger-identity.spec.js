@@ -579,10 +579,18 @@ test('composer keeps neutral controls and scopes retraction and private deletion
     await page.getByRole('searchbox', { name: '이모지 검색' }).fill('coffee');
     await page.getByRole('button', { name: '커피 ☕' }).click();
     await expect(input).toHaveValue('☕');
-    await expect.poll(() => page.getByRole('button', { name: '보내기', exact: true }).evaluate(element => {
+    const send = page.getByRole('button', { name: '보내기', exact: true });
+    const sendSurface = () => send.evaluate(element => {
         const surface = getComputedStyle(element, '::before');
         return { background: surface.backgroundColor, opacity: surface.opacity, width: surface.width, height: surface.height };
-    })).toEqual({ background: 'rgb(242, 244, 246)', opacity: '1', width: '32px', height: '32px' });
+    });
+    const neutralSendSurface = { background: 'rgb(242, 244, 246)', width: '32px', height: '32px' };
+    await expect.poll(sendSurface).toEqual({ ...neutralSendSurface, opacity: '0' });
+    await input.press('Tab');
+    await expect(page.getByRole('button', { name: '채팅 입력 도구' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(send).toBeFocused();
+    await expect.poll(sendSurface).toEqual({ ...neutralSendSurface, opacity: '1' });
     await expect(page.getByRole('button', { name: '메시지 관리' })).toHaveCount(2);
     const ownRow = page.locator('.reserve-chat-message-row').filter({ has: page.getByText('문의합니다', { exact: true }) });
     const messageMenu = ownRow.getByRole('button', { name: '메시지 관리' });

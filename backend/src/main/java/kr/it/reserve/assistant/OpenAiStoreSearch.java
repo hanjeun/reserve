@@ -149,6 +149,7 @@ final class OpenAiStoreSearch {
             LocalAiMcp mcp, Reasoning reasoning) {
         String question = turn.question().strip();
         boolean social = SOCIAL.matcher(question).matches();
+        var previous = social ? null : PublicFaqQuery.modelHistory(turn.previous(), mcp.help());
         var history = new ArrayList<Map<String, ?>>();
         // 첫 경계까지 가게·회원·날짜·대화 내용을 넣지 않는다.
         history.add(Map.of("role", "developer", "content", List.of(Map.of("type", "input_text",
@@ -156,7 +157,7 @@ final class OpenAiStoreSearch {
         String situational = reasoning.style() + " 사용자가 문장 수·줄 수·형식을 정하면 그 요청을 우선하고 결과만 쓰세요.";
         if (!social) {
             situational += "\n한국 날짜 " + ServiceTime.today() + " · 현재 가게 " + (currentStore ? "@current" : "없음") + PublicHelp.context(evidence);
-            if (!turn.continuing() && PublicHelp.requiresVerification(question, turn.previous(), evidence)) {
+            if (!turn.continuing() && PublicHelp.requiresVerification(question, previous, evidence)) {
                 situational += "\n자료 후보는 참고용이에요. 이 질문은 도구로 답하세요. 일반 설명이나 글쓰기라면 answer_question의 general로 직접 답하세요.";
             }
         }
@@ -165,9 +166,9 @@ final class OpenAiStoreSearch {
                     + " 중지된 지점 다음에 붙일 글과 필요한 공백·문장부호만 출력하세요. 새 조회를 한 것처럼 말하지 마세요.";
         }
         history.add(Map.of("role", "developer", "content", situational));
-        if (!social && turn.previous() != null) {
-            history.add(Map.of("role", "user", "content", turn.previous().question().strip()));
-            String summary = turn.previous().answer().strip();
+        if (previous != null) {
+            history.add(Map.of("role", "user", "content", previous.question().strip()));
+            String summary = previous.answer().strip();
             if (turn.searchContext() != null) summary = aliasPublicRow(summary, turn.searchContext().storePublicId(), "@selected");
             summary = aliasPublicRow(summary, turn.currentStorePublicId(), "@current");
             history.add(Map.of("role", "assistant", "phase", "final_answer", "content", summary));
@@ -192,7 +193,7 @@ final class OpenAiStoreSearch {
                 .sorted(Comparator.comparing(McpSchema.Tool::name))
                 .map(tool -> Map.of("type", "function", "name", tool.name(),
                 "description", tool.description(), "strict", true, "parameters", tool.inputSchema())).toList());
-        boolean requireTool = !social && !turn.continuing() && PublicHelp.requiresVerification(question, turn.previous(), evidence);
+        boolean requireTool = !social && !turn.continuing() && PublicHelp.requiresVerification(question, previous, evidence);
         request.put("tool_choice", requireTool ? "required" : "auto");
         request.put("parallel_tool_calls", false);
         request.put("reasoning", Map.of("effort", deepTerra ? "xhigh" : reasoning.effort()));

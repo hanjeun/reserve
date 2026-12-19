@@ -15,19 +15,29 @@ record StoreFaqConditions(Set<String> quantities) {
             "(예약|주문|결제|환불|인증|접수|고객|회원|카드|계좌|전화|휴대폰|핸드폰)(번호|내역|건)|"
                     + "연락처|주민등록|https?://|www\\.");
     private static final Pattern DETAIL = Pattern.compile("무료|유료|요금|할인|주말|평일|공휴일|주차|영업|입장|인원");
-    private static final Pattern QUALIFIER = Pattern.compile("무료|유료|할인|주말|평일|공휴일");
-    private static final Pattern PRICE_QUESTION = Pattern.compile("얼마|요금|가격|비용|주차비|주차료|입장료|수수료|돈(?:이|을)?\\s*(?:드|들|받)");
+    private static final Pattern QUALIFIER = Pattern.compile("무료|유료|할인|주말|평일|공휴일|충전|해외|국내");
+    private static final Pattern WEEKDAY = Pattern.compile("[월화수목금토일]요일");
+    private static final Pattern PRICE_QUESTION = Pattern.compile(
+            "얼마(?!나|\\s*(?:동안|걸))|얼마나\\s*(?:드|들|내|받)|요금|가격|비용|주차비|주차료|입장료|수수료|대여료|배송비|돈(?:이|을)?\\s*(?:드|들|받)");
     private static final Pattern PRICE_EVIDENCE = Pattern.compile("무료|공짜|[0-9][0-9,.]*\\s*원");
+    private static final Pattern DURATION_QUESTION = Pattern.compile(
+            "몇\\s*(?:시간|분)|얼마\\s*(?:동안|걸)|얼마나\\s*(?:오래|걸|소요|기다)|시간[은는이가]?\\s*얼마나");
+    private static final Pattern DURATION_EVIDENCE = Pattern.compile("종일|무제한|시간\\s*제한이?\\s*없");
+    private static final Pattern CLOCK_QUESTION = Pattern.compile("몇\\s*시(?!간)");
+    private static final Pattern CLOCK_EVIDENCE = Pattern.compile("[0-9]{1,2}:[0-9]{2}|정오|자정|24\\s*시간\\s*영업");
+    private static final Pattern DELIVERY = Pattern.compile("배송|택배|발송");
+    private static final Pattern PICKUP = Pattern.compile("수령|받으러|찾으러|픽업");
+    private static final Pattern PICKUP_EVIDENCE = Pattern.compile("수령|픽업|직접\\s*받|찾아가|찾아오|찾으러");
     private static final Pattern ACCESS_CODE = Pattern.compile("비밀\\s*번호|비번|접속\\s*코드");
     private static final Pattern VALET = Pattern.compile("발레|발렛|대리\\s*주차|주차\\s*대행");
-    private static final Pattern RENTAL_OBJECT = Pattern.compile("(?<![가-힣])([가-힣]{2,}?)(?:(?:을|를)\\s+빌[리릴려]|(?:을|를|도)?\\s+대여)");
+    private static final Pattern RENTAL_OBJECT = Pattern.compile("(?<![가-힣])([가-힣]{2,}?)(?:[을를도은는]\\s+빌[리릴려]|[을를도]?\\s+대여)");
     private static final Pattern BORROWED_OBJECT = Pattern.compile("빌(?:리는|릴)\\s+([가-힣]{2,}?)(?:은|는|이|가|을|를|도)?(?=\\s|[?？.,!]|$)");
     private static final Pattern FORGOT_ITEM = Pattern.compile("(?<![가-힣])깜빡\\s*했는데[,，]?\\s*(?=빌[리릴려]|대여)");
     private static final Pattern COURSE_SUBJECT = Pattern.compile("(?<![가-힣])([가-힣]{2,})\\s+(?:수업|강좌|클래스)");
     private static final Set<String> GENERAL_COURSE_WORDS = Set.of("처음", "이번", "다음", "다른", "해당", "당일", "우리", "보통");
     private static final Pattern SCHEDULE = Pattern.compile("시간표|일정표");
-    private static final Pattern SCHEDULE_EVIDENCE = Pattern.compile("시간표|일정표|[0-9]{1,2}(?::[0-9]{2}|\\s*시)");
     private static final Pattern CHILD = Pattern.compile("어린이|아이|아기|유아|영아|미성년");
+    private static final Pattern PET = Pattern.compile("반려동물|애완동물");
     private static final Pattern DOG = Pattern.compile("반려견|강아지|소형견|중형견|대형견|애견");
     private static final Pattern CAT = Pattern.compile("반려묘|고양이");
 
@@ -63,7 +73,11 @@ record StoreFaqConditions(Set<String> quantities) {
 
     static boolean supportsSemanticDetails(String question, String source) {
         return QUALIFIER.matcher(question).results().map(MatchResult::group).allMatch(source::contains)
-                && (!PRICE_QUESTION.matcher(question).find() || PRICE_EVIDENCE.matcher(source).find())
+                && WEEKDAY.matcher(question).results().map(MatchResult::group).allMatch(day -> source.contains(day)
+                        || source.contains(day.equals("토요일") || day.equals("일요일") ? "주말" : "평일"))
+                && supportsTimeAndPrice(question, source)
+                && (!DELIVERY.matcher(question).find() || DELIVERY.matcher(source).find())
+                && (!PICKUP.matcher(question).find() || PICKUP_EVIDENCE.matcher(source).find())
                 && (!ACCESS_CODE.matcher(question).find() || ACCESS_CODE.matcher(source).find())
                 && (!VALET.matcher(question).find() || VALET.matcher(source).find())
                 && RENTAL_OBJECT.matcher(FORGOT_ITEM.matcher(question).replaceAll("")).results()
@@ -71,10 +85,24 @@ record StoreFaqConditions(Set<String> quantities) {
                 && BORROWED_OBJECT.matcher(question).results().map(match -> match.group(1)).allMatch(source::contains)
                 && COURSE_SUBJECT.matcher(question).results().map(match -> match.group(1))
                         .filter(word -> !GENERAL_COURSE_WORDS.contains(word)).allMatch(source::contains)
-                && (!SCHEDULE.matcher(question).find() || SCHEDULE_EVIDENCE.matcher(source).find())
                 && supportsParticipant(question, source, CHILD)
+                && (!PET.matcher(question).find() || PET.matcher(source).find() || DOG.matcher(source).find() || CAT.matcher(source).find())
                 && supportsParticipant(question, source, DOG)
                 && supportsParticipant(question, source, CAT);
+    }
+
+    private static boolean supportsTimeAndPrice(String question, String source) {
+        // 소요 시간과 시각은 서로의 근거로 쓸 수 없어요.
+        boolean duration = DURATION_QUESTION.matcher(question).find();
+        boolean price = PRICE_QUESTION.matcher(question).find() || !duration && question.contains("얼마나");
+        if (price && !PRICE_EVIDENCE.matcher(source).find()) return false;
+        boolean clock = CLOCK_QUESTION.matcher(question).find()
+                || SCHEDULE.matcher(question).find() && !SCHEDULE.matcher(source).find();
+        if (!duration && !clock) return true;
+        var amounts = from(source).quantities;
+        return (!duration || DURATION_EVIDENCE.matcher(source).find()
+                || amounts.stream().anyMatch(value -> value.endsWith("시간") || value.endsWith("분")))
+                && (!clock || CLOCK_EVIDENCE.matcher(source).find() || amounts.stream().anyMatch(value -> value.endsWith("시")));
     }
 
     private static boolean supportsParticipant(String question, String source, Pattern participant) {

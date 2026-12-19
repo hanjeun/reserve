@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Pagination from '../../components/common/Pagination';
-import { useSearchParams } from 'react-router-dom';
+import { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import { DataState, FilterToolbar, PageContainer } from '../../components/common';
 import { AnimatedListingContent } from '../../components/common/AnimatedContent';
 import StoreCard from '../../components/store/StoreCard';
@@ -12,7 +12,7 @@ import { DiscoveryPreviewContext } from '../../components/layout/discoveryPrevie
 import WaitingStoreToolbar from '../../components/waiting/WaitingStoreToolbar';
 import WaitingStoreSummary from '../../components/waiting/WaitingStoreSummary';
 import { WaitingPageSkeleton, WaitingStoresContentSkeleton } from '../../components/waiting/WaitingPageSkeleton';
-import { WAITING_STORE_STATUSES, WAITING_STORE_SORTS } from '../../components/waiting/waitingDirectoryFilters';
+import { normalizeListQueryParams } from '../../utils/listQueryParams';
 import useDiscoveryRegion from '../../hooks/useDiscoveryRegion';
 import useViewModeParam from '../../hooks/useViewModeParam';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
@@ -25,7 +25,7 @@ import { keepListForSort } from '../../hooks/listSortPlaceholder';
 import useLiveUpdatesStatus from '../../hooks/useLiveUpdatesStatus';
 import useWaitingEvents from '../../hooks/useWaitingEvents';
 import { isBlockingListReadError, isListQueryLoading, isReadAccessDenied } from '../../hooks/liveUpdateQueries';
-import { writeQuerySelection } from '../../utils/querySelection';
+import { readQuerySelection, writeQuerySelection } from '../../utils/querySelection';
 
 const PAGE_SIZE = 12;
 export default function Waiting() {
@@ -36,18 +36,18 @@ export default function Waiting() {
     useWaitingEvents(!preview);
     const isMobile = useWindowWidth() < 576;
     const reducedMotion = useReducedMotion();
-    const [params, setParams] = useSearchParams();
+    const [params, setParams] = useListSearchParams();
     const [regionOpen, setRegionOpen] = useState(false);
     const [region, rememberRegion] = useDiscoveryRegion(params);
     const [settled, setSettled] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const listRef = useRef(null);
     const [view, setView] = useViewModeParam(params, 'cards');
-    const keyword = (params.get('keyword') || '').trim();
-    const status = WAITING_STORE_STATUSES.some(option => option.value === params.get('status')) ? params.get('status') : 'ALL';
-    const sort = WAITING_STORE_SORTS.some(option => option.value === params.get('sort')) ? params.get('sort') : 'recommended';
-    const rawPage = Number(params.get('page') || 1);
-    const page = Number.isSafeInteger(rawPage) && rawPage > 0 && rawPage <= 100_000 ? rawPage - 1 : 0;
+    const selected = normalizeListQueryParams('/waiting', params);
+    const keyword = selected.get('keyword') || '';
+    const status = readQuerySelection('status', selected.get('status'));
+    const sort = selected.get('sort');
+    const page = Number(selected.get('page')) - 1;
     const result = useQuery({ queryKey: ['waiting-stores', keyword, region, status, sort, page],
         queryFn: ({ signal }) => waitingService.getStores({ keyword, region, status, sort, page, size: PAGE_SIZE }, signal),
         placeholderData: (previous, query) => {
@@ -65,11 +65,11 @@ export default function Waiting() {
     const change = (key, value) => {
         if (key === 'region' && !rememberRegion(value)) return;
         setParams(current => {
-        const next = new URLSearchParams(current);
-        if (value != null && (value !== '' || key === 'region')) next.set(key, String(writeQuerySelection(key, value)));
-        else next.delete(key);
-        if (key !== 'page') next.set('page', '1');
-        return next;
+            const next = new URLSearchParams(current);
+            if (value != null && (value !== '' || key === 'region')) next.set(key, String(writeQuerySelection(key, value)));
+            else next.delete(key);
+            if (key !== 'page') next.set('page', '1');
+            return next;
         });
     };
     const reload = async () => {
@@ -88,13 +88,13 @@ export default function Waiting() {
     const total = result.data?.page?.totalElements ?? result.data?.totalElements ?? 0;
     useEffect(() => {
         const lastPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
-        if (!result.isSuccess || result.isPlaceholderData || page <= lastPage) return;
+        if (preview || !result.isSuccess || result.isFetching || result.isPlaceholderData || page <= lastPage) return;
         setParams(current => {
             const next = new URLSearchParams(current);
             next.set('page', String(lastPage + 1));
             return next;
         }, { replace: true });
-    }, [total, page, result.isSuccess, result.isPlaceholderData, setParams]);
+    }, [preview, total, page, result.isSuccess, result.isFetching, result.isPlaceholderData, setParams]);
     const Item = view === 'cards' ? StoreCard : StoreListRow;
     if (!settled) return <WaitingPageSkeleton view={view} status={status} sort={sort} />;
     return <PageContainer size="xl" paddingTop="16px" className="reserve-explore-page" aria-label="웨이팅 가게">

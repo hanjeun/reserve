@@ -187,6 +187,7 @@ describe('FormTimePicker', () => {
         render(<FormTimePicker.RangePicker aria-invalid="true" aria-describedby="times-error" />);
         const trigger = screen.getByRole('button', { name: /시작 시간.*종료 시간/ });
         expect(trigger).not.toHaveAttribute('aria-invalid');
+        expect(trigger).toHaveAttribute('data-field-invalid', 'true');
         expect(trigger).toHaveAttribute('aria-describedby', 'times-error');
         await user.click(trigger);
         for (const input of screen.getAllByRole('textbox')) {

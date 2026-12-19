@@ -7,11 +7,24 @@ import SegmentedGrid from '../SegmentedGrid';
 import postcss from 'postcss';
 import glassCss from '../../../styles/global/liquid-glass.css?raw';
 
-it('글래스 효과는 둥근 도구와 선택 면에 두고 일반 카드·입력·저장 버튼에는 적용하지 않아요', () => {
+it('글래스에서 공통 입력·버튼의 크기와 강조색을 유지하고 카드·모달·안쪽 입력은 그대로 둬요', () => {
     const sheet = postcss.parse(glassCss);
     const surfaces = [];
+    const controls = new Set();
     sheet.walkRules(rule => {
-        expect(rule.selector).not.toMatch(/\.(?:reserve-(?:settings-card|card|form-field|btn--primary|btn--secondary)|ant-modal-container|ant-input)\b/);
+        expect(rule.selector).not.toMatch(/\.(?:reserve-(?:settings-card|card)\b|ant-modal-container\b|ant-input(?![\w-]))/);
+        if (/\.reserve-(?:form-field|btn--primary|btn--secondary)\b/.test(rule.selector)) {
+            expect(rule.selector).toContain('html[data-surface="glass"]');
+            rule.walkDecls(declaration => {
+                expect(declaration.prop).not.toMatch(/^(?:padding|width|height|color|font-size|line-height)/);
+                if (rule.selector.includes('.reserve-btn--primary')) expect(declaration.prop).not.toMatch(/^background/);
+                if (declaration.prop === 'border-radius' && declaration.value === '999px') {
+                    for (const role of ['form-field', 'btn--primary', 'btn--secondary']) {
+                        if (rule.selector.includes('.reserve-' + role)) controls.add(role);
+                    }
+                }
+            });
+        }
         rule.walkDecls('--reserve-icon-surface-radius', radius => {
             expect(rule.selector).toContain('html[data-surface="glass"]');
             expect(rule.selector).toContain('.reserve-icon-tool');
@@ -21,6 +34,7 @@ it('글래스 효과는 둥근 도구와 선택 면에 두고 일반 카드·입
         });
     });
     expect(surfaces).toHaveLength(1);
+    expect(controls).toEqual(new Set(['form-field', 'btn--primary', 'btn--secondary']));
 });
 
 const options = [

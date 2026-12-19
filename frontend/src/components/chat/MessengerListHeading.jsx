@@ -4,7 +4,7 @@ import IconTool from '../common/IconTool';
 import useRefreshCooldown from '../../hooks/useRefreshCooldown';
 import Tooltip from '../common/Tooltip';
 
-export default function MessengerListHeading({ headingLevel = 2, onRefresh, refreshing = false, showHidden = false, onToggleHidden, onFindStore }) {
+export default function MessengerListHeading({ headingLevel = 2, onRefresh, refreshing = false, showHidden = false, onToggleHidden, onFindStore, notificationToggle }) {
     const Heading = `h${headingLevel}`;
     const { reload, blocked } = useRefreshCooldown(onRefresh, refreshing);
     const hiddenLabel = showHidden ? '일반 대화 보기' : '숨긴 대화 보기';
@@ -12,6 +12,7 @@ export default function MessengerListHeading({ headingLevel = 2, onRefresh, refr
         <header className="reserve-messenger-list-heading">
             <Heading>{showHidden ? '숨긴 대화' : '대화'}</Heading>
             <div className="reserve-messenger-list-actions">
+                {notificationToggle}
                 {onFindStore && <IconTool label="채팅 검색" kind="navigation" icon={<SearchOutlined aria-hidden="true" />} onClick={onFindStore} />}
                 {onToggleHidden && (
                     <Tooltip title={hiddenLabel}><button
@@ -46,4 +47,5 @@ MessengerListHeading.propTypes = {
     showHidden: PropTypes.bool,
     onToggleHidden: PropTypes.func,
     onFindStore: PropTypes.func,
+    notificationToggle: PropTypes.node,
 };

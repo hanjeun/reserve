@@ -286,10 +286,11 @@
     .reserve-filter-menu-chevron { transition: none; }
 }
 
-.reserve-chart-summary { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 0; font: inherit; }
-.reserve-chart-summary:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 2px; }
-.reserve-chart-chevron { flex-shrink: 0; font-size: 10px; color: var(--c-text-tertiary, #8b95a1); transform: rotate(0deg); transition: transform 0.2s ease; }
-.reserve-chart-summary[aria-expanded="true"] .reserve-chart-chevron { transform: rotate(90deg); }
+.reserve-disclosure-summary { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 0; font: inherit; }
+.reserve-disclosure-summary:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 2px; }
+.reserve-disclosure-chevron { flex-shrink: 0; font-size: 10px; color: var(--c-text-tertiary, #8b95a1); transform: rotate(0deg); transition: transform 0.2s ease; }
+.reserve-disclosure-summary[aria-expanded="true"] .reserve-disclosure-chevron { transform: rotate(90deg); }
+.reserve-disclosure-body { padding-top: 10px; }
 .reserve-data-table-motion { min-width: 0; }
 .reserve-collapse-motion:not([hidden]) { display: grid; grid-template-rows: 1fr; }
 .reserve-collapse-clip { min-height: 0; overflow: hidden; }
@@ -299,7 +300,7 @@
     .reserve-collapse-motion[data-closing]:not([hidden]) { animation: reserve-feed-replies-exit 200ms ease-in both; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .reserve-chart-chevron { transition: none; }
+    .reserve-disclosure-chevron { transition: none; }
 }
 
 /* 브랜드 마크의 대비를 유지하고 SocialBtn의 인라인 색보다 hover 색을 우선한다. */

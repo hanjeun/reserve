@@ -74,7 +74,8 @@ const useGeolocation = () => {
         return operation.promise;
     }, [message]);
 
-    return { request, requesting };
+    const cancel = useCallback(() => active.current?.cancel(), []);
+    return { request, requesting, cancel };
 };
 
 export default useGeolocation;

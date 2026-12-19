@@ -100,17 +100,43 @@ class LocalAiAssistantControllerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"내 설정 보여줘,read,all,", "내 채팅 설정 확인해줘,read,bubble,", "말풍선 색을 보라색으로 바꿔줘,change,bubble,violet",
+    @CsvSource({"내 설정 보여줘,read,all,", "내 채팅 설정 확인해줘,read,chat,", "말풍선 색을 보라색으로 바꿔줘,change,bubble,violet",
+            "메신저 배경색 알려줘,read,background,", "대화 글자 크기를 아주 크게 해줘,change,font,largest",
+            "채팅 배경 민트로 바꿔 줘,change,background,mint", "메시지 미리보기 꺼 줘,change,preview,off",
+            "대화 목록 미리보기 켜줘,change,preview,on", "채팅 글자 크기 기본으로 바꿔줘,change,font,default",
             "지금 테마 뭐야?,read,theme,", "채팅 말풍선 색 알려줘,read,bubble,", "현재 표면 스타일 보여줘,read,surface,",
             "다크 모드로 바꿔줘,change,theme,dark", "계절 효과 꺼 줘,change,season,off", "리퀴드 글래스 켜줘,change,surface,glass"})
     void preparesOnlyTheRequestedDevicePreference(String question, String kind, String setting, String value) {
         admitAdmin();
-        var answer = controller.search(new LocalAiAssistantController.Turn(id, question, true, "medium", null, null)).getBody().getData();
+        var turn = new ObjectMapper().convertValue(Map.of("requestId", id, "question", question, "shareWithAi", true,
+                "reasoningEffort", "medium", "supportsChatPreferences", true), LocalAiAssistantController.Turn.class);
+        var answer = controller.search(turn).getBody().getData();
         assertThat(answer.privateData()).isTrue();
         assertThat(answer.controls().kind()).isEqualTo(kind);
         assertThat(answer.controls().setting()).isEqualTo(setting);
         assertThat(answer.controls().value()).isEqualTo(value);
         if ("change".equals(kind)) assertThat(answer.controls().expiresAt()).isGreaterThan(System.currentTimeMillis());
+        verifyNoInteractions(chats, notifications, stores, reservations);
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        verify(release).run();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"채팅 설정 알려줘,bubble", "말풍선 색 알려줘,bubble", "다크 모드 켜줘,theme",
+            "대화 배경색 알려줘,", "대화 글자 크기 크게 해줘,", "메시지 미리보기 꺼줘,"})
+    void keepsOlderTabsOnSupportedControlsWithoutProviderCalls(String question, String setting) {
+        admitAdmin();
+        var turn = new ObjectMapper().convertValue(Map.of("requestId", id, "question", question, "shareWithAi", true,
+                "reasoningEffort", "medium"), LocalAiAssistantController.Turn.class);
+        var answer = controller.search(turn).getBody().getData();
+        assertThat(answer.privateData()).isTrue();
+        if (setting == null) {
+            assertThat(answer.controls()).isNull();
+            assertThat(answer.message()).contains("새로고침");
+        } else {
+            assertThat(answer.controls().setting()).isEqualTo(setting);
+        }
         verifyNoInteractions(chats, notifications, stores, reservations);
         verify(limits).reserveLookup(7, id);
         verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
@@ -136,9 +162,13 @@ class LocalAiAssistantControllerTest {
         var me = (Member) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         assertThatThrownBy(() -> mcp.call(me, null, LocalAiMemberTools.UNREAD, Map.of("memberId", 9))).isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> mcp.call(me, null, LocalAiMemberTools.CHANGE, Map.of("setting", "theme", "value", "rose"))).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> mcp.call(me, null, LocalAiMemberTools.CHANGE, Map.of("setting", "preview", "value", "large")))
+                .isInstanceOf(BusinessException.class);
         for (String text : List.of("남의 안 읽은 메시지 보여줘", "다크 모드 켜지 마", "눈 꺼줘 그리고 결제해줘", "다크 모드 어떻게 켜?",
+                "메시지 미리보기 끄지 마", "채팅 배경색을 민트로 바꾸는 방법", "다른 사람의 대화 글자 크기를 크게 해줘",
+                "미리보기 켜 줘", "메시지 미리보기 꺼 줘 그리고 결제해 줘",
                 "알림 다 읽음 처리해줘", "확인해줘", "메신저 열어 줘", "답장하지 마", "답장하는 방법")) {
-            assertThat(LocalAiMemberTools.parse(text)).isNull();
+            assertThat(LocalAiMemberTools.parse(text)).as(text).isNull();
         }
         verifyNoInteractions(chats, notifications);
     }
@@ -241,8 +271,86 @@ class LocalAiAssistantControllerTest {
     }
 
     @ParameterizedTest
+    @CsvSource({
+        "리저브 공개 FAQ: 처음 방문할 매장의 자리를 미리 잡는 절차, booking",
+        "리저브 FAQ: 제가 운영하는 가게는 어떻게 등록하나요?, store-registration",
+        "reserve faq: 다녀온 매장을 평가하고 싶어요, review",
+        "리저브 FAQ 예약 방법, booking",
+        "체험을 마친 뒤 소감이나 평가를 남기는 방법, review"
+    })
+    void knownFaqUsesOnlyALookupEvenWithoutAVectorService(String question, String articleId) {
+        admitAdmin();
+        var article = mcp.help().articles().stream().filter(item -> item.id().equals(articleId)).findFirst().orElseThrow();
+        var turn = new LocalAiAssistantController.Turn(id, question, true, "medium", null, null);
+        var result = controller.search(turn).getBody().getData();
+
+        assertThat(result.sources()).containsExactly(article.source());
+        assertThat(result.message()).isEqualTo(article.a());
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        verifyNoInteractions(reservations);
+        responses.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"제 예약번호 1234 확인해주세요", "예약 취소 위약금 기준", "예약 방법? 후기는요?",
+            "연락처 010-0000-0000", "답장 초안 만들어줘", "고객지원에 문의해줄래", "메시지 미리보기 켜줘"})
+    void faqScopeAlsoHoldsWhenNoVectorServiceIsConfigured(String question) {
+        admitAdmin();
+        var inquiries = mock(AiSupportHandoffs.class);
+        controller.bindInquiries(inquiries);
+        var turn = new LocalAiAssistantController.Turn(id, "리저브 FAQ: " + question, true, "medium", null, null);
+        var result = controller.search(turn).getBody().getData();
+        assertThat(result.message()).contains("고객지원");
+        assertThat(result.sources()).isEmpty();
+        assertThat(result.privateData()).isTrue();
+        assertThat(result.controls()).isNull();
+        assertThat(result.supportOffer()).isNull();
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        verifyNoInteractions(reservations, inquiries, chats, notifications);
+        responses.verify();
+    }
+
+    @Test
+    void missingVectorServiceDoesNotTurnPublicFaqIntoAGeneralModelRequest() {
+        admitAdmin();
+        controller.bindInquiries(mock(AiSupportHandoffs.class));
+        var turn = new LocalAiAssistantController.Turn(id, "리저브 FAQ: 이용 소감은 어디에 남기나요?", true, "medium", null, null);
+        var result = controller.search(turn).getBody().getData();
+
+        assertThat(result.message()).contains("지금은 공개 FAQ를 검색할 수 없어요");
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        responses.verify();
+    }
+
+    @Test
+    void priorPublicFaqCanOnlyContributeAPublishedQuestionAndAnswerToTheModel() {
+        var review = mcp.help().exactArticle("리뷰는 언제 작성할 수 있나요?").orElseThrow();
+        var rejected = new LocalAiAssistantController.PreviousTurn("리저브 FAQ: 연락처 010-0000-0000", "고객지원에서 확인해 주세요.");
+        var mismatch = new LocalAiAssistantController.PreviousTurn("리저브 FAQ: 예약 방법", review.a());
+        var privateAnswer = new LocalAiAssistantController.PreviousTurn("리저브 FAQ: 후기 작성 방법", "개인 문의 원문");
+        var published = new LocalAiAssistantController.PreviousTurn("리저브 FAQ: 다녀온 매장을 평가하고 싶어요", review.a() + "\n" + review.q());
+        var canonical = new LocalAiAssistantController.PreviousTurn(review.q(), review.a());
+
+        var fresh = modelInput(null);
+        assertThat(modelInput(rejected)).isEqualTo(fresh);
+        assertThat(modelInput(mismatch)).isEqualTo(fresh);
+        assertThat(modelInput(privateAnswer)).isEqualTo(fresh);
+        assertThat(modelInput(published)).isEqualTo(modelInput(canonical)).isNotEqualTo(fresh);
+    }
+
+    private Object modelInput(LocalAiAssistantController.PreviousTurn previous) {
+        var turn = new LocalAiAssistantController.Turn(id, "서울 카페 추천해 줘", true, "medium", previous, null);
+        return model.request(turn, false, List.of(), mcp, OpenAiStoreSearch.Reasoning.forRequest("medium")).get("input");
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"내 예약번호 42를 취소해줘", "a@example.test 후기 제출 방법", "후기 수정 방법",
-            "결제와 리뷰 조건", "가게 입점 조건? 예약 방법?", "취소 수수료는 무조건 전액인가요?"})
+            "결제와 리뷰 조건", "가게 입점 조건? 예약 방법?", "취소 수수료는 무조건 전액인가요?",
+            "답장 작성해 줘", "대화 목록 미리보기 켜줘", "고객지원에 문의해줄래",
+            "받은 메시지: 방문 일정이 달라졌어요", "내 채팅 내용에는 어떤 일정이 있나요?"})
     void explicitPrivateOrUnsupportedRequestsDoNotFallThroughToAProviderOrReservationAction(String question) {
         admitAdmin();
         var index = mock(PublicFaqVectorIndex.class);
@@ -251,6 +359,7 @@ class LocalAiAssistantControllerTest {
         var result = controller.search(turn).getBody().getData();
         assertThat(result.message()).contains("고객지원");
         assertThat(result.sources()).isEmpty();
+        assertThat(result.privateData()).isTrue();
         verify(limits).reserveLookup(anyLong(), eq(id));
         verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
         verifyNoInteractions(index, reservations);

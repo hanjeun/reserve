@@ -120,15 +120,16 @@ const applyAccent = (value, resolvedTheme) => {
     root.style.setProperty('--c-primary-solid-hover', c.solidHover);
 };
 
-/** <html>에 반영. 전환 중에만 트랜지션을 켠다(theme.css의 data-theme-changing). */
+let themeChangeTimer;
+
 const applyTheme = (pref, { animate = true } = {}) => {
     const root = document.documentElement;
-    if (animate) {
-        root.dataset.themeChanging = '';
-        // 계속 걸어두면 모든 요소에 transition이 남아 스켈레톤·hover와 섞인다 → 끝나면 뗀다.
-        window.setTimeout(() => { delete root.dataset.themeChanging; }, 220);
-    }
     const resolved = resolveTheme(pref);
+    if (animate && root.dataset.theme !== resolved) {
+        window.clearTimeout(themeChangeTimer);
+        root.dataset.themeChanging = '';
+        themeChangeTimer = window.setTimeout(() => { delete root.dataset.themeChanging; }, 220);
+    }
     root.dataset.theme = resolved;
     for (const [name, palette] of Object.entries(semanticActionPalettes[resolved])) {
         root.style.setProperty(`--c-${name}-fg`, palette.foreground);

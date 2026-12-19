@@ -8,6 +8,12 @@ const ALL_FILTERS = new Set([
 
 const isAll = value => value === '' || typeof value === 'string' && value.toLowerCase() === 'all';
 
+// 페이지는 1부터 시작하고 서버가 허용하는 정수 offset까지 조회해요.
+export const lastQueryPage = size => Math.floor(2_147_483_647 / size) + 1;
+export const isPositiveQueryNumber = (value, maximum = Number.MAX_SAFE_INTEGER) => /^[1-9]\d*$/.test(value)
+    && Number.isSafeInteger(Number(value)) && Number(value) <= maximum;
+export const readQueryPage = (value, maximum) => isPositiveQueryNumber(value, maximum) ? Number(value) : 1;
+
 // URL의 전체 선택만 통일한다. 검색어와 실제 API enum 값은 변환하지 않는다.
 export const writeQuerySelection = (key, value) => (
     ALL_FILTERS.has(key) && isAll(value) ? 'all' : value

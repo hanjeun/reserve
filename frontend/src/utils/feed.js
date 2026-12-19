@@ -1,6 +1,7 @@
 import { versionedApiUrl } from '../api/apiVersion';
 import { REGION_OPTIONS } from '../constants/regions';
 import { normalizePublicId, publicPath } from './publicAddress';
+import { readQueryPage } from './querySelection';
 
 export const FEED_PAGE_SIZE = 12;
 export const FEED_DIRECTORY_VIEWS = [
@@ -20,10 +21,7 @@ export const feedRegion = value => {
     return normalized.length <= 50 && !rest.length && REGION_OPTIONS.some(item => item.value === province)
         && (!district || /^[가-힣A-Za-z0-9·-]+$/.test(district)) ? normalized : null;
 };
-export const feedPage = value => {
-    const number = Number(value ?? 1);
-    return Number.isSafeInteger(number) && number > 0 && number <= 10000 ? number : 1;
-};
+export const feedPage = value => readQueryPage(value, 10_000);
 export const feedTotal = result => {
     const total = result?.page?.totalElements ?? result?.totalElements ?? 0;
     return Number.isSafeInteger(total) && total >= 0 ? total : 0;

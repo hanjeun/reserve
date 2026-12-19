@@ -30,6 +30,27 @@ afterEach(async () => {
 });
 
 describe('로컬 AI 응답 스트림', () => {
+    it('채팅 설정 지원 여부만 보내고 새 설정은 허용한 항목과 값으로만 받아요', async () => {
+        let body = '';
+        const result = { message: '이 브라우저의 설정이에요.', privateData: true, controls: { kind: 'read', setting: 'chat' } };
+        server.once('request', async (request, reply) => {
+            request.setEncoding('utf8');
+            for await (const chunk of request) body += chunk;
+            reply.writeHead(200, headers);
+            reply.end(record({ type: 'done', result }));
+        });
+        await expect(start(controller.signal)).resolves.toEqual(result);
+        expect(JSON.parse(body)).toEqual({ ...question, supportsChatPreferences: true });
+        const change = (setting, value) => ({ ...result, controls: { kind: 'change', setting, value, expiresAt: Date.now() + 300000 } });
+        for (const [setting, value] of [['background', 'lavender'], ['font', 'largest'], ['preview', 'off']]) {
+            const answer = change(setting, value);
+            expect(readAiResult(answer)).toEqual(answer);
+        }
+        for (const [setting, value] of [['chat', 'on'], ['background', 'blue'], ['font', 'off'], ['preview', 'large']]) {
+            expect(readAiResult(change(setting, value))).toBeUndefined();
+        }
+    });
+
     it('기기 설정 변경 단계와 확인 전 제안을 분리해서 전달해요', async () => {
         const controls = { kind: 'change', setting: 'theme', value: 'dark', expiresAt: Date.now() + 300000 };
         const result = { message: '바꿀까요?', privateData: true, controls };

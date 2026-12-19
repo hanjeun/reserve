@@ -59,7 +59,7 @@ async function theme(page, mode, colorScheme = 'light') {
     }, mode);
 }
 
-test('리퀴드 글래스는 아이콘 면과 선택 도구에만 적용하고 다른 입력과 카드의 스타일은 유지해요', async ({ page }) => {
+test('리퀴드 글래스는 입력과 버튼의 크기와 카드 표면을 유지하고 기본 스타일로 돌아와요', async ({ page }) => {
     const { requests } = await mockUiApi(page);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/my-page');
@@ -71,8 +71,12 @@ test('리퀴드 글래스는 아이콘 면과 선택 도구에만 적용하고 �
         const { backgroundImage, boxShadow, borderRadius } = getComputedStyle(element);
         return { backgroundImage, boxShadow, borderRadius };
     };
-    const input = card.locator('input:visible').first();
-    const original = [await card.evaluate(style), await input.evaluate(style)];
+    const input = card.getByPlaceholder('새 이름');
+    const save = card.getByRole('button', { name: '저장', exact: true });
+    const sizes = () => Promise.all([input, save].map(item => item.evaluate(element =>
+        [element.offsetWidth, element.offsetHeight])));
+    const original = [await card.evaluate(style), await input.evaluate(style), await save.evaluate(style)];
+    const dimensions = await sizes();
     await mode.getByRole('radio', { name: '리퀴드 글래스' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-surface', 'glass');
     await expect.poll(() => icon.evaluate(element => {
@@ -81,7 +85,13 @@ test('리퀴드 글래스는 아이콘 면과 선택 도구에만 적용하고 �
         return { width: box.width, height: box.height, inner: [face.width, face.height], radius: face.borderRadius,
             reflected: face.backgroundImage.includes('gradient') && Number(face.opacity) >= 0.8 };
     })).toEqual({ width: 44, height: 44, inner: ['32px', '32px'], radius: '50%', reflected: true });
-    expect([await card.evaluate(style), await input.evaluate(style)]).toEqual(original);
+    expect(await card.evaluate(style)).toEqual(original[0]);
+    await expect(input).toHaveCSS('background-image', /gradient/);
+    await expect(input).toHaveCSS('border-radius', '999px');
+    await expect(save).toHaveCSS('border-radius', '999px');
+    expect(await sizes()).toEqual(dimensions);
+    await input.focus();
+    await expect(input).toHaveCSS('box-shadow', /2px inset|inset .*2px/);
 
     const accent = page.getByRole('combobox', { name: '포인트 색' });
     await expect(accent).toBeVisible();
@@ -101,6 +111,7 @@ test('리퀴드 글래스는 아이콘 면과 선택 도구에만 적용하고 �
     await expect(choices).toHaveCount(0);
     await mode.getByRole('radio', { name: '기본', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-surface', 'standard');
+    await expect.poll(async () => [await card.evaluate(style), await input.evaluate(style), await save.evaluate(style)]).toEqual(original);
     expect(await icon.evaluate(element => getComputedStyle(element, '::before').backgroundImage)).toBe('none');
     expect(requests.writes).toBe(0);
 });

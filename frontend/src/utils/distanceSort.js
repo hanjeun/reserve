@@ -1,7 +1,7 @@
 const roundCoordinate = (value) => Math.round(Number(value) * 1000) / 1000;
 
 const isCoordinate = (value, minimum, maximum) => {
-    if (value == null || value === '') return false;
+    if (typeof value !== 'number' && (typeof value !== 'string' || !/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(value.trim()))) return false;
     const numericValue = Number(value);
     return Number.isFinite(numericValue) && numericValue >= minimum && numericValue <= maximum;
 };

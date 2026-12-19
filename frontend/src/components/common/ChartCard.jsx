@@ -1,10 +1,9 @@
-import React, { useId, useState } from 'react';
+import React, { useId } from 'react';
 import PropTypes from 'prop-types';
 import { Typography } from 'antd';
 import { colors, radius, shadows, fontSize, fontWeight } from '../../styles/tokens';
 import SkeletonText from './SkeletonText';
-import { RightOutlined } from './icons';
-import CollapsibleContent from './CollapsibleContent';
+import Disclosure from './Disclosure';
 
 const { Text } = Typography;
 
@@ -20,8 +19,6 @@ const ChartCard = ({
     tableRows = [],
 }) => {
     const titleId = useId();
-    const tableId = useId();
-    const [tableOpen, setTableOpen] = useState(false);
     const hasTable = tableColumns.length > 0 && tableRows.length > 0;
 
     return (
@@ -37,13 +34,8 @@ const ChartCard = ({
                 {children}
             </div>
             {hasTable && (
-                <div className="reserve-chart-details" style={styles.details}>
-                    <button type="button" className="reserve-chart-summary" style={styles.detailsSummary} aria-expanded={tableOpen}
-                        aria-controls={tableId} onClick={() => setTableOpen(open => !open)}>
-                        <RightOutlined className="reserve-chart-chevron" aria-hidden="true" />
-                        <SkeletonText loading={loading}>데이터 표 보기</SkeletonText>
-                    </button>
-                    <CollapsibleContent id={tableId} open={tableOpen}><div style={styles.tableScroller}>
+                <Disclosure label={<SkeletonText loading={loading}>데이터 표 보기</SkeletonText>}>
+                    <div style={styles.tableScroller}>
                         <table style={styles.table}>
                             <caption style={styles.caption}><SkeletonText loading={loading}>{title} 원본 데이터</SkeletonText></caption>
                             <thead>
@@ -65,8 +57,8 @@ const ChartCard = ({
                                 ))}
                             </tbody>
                         </table>
-                    </div></CollapsibleContent>
-                </div>
+                    </div>
+                </Disclosure>
             )}
         </section>
     );
@@ -103,18 +95,7 @@ const styles = {
         fontSize: fontSize.xs,
         lineHeight: 1.55,
     },
-    details: {
-        marginTop: 12,
-        borderTop: `1px solid ${colors.border.light}`,
-        paddingTop: 10,
-    },
-    detailsSummary: {
-        cursor: 'pointer',
-        color: colors.text.secondary,
-        fontSize: fontSize.sm,
-        fontWeight: fontWeight.semibold,
-    },
-    tableScroller: { overflowX: 'auto', marginTop: 10 },
+    tableScroller: { overflowX: 'auto' },
     table: { width: '100%', borderCollapse: 'collapse', fontSize: fontSize.xs },
     caption: { textAlign: 'left', color: colors.text.tertiary, paddingBottom: 8 },
     th: {

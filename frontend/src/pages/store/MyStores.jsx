@@ -15,6 +15,7 @@ import { useMyStores } from '../../hooks';
 import useAuthStore from '../../store/useAuthStore';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import useViewModeParam from '../../hooks/useViewModeParam';
+import { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import useListRefreshAnchor from '../../hooks/useListRefreshAnchor';
 import useListSelectionMotion from '../../hooks/useListSelectionMotion';
 import { isBlockingListReadError, queryErrorStatus } from '../../hooks/liveUpdateQueries';
@@ -28,6 +29,8 @@ import StoreListRow from '../../components/store/StoreListRow';
 import { OWNER_STORE_SORT_OPTIONS } from '../../constants';
 import { filterAndSortOwnedStores } from './ownedStoreFilters';
 import { readQuerySelection, writeQuerySelection } from '../../utils/querySelection';
+import { feedPage } from '../../utils/feed';
+import { draftPath } from '../drafts/draftWorkspace';
 
 const SpaceReservations = React.lazy(() => import('./SpaceReservations'));
 const { Text } = Typography;
@@ -249,7 +252,7 @@ const OwnedStoresBody = ({ personal, stores, visibleStores, view, onEdit, onDele
 
 const OwnedStores = () => {
     const navigate = useNavigate();
-    const [urlSearchParams, setUrlSearchParams] = useSearchParams();
+    const [urlSearchParams, setUrlSearchParams] = useListSearchParams();
     const { stores, loading, refetching = false, error, refetch, deleteStore, hasData = stores.length > 0 || !loading && !error } = useMyStores();
     const user = useAuthStore(state => state.user);
     const personal = user?.role === 'USER';
@@ -429,5 +432,6 @@ const styles = {
 
 export default function MyStores() {
     const [searchParams] = useSearchParams();
-    return searchParams.get('view') === 'drafts' ? <Navigate to="/drafts?tab=stores" replace /> : <OwnedStores />;
+    if (searchParams.get('view') === 'drafts') return <Navigate to={draftPath('stores', feedPage(searchParams.get('page')))} replace />;
+    return <OwnedStores />;
 }

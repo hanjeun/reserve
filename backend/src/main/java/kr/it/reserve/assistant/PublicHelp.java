@@ -8,11 +8,14 @@ import java.io.IOException;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static kr.it.reserve.assistant.LocalAiAssistantController.*;
 
@@ -31,10 +34,16 @@ final class PublicHelp {
     private static final Pattern AMBIGUOUS_JOIN = Pattern.compile("^(?:아니)?(?:가게|매장)?입점(?:이요|요|은|하려면|어떻게|방법|절차|알려줘|이뭐야)*$");
     private static final List<String> PAYMENT_TERMS = List.of("결제", "환불", "지불", "위약금", "예약금", "보증금", "취소수수료", "노쇼", "청구", "수수료");
     private final List<Article> articles;
+    private final Map<String, List<Article>> publishedQuestions = new HashMap<>();
 
     PublicHelp(ObjectMapper mapper) {
         try (var stream = new ClassPathResource("chat/ai/publicFaq.json").getInputStream()) {
             articles = List.copyOf(mapper.readValue(stream, new TypeReference<List<Article>>() {}));
+            for (var article : articles) {
+                Stream.concat(Stream.of(article.q()), article.searchQuestions().stream())
+                        .map(PublicHelp::normalize).distinct()
+                        .forEach(text -> publishedQuestions.computeIfAbsent(text, ignored -> new ArrayList<>()).add(article));
+            }
         } catch (IOException error) {
             throw new IllegalStateException("Public FAQ resource is unavailable", error);
         }
@@ -91,11 +100,17 @@ final class PublicHelp {
         return exactArticle(question).map(article -> excerpts(List.of(article)));
     }
 
+    boolean isPublishedQuestion(String normalized) {
+        return publishedQuestions.containsKey(normalized);
+    }
+
     Optional<Article> exactArticle(String question) {
-        String query = normalize(question);
+        // 서로 다른 원문에 같은 검색 예문이 있으면 문서 순서로 결정하지 않아요.
+        var matches = publishedQuestions.get(normalize(question));
+        if (matches != null) return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
         String alias = CORRECTION_PREFIX.matcher(currentSubject(question)).replaceFirst("");
         // 등록비·심사 기한 등 추가 조건이 붙으면 별칭 전체가 일치하지 않아 근거 검사를 거친다.
-        return articles.stream().filter(article -> normalize(article.q()).equals(query) || article.aliases().contains(alias)).findFirst();
+        return articles.stream().filter(article -> article.aliases().contains(alias)).findFirst();
     }
 
     List<Article> articles() { return articles; }
@@ -120,7 +135,8 @@ final class PublicHelp {
 
     Optional<Article> uniqueArticle(String normalized) {
         var matches = matchingTopics(normalized);
-        return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+        return matches.size() == 1 && PublicFaqQuery.coversDetails(normalized, matches.getFirst())
+                ? Optional.of(matches.getFirst()) : Optional.empty();
     }
 
     private static boolean mentionsPayment(String query) {

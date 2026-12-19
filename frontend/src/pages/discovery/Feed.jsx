@@ -21,7 +21,7 @@ import { feedKeys, useFeedConfig, useFeedProfile } from '../../hooks/feedQueries
 import feedService from '../../services/feedService';
 import { FEED_DIRECTORY_VIEWS as views, FEED_PAGE_SIZE, feedPage, feedTotal, feedRegion } from '../../utils/feed';
 import { saveRedirect } from '../../utils/redirect';
-import useListQueryNormalization from '../../hooks/useListQueryNormalization';
+import useListQueryNormalization, { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import useListRefreshAnchor from '../../hooks/useListRefreshAnchor';
 import { httpStatusOf } from '../../utils/listErrorMessage';
 import { isBlockingListReadError, refetchFailedReads } from '../../hooks/liveUpdateQueries';
@@ -38,7 +38,7 @@ export default function Feed() {
 function FeedDirectory() {
     useDocumentTitle('피드', 'RESERVE 회원이 나누는 글과 사진을 만나보세요.');
     const user = useAuthStore(state => state.user);
-    const [params, setParams] = useSearchParams();
+    const [params, setParams] = useListSearchParams();
     const navigate = useNavigate();
     useListQueryNormalization(params);
     const view = views.some(item => item.value === params.get('view')) ? params.get('view') : 'all';

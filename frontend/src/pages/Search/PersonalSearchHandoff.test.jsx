@@ -53,11 +53,14 @@ describe('one-time personal search handoff', () => {
         expect(params().get('tab')).toBe('waiting'); expect(params().get('waitingPage')).toBe('4');
         expect(params().get('waitingStatus')).toBe('CALLED'); expect(params().has('entryId')).toBe(false);
     });
-    it.each(['reservationId=0', 'reservationId=09', 'reservationId=9&reservationId=10', 'entryId=12', 'reservationId=9&entryId=12'])('consumes an invalid hint without reading a private object: %s', async query => {
+    it.each(['reservationId=0', 'reservationId=09', 'reservationId=9&reservationId=10', 'entryId=12',
+        'reservationId=9&entryId=12', 'tab=waiting&reservationId=9', 'notification=7&reservationId=9',
+        'tab=waiting&notification=7&entryId=12'])('consumes an invalid hint without reading a private object: %s', async query => {
         show('/my-reservations?' + query);
         expect(await screen.findByRole('alert')).toHaveTextContent('주소를 확인');
         expect(searchService.reservation).not.toHaveBeenCalled(); expect(searchService.waiting).not.toHaveBeenCalled();
         expect(params().has('reservationId')).toBe(false); expect(params().has('entryId')).toBe(false);
+        expect(params().has('notification')).toBe(false);
     });
     it('never displays a cached or late reservation from a previous owner', async () => {
         let finish;

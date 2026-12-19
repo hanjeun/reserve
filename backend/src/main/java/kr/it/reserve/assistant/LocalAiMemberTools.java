@@ -18,21 +18,37 @@ final class LocalAiMemberTools {
     static final String CHANGE = "prepare_preference_change";
     static final String UNREAD = "get_my_unread";
     static final String REPLY = "choose_reply_conversation";
-    static final List<String> SETTINGS = List.of("all", "theme", "surface", "season", "bubble");
+    static final List<String> SETTINGS = List.of("all", "chat", "theme", "surface", "season", "bubble",
+            "background", "font", "preview");
     static final Map<String, List<String>> OPTIONS = Map.of(
             "theme", List.of("dark", "light", "system"),
             "surface", List.of("glass", "standard"),
             "season", List.of("on", "off"),
-            "bubble", List.of("blue", "violet", "teal", "rose", "neutral"));
+            "bubble", List.of("blue", "violet", "teal", "rose", "neutral"),
+            "background", List.of("default", "sky", "mint", "lavender", "gray"),
+            "font", List.of("default", "large", "largest"),
+            "preview", List.of("on", "off"));
     private static final String SHOW = "(?:보여|확인해|열어|알려|조회해|읽어)(?:줘요?|주세요|줄래요?)?";
     private static final String SET = "(?:바꿔|변경해|설정해|해|적용해|맞춰)(?:줘요?|주세요|줄래요?)?";
     private static final Pattern INBOX = Pattern.compile(
             "(?:안읽은|읽지않은|미확인|새|미열람)(?:채팅|메시지|메세지|대화|쪽지)(?:함|방|목록|수|개수)?(?:이|가|을|를|는)?"
             + "(?:" + SHOW + "|(?:얼마나|뭐)?있(?:어|나요|니|어요)|몇(?:건|개)(?:이야|야|인가요|나?있(?:어|어요|나요)|예요)?)?");
+    private static final String CHAT = "(?:채팅|메신저|대화)";
+    private static final String BACKGROUND = CHAT + "(?:창|방)?배경(?:색상?|컬러)?";
+    private static final String FONT = CHAT + "(?:창|방)?(?:글자|글씨|폰트)(?:크기|사이즈)?";
+    private static final String PREVIEW = "(?:메시지|메세지|" + CHAT + "(?:목록)?(?:메시지|메세지)?)미리보기";
+    private static final String QUERY = "(?:은|는|이|가|을|를)?(?:" + SHOW + "|뭐야|뭔가요|어때|어떻게되어있어|어떻게돼있어)";
     private static final Pattern READ_SETTING = Pattern.compile(
-            "(?:이기기|화면|디자인|앱|브라우저)?(?:(?:채팅|메신저)?(말풍선(?:색상?|컬러)?|모양|테마|화면모드|표면스타일|계절효과|눈효과)"
-            + "(?:설정값?|상태)?|(채팅|메신저)?설정값?)(?:은|는|이|가|을|를)?"
-            + "(?:" + SHOW + "|뭐야|뭔가요|어때|어떻게되어있어|어떻게돼있어)");
+            "(?:이기기|화면|디자인|앱|브라우저)?(?:" + CHAT + "?(말풍선(?:색상?|컬러)?|모양|테마|화면모드|표면스타일|계절효과|눈효과)"
+            + "(?:설정값?|상태)?|(" + CHAT + ")?설정값?)" + QUERY);
+    private static final Map<String, Pattern> READ_CHAT = Map.of(
+            "background", Pattern.compile(BACKGROUND + "(?:설정값?|상태)?" + QUERY),
+            "font", Pattern.compile(FONT + "(?:설정값?|상태)?" + QUERY),
+            "preview", Pattern.compile(PREVIEW + "(?:설정값?|상태)?" + QUERY));
+    private static final Pattern SET_BACKGROUND = Pattern.compile(BACKGROUND + "(?:을|를)?"
+            + "(기본|하늘색|민트색?|라벤더색?|회색|그레이)(?:으?로)?" + SET);
+    private static final Pattern SET_FONT = Pattern.compile(FONT + "(?:을|를)?(기본|크게|아주크게)(?:으?로)?" + SET);
+    private static final Pattern SET_PREVIEW = Pattern.compile(PREVIEW + "(?:을|를|좀)?(켜|꺼)(?:줘요?|주세요|줄래요?)?");
     private static final Pattern THEME = Pattern.compile("(?:화면|앱|테마|모양)?(?:을|를)?(다크|라이트|시스템)(?:모드|테마)?(?:으?로)?" + SET);
     private static final Pattern SURFACE = Pattern.compile("(?:표면스타일|표면|화면)?(?:을|를)?(리퀴드글래스|글래스|기본)(?:모드|스타일)?(?:으?로)?" + SET);
     private static final Pattern TOGGLE = Pattern.compile("(계절효과|눈효과|눈내리기|눈|리퀴드글래스|글래스|다크모드)(?:을|를|좀)?(켜|꺼)(?:줘요?|주세요|줄래요?)?");
@@ -65,9 +81,12 @@ final class LocalAiMemberTools {
                 + "(?:읽어|보여|확인해)(?:줘요?|주세요|줄래요?)?")) {
             return new Intent(REPLY, Map.of());
         }
+        for (var field : READ_CHAT.entrySet()) {
+            if (field.getValue().matcher(text).matches()) return new Intent(READ, Map.of("setting", field.getKey()));
+        }
         var read = READ_SETTING.matcher(text);
         if (read.matches()) {
-            String field = read.group(1) == null ? (read.group(2) == null ? "all" : "bubble") : switch (read.group(1)) {
+            String field = read.group(1) == null ? (read.group(2) == null ? "all" : "chat") : switch (read.group(1)) {
                 case "모양", "테마", "화면모드" -> "theme";
                 case "표면스타일" -> "surface";
                 case "계절효과", "눈효과" -> "season";
@@ -75,6 +94,22 @@ final class LocalAiMemberTools {
             };
             return new Intent(READ, Map.of("setting", field));
         }
+        var background = SET_BACKGROUND.matcher(text);
+        if (background.matches()) return change("background", switch (background.group(1)) {
+            case "기본" -> "default";
+            case "하늘색" -> "sky";
+            case "민트", "민트색" -> "mint";
+            case "라벤더", "라벤더색" -> "lavender";
+            default -> "gray";
+        });
+        var font = SET_FONT.matcher(text);
+        if (font.matches()) return change("font", switch (font.group(1)) {
+            case "기본" -> "default";
+            case "크게" -> "large";
+            default -> "largest";
+        });
+        var preview = SET_PREVIEW.matcher(text);
+        if (preview.matches()) return change("preview", "켜".equals(preview.group(1)) ? "on" : "off");
         var theme = THEME.matcher(text);
         if (theme.matches()) return change("theme", switch (theme.group(1)) {
             case "다크" -> "dark";

@@ -2,7 +2,7 @@ import PropTypes from 'prop-types';
 import { PageTitle, PageDescription } from '../../components/common/PageTypography';
 import { useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import { DataState, FilterMenu, FilterToolbar, PageContainer, StoreCardSkeleton } from '../../components/common';
 import AnimatedContent from '../../components/common/AnimatedContent';
 import ListingContent from '../../components/common/ListingContent';
@@ -26,7 +26,7 @@ import favoriteService from '../../services/favoriteService';
 // 고정 그리드의 열 수는 공통 목록 규칙을 따른다.
 
 export const FavoriteListing = ({ embedded = false }) => {
-    const [searchParams, setSearchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useListSearchParams();
     const [view, setView] = useViewModeParam(searchParams, 'cards');
     const interactions = useFeedInteractions();
     const showPeople = interactions.data?.enabled === true;

@@ -110,17 +110,19 @@ public final class StoreAiSemanticSearch implements StoreReplyMatcher {
         // 손님 질문 원문을 저장하지 않고 가게별 벡터만 잠시 재사용한다.
         var queryKey = new QueryKey(storeId, digest(question));
         var cached = queries.get(queryKey);
-        float[] queryVector;
-        if (missing.isEmpty() && cached != null && cached.expiresAt().isAfter(Instant.now())) {
-            queryVector = cached.vector();
-        } else {
+        boolean needsQuery = cached == null || !cached.expiresAt().isAfter(Instant.now());
+        float[] queryVector = needsQuery ? null : cached.vector();
+        if (needsQuery || !missing.isEmpty()) {
             reserveEmbedding.run();
-            var inputs = new ArrayList<>(List.of(question));
+            var inputs = new ArrayList<String>();
+            if (needsQuery) inputs.add(question);
             missing.forEach(key -> inputs.add(texts.get(key)));
-            var result = embedBatches(inputs);
-            queryVector = result.getFirst();
-            queries.put(queryKey, new CachedQuery(queryVector, Instant.now().plus(QUERY_TTL)));
-            for (int i = 0; i < missing.size(); i++) current.put(missing.get(i), result.get(i + 1));
+            var result = embedBatches(inputs).iterator();
+            if (needsQuery) {
+                queryVector = result.next();
+                queries.put(queryKey, new CachedQuery(queryVector, Instant.now().plus(QUERY_TTL)));
+            }
+            for (var key : missing) current.put(key, result.next());
             vectors.putAll(current);
         }
 
@@ -223,12 +225,19 @@ public final class StoreAiSemanticSearch implements StoreReplyMatcher {
         return new ChatException("AI 답변 검색이 지연되고 있어요. 잠시 후 다시 시도해주세요.", HttpStatus.SERVICE_UNAVAILABLE);
     }
 
-    private static boolean validVector(float[] vector, int dimensions) {
+    private boolean validVector(float[] vector, int dimensions) {
         if (vector == null || vector.length != dimensions) return false;
+        if (!onDevice()) return hasSignal(vector, 0, dimensions);
+        // 한쪽 모델의 영벡터도 후보 간 점수차와 충돌 판정을 무효화해요.
+        int split = LocalStoreEmbeddingWorker.MODEL_DIMENSIONS;
+        return dimensions == split * 2 && hasSignal(vector, 0, split) && hasSignal(vector, split, dimensions);
+    }
+
+    private static boolean hasSignal(float[] vector, int start, int end) {
         boolean nonzero = false;
-        for (float value : vector) {
-            if (!Float.isFinite(value)) return false;
-            nonzero |= value != 0;
+        for (int i = start; i < end; i++) {
+            if (!Float.isFinite(vector[i])) return false;
+            nonzero |= vector[i] != 0;
         }
         return nonzero;
     }

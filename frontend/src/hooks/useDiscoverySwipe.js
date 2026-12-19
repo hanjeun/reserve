@@ -44,7 +44,7 @@ function isProtectedTarget(target, content) {
     return false;
 }
 
-export default function useDiscoverySwipe(contentRef) {
+export default function useDiscoverySwipe(contentRef, viewportRef) {
     const location = useLocation();
     const navigate = useNavigate();
     const suppressClickUntil = useRef(0);
@@ -55,6 +55,11 @@ export default function useDiscoverySwipe(contentRef) {
         if (!content || !isDiscoveryRootPath(location.pathname, location.search)) return undefined;
         const index = DISCOVERY_NAV_ITEMS.findIndex(item => item.to === discoveryPath(location.pathname));
         const nav = content.previousElementSibling?.matches('.reserve-discovery-top-nav') ? content.previousElementSibling : null;
+        const footer = content.parentElement?.querySelector(':scope > .reserve-app-footer');
+        const surfaces = footer ? [content, footer] : [content];
+        const setOffset = distance => {
+            for (const element of surfaces) element.style.setProperty(OFFSET, `${distance}px`);
+        };
         const adjacent = dx => dx && DISCOVERY_NAV_ITEMS[index + (dx < 0 ? 1 : -1)];
         const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
         const unavailable = () => !swipeViewport() || hasOpenOverlay();
@@ -70,7 +75,8 @@ export default function useDiscoverySwipe(contentRef) {
         // 탭 간 거리만 측정하고, 이후 프레임은 본문과 같은 이동 비율을 써요.
         const moveIndicator = (distance, settling = false) => {
             if (!nav) return;
-            nav.dataset.swipe = settling ? 'settling' : 'dragging';
+            const phase = settling ? 'settling' : 'dragging';
+            if (nav.dataset.swipe !== phase) nav.dataset.swipe = phase;
             nav.style.setProperty('--reserve-nav-swipe-x', `${Math.abs(distance) * indicatorStep}px`);
         };
 
@@ -79,8 +85,10 @@ export default function useDiscoverySwipe(contentRef) {
             clearTimeout(settleTimer);
             frame = settleTimer = 0;
             onSettled = undefined;
-            content.classList.remove(DRAGGING, SETTLING);
-            content.style.removeProperty(OFFSET);
+            for (const element of surfaces) {
+                element.classList.remove(DRAGGING, SETTLING);
+                element.style.removeProperty(OFFSET);
+            }
             if (nav) {
                 delete nav.dataset.swipe;
                 nav.style.removeProperty('--reserve-nav-swipe-x');
@@ -95,7 +103,7 @@ export default function useDiscoverySwipe(contentRef) {
         const showNeighbor = (destination, dx, width) => {
             const nextSide = destination ? (dx < 0 ? 'next' : 'previous') : null;
             if (side === nextSide) return;
-            if (side) content.style.setProperty(OFFSET, '0px');
+            if (side) setOffset(0);
             side = nextSide;
             indicatorStep = 0;
             if (!side) { setNeighbor(null); return; }
@@ -108,19 +116,20 @@ export default function useDiscoverySwipe(contentRef) {
             setNeighbor({ origin: location, location: discoveryTabDestination(destination.to), side, container: content,
                 top: visibleTop - top, visibleTop });
         };
-        const neighborReady = () => !side || content.querySelector(`[data-discovery-swipe-neighbor="${side}"]`);
+        const neighborReady = () => !side || viewportRef.current?.dataset.discoverySwipeNeighbor === side;
         const paint = () => {
             frame = 0;
+            // 옆 탭을 준비하는 동안에도 밑줄은 손가락을 따라가요.
+            moveIndicator(offset);
             if (!neighborReady()) {
                 frame = requestAnimationFrame(paint);
                 return;
             }
             if (!content.classList.contains(DRAGGING)) {
                 clearRouteEntryMotion(content);
-                content.classList.add(DRAGGING);
+                for (const element of surfaces) element.classList.add(DRAGGING);
             }
-            content.style.setProperty(OFFSET, `${offset}px`);
-            moveIndicator(offset);
+            setOffset(offset);
         };
         const finishSettle = () => {
             clearTimeout(settleTimer);
@@ -133,9 +142,11 @@ export default function useDiscoverySwipe(contentRef) {
             frame = 0;
             const startSettle = () => {
                 frame = 0;
-                content.classList.remove(DRAGGING);
-                content.classList.add(SETTLING);
-                content.style.setProperty(OFFSET, `${target}px`);
+                for (const element of surfaces) {
+                    element.classList.remove(DRAGGING);
+                    element.classList.add(SETTLING);
+                }
+                setOffset(target);
                 moveIndicator(target, true);
                 onSettled = done;
                 settleTimer = window.setTimeout(finishSettle, SETTLE_MS + 50);
@@ -148,6 +159,7 @@ export default function useDiscoverySwipe(contentRef) {
             // 첫 프레임 전에 손을 떼도 옆 탭을 붙이고 손을 뗀 위치에서 정착한다.
             const paintBeforeSettle = () => {
                 if (!neighborReady()) {
+                    moveIndicator(offset);
                     frame = requestAnimationFrame(paintBeforeSettle);
                     return;
                 }
@@ -286,6 +298,6 @@ export default function useDiscoverySwipe(contentRef) {
             listeners.abort();
             resetMotion();
         };
-    }, [contentRef, location, navigate]);
+    }, [contentRef, viewportRef, location, navigate]);
     return neighbor?.origin === location ? neighbor : null;
 }

@@ -75,15 +75,19 @@ export function readAiCollections(value: AiRecord) {
 const choices: Record<string, readonly string[]> = {
     theme: ['dark', 'light', 'system'], surface: ['standard', 'glass'],
     season: ['on', 'off'], bubble: ['blue', 'violet', 'teal', 'rose', 'neutral'],
+    background: ['default', 'sky', 'mint', 'lavender', 'gray'],
+    font: ['default', 'large', 'largest'], preview: ['on', 'off'],
 };
 
 function readControls(input: unknown) {
     if (!isAiRecord(input)) return undefined;
     const { kind, setting, value, expiresAt } = input;
     if (kind === 'unread' || kind === 'reply') return { kind } as const;
-    if (typeof setting !== 'string' || !(Object.hasOwn(choices, setting) || setting === 'all')) return undefined;
+    if (typeof setting !== 'string') return undefined;
+    const group = setting === 'all' || setting === 'chat';
+    if (!group && !Object.hasOwn(choices, setting)) return undefined;
     if (kind === 'read') return { kind, setting } as const;
-    if (kind !== 'change' || setting === 'all' || typeof value !== 'string' || !choices[setting]?.includes(value)
+    if (kind !== 'change' || group || typeof value !== 'string' || !choices[setting]?.includes(value)
         || typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= 0
         || expiresAt > Date.now() + 10 * 60_000) return undefined;
     return { kind, setting, value, expiresAt } as const;

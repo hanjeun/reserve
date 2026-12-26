@@ -59,16 +59,37 @@ it.each([[-1, 'left'], [1, 'right']])('caps a long drag on the %s side without r
     pointer(row, 'pointerdown', 150, 100);
     pointer(row, 'pointermove', 150 + direction * 245, 100);
     expect(root.style.getPropertyValue('--reserve-messenger-row-drag-offset')).toBe(`${direction * 96}px`);
-    pointer(root, 'pointerup', 150 + direction * 245, 100);
-    expect(root).toHaveAttribute('data-reveal', side);
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    pointer(row, 'pointerdown', 150, 100);
     pointer(row, 'pointermove', 150 - direction * 245, 100);
     expect(root.style.getPropertyValue('--reserve-messenger-row-drag-offset')).toBe('0px');
     expect(root).not.toHaveAttribute('data-reveal');
     pointer(root, 'pointerup', 150 - direction * 245, 100);
     expect(root).not.toHaveAttribute('data-reveal');
+});
+
+it.each([false, true])('opens confirmation at the row edge when leave is already exposed: %s', async revealed => {
+    const onLeave = vi.fn();
+    const { row, root } = setup({ onLeave });
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({ left: 100, right: 460, width: 360 });
+    if (revealed) {
+        pointer(row, 'pointerdown', 150, 100);
+        pointer(row, 'pointermove', 220, 100);
+        pointer(root, 'pointerup', 220, 100);
+        expect(root).toHaveAttribute('data-reveal', 'right');
+    }
+
+    const startX = revealed ? 360 : 300;
+    pointer(row, 'pointerdown', startX, 100);
+    pointer(row, 'pointermove', startX + 40, 100);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    pointer(root, 'pointerup', 456, 100);
+
+    await waitFor(() => expect(screen.getByRole('dialog', { name: '채팅방에서 나갈까요?' })).toBeVisible());
+    expect(onLeave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(onLeave).not.toHaveBeenCalled();
 });
 
 it.each([[245, '채팅방에서 나갈까요?', '나가기'], [-245, '대화를 목록에서 숨길까요?', '숨기기']])(

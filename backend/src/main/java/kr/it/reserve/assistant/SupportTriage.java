@@ -11,9 +11,7 @@ final class SupportTriage {
     private static final Pattern REPORT = Pattern.compile("신고(?:한|했|건|를접수|를검토|내용을검토|하고싶|를넣|해주)|접수한신고|제재를");
     private static final Pattern UNSPECIFIED = Pattern.compile("(?:예약|신고|광고|계정|결제|가게|장소|서비스)?(?:에대해|관련)?(?:좀)?(?:문의(?:요|해요)?|이상해요|안돼요|오류가나요|궁금해요)");
     private static final Pattern RESERVATION_LOOKUP = Pattern.compile("(?:예약|확정|마감|승인|상태|기록|시간|일자|결제여부|인원).{0,14}(?:확인|조회|알려|봐주|보여)|확정됐|승인됐");
-    private static final Pattern OWN_RESERVATION = Pattern.compile("(?:제|내|제가|내가)(?:.{0,12})예약");
     private static final Pattern OTHER_RESERVATION = Pattern.compile("(?:타인|다른(?:사람|이용자|회원)|친구|동료|상대방|가족)(?:.{0,12})예약");
-    private static final Pattern RESERVATION_ACTION = Pattern.compile("(?:취소|변경|확정|결제|환불)(?:해주|해줘|시켜|처리해)");
     private static final Pattern PROCEDURE = Pattern.compile("방법|절차|어떻게|기준");
     private static final Pattern INFORMATION = Pattern.compile("방법|절차|어떻게|기준|정책|규정|수수료|비용|요금|기간|뜻|의미|어떤경우");
     private static final Pattern CONCRETE_ISSUE = Pattern.compile("두번(?:빠졌|나갔)|(?:이중|중복)(?:결제|청구)(?:됐|되었)|"
@@ -36,9 +34,9 @@ final class SupportTriage {
 
     static NextStep suggest(String text, String category, boolean memberRequest) {
         Topic topic = topic(text, category);
-        if (topic == Topic.RESERVATION && RESERVATION_LOOKUP.matcher(text).find()) {
-            if (OTHER_RESERVATION.matcher(text).find()) return new NextStep(topic, Action.DECLINE_LOOKUP);
-            if (OWN_RESERVATION.matcher(text).find() && !RESERVATION_ACTION.matcher(text).find()) {
+        if (topic == Topic.RESERVATION) {
+            if (OTHER_RESERVATION.matcher(text).find() && RESERVATION_LOOKUP.matcher(text).find()) return new NextStep(topic, Action.DECLINE_LOOKUP);
+            if (OfflineLookup.ownReservations(text)) {
                 return new NextStep(topic, memberRequest ? Action.OWN_LOOKUP : Action.CLARIFY);
             }
         }

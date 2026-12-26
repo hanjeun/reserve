@@ -53,9 +53,10 @@ const schemas = {
     '/waiting': { view: VIEW_MODES, keyword: value => value.length <= 100, region: isRegion, status: valuesOf(WAITING_STORE_STATUSES),
         sort: valuesOf(WAITING_STORE_SORTS), page: isWaitingPage },
     '/benefits': { newsType: new Set(['ALL', ...STORE_NEWS_TYPES.map(option => option.value)]),
-        period: new Set(['ONGOING', 'ALL']),
+        period: new Set(['ONGOING', 'ALL']), keyword: value => value.length <= 100,
         page: isFeedPage },
-    '/feed': { view: valuesOf(FEED_DIRECTORY_VIEWS), region: value => value === 'all' || feedRegion(value) !== null,
+    // 이전 링크의 임시보관함 선택을 피드 진입점까지 보존한다.
+    '/feed': { view: valuesOf(FEED_DIRECTORY_VIEWS).add('drafts'), region: value => value === 'all' || feedRegion(value) !== null,
         page: isFeedPage },
     '/profile/:publicId': { tab: new Set(['posts', 'comments', 'stores', 'reviews', 'favorites']),
         view: VIEW_MODES, store: value => normalizePublicId(value) !== null,

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
-import kr.it.reserve.file.util.ImageFileValidator.ValidatedImage;
+import kr.it.reserve.file.service.MailAttachment;
 import kr.it.reserve.global.error.InquiryException;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.inquiry.entity.Inquiry;
@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 
 import javax.swing.text.MutableAttributeSet;
@@ -30,7 +31,6 @@ import java.util.regex.Pattern;
 public class ResendInboundService {
     private static final Pattern EMAIL_ID = Pattern.compile(
             "[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
-    private static final Pattern THREAD_ID = Pattern.compile("<[^<>\\s\\p{Cntrl}@]+@[^<>\\s\\p{Cntrl}@]+>");
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}]+");
     private static final int MAX_BODY_CHARACTERS = 10_000;
     private final InquiryRepository inquiries;
@@ -74,20 +74,20 @@ public class ResendInboundService {
         UUID id = UUID.fromString(rawId);
         String emailId = id.toString();
         if (inquiries.existsByResendEmailId(emailId)) return;
-        if (!limiter.tryConsume("resend", RateLimiter.Policy.RESEND_MAIL_RETRIEVE)) {
-            throw new InquiryException("수신 메일을 잠시 후 다시 가져와요.", HttpStatus.SERVICE_UNAVAILABLE);
-        }
+        checkReadLimit();
         // 본문 API 호출을 마친 뒤 저장하며, 응답은 DB 커밋 결과에 맞춘다.
         JsonNode mail = client.retrieve(id).orElse(null);
         if (mail != null && isAutomaticMail(mail.path("headers"))) return;
-        List<ValidatedImage> photos = mail == null || mail.path("attachments").isEmpty()
-                ? List.of() : client.retrievePhotos(id, mail.path("attachments"));
+        // 본문 크기 제한과 별개로 서명된 이벤트의 첨부 목록은 확인할 수 있다.
+        JsonNode metadata = (mail == null ? data : mail).path("attachments");
+        List<MailAttachment> attachments = metadata.isEmpty() ? List.of() : client.retrieveAttachments(id, metadata);
 
         String subject = oneLine(data.path("subject").asText());
         String displayName = oneLine(sender.getPersonal());
+        String eventMessageId = MailThreadHeaders.validId(data.path("message_id").asText());
         Inquiry inquiry = Inquiry.builder()
                 .resendEmailId(emailId)
-                .inboundMessageId(threadId(data.path("message_id").asText()))
+                .inboundMessageId(eventMessageId == null ? messageId(mail) : eventMessageId)
                 .guestEmail(sender.getAddress())
                 .guestName(displayName.isEmpty() ? null : clip(displayName, 50))
                 .title(subject.isEmpty() ? "(제목 없음)" : clip(subject, 200))
@@ -95,10 +95,62 @@ public class ResendInboundService {
                 .content(bodyText(mail))
                 .build();
         try {
-            inquiryService.saveInbound(inquiry, photos);
+            inquiryService.saveInbound(inquiry, attachments, html(mail),
+                    mail == null ? List.of() : MailThreadHeaders.parents(mail.path("headers")));
         } catch (DataIntegrityViolationException conflict) {
             if (!inquiries.existsByResendEmailId(emailId)) throw conflict;
         }
+    }
+
+    static boolean hasOriginalId(Inquiry inquiry) {
+        return inquiry.isInboundEmail() && EMAIL_ID.matcher(inquiry.getResendEmailId()).matches();
+    }
+
+    // 원문은 관리자 요청이 있을 때만 저장된 수신 식별자로 읽고, 조회 중 휴지통 이동도 확인한다.
+    @PreAuthorize("hasRole('ADMIN')")
+    public JsonNode original(long inquiryId) {
+        Inquiry inquiry = inquiries.findById(inquiryId).filter(i -> !i.isDeleted() && hasOriginalId(i))
+                .orElseThrow(ResendInboundService::originalUnavailable);
+        checkReadLimit();
+        JsonNode mail = client.retrieveOriginal(UUID.fromString(inquiry.getResendEmailId()))
+                .orElseThrow(ResendInboundService::originalUnavailable);
+        InternetAddress sender = mailbox(mail.path("from").asText());
+        if (!inquiry.getResendEmailId().equalsIgnoreCase(mail.path("id").asText()) || sender == null
+                || !sender.getAddress().equalsIgnoreCase(inquiry.getGuestEmail()) || !addressedToSupport(mail)
+                || (inquiry.getInboundMessageId() != null && !inquiry.getInboundMessageId().equals(messageId(mail)))
+                || !inquiries.existsByIdAndDeletedAtIsNull(inquiryId)) throw originalUnavailable();
+        return mail;
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    public String raw(long inquiryId) {
+        var source = original(inquiryId);
+        String raw = client.retrieveRaw(UUID.fromString(source.path("id").asText()), source.path("raw"), messageId(source))
+                .orElseThrow(ResendInboundService::originalUnavailable);
+        if (!inquiries.existsByIdAndDeletedAtIsNull(inquiryId)) throw originalUnavailable();
+        return raw;
+    }
+
+    private void checkReadLimit() {
+        if (!limiter.tryConsume("resend", RateLimiter.Policy.RESEND_MAIL_RETRIEVE)) {
+            throw new InquiryException("수신 메일을 잠시 후 다시 가져와요.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    static InquiryException originalUnavailable() {
+        return new InquiryException("메일 원문을 찾을 수 없어요.", HttpStatus.NOT_FOUND);
+    }
+
+    static String html(JsonNode mail) {
+        if (mail == null) return null;
+        String html = mail.path("html").asText("").replace("\0", "");
+        return html.isBlank() ? null : html;
+    }
+
+    private static String messageId(JsonNode mail) {
+        if (mail == null) return null;
+        String id = MailThreadHeaders.validId(mail.path("message_id").asText());
+        return id == null ? MailThreadHeaders.validId(MailThreadHeaders.header(mail.path("headers"), "Message-ID")) : id;
     }
 
     private JsonNode readEvent(byte[] payload) {
@@ -144,10 +196,6 @@ public class ResendInboundService {
         }
     }
 
-    private static String threadId(String value) {
-        return value.length() <= 255 && THREAD_ID.matcher(value).matches() ? value : null;
-    }
-
     private static boolean isAutomaticMail(JsonNode headers) {
         for (var header : headers.properties()) {
             if ("auto-submitted".equalsIgnoreCase(header.getKey())) {
@@ -169,7 +217,7 @@ public class ResendInboundService {
         return text.isEmpty() ? "(본문 없음)" : clip(text, MAX_BODY_CHARACTERS);
     }
 
-    // 외부 이미지나 마크업을 받은 문의에 표시하지 않도록 텍스트만 추출한다.
+    // 목록과 일반 문의 본문에는 서식과 외부 리소스를 넣지 않는다.
     private static String plainHtml(String html) {
         if (html.isBlank()) return "";
         StringBuilder text = new StringBuilder();

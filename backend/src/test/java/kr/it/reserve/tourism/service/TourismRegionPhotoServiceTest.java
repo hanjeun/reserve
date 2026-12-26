@@ -16,6 +16,11 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.time.LocalDateTime;
 import java.time.Clock;
@@ -51,7 +56,8 @@ class TourismRegionPhotoServiceTest {
 
     private static final String TYPE_ONE_IMAGE_RESPONSE = """
             {"response":{"header":{"resultCode":"0000"},"body":{"items":{"item":
-              {"imgname":"서울 대표 관광 사진","originimgurl":"https://tong.visitkorea.or.kr/cms/resource/00/123456_image2_1.jpg","cpyrhtDivCd":"Type1"}
+              {"imgname":"서울 대표 관광 사진","originimgurl":"https://tong.visitkorea.or.kr/cms/resource/00/123456_image2_1.jpg",
+               "smallimageurl":"https://tong.visitkorea.or.kr/cms/resource/00/123456_image3_1.jpg","cpyrhtDivCd":"Type1"}
             }}}}
             """;
 
@@ -96,10 +102,11 @@ class TourismRegionPhotoServiceTest {
             assertThat(photo.imageUrl()).isEqualTo("/api/tourism/region-photos/서울/image");
             assertThat(photo.license()).isEqualTo("공공누리 제1유형");
             assertThat(photo.contentId()).isEqualTo("12345");
+            assertThat(photo.sourceUrl()).endsWith("/123456_image2_1.jpg");
         });
         ArgumentCaptor<TourismRegionPhoto> stored = ArgumentCaptor.forClass(TourismRegionPhoto.class);
         verify(repository).save(stored.capture());
-        assertThat(stored.getValue().getImageUrl()).startsWith("https://tong.visitkorea.or.kr/");
+        assertThat(stored.getValue().getImageUrl()).isEqualTo("https://tong.visitkorea.or.kr/cms/resource/00/123456_image3_1.jpg");
         assertThat(stored.getValue().getWorkTitle()).isEqualTo("서울 대표 관광 사진");
 
         ArgumentCaptor<URI> uri = ArgumentCaptor.forClass(URI.class);
@@ -241,6 +248,25 @@ class TourismRegionPhotoServiceTest {
 
     private void imageClock(TourismRegionPhotoService target, Instant now) {
         ReflectionTestUtils.setField(target, "imageCacheClock", Clock.fixed(now, ZoneOffset.UTC));
+    }
+
+    @Test
+    void servesASmallerLandscapeJpegForAnApprovedLargeSource() throws IOException {
+        String url = "https://tong.visitkorea.or.kr/landscape.jpg";
+        BufferedImage original = new BufferedImage(512, 320, BufferedImage.TYPE_INT_RGB);
+        int[] pixels = new java.util.Random(91).ints(512 * 320).toArray();
+        original.setRGB(0, 0, 512, 320, pixels, 0, 512);
+        var file = new ByteArrayOutputStream();
+        ImageIO.write(original, "jpeg", file);
+        when(repository.findByRegionCode("서울")).thenReturn(Optional.of(photo("서울", url)));
+        when(imageProxyClient.fetch(url)).thenReturn(Optional.of(
+                new TourismImageProxyClient.FetchedImage(file.toByteArray(), MediaType.IMAGE_JPEG)));
+
+        var response = service("key").loadImage("서울").orElseThrow();
+        var preview = ImageIO.read(new ByteArrayInputStream(response.bytes()));
+        assertThat(response.bytes().length).isLessThan(file.size());
+        assertThat(preview.getWidth()).isEqualTo(256);
+        assertThat(preview.getHeight()).isEqualTo(160);
     }
 
     @Test

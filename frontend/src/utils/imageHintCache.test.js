@@ -94,6 +94,15 @@ describe('public store photo hints', () => {
         }
     });
 
+    it('등록 때 발급한 공개 ID와 일치하는 사진의 비율만 사용해요', () => {
+        const publicId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+        documentHint(FIRST.replace('/stores/41/', '/stores/' + publicId + '/'), { 'public-id': publicId });
+        expect(cache.getImageHint(publicId)).toEqual({ width: 600, height: 800 });
+        document.querySelector('meta[name="reserve-store-image-url"]').content =
+            FIRST.replace('/stores/41/', '/stores/ffffffff-bbbb-4ccc-8ddd-eeeeeeeeeeee/');
+        expect(cache.getImageHint(publicId)).toBeNull();
+    });
+
     it('accepts the matching public address while checking the numeric photo path', () => {
         const publicId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
         documentHint(FIRST, { 'public-id': publicId });

@@ -21,6 +21,7 @@ public class RefreshTokenCleanupScheduler {
      * 만료된 Refresh Token 자동 정리
      * 매일 새벽 4시 실행 (AuditLog 정리와 겹치지 않게 1시간 차이)
      */
+    @kr.it.reserve.global.scheduling.SharedSweep("refresh-token-cleanup")
     @Scheduled(cron = "0 0 4 * * *")
     @Transactional
     public void cleanupExpiredTokens() {

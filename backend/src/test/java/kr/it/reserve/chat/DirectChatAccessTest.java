@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJpaTest(showSql = false, properties = {"spring.datasource.driver-class-name=org.h2.Driver", "reserve.profile.activity-controls-enabled=true"})
-@Import({ChatService.class, ChatModerationService.class, ChatSearchService.class, FeedService.class, ProfileFavorites.class})
+@Import({kr.it.reserve.file.service.UploadTransactions.class, ChatService.class, ChatModerationService.class, ChatSearchService.class, FeedService.class, ProfileFavorites.class})
 class DirectChatAccessTest {
     @Autowired EntityManager em;
     @Autowired ChatService chats;

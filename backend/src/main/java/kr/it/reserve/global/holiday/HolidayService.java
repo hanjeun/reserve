@@ -10,7 +10,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
@@ -47,7 +46,7 @@ public class HolidayService {
     private static final int MONTHS_BEFORE = 12;
     private static final int MONTHS_AFTER = 36;
 
-    private final RestTemplate restTemplate;
+    private final HolidayClient client;
     private final ObjectMapper objectMapper;
 
     @Value("${holiday.api-key:}")
@@ -91,7 +90,7 @@ public class HolidayService {
                     .build(true)
                     .toUri();
 
-            return parse(restTemplate.getForObject(uri, String.class));
+            return parse(client.fetch(uri));
         } catch (Exception e) {
             // 공휴일 조회 실패가 예약 달력 조회를 중단하지 않게 한다.
             log.warn("Holiday lookup failed; only Sundays will be highlighted: month={}, errorType={}",

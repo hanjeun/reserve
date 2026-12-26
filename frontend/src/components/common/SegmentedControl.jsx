@@ -3,17 +3,29 @@
  */
 import React from 'react';
 import PropTypes from 'prop-types';
-import useSegmentedLens from '../../hooks/useSegmentedLens';
 import useRadioGroupNavigation from '../../hooks/useRadioGroupNavigation';
+import useSegmentedLens from '../../hooks/useSegmentedLens';
+import { useGlassPreview } from './glassPreviewContext';
 
+/**
+ * @template {string | number} T
+ * @param {{
+ *   options: readonly { value: T, label: import('react').ReactNode, disabled?: boolean }[],
+ *   value?: T, onChange: (value: T) => void, block?: boolean, disabled?: boolean,
+ *   id?: string, 'aria-label'?: string, 'aria-labelledby'?: string
+ * }} props
+ */
 const SegmentedControl = ({ options, value, onChange, block = true, disabled = false, id, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy }) => {
-    const { groupRef, lensRef } = useSegmentedLens(value);
     const radioProps = useRadioGroupNavigation({ options, value, onChange, disabled });
+    const ChoiceLens = useGlassPreview()?.ChoiceLens;
+    const { groupRef, lensRef } = useSegmentedLens(value, Boolean(ChoiceLens));
+
     return (
     <div
         ref={groupRef}
         id={id}
-        className="reserve-segmented"
+        className={ChoiceLens ? 'reserve-segmented reserve-glass-beta-control reserve-glass-beta-tabs' : 'reserve-segmented'}
+        data-glass-host={ChoiceLens ? '' : undefined}
         // 여러 줄 선택지는 열 수를 고정하는 SegmentedGrid를 사용한다.
         style={{ display: 'flex', flexWrap: 'nowrap', gap: 8, width: block ? '100%' : undefined }}
         role="radiogroup"
@@ -21,7 +33,10 @@ const SegmentedControl = ({ options, value, onChange, block = true, disabled = f
         aria-labelledby={ariaLabelledBy}
         aria-disabled={disabled || undefined}
     >
-        <span ref={lensRef} className="reserve-glass-choice-lens" aria-hidden="true" />
+        {/* 저장 중에도 버튼과 렌즈를 교체하지 않고 확정된 선택만 따라간다. */}
+        {ChoiceLens
+            ? <ChoiceLens value={value ?? null} />
+            : <span ref={lensRef} className="reserve-glass-choice-lens" aria-hidden="true" />}
         {options.map((opt, index) => {
             const active = opt.value === value;
             return (
@@ -36,6 +51,7 @@ const SegmentedControl = ({ options, value, onChange, block = true, disabled = f
                     className={`reserve-segmented-btn${active ? ' reserve-segmented-btn--active' : ''}`}
                     style={block ? { flex: 1 } : undefined}
                 >
+                    {ChoiceLens && active && <span aria-hidden="true" data-glass-highlight="" />}
                     {opt.label}
                 </button>
             );

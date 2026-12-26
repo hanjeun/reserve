@@ -243,6 +243,24 @@ describe('storeDraftStorage', () => {
         expect(serialized[1]).not.toHaveProperty('thumbUrl');
     });
 
+    it('does not remove a newer save made as the expired read completes', async () => {
+        const key = makeStoreDraftKey({ userId: 7, mode: 'create' });
+        const current = await saveStoreDraft({ key, values: { name: '새 초안' } });
+        records.set(key, { ...current, expiresAt: 0 });
+        const lookup = records.get.bind(records);
+        const read = vi.spyOn(records, 'get').mockImplementationOnce(recordKey => {
+            const expired = lookup(recordKey);
+            queueMicrotask(() => records.set(key, current));
+            return expired;
+        });
+        try {
+            expect(await readStoreDraft(key)).toBeNull();
+            expect(await readStoreDraft(key)).toEqual(current);
+        } finally {
+            read.mockRestore();
+        }
+    });
+
     it('persists a draft and deletes it after the 30-day TTL', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date('2026-09-11T00:00:00Z'));

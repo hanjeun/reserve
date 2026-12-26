@@ -310,10 +310,10 @@ const styles = {
     trigger: {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
         width: '100%', height: field.height, paddingInline: field.paddingInline, boxSizing: 'border-box',
-        border: 'none', borderRadius: field.radius, background: field.bg,
+        border: field.border, borderRadius: field.radius, background: field.bg,
         cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
     },
-    disabled: { background: colors.gray[100], cursor: 'not-allowed', opacity: 0.7 },
+    disabled: { background: field.bgDisabled, cursor: 'not-allowed', opacity: 0.7 },
     error: { boxShadow: field.errorRing },
     value: { minWidth: 0, color: colors.text.primary, fontSize: fontSize.lg, fontWeight: fontWeight.regular },
     placeholder: { minWidth: 0, color: field.placeholderColor, fontSize: fontSize.lg, fontWeight: fontWeight.regular },

@@ -28,6 +28,11 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     @Query("SELECT r FROM Review r WHERE r.id = :id AND r.deletedAt IS NULL")
     Optional<Review> findForUpdate(Long id);
 
+    // 기존 RR 스냅샷이나 영속성 컨텍스트에 남은 순서로 사진을 지우지 않도록 잠금 읽기로 대조해요.
+    @Query(value = "SELECT review_photo_id FROM review_photo WHERE review_id = :id ORDER BY display_order, review_photo_id FOR UPDATE",
+            nativeQuery = true)
+    List<Long> findPhotoIdsForUpdate(@Param("id") Long id);
+
     interface MutationScope {
         Long getStoreId();
         Long getReservationId();

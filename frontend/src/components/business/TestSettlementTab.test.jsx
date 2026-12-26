@@ -1,14 +1,17 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TestSettlementTab from './TestSettlementTab';
 import useAuthStore from '../../store/useAuthStore';
 
 const fixture = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), success: vi.fn(), error: vi.fn(), confirm: vi.fn(), saveCsv: vi.fn() }));
 vi.mock('../../api/axios', () => ({ default: { get: fixture.get, post: fixture.post } }));
 vi.mock('../../utils/csv', () => ({ downloadCsvBlob: fixture.saveCsv }));
-vi.mock('../../hooks/useMyStores', () => ({ default: () => ({ stores: [{ id: 9, name: '합성 가게' }], loading: false }) }));
+vi.mock('../../hooks/useMyStores', () => ({ default: () => ({
+    stores: [{ id: 9, name: '합성 가게' }, { id: 10, name: '둘째 가게' }], loading: false,
+}) }));
 vi.mock('../../hooks/useMessage', () => ({ default: () => ({ message: { success: fixture.success, error: fixture.error }, confirm: fixture.confirm }) }));
 vi.mock('../common/DataTable', () => ({ default: ({ columns, dataSource }) => <div>{dataSource.map(row => <div key={row.paymentId}>
     <span>{columns.find(column => column.dataIndex === 'state').render(row.state, row)}</span>
@@ -17,6 +20,7 @@ vi.mock('../common/DataTable', () => ({ default: ({ columns, dataSource }) => <d
 const monthlySummary = { noShowAmount: 10000, deductionAmount: 2000, payableAmount: 7000, simulatedAmount: 1000, reportCount: 1 };
 
 describe('TEST 가상 정산 요청', () => {
+    afterEach(() => vi.useRealTimers());
     beforeEach(() => {
         vi.resetAllMocks(); useAuthStore.setState({ user: { id: 7, role: 'BUSINESS' }, isLoggedIn: true, sessionRevision: 1 });
         fixture.get.mockImplementation(path => Promise.resolve(path.endsWith('/status') ? { enabled: true }
@@ -45,7 +49,8 @@ describe('TEST 가상 정산 요청', () => {
         client.clear();
     });
 
-    it('예약 월을 바꾸면 첫 페이지와 월별 합계를 조회하고 해당 월의 CSV를 내려받아요', async () => {
+    it('가게와 예약 월을 함께 적용해 첫 페이지와 월별 합계를 한 번씩 조회하고 해당 월의 CSV를 내려받아요', async () => {
+        vi.setSystemTime(new Date('2026-12-01T00:00:00+09:00'));
         const file = new Blob(['환경,예약번호\r\n'], { type: 'text/csv;charset=utf-8' });
         fixture.get.mockImplementation((path, options) => Promise.resolve(path.endsWith('/status') ? { enabled: true }
             : path.endsWith('.csv') ? file
@@ -55,16 +60,36 @@ describe('TEST 가상 정산 요청', () => {
         render(<MemoryRouter initialEntries={['/?settlementMonth=2025-10&settlementPage=2']}>
             <QueryClientProvider client={client}><TestSettlementTab /></QueryClientProvider>
         </MemoryRouter>);
-        fireEvent.change(await screen.findByLabelText('예약 월'), { target: { value: '2025-11' } });
+        const user = userEvent.setup();
+        const filters = await screen.findByRole('button', { name: '정산 내역 필터' });
+        expect(filters).toHaveAttribute('aria-description', expect.stringContaining('2025년 10월'));
+        await user.click(filters);
+        const monthGroup = within(await screen.findByRole('radiogroup', { name: '예약 월' }));
+        const months = monthGroup.getAllByRole('radio');
+        expect(months).toHaveLength(24);
+        expect(months[0]).toHaveTextContent('2026년 12월');
+        expect(months[23]).toHaveTextContent('2025년 1월');
+        expect(monthGroup.getByRole('radio', { name: '2025년 10월' })).toBeChecked();
+        await user.click(monthGroup.getByRole('radio', { name: '2025년 11월' }));
+        await user.click(screen.getByRole('radio', { name: '둘째 가게' }));
+        const requests = path => fixture.get.mock.calls.filter(([url]) => url === path).map(([, options]) => options.params);
+        expect(requests('/api/business/settlements')).toEqual([{ storeId: 9, month: '2025-10', page: 1 }]);
+        await user.click(screen.getByRole('button', { name: '적용' }));
         expect(await screen.findByText('12,345')).toBeVisible();
-        expect(fixture.get).toHaveBeenCalledWith('/api/business/settlements', expect.objectContaining({
-            params: { storeId: 9, month: '2025-11', page: 0 },
-        }));
+        expect(filters).toHaveAttribute('aria-description', expect.stringContaining('2025년 11월'));
+        expect(requests('/api/business/settlements')).toEqual([
+            { storeId: 9, month: '2025-10', page: 1 }, { storeId: 10, month: '2025-11', page: 0 },
+        ]);
+        expect(requests('/api/business/settlements/monthly')).toEqual([
+            { storeId: 9, month: '2025-10' }, { storeId: 10, month: '2025-11' },
+        ]);
         expect(fixture.saveCsv).not.toHaveBeenCalled();
-        fireEvent.click(screen.getByRole('button', { name: 'TEST CSV 다운로드' }));
-        await waitFor(() => expect(fixture.saveCsv).toHaveBeenCalledWith('reserve-test-settlement-9-2025-11.csv', file));
+        const download = screen.getByRole('button', { name: 'TEST CSV 다운로드' });
+        expect(download.querySelector('svg')).toBeInTheDocument();
+        fireEvent.click(download);
+        await waitFor(() => expect(fixture.saveCsv).toHaveBeenCalledWith('reserve-test-settlement-10-2025-11.csv', file));
         expect(fixture.get).toHaveBeenCalledWith('/api/business/settlements/monthly.csv', expect.objectContaining({
-            params: { storeId: 9, month: '2025-11' }, responseType: 'blob',
+            params: { storeId: 10, month: '2025-11' }, responseType: 'blob',
         }));
         client.clear();
     });

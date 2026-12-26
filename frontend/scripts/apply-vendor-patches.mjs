@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const approvedPatches = [
+    { packageName: 'html5-qrcode', version: '2.3.8', files: ['esm', 'cjs', 'es2015'].map(format => `${format}/zxing-html5-qrcode-decoder.js`) },
     { packageName: '@rc-component/tabs', version: '1.13.0', files: ['es/TabNavList/OperationNode.js', 'lib/TabNavList/OperationNode.js'] },
     { packageName: '@rc-component/tabs', version: '2.0.0', files: ['es/TabNavList/OperationNode.js', 'lib/TabNavList/OperationNode.js'] },
     {
@@ -23,6 +24,17 @@ const approvedPatches = [
             'util.js', 'getFixScaleEleTransPosition.js', 'hooks/useImageTransform.js', 'hooks/useMouseEvent.js', 'hooks/useTouchEvent.js',
         ].map(file => `${format}/${file}`)),
     },
+    {
+        packageName: '@rc-component/notification',
+        version: '2.1.1',
+        files: ['es', 'lib'].flatMap(format => [
+            'Notification.js', 'NotificationList/index.js', 'hooks/useNoticeTimer.js',
+        ].map(file => `${format}/${file}`)),
+    },
+    // FormProvider만 쓰는 초기 화면에서 기본 Form 구현의 최상위 할당을 제거할 수 있게 한다.
+    { packageName: '@rc-component/form', version: '1.8.6', files: ['es/index.js'] },
+    // 경로 타입 생성기의 내부 서버도 Vite 8에서 환경 파일을 읽지 않게 해요.
+    { packageName: '@react-router/dev', version: '7.18.5', files: ['dist/cli/index.js'] },
 ];
 const patchName = entry => `${entry.packageName.replace('/', '+')}+${entry.version}.patch`;
 const normalize = text => text.replace(/\r\n/g, '\n');

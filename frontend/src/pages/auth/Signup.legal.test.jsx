@@ -65,15 +65,27 @@ beforeEach(() => {
 });
 afterEach(() => { localStorage.clear(); sessionStorage.clear(); vi.restoreAllMocks(); });
 
+it.each(['/signup', '/signup/social'])('%s uses the shared text markers for agreement choices', path => {
+    show(path);
+    const required = screen.getAllByText('필수', { exact: true });
+    expect(required).toHaveLength(2);
+    required.forEach(marker => expect(marker).toHaveAttribute('data-required'));
+    const optional = screen.getByText('선택', { exact: true });
+    expect(optional).toHaveClass('reserve-field-requirement');
+    expect(optional).not.toHaveAttribute('data-required');
+});
+
 it.each([
-    ['/signup', 0, '서비스 이용약관'],
-    ['/signup', 1, '개인정보 처리방침'],
-    ['/signup/social', 0, '서비스 이용약관'],
-    ['/signup/social', 1, '개인정보 처리방침'],
-])('%s opens legal document %s in the current SPA without submitting or opening a window', (path, index, title) => {
+    ['/signup', '서비스 이용약관', '/terms'],
+    ['/signup', '개인정보 처리방침', '/privacy'],
+    ['/signup/social', '서비스 이용약관', '/terms'],
+    ['/signup/social', '개인정보 처리방침', '/privacy'],
+])('%s opens %s in the current SPA without submitting or opening a window', (path, title, documentPath) => {
     const popup = vi.spyOn(window, 'open').mockImplementation(() => null);
     show(path);
-    fireEvent.click(screen.getAllByRole('button', { name: '보기', exact: true })[index]);
+    const link = screen.getByRole('link', { name: `${title} 보기`, exact: true });
+    expect(link).toHaveAttribute('href', documentPath);
+    fireEvent.click(link);
     expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     expect(popup).not.toHaveBeenCalled();
     expect(fixture.post).not.toHaveBeenCalled();
@@ -87,7 +99,7 @@ it('keeps signup inputs, email proof and consent through legal-page history visi
     fireEvent.change(screen.getByPlaceholderText('비밀번호 확인'), { target: { value: 'Fixture123!' } });
     fireEvent.click(screen.getAllByRole('checkbox')[1]);
     fireEvent.click(screen.getAllByRole('checkbox')[3]);
-    fireEvent.click(screen.getAllByRole('button', { name: '보기', exact: true })[1]);
+    fireEvent.click(screen.getByRole('link', { name: '개인정보 처리방침 보기', exact: true }));
 
     expect(screen.getByRole('heading', { name: '개인정보 처리방침' })).toBeInTheDocument();
     const hiddenForm = screen.getByPlaceholderText('이름').closest('[hidden]');
@@ -126,7 +138,7 @@ it('keeps social-signup consent when returning from a legal document', () => {
     show('/signup/social');
     fireEvent.click(screen.getAllByRole('checkbox')[1]);
     fireEvent.click(screen.getAllByRole('checkbox')[3]);
-    fireEvent.click(screen.getAllByRole('button', { name: '보기', exact: true })[0]);
+    fireEvent.click(screen.getByRole('link', { name: '서비스 이용약관 보기', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: '뒤로', exact: true }));
     expect(screen.getAllByRole('checkbox')[1]).toBeChecked();
     expect(screen.getAllByRole('checkbox')[2]).not.toBeChecked();
@@ -146,7 +158,7 @@ it('discards signup inputs and proof after leaving the signup/legal route group'
     fireEvent.change(screen.getByPlaceholderText('이름'), { target: { value: '떠난 가입 폼' } });
     await verifyEmail();
     fireEvent.click(screen.getAllByRole('checkbox')[0]);
-    fireEvent.click(screen.getAllByRole('button', { name: '보기', exact: true })[0]);
+    fireEvent.click(screen.getByRole('link', { name: '서비스 이용약관 보기', exact: true }));
     fireEvent.click(screen.getByRole('link', { name: '다른 화면으로' }));
     expect(screen.getByRole('heading', { name: '다른 화면' })).toBeInTheDocument();
     expect(screen.queryByPlaceholderText('이름')).toBeNull();

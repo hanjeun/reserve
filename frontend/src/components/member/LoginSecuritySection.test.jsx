@@ -53,7 +53,11 @@ it('기기 목록은 전용 본인 확인 뒤 열고 원격 로그아웃과 등�
         .mockResolvedValueOnce([current, { ...remote, sessionState: 'SIGNED_OUT' }])
         .mockResolvedValueOnce([current]);
     render(view(owner));
-    fireEvent.click(await screen.findByRole('button', { name: '로그인 기기 관리' }));
+    const devices = await screen.findByRole('button', { name: '로그인 기기 관리' });
+    const changePassword = screen.getByRole('button', { name: '비밀번호 변경' });
+    expect(changePassword).toBeEnabled();
+    fireEvent.click(devices);
+    expect(changePassword).toBeDisabled();
     expect(fixture.api.getRegisteredDevices).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('현재 비밀번호'), { target: { value: 'fixture-password' } });
     fireEvent.click(screen.getByRole('button', { name: '기기 관리 본인 확인' }));
@@ -72,6 +76,8 @@ it('기기 목록은 전용 본인 확인 뒤 열고 원격 로그아웃과 등�
     await act(async () => fixture.confirm.mock.calls.at(-1)[0].onOk());
     expect(fixture.api.forgetRegisteredDevice).toHaveBeenCalledWith(owner.id, remote.id);
     expect(screen.queryByText('모바일 · Safari')).not.toBeInTheDocument();
+    fireEvent.click(devices);
+    expect(changePassword).toBeEnabled();
 });
 
 it('현재 기기 등록 해제는 확인된 결과를 안내하고 목록을 닫아요', async () => {
@@ -610,6 +616,9 @@ it('closes password editing from its close button without submitting credentials
     render(view(owner));
     fireEvent.click(await screen.findByRole('button', { name: '비밀번호 변경' }));
     const form = screen.getByRole('form', { name: '비밀번호 변경' });
+    expect(within(form).getByPlaceholderText('현재 비밀번호')).toHaveAttribute('autocomplete', 'current-password');
+    expect(within(form).getByPlaceholderText('새 비밀번호 (영문+숫자 8자 이상)')).toHaveAttribute('autocomplete', 'new-password');
+    expect(within(form).getByPlaceholderText('새 비밀번호 확인')).toHaveAttribute('autocomplete', 'new-password');
     const panel = form.closest('.reserve-login-security-panel');
     expect(panel.querySelector('.reserve-login-security-surface')).toContainElement(form);
     expect(panel.style.animation).toContain('reserve-feed-replies-enter');
@@ -905,7 +914,7 @@ it('opens email setup after fresh proof returns and closes it from the same plus
     fireEvent.click(setup);
     const form = screen.getByRole('form', { name: '이메일 로그인 설정' });
     const panel = form.closest('.reserve-login-security-panel');
-    expect(within(form).queryByRole('button', { name: '닫기', exact: true })).not.toBeInTheDocument();
+    const close = within(form).getByRole('button', { name: '닫기', exact: true });
     expect(panel.previousElementSibling).toContainElement(setup);
     expect(glyph).toHaveClass('is-open');
     expect(setup.querySelector('svg')).toBe(svg);
@@ -914,6 +923,15 @@ it('opens email setup after fresh proof returns and closes it from the same plus
     expect(glyph).not.toHaveClass('is-open');
     expect(panel).toHaveAttribute('inert');
     await waitFor(() => expect(form).not.toBeInTheDocument());
+    fireEvent.click(setup);
+    const reopened = screen.getByRole('form', { name: '이메일 로그인 설정' });
+    const footerClose = within(reopened).getByRole('button', { name: '닫기', exact: true });
+    expect(footerClose).toHaveAttribute('type', 'button');
+    expect(close).not.toBeInTheDocument();
+    fireEvent.click(footerClose);
+    expect(setup).toHaveAttribute('aria-expanded', 'false');
+    expect(setup).toHaveFocus();
+    await waitFor(() => expect(reopened).not.toBeInTheDocument());
     expect(fixture.api.setLoginMethodPassword).not.toHaveBeenCalled();
     expect(fixture.api.beginLoginMethodOAuth).not.toHaveBeenCalled();
 });

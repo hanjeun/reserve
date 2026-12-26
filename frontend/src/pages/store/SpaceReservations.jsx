@@ -2,7 +2,7 @@ import PropTypes from 'prop-types';
 import dayjs from 'dayjs';
 import { Tag } from 'antd';
 import { useRef } from 'react';
-import FilterMenu from '../../components/common/FilterMenu';
+import ListFilter from '../../components/common/ListFilter';
 import useListSelectionMotion from '../../hooks/useListSelectionMotion';
 import { heights } from '../../styles/tokens';
 import { useQuery } from '@tanstack/react-query';
@@ -82,8 +82,9 @@ export default function SpaceReservations({ store }) {
             date={<FormDatePicker value={dayjs(date)} format="YYYY.MM.DD" style={{ height: heights.buttonMd }}
                 onChange={value => change('date', value?.format('YYYY-MM-DD') || koreanSearchDate())}
                 aria-label={'예약 날짜 ' + dayjs(date).format('YYYY.MM.DD')} highlightHolidays={false} />}
-            sort={<FilterMenu aria-label="예약 현황 정렬" value={sort} options={spaceSortOptions}
-                onChange={value => change('slotSort', value)} />}
+            sort={<ListFilter label="예약 현황 필터" selects={[
+                { key: 'slotSort', ariaLabel: '예약 현황 정렬', value: sort, options: spaceSortOptions },
+            ]} onApply={({ slotSort }) => change('slotSort', slotSort)} />}
             refresh={<RefreshButton label="예약 현황 새로고침" onReload={reload} loading={isFetching} />}
         />
         {content}

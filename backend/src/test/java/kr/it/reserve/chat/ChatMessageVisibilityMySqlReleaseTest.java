@@ -67,6 +67,8 @@ class ChatMessageVisibilityMySqlReleaseTest {
     @Autowired PlatformTransactionManager transactions;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean StoreRepository stores;
+    @MockitoBean kr.it.reserve.feed.service.FeedService profiles;
+    @MockitoBean kr.it.reserve.file.service.UploadTransactions uploads;
     @MockitoBean kr.it.reserve.chat.service.ChatIntroService intro;
 
     @DynamicPropertySource

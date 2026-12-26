@@ -9,11 +9,11 @@ import FeedMediaStrip from './FeedMediaStrip';
 import FeedItemMenu from './FeedItemMenu';
 import useDirectProfileChat from '../../hooks/useDirectProfileChat';
 import PostInteractionBar from './PostInteractionBar';
-import { authorPath, feedDate, feedRelativeDate, feedMediaUrl, feedStateLabel, postPath } from '../../utils/feed';
+import { authorPath, feedDate, feedRelativeDate, feedGalleryImages, feedStateLabel, postPath } from '../../utils/feed';
 import { StoreNewsMetadata } from '../store-news/StoreNewsPresentation';
 
 export default function FeedPostCard({ post, detail = false, preview = false, showInteractions = true, pageUpdatedAt, listItemId, onEdit, onDelete, onReport, onShare }) {
-    const images = (post.images || []).map(image => ({ ...image, src: feedMediaUrl(image.url) })).filter(image => image.src);
+    const images = feedGalleryImages(post.images || []);
     const author = post.author || {};
     const profilePath = !preview && authorPath(author.publicId);
     const state = feedStateLabel(post.state);
@@ -23,7 +23,7 @@ export default function FeedPostCard({ post, detail = false, preview = false, sh
     const address = postPath(post.publicId);
     const storePath = storeDetailPath(post.store);
     const storeLink = (to, label, icon) => {
-        const content = <>{icon}<span>{label}</span></>;
+        const content = <>{icon}{label}</>;
         return preview || !to ? <span className="reserve-text-link">{content}</span> : <TextLink to={to}>{content}</TextLink>;
     };
     const text = <>
@@ -63,10 +63,12 @@ export default function FeedPostCard({ post, detail = false, preview = false, sh
             </Link>}
             {images.length > 0 && <div className="reserve-feed-gallery"><FeedMediaStrip images={images} /></div>}
             {post.store && <div className="reserve-feed-store-links">
-                {storeLink(storePath, post.store.name, <InterfaceIcon name="store" />)}
-                {post.store.reservationEnabled && storeLink(storePath, '예약', <InterfaceIcon name="calendar" />)}
-                {post.store.waitingEnabled && storeLink(storePath, '웨이팅', <InterfaceIcon name="clock" />)}
-                {storeLink(`/messages?storeId=${post.store.id}`, '문의', <InterfaceIcon name="comment" />)}
+                {storeLink(storePath, <span className="reserve-identity-name">
+                    <span className="reserve-feed-store-link-label">{post.store.name}</span><IdentityBadges verifiedStore={post.store.verifiedBusiness} />
+                </span>, <InterfaceIcon name="store" />)}
+                {post.store.reservationEnabled && storeLink(storePath, <span>예약</span>, <InterfaceIcon name="calendar" />)}
+                {post.store.waitingEnabled && storeLink(storePath, <span>웨이팅</span>, <InterfaceIcon name="clock" />)}
+                {storeLink(`/messages?storeId=${post.store.id}`, <span>문의</span>, <InterfaceIcon name="comment" />)}
             </div>}
         </>}
         {showInteractions && canShowInteractions && !preview && post.state === 'PUBLISHED' && <PostInteractionBar type="POST" targetId={post.id}

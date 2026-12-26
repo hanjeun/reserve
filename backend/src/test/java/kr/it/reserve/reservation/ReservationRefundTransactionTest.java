@@ -7,8 +7,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import kr.it.reserve.email.service.EmailService;
 import kr.it.reserve.global.common.ServiceTime;
-import kr.it.reserve.global.error.PaymentException;
 import kr.it.reserve.global.error.MemberException;
+import kr.it.reserve.global.error.PaymentException;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.repository.MemberRepository;
@@ -29,8 +29,11 @@ import kr.it.reserve.payment.service.RefundLedgerService;
 import kr.it.reserve.payment.service.RefundSettlementPolicy;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import kr.it.reserve.reservation.entity.Reservation;
+import kr.it.reserve.reservation.dto.ReservationCancellationResult.PaymentOutcome;
 import kr.it.reserve.reservation.repository.ReservationRepository;
 import kr.it.reserve.reservation.service.ReservationService;
+import kr.it.reserve.reservation.service.ReservationCancellationService;
+import kr.it.reserve.reservation.service.ReservationRemovalService;
 import kr.it.reserve.reservation.scheduler.ReservationExpiryProcessor;
 import kr.it.reserve.reservation.scheduler.ReservationElapsedProcessor;
 import kr.it.reserve.reservation.scheduler.ReservationElapsedScheduler;
@@ -41,6 +44,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -76,6 +80,8 @@ class ReservationRefundTransactionTest {
     @Autowired EntityManager em;
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired ReservationService reservations;
+    @Autowired ReservationCancellationService cancellations;
+    @Autowired ReservationRemovalService removals;
     @Autowired ReservationRepository reservationRepository;
     @Autowired PaymentRepository payments;
     @Autowired RefundAttemptRepository attempts;
@@ -209,6 +215,35 @@ class ReservationRefundTransactionTest {
         assertThat(attempts.findByPaymentIdOrderByCreatedAtAsc(paymentId))
                 .singleElement().extracting(RefundAttempt::getStatus).isEqualTo(RefundAttempt.Status.PENDING);
         verify(pg, times(1)).cancelPayment(eq(uid), eq(10_000), anyString(), anyString(), eq(10_000));
+    }
+
+    @Test
+    void unverifiedPaymentAllowsCancellationAndKeepsTheHistoryUntilItsPaymentIsVerified() {
+        tx.executeWithoutResult(ignored -> {
+            em.find(Reservation.class, reservationId).setDepositPaid(false);
+            em.find(Payment.class, paymentId).setStatus(Payment.PaymentStatus.READY);
+        });
+        when(pg.getPaymentInfo(uid)).thenAnswer(ignored -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
+                    .isEqualTo(Reservation.ReservationStatus.CANCELLED);
+            throw new PaymentException("Payment verification unavailable", HttpStatus.UNAUTHORIZED);
+        });
+
+        assertThatThrownBy(() -> cancellations.cancel(reservationId, owner)).isInstanceOf(ReservationException.class);
+        verifyNoInteractions(pg);
+        assertThat(cancellations.cancel(reservationId, customer).paymentOutcome()).isEqualTo(PaymentOutcome.UNCONFIRMED);
+        assertThat(cancellations.cancel(reservationId, customer).paymentOutcome()).isEqualTo(PaymentOutcome.UNCONFIRMED);
+        verify(pg, times(1)).getPaymentInfo(uid);
+        assertThatThrownBy(() -> removals.remove(reservationId, customer)).isInstanceOf(ReservationException.class);
+        assertThat(reservationRepository.findById(reservationId).orElseThrow().isDeleted()).isFalse();
+        assertThat(payments.findById(paymentId).orElseThrow().getStatus()).isEqualTo(Payment.PaymentStatus.READY);
+
+        org.mockito.Mockito.doThrow(new PaymentException("Payment not found", HttpStatus.NOT_FOUND)).when(pg).getPaymentInfo(uid);
+        removals.remove(reservationId, customer);
+        assertThat(payments.findById(paymentId).orElseThrow().getStatus()).isEqualTo(Payment.PaymentStatus.FAILED);
+        assertThat(reservationRepository.findById(reservationId).orElseThrow().isDeleted()).isTrue();
+        verify(pg, never()).cancelPayment(eq(uid), anyInt(), anyString(), anyString(), anyInt());
     }
 
     @Test

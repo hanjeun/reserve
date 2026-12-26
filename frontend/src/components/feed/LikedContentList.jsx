@@ -38,7 +38,7 @@ export default function LikedContentList({ type = 'ALL', view = 'cards', compact
             if (failure.status === 404) void invalidateInteractions(client); else message.error(failure.message);
         } });
     const items = [...new Map((list.data?.pages.flatMap(page => page.content || []) || []).map(item => [item.id, item])).values()];
-    const className = view === 'list' ? 'reserve-store-list-rows' : 'rsv-fav-grid';
+    const className = view === 'list' ? 'reserve-store-list-rows reserve-liked-list' : 'rsv-fav-grid';
     const reportDialog = <Suspense fallback={null}>{reportMounted && <FeedReportModal postId={reportTarget?.type === 'POST' ? reportTarget.id : null}
         newsId={reportTarget?.type === 'NEWS' ? reportTarget.id : null} commentId={reportTarget?.type === 'COMMENT' ? reportTarget.id : null}
         onClose={() => setReportTarget(null)} />}</Suspense>;

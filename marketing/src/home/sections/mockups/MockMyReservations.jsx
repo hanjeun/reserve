@@ -1,5 +1,5 @@
 import React from 'react';
-import { colors, shadows, radius, fontSize, fontWeight } from '../../../../../frontend/src/styles/tokens/index.js';
+import { colors, shadows, radius, fontSize, fontWeight } from '../../../../../frontend/src/styles/tokens/index.ts';
 import Button from '../../../../../frontend/src/components/common/Button.jsx';
 import { RESERVATION_DATA } from '../../Home.data';
 

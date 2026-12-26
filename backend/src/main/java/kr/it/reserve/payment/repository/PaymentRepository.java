@@ -83,6 +83,11 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     List<Payment> findByReservation_IdOrderByIdDesc(Long reservationId, org.springframework.data.domain.Pageable pageable);
 
     Optional<Payment> findFirstByReservation_IdAndMember_IdOrderByPaidAtDescIdDesc(Long reservationId, Long memberId);
+    Optional<Payment> findFirstByReservation_IdAndStatusOrderByIdDesc(Long reservationId, Payment.PaymentStatus status);
+
+    @Query("SELECT DISTINCT p.status FROM Payment p WHERE p.reservation.id = :reservationId")
+    List<Payment.PaymentStatus> findStatusesForReservation(@Param("reservationId") Long reservationId);
+
     boolean existsByReservationId(Long reservationId);
 
     /** 동일 예약에 결제 행이 여럿일 수 있으므로 최근 한 건 조회에는 LIMIT 1이 필요하다. */

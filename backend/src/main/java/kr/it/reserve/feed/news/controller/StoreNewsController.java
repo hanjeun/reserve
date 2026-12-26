@@ -1,8 +1,8 @@
 package kr.it.reserve.feed.news.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.ratelimit.UploadRateLimit;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.feed.FeedException;
@@ -64,8 +64,10 @@ public class StoreNewsController {
         Long member = member(); limit(member, http); return response(news.edit(member, id, request), "가게 소식을 저장했어요.");
     }
     @DeleteMapping("/{id:[0-9]+}")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id, @RequestParam(required = false) Long draftRevision, HttpServletRequest http) {
-        Long member = member(); limit(member, http); news.delete(member, id, draftRevision); return response(null, "가게 소식을 삭제했어요.");
+    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id, @RequestParam(required = false) Long draftRevision,
+                                                    @RequestParam(required = false) Long expectedRevision, HttpServletRequest http) {
+        Long member = member(); limit(member, http); news.delete(member, id, draftRevision, expectedRevision);
+        return response(null, "가게 소식을 삭제했어요.");
     }
     private Long member() { return SecurityUtil.getCurrentMember("로그인이 필요해요.").getId(); }
     @UploadRateLimit(value = Upload.FEED, parts = "file")
@@ -74,12 +76,14 @@ public class StoreNewsController {
         Long member = member(); limit(member, http); return response(media.uploadNews(member, file), "혜택 사진을 첨부했어요.");
     }
     @GetMapping("/media/{id:[0-9]+}")
-    public ResponseEntity<byte[]> image(@PathVariable Long id, HttpServletRequest http) {
+    public ResponseEntity<byte[]> image(@PathVariable Long id, @RequestParam(defaultValue = "original") String size, HttpServletRequest http) {
         if (!limiter.tryConsume("feed-image-read:" + IpExtractor.extract(http), RateLimiter.Policy.AD_METRIC)) {
             throw new FeedException("잠시 후 사진을 다시 불러와주세요.", HttpStatus.TOO_MANY_REQUESTS);
         }
         Long viewer = SecurityUtil.isLoggedIn() ? SecurityUtil.getCurrentMemberId() : null;
-        var image = media.readNews(id, viewer);
+        boolean thumbnail = "thumbnail".equals(size);
+        if (!thumbnail && !"original".equals(size)) throw FeedException.invalid("사진 크기를 확인해주세요.");
+        var image = media.readNews(id, viewer, thumbnail);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header(HttpHeaders.PRAGMA, "no-cache")
                 .header("X-Content-Type-Options", "nosniff").header(HttpHeaders.CONTENT_DISPOSITION,
                         "inline; filename=benefit-photo." + ("image/png".equals(image.contentType()) ? "png" : "jpg"))

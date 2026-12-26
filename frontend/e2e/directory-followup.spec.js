@@ -184,13 +184,14 @@ test('feed keeps the notification slot, explicit optional choice and previous fi
 
     await page.goto('/my-favorites?kind=all');
     const toggle = page.getByRole('button', { name: '목록형 보기로 전환', exact: true });
-    const kind = page.getByRole('button', { name: '좋아요 종류', exact: true });
+    const kind = page.getByRole('button', { name: '좋아요 필터', exact: true });
     await expect(kind).toBeVisible();
     const a = await toggle.boundingBox(), b = await kind.boundingBox();
     expect(a.y + a.height / 2).toBeCloseTo(b.y + b.height / 2, 0);
     await capture(page, 'favorites-toolbar', info);
     await kind.click();
-    await page.getByRole('menuitemradio', { name: '게시물', exact: true }).click();
+    await page.getByRole('radiogroup', { name: '좋아요 종류' }).getByRole('radio', { name: '게시물', exact: true }).click();
+    await page.getByRole('button', { name: '적용', exact: true }).click();
     await expect(page.getByText('좋아요한 게시물이 없어요.', { exact: true })).toBeVisible();
     await expect(page.locator('.reserve-state-illustration img')).toHaveAttribute('src', /empty-favorite/);
     await capture(page, 'liked-posts-empty', info);

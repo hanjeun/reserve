@@ -58,4 +58,24 @@ describe('Card', () => {
         await user.click(button);
         expect(onClick).toHaveBeenCalledOnce();
     });
+
+    it('reserves the lazy cover geometry and uses the loaded photo ratio for each source', () => {
+        const { rerender } = render(<Card.Cover src="/first.jpg" alt="가게 사진" width={900} height={600} />);
+        const cover = screen.getByRole('img', { name: '가게 사진' });
+        expect(cover).toHaveAttribute('loading', 'lazy');
+        expect(cover).toHaveStyle({ width: '100%', height: '100%' });
+        expect(cover.parentElement).toHaveStyle({ aspectRatio: '1.5' });
+
+        Object.defineProperties(cover, {
+            complete: { configurable: true, value: true },
+            naturalWidth: { value: 1200 },
+            naturalHeight: { value: 600 },
+        });
+        fireEvent.load(cover);
+        expect(cover.parentElement).toHaveStyle({ aspectRatio: '2' });
+
+        Object.defineProperty(cover, 'complete', { configurable: true, value: false });
+        rerender(<Card.Cover src="/second.jpg" alt="가게 사진" />);
+        expect(cover.parentElement).toHaveStyle({ aspectRatio: '1' });
+    });
 });

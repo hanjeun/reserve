@@ -54,6 +54,25 @@ class IpProtectionConfigurationTest {
     }
 
     private final ApplicationContextRunner context = new ApplicationContextRunner().withUserConfiguration(IpProtectionConfiguration.class);
+    @Test void ingressRemainsNarrowWhenLoginProtectionIsDisabled() {
+        context.withPropertyValues("server.tomcat.remoteip.internal-proxies=192.0.2.1/32").run(application -> {
+            var protection = application.getBean(IpLoginProtection.class);
+            assertThat(protection.enabled()).isFalse();
+            var request = new MockHttpServletRequest();
+            request.addHeader("X-Real-IP", "198.51.100.9");
+            request.addHeader("X-Forwarded-For", "203.0.113.10");
+            request.setRemoteAddr("192.0.2.2");
+            assertThat(protection.clientAddress(request)).isEqualTo("192.0.2.2");
+            request.setRemoteAddr("192.0.2.1");
+            assertThat(protection.clientAddress(request)).isEqualTo("198.51.100.9");
+            request.addHeader("X-Real-IP", "198.51.100.10");
+            assertThat(protection.clientAddress(request)).isNull();
+        });
+        for (String subnet : new String[]{"192.0.2.0/24", "2001:db8::/32"}) {
+            context.withPropertyValues("server.tomcat.remoteip.internal-proxies=" + subnet)
+                    .run(application -> assertThat(application).hasFailed());
+        }
+    }
     private ApplicationContextRunner redis() {
         return context.withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
                 .withBean(RedisNamespace.class, () -> RedisNamespace.LOCAL)

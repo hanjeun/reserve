@@ -31,9 +31,16 @@ function MfaAction({ page, text, label, icon, loading, disabled, htmlType = 'but
 }
 MfaAction.propTypes = { page: PropTypes.bool, text: PropTypes.bool, label: PropTypes.string.isRequired, icon: PropTypes.node.isRequired,
     loading: PropTypes.bool, disabled: PropTypes.bool, htmlType: PropTypes.oneOf(['button', 'submit']), onClick: PropTypes.func, variant: PropTypes.string };
-export default function MfaFlow({ ref, initialView, settings, page = false, revealOnMount = true, onDone, onCancel, onVerified, onAuthenticated, allowRememberBrowser = false, deviceManagement = false, adminProtection = false, startWithPasskey = false }) {
-    const chooseVerificationMethod = (page || Boolean(settings)) && !deviceManagement && !adminProtection;
+export default function MfaFlow({
+    ref = undefined, initialView, settings = undefined, page = false, revealOnMount = true,
+    onDone = undefined, onCancel, onVerified, onAuthenticated = undefined, allowRememberBrowser = false,
+    deviceManagement = false, adminProtection = false, startWithPasskey = false, registeredFactorsOnly = false,
+}) {
+    const chooseVerificationMethod = (page || Boolean(settings) || registeredFactorsOnly) && !deviceManagement && !adminProtection;
     const revision = useAuthStore(state => state.sessionRevision);
+    const role = useAuthStore(state => state.user?.role);
+    const canChoosePolicy = settings?.enabled === false && settings.required === false && (role === 'USER' || role === 'BUSINESS');
+    const [loginRequired, setLoginRequired] = useState(true);
     const browserRegistrationReference = useAuthStore(state => page ? state.browserRegistrationReference : null);
     const { message } = useMessage();
     const [view, setView] = useState(initialView);
@@ -184,7 +191,9 @@ export default function MfaFlow({ ref, initialView, settings, page = false, reve
         controller.current = new AbortController();
         completion.current.reference ??= availableView?.completionId;
         if (registration) holdEnrollment();
-        const result = await authenticateWithPasskey(registration, controller.current.signal, completion.current);
+        const result = registration && canChoosePolicy
+            ? await authenticateWithPasskey(true, controller.current.signal, completion.current, undefined, loginRequired)
+            : await authenticateWithPasskey(registration, controller.current.signal, completion.current);
         if (!mounted.current) return;
         if (registration) await enrolled(result, 'PASSKEY');
         else {
@@ -327,7 +336,7 @@ export default function MfaFlow({ ref, initialView, settings, page = false, reve
         {!adminProtection && !view.emailAvailable && selected !== 'BACKUP' && <IconTool label="복구코드 사용" icon={<SafetyCertificateOutlined aria-hidden="true" />} disabled={busy} onClick={() => setMethod('BACKUP')} />}
     </Flex>;
     const passkeyOnly = view?.passkeyOnly || view?.purpose === 'PASSKEY_LOGIN';
-    const recoveryCodeAvailable = view?.recoveryCodeAvailable ?? (settings?.recoveryCodes !== 0 && (view?.passkeyAvailable || view?.totpAvailable));
+    const recoveryCodeAvailable = !registeredFactorsOnly && (view?.recoveryCodeAvailable ?? (settings?.recoveryCodes !== 0 && (view?.passkeyAvailable || view?.totpAvailable)));
     const verificationButtonSize = page ? 'lg' : 'md';
     const stepActions = (label, canSubmit = true) => <div className="reserve-login-actions">
         <Button size={verificationButtonSize} variant="secondary" disabled={busy} onClick={back}>이전</Button>
@@ -382,7 +391,8 @@ export default function MfaFlow({ ref, initialView, settings, page = false, reve
             <Form layout="vertical" requiredMark={false} onFinish={({ code }) => perform(async () => {
                 completion.current.reference ??= view?.completionId;
                 holdEnrollment();
-                await enrolled(await confirmMfaEnrollment('totp', { code }, controller.current?.signal, completion.current), 'TOTP');
+                const body = canChoosePolicy ? { code, loginRequired } : { code };
+                await enrolled(await confirmMfaEnrollment('totp', body, controller.current?.signal, completion.current), 'TOTP');
             })}>
                 <Form.Item name="code" label="인증 앱 코드" rules={[{ pattern: /^[0-9]{6}$/, required: true, message: '6자리 코드를 입력해주세요.' }]}>
                     <FormInput inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6자리 인증 코드" />
@@ -398,6 +408,8 @@ export default function MfaFlow({ ref, initialView, settings, page = false, reve
         </div> : verifiedLogin ? <div className={!page ? 'reserve-mfa-verification-actions' : undefined}>
             <MfaAction page={page} text label="로그인 계속하기" icon={<CheckOutlined aria-hidden="true" />} loading={busy} onClick={() => perform(() => finish())} />
         </div> : view?.enrollmentRequired || changing ? <>
+            {canChoosePolicy && <Checkbox checked={loginRequired} disabled={busy}
+                onChange={event => setLoginRequired(event.target.checked)}>로그인 시 추가 인증 필수</Checkbox>}
             {!changing && <div className={!page ? 'reserve-mfa-management-actions' : (!settings || !settings.credentials.some(value => value.kind === 'TOTP')) ? 'reserve-login-actions' : undefined}>{registrationActions}</div>}
             {!changing && view.canDeferEnrollment && <div className="reserve-auth-secondary-actions">
                 <Button variant="ghost-sm" disabled={busy} onClick={() => perform(() => finish(true))}>다음에 할게요</Button>
@@ -433,7 +445,7 @@ export default function MfaFlow({ ref, initialView, settings, page = false, reve
                 <Typography.Paragraph type="secondary">{emailSent ? '인증 코드를 보냈어요. 계정 이메일에서 확인해주세요.' : '코드발송을 누르면 계정 이메일로 인증 코드를 보내요.'}</Typography.Paragraph>
                 <Form.Item name="code" label="이메일 인증 코드" rules={[{ pattern: /^[0-9]{6}$/, required: true, message: '6자리 코드를 입력해주세요.' }]}>
                     <FormInput.WithButton inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6자리 인증 코드"
-                        buttonText={emailSent ? '재발송' : '코드발송'} buttonLoading={busy}
+                        buttonText={emailSent ? '재발송' : '코드발송'} buttonWidthLabel="코드발송" buttonLoading={busy}
                         onButtonClick={() => perform(async () => { await post('email/send'); if (mounted.current) setEmailSent(true); })} />
                 </Form.Item>
                 {(emailSent || chooseVerificationMethod) && codeActions(emailSent)}
@@ -455,4 +467,4 @@ export default function MfaFlow({ ref, initialView, settings, page = false, reve
     </section></AnimatedContent>;
 }
 MfaFlow.propTypes = { ref: PropTypes.object, initialView: PropTypes.object, settings: PropTypes.object, page: PropTypes.bool, revealOnMount: PropTypes.bool,
-    onDone: PropTypes.func, onCancel: PropTypes.func, onVerified: PropTypes.func, onAuthenticated: PropTypes.func, allowRememberBrowser: PropTypes.bool, deviceManagement: PropTypes.bool, adminProtection: PropTypes.bool, startWithPasskey: PropTypes.bool };
+    onDone: PropTypes.func, onCancel: PropTypes.func, onVerified: PropTypes.func, onAuthenticated: PropTypes.func, allowRememberBrowser: PropTypes.bool, deviceManagement: PropTypes.bool, adminProtection: PropTypes.bool, startWithPasskey: PropTypes.bool, registeredFactorsOnly: PropTypes.bool };

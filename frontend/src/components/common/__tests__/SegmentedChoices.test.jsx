@@ -6,6 +6,7 @@ import SegmentedControl from '../SegmentedControl';
 import SegmentedGrid from '../SegmentedGrid';
 import postcss from 'postcss';
 import glassCss from '../../../styles/global/liquid-glass.css?raw';
+import { GlassPreviewContext } from '../glassPreviewContext';
 
 it('글래스에서 공통 입력·버튼의 크기와 강조색을 유지하고 카드·모달·안쪽 입력은 그대로 둬요', () => {
     const sheet = postcss.parse(glassCss);
@@ -48,6 +49,43 @@ function ControlledChoice({ Choice, initialValue = 'first', onChange, ...props }
     return <Choice options={options} value={value} onChange={next => { setValue(next); onChange?.(next); }} {...props} />;
 }
 
+it('글래스 렌즈가 준비되거나 저장 중이어도 같은 라디오 버튼에서 확정된 선택만 표시해요', async () => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    const glass = { ChoiceLens: ({ value }) => <span aria-hidden="true" data-choice-value={value} /> };
+    const view = (preview, value, disabled = false) => <GlassPreviewContext.Provider value={preview}>
+        <SegmentedControl id="badge" options={options} aria-label="대표 배지" value={value} disabled={disabled} onChange={change} />
+    </GlassPreviewContext.Provider>;
+    const { rerender } = render(view(null, 'first'));
+    const group = screen.getByRole('radiogroup', { name: '대표 배지' });
+    const first = screen.getByRole('radio', { name: '첫 항목' });
+    const last = screen.getByRole('radio', { name: '마지막 항목' });
+    first.focus();
+    rerender(view(glass, 'first'));
+    expect(first).toHaveFocus();
+    expect(group).toHaveAttribute('data-glass-host');
+    expect(group).toHaveAttribute('id', 'badge');
+    expect(group.querySelector('.reserve-glass-choice-lens')).toBeNull();
+    const lens = group.querySelector('[data-choice-value]');
+    await user.keyboard('{ArrowRight}');
+    expect(change).toHaveBeenCalledExactlyOnceWith('last');
+    expect(last).toHaveFocus();
+    rerender(view(glass, 'first', true));
+    expect(last).toBeDisabled();
+    expect(first).toBeChecked();
+    expect(first.querySelector('[data-glass-highlight]')).toBeInTheDocument();
+    expect(lens).toHaveAttribute('data-choice-value', 'first');
+    rerender(view(glass, 'last'));
+    expect(last).toBeChecked();
+    expect(last.querySelector('[data-glass-highlight]')).toBeInTheDocument();
+    expect(group.querySelectorAll('[data-glass-highlight]')).toHaveLength(1);
+    expect(lens).toHaveAttribute('data-choice-value', 'last');
+    rerender(view(null, 'last'));
+    expect(group).not.toHaveAttribute('data-glass-host');
+    expect(group.querySelector('[data-glass-highlight]')).toBeNull();
+    expect(last).toBeChecked();
+});
+
 describe.each([
     { name: '한 줄 선택', Choice: SegmentedControl },
     { name: '그리드 선택', Choice: SegmentedGrid },
@@ -59,7 +97,10 @@ describe.each([
         document.documentElement.dataset.surface = 'glass';
         try {
             const grid = Choice === SegmentedGrid;
-            render(<ControlledChoice Choice={Choice} columns={2} />);
+            const controls = grid ? { ChoiceLens: () => <canvas /> } : null;
+            render(<GlassPreviewContext.Provider value={controls}>
+                <ControlledChoice Choice={Choice} columns={2} />
+            </GlassPreviewContext.Provider>);
             const group = screen.getByRole('radiogroup');
             const lens = group.querySelector('.reserve-glass-choice-lens');
             expect(group).not.toHaveAttribute('data-glass-host');

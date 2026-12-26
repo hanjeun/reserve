@@ -6,6 +6,7 @@ import Pagination from '../common/Pagination';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, DataState, FormModal, FormSelect, FormTextArea } from '../common';
 import { ModalActionGroup } from '../common/ModalActions';
+import AnimatedContent from '../common/AnimatedContent';
 import { FeedReportListSkeleton } from '../feed/FeedSkeleton';
 import FeedMediaStrip from '../feed/FeedMediaStrip';
 import { interactionKeys, invalidateInteractions } from '../../hooks/feedInteractionQueries';
@@ -78,6 +79,7 @@ export default function CommentReportsPanel({ status, page, onPageChange, enable
     };
     const close = () => { if (!busy) setSelected(null); };
     return <section aria-label="댓글 신고 관리">
+        <AnimatedContent motionKey={`${status}:${page}`} ready={!list.isPending && !list.isPlaceholderData}>
         {!enabled ? <DataState state="empty" title="댓글 신고함을 준비하고 있어요." />
             : list.isPending ? <FeedReportListSkeleton label="댓글 신고를 불러오는 중" /> : list.isError ? <DataState state="error" title="댓글 신고를 불러오지 못했어요." error={list.error} onRetry={list.refetch} retrying={list.isFetching} />
             : !list.data?.content?.length ? <DataState state="empty" title="접수된 댓글 신고가 없어요." />
@@ -85,6 +87,7 @@ export default function CommentReportsPanel({ status, page, onPageChange, enable
                     <div><strong>{reasonLabel(item.reason)}</strong><p>{item.status === 'OPEN' ? '접수' : '처리 완료'} · {feedDate(item.createdAt)}{item.hold ? ' · 파기 보류' : ''}</p></div>
                     <Button variant="outline" size="sm" disabled={busy} onClick={() => setSelected(item.id)}>검토</Button>
                 </li>)}</ul>}
+        </AnimatedContent>
         {list.isSuccess && total > 20 && <Pagination current={page} total={total} pageSize={20} showSizeChanger={false} onChange={onPageChange} disabled={list.isFetching} />}
         <FormModal title="댓글 신고 검토" open={Boolean(selected)} onClose={close} width={680} rootClassName="reserve-feed-modal"
             submitting={busy} navigationDirty={draft.dirty}

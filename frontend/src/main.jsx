@@ -3,12 +3,14 @@ import { createRoot } from 'react-dom/client'
 import * as Sentry from '@sentry/react'
 import './index.css'
 import App from './App.jsx'
+import { preloadInitialPage } from './components/layout/publicPageLoader'
 import { initTheme } from './hooks/useTheme'
 import { installChunkReloadHandler } from './utils/chunkReload'
 import { scheduleSessionReplay } from './utils/sessionReplay'
-import { telemetryPrivacy } from './utils/telemetryPrivacy'
+import { expirePendingEmail } from './utils/pendingEmail'
+import { telemetryPrivacy, tracePropagationTargets } from './utils/telemetryPrivacy'
 
-// React 렌더보다 먼저 <html>에 data-theme / --app-font를 반영한다.
+// React 렌더보다 먼저 <html>에 디자인 설정을 반영한다.
 // 렌더 이후에 하면 라이트로 한 번 그려졌다가 다크로 바뀌는 번쩍임(FOUC)이 생긴다.
 initTheme()
 
@@ -38,14 +40,17 @@ Sentry.init({
     telemetryPrivacy.integration,
   ],
   tracesSampleRate: 0.1,
-  tracePropagationTargets: ["localhost", /^https:\/\/reserve\.it\.kr\/api/],
+  tracePropagationTargets,
   replaysSessionSampleRate: 0.1,
   replaysOnErrorSampleRate: 1,
 })
 
-// 배포 뒤 옛 탭이 라우트 청크를 못 받으면 한 번만 새로고침한다(무한 반복 방지는 chunkReload.js).
+// 이전 탭에서 라우트 청크를 읽지 못하면 한 번만 새로고침해요.
 installChunkReloadHandler()
+expirePendingEmail()
 
+// 공개 경로 코드만 먼저 받아요. 화면 마운트와 조회는 인증 복구 뒤에 진행해요.
+preloadInitialPage(window.location.pathname)
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />

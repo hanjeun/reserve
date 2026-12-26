@@ -1,0 +1,55 @@
+openapi: 3.0.3
+info:
+  title: RESERVE 자동 예약 상태 조회
+  version: '1.0.0'
+paths:
+  /api/ai/reservation-watch:
+    get:
+      operationId: readReservationWatch
+      parameters:
+        - in: header
+          name: API-Version
+          required: false
+          schema: { type: string, enum: ['1.0'] }
+      security:
+        - session: []
+      responses:
+        '200':
+          description: 현재 로그인 세션의 자동 예약 상태예요.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean, enum: [true] }
+                  data:
+                    $ref: '#/components/schemas/ReservationWatch'
+        '400':
+          description: 지원하지 않는 조회 버전이에요.
+        '401':
+          description: 로그인이 필요해요.
+        '403':
+          description: 사용할 권한이 없어요.
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: access_token
+  schemas:
+    ReservationWatch:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [IDLE, WAITING, SUBMITTING, PENDING, CONFIRMED, CANCELLED, EXPIRED, STOPPED, CHECK_RESULT]
+        id: { type: string, format: uuid, nullable: true }
+        name: { type: string, maxLength: 150, nullable: true }
+        date: { type: string, format: date, nullable: true }
+        from: { type: string, nullable: true }
+        until: { type: string, nullable: true }
+        guests: { type: integer, minimum: 0, maximum: 20 }
+        expiresAt: { type: integer, format: int64 }
+        time: { type: string, nullable: true }

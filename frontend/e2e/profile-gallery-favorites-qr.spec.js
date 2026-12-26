@@ -216,6 +216,28 @@ test('favorites switch layouts without refetching and retain cached rows and vie
     expect(mock.requests.writes).toBe(0);
 });
 
+test('프로필 전체 좋아요의 두 제목과 빈 목록은 찜 탭 여백을 유지해요', async ({ page }) => {
+    const { requests } = await mockUiApi(page);
+    await page.route('**/api/feed/interactions/config', route => ok(route, { enabled: true, newsEnabled: true }));
+    await page.route('**/api/feed/me/likes**', route => ok(route, emptyPage));
+    await page.route('**/api/favorites/my', route => ok(route, []));
+    await page.goto('/profile?tab=favorites&kind=all&view=cards');
+    const favorites = page.getByRole('region', { name: '찜', exact: true });
+    await expect(favorites.getByText('아직 즐겨찾기한 가게가 없어요.', { exact: true })).toBeVisible();
+    await expect(favorites.getByText('좋아요한 내용이 없어요.', { exact: true })).toBeVisible();
+    const tabs = await page.locator('.reserve-profile-tabs').boundingBox();
+    const headings = favorites.getByRole('heading', { level: 2 });
+    await expect(headings).toHaveText(['가게', '게시물 · 가게 소식 · 댓글']);
+    const emptyStates = favorites.locator('.reserve-data-state--compact');
+    await expect(emptyStates).toHaveCount(2);
+    for (const target of [favorites.locator('.reserve-filter-toolbar'), ...await headings.all(), ...await emptyStates.all()]) {
+        const box = await target.boundingBox();
+        expect(box.x).toBeCloseTo(tabs.x, 0);
+        expect(box.width).toBeCloseTo(tabs.width, 0);
+    }
+    expect(requests.writes).toBe(0);
+});
+
 test('an empty favorites cache shows only the refresh error and can recover without changing the view', async ({ page }, testInfo) => {
     const { requests } = await mockUiApi(page);
     let reads = 0;

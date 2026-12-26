@@ -18,6 +18,7 @@ const nextStepText = {
     DECLINE_LOOKUP: '다른 회원의 예약 정보는 제공할 수 없다고 안내해 주세요.',
 };
 
+/** @param {{ path: string, messageId?: number, canInsert: boolean, onInsert: (answer: string) => void }} props */
 export default function SupportReplyDraft({ path, messageId, canInsert, onInsert }) {
     const panelId = useId();
     const [open, setOpen] = useState(false);

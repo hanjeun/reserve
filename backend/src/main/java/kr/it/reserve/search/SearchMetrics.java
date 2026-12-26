@@ -13,7 +13,9 @@ import java.util.stream.Collectors;
 public class SearchMetrics {
     private final MeterRegistry registry;
     private final Map<String, Timer> durations;
-    private static final Set<String> GROUPS = Set.of("stores", "benefits", "feed", "reservations", "waiting", "messages");
+    private static final Set<String> GROUPS = Set.of("stores", "benefits", "feed", "reservations", "waiting", "messages",
+            "receivedMail", "sentMail", "adminInquiries", "adminMembers", "adminStores", "adminReservations",
+            "verifications", "adminAds", "ownerReservations", "customers", "noShows", "noShowMembers", "ownerWaiting", "ownerAds");
     public SearchMetrics(MeterRegistry registry) {
         this.registry = registry;
         durations = GROUPS.stream().collect(Collectors.toUnmodifiableMap(group -> group, group ->
@@ -26,7 +28,7 @@ public class SearchMetrics {
         registry.counter("reserve.search.queries", "group", group, "outcome", success ? rows == 0 ? "empty" : "matched" : "error").increment();
     }
     void response(String audience, java.util.List<SearchResponse.Group> groups) {
-        if (!Set.of("public", "personal").contains(audience) || groups.isEmpty()) return;
+        if (!Set.of("public", "personal", "workspace").contains(audience) || groups.isEmpty()) return;
         long failures = groups.stream().filter(group -> group.error() != null).count();
         registry.counter("reserve.search.responses", "audience", audience, "outcome",
                 failures == 0 ? "complete" : failures == groups.size() ? "error" : "partial").increment();

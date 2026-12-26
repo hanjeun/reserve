@@ -81,8 +81,7 @@ it('shows announcement text and each received photo as chat rows and opens the o
     </MemoryRouter></QueryClientProvider>);
 
     const list = await screen.findByRole('list', { name: '전체 공지' });
-    const bubble = list.querySelector('.reserve-chat-message-bubble');
-    expect(bubble.closest('.reserve-chat-message-row')).toHaveStyle({ justifyContent: 'flex-start' });
+    const bubble = list.querySelector('.reserve-chat-text-bubble.is-received');
     expect(bubble.textContent).toBe('첫 줄\n둘째 줄');
     const rows = [...list.querySelectorAll('.reserve-chat-attachment-row')];
     expect(rows).toHaveLength(2);

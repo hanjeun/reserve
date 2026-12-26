@@ -3,18 +3,27 @@ import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
 import { useStore } from 'zustand';
 import { useChatFlag } from '../../hooks/useChatPreferences';
-import { getLocalAiConversation } from '../../store/localAiConversation';
+import { getLocalAiConversation, memorySizes } from '../../store/localAiConversation';
 import Avatar from '../common/Avatar';
+import AnimatedContent from '../common/AnimatedContent';
+import CollapsibleContent from '../common/CollapsibleContent';
 import Disclosure from '../common/Disclosure';
 import FormSelect from '../common/FormSelect';
-import { Switch } from 'antd';
+import FilterMenu from '../common/FilterMenu';
+import { replyMode } from './aiReplyOptions';
+import PreferenceSwitch from '../common/PreferenceSwitch';
 import { getMessengerImageUrl } from './messengerImages';
-import { EFFORT_OPTIONS } from './aiReplyOptions';
 import ChatPreferences from './ChatPreferences';
 import ChatPrivacySettings from './ChatPrivacySettings';
 
+const SPEED_OPTIONS = [
+    { value: 'normal', label: '보통' },
+    { value: 'fast', label: '빠름' },
+];
 const CONTEXT_OPTIONS = [
-    { value: 'continue', label: '대화 이어가기' },
+    { value: 'short', label: '짧게' },
+    { value: 'balanced', label: '균형' },
+    { value: 'wide', label: '넓게' },
     { value: 'single', label: '이번 질문만' },
 ];
 
@@ -32,37 +41,73 @@ function ChatSwitch({ name, label }) {
     const [checked, setChecked] = useChatFlag(name);
     return <div className="reserve-chat-setting-switch">
         <span>{label}</span>
-        <Switch className="reserve-preference-switch" aria-label={label} checked={checked} onChange={setChecked} />
+        <PreferenceSwitch instant aria-label={label} checked={checked} onChange={setChecked} />
     </div>;
 }
 ChatSwitch.propTypes = { name: PropTypes.oneOf(['preview', 'progress', 'sound', 'quiet']).isRequired, label: PropTypes.string.isRequired };
 
-function AiPreferences({ memberId, providerName, cacheUsage }) {
+function CreditUsage({ credits, offline }) {
+    const { fiveHoursUsed, fiveHoursLimit, weekUsed, weekLimit } = credits;
+    const remaining = (used, limit) => Math.max(0, limit - used).toLocaleString('ko-KR', { maximumFractionDigits: 3, roundingMode: 'floor' });
+    return <div className="reserve-chat-preferences">
+        <strong>프로 크레딧</strong>
+        <p>최근 5시간 · {remaining(fiveHoursUsed, fiveHoursLimit)} / {fiveHoursLimit} 남음</p>
+        <p>최근 7일 · {remaining(weekUsed, weekLimit)} / {weekLimit} 남음</p>
+        <p>{offline ? '무료 모드에서는 크레딧을 쓰지 않아요.' : '모델과 실제 토큰 사용량에 따라 차감해요.'}</p>
+    </div>;
+}
+
+const creditsType = PropTypes.shape({
+    fiveHoursUsed: PropTypes.number.isRequired, fiveHoursLimit: PropTypes.number.isRequired,
+    weekUsed: PropTypes.number.isRequired, weekLimit: PropTypes.number.isRequired,
+});
+CreditUsage.propTypes = { credits: creditsType.isRequired, offline: PropTypes.bool };
+
+function AiPreferences({ memberId, providerName, cacheUsage, credits, offline, localModel }) {
     const id = useId();
-    const effortId = useId();
+    const speedId = useId();
+    const speedHintId = useId();
     const hintId = `${id}-hint`;
     const conversation = getLocalAiConversation(memberId);
     const enabled = useStore(conversation.state, state => state.contextEnabled);
+    const speed = useStore(conversation.state, state => state.speed);
     const effort = useStore(conversation.state, state => state.effort);
+    const localOnly = useStore(conversation.state, state => state.localOnly);
+    const { mode, modes, label } = replyMode(effort, localOnly, localModel);
+    const memory = useStore(conversation.state, state => state.memory);
     const busy = useStore(conversation.state, state => Boolean(state.pendingId || state.clearing));
     const shared = enabled ? '직전 문답과 선택한 가게·조회 조건을' : '지금 질문만';
-    const destination = providerName ? ` ${providerName}로` : '';
+    const destination = localOnly ? ' 로컬 모델에' : providerName ? ` ${providerName}로` : '';
+    const memoryHint = (enabled ? `최근 ${memorySizes[memory]}개 문답에서 가게를 찾아요. ` : '') + `${shared}${destination} 보내요.`;
+    const fast = speed === 'fast';
     const hasCacheUsage = cacheUsage && (cacheUsage.measuredResponses > 0 || cacheUsage.writtenTokens != null);
     return <>
         <div className="reserve-chat-setting-grid">
             <div className="reserve-chat-preferences">
-                <label htmlFor={effortId}>답변 방식</label>
-                <FormSelect id={effortId} aria-label="답변 방식" options={EFFORT_OPTIONS} value={effort}
-                    disabled={busy} onChange={conversation.setEffort} />
+                <label htmlFor={speedId}>답변 표시 속도</label>
+                <FormSelect id={speedId} aria-label="답변 표시 속도" aria-describedby={fast ? speedHintId : undefined} options={SPEED_OPTIONS} value={speed}
+                    disabled={busy} onChange={conversation.setSpeed} />
             </div>
             <div className="reserve-chat-preferences">
-                <label htmlFor={id}>대화 문맥</label>
-                <FormSelect id={id} aria-label="AI 대화 문맥" aria-describedby={hintId} options={CONTEXT_OPTIONS} value={enabled ? 'continue' : 'single'}
-                    onChange={value => conversation.setContextEnabled(value === 'continue')} />
+                <label htmlFor={id}>대화 기억 범위</label>
+                <FormSelect id={id} aria-label="대화 기억 범위" aria-describedby={hintId} options={CONTEXT_OPTIONS} value={enabled ? memory : 'single'}
+                    onChange={value => {
+                        if (value !== 'single') conversation.setMemory(value);
+                        conversation.setContextEnabled(value !== 'single');
+                    }} />
             </div>
         </div>
-        <p id={hintId}>{shared}{destination} 보내요.</p>
+        <AnimatedContent as="p" id={hintId} motionKey={memoryHint} aria-live="polite">{memoryHint}</AnimatedContent>
+        <CollapsibleContent open={fast} animateOnMount={false} bodyClassName="reserve-chat-setting-hint">
+            <p id={speedHintId}>답변이 준비되면 바로 보여줘요. 추가 차감은 없어요.</p>
+        </CollapsibleContent>
+        <div className="reserve-chat-setting-switch">
+            <span>답변 방식</span>
+            <FilterMenu value={mode} options={modes} onChange={conversation.setEffort}
+                placement="topRight" className="reserve-chat-effort" disabled={busy} aria-label={`답변 방식, ${label}`} />
+        </div>
         <ChatSwitch name="progress" label="진행 애니메이션" />
+        {credits && <CreditUsage credits={credits} offline={offline} />}
         {hasCacheUsage && <Disclosure label="캐시 사용량">
             <p>{cacheLabel(cacheUsage)}</p>
         </Disclosure>}
@@ -73,10 +118,11 @@ const cacheUsageType = PropTypes.shape({
     measuredInputTokens: PropTypes.number.isRequired, readTokens: PropTypes.number.isRequired, writtenTokens: PropTypes.number,
 });
 AiPreferences.propTypes = {
+    credits: creditsType, offline: PropTypes.bool, localModel: PropTypes.string,
     memberId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired, providerName: PropTypes.string, cacheUsage: cacheUsageType,
 };
 
-export default function MessengerSettings({ user, notificationControl, showAiPreferences = false, aiProviderName, aiCacheUsage,
+export default function MessengerSettings({ user, notificationControl, showAiPreferences = false, aiProviderName, aiCacheUsage, aiCredits, aiOffline, aiLocalModel,
     onViewHistory, onViewAiHistory, aiButtonRef, scrollRef, headingLevel = 2 }) {
     const titleId = useId();
     const environmentId = useId();
@@ -116,7 +162,7 @@ export default function MessengerSettings({ user, notificationControl, showAiPre
                 </section>
                 {showAiPreferences && user?.id != null && <section className="reserve-messenger-settings-environment" aria-labelledby={aiId}>
                     <Subheading id={aiId}>AI 도우미</Subheading>
-                    <AiPreferences memberId={user.id} providerName={aiProviderName} cacheUsage={aiCacheUsage} />
+                    <AiPreferences memberId={user.id} providerName={aiProviderName} cacheUsage={aiCacheUsage} credits={aiCredits} offline={aiOffline} localModel={aiLocalModel} />
                 </section>}
                 {(user?.id != null || Boolean(notificationControl)) && <section className="reserve-messenger-settings-environment" aria-labelledby={notificationId}>
                     <Subheading id={notificationId}>알림</Subheading>
@@ -149,6 +195,7 @@ MessengerSettings.propTypes = {
     aiButtonRef: PropTypes.object,
     scrollRef: PropTypes.object,
     showAiPreferences: PropTypes.bool,
+    aiCredits: creditsType, aiOffline: PropTypes.bool, aiLocalModel: PropTypes.string,
     aiProviderName: PropTypes.string,
     aiCacheUsage: cacheUsageType,
     headingLevel: PropTypes.oneOf([1, 2]),

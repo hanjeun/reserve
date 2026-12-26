@@ -13,7 +13,10 @@ export async function updateReviewInteractions(client, storeId, memberId, review
     } : page;
     const store = { queryKey: reviewKeys.byStore(storeId), predicate: query => query.state.data?.pages?.some(containsReview) };
     const mine = { queryKey: reviewKeys.mine(memberId), predicate: query => containsReview(query.state.data) };
-    const matches = [];
+    const profile = { queryKey: ['feed', 'author'], predicate: query => query.queryKey[3] === 'reviews'
+        && query.queryKey[5]?.startsWith(`${memberId ?? 'guest'}:`)
+        && query.state.data?.content?.some(row => row.review?.id === reviewId && row.review.interactions != null) };
+    const matches = [profile];
     if (storeId != null) matches.push(store);
     if (memberId != null) matches.push(mine);
     await Promise.all(matches.map(filter => client.cancelQueries(filter)));
@@ -22,4 +25,7 @@ export async function updateReviewInteractions(client, storeId, memberId, review
         client.setQueriesData(store, current => ({ ...current, pages: current.pages.map(updatePage) }));
     }
     if (memberId != null) client.setQueriesData(mine, updatePage);
+    client.setQueriesData(profile, current => ({ ...current, content: current.content.map(row =>
+        row.review?.id === reviewId && row.review.interactions != null
+            ? { ...row, review: { ...row.review, interactions: { ...row.review.interactions, ...changes } } } : row) }));
 }

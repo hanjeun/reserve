@@ -13,6 +13,7 @@ import kr.it.reserve.store.entity.StoreStatus;
 import kr.it.reserve.store.repository.StoreRepository;
 import kr.it.reserve.store.service.StoreService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -39,6 +40,7 @@ class StoreEditAuthorizationContractTest {
     @Mock StoreRepository stores;
     @Mock FileStorageService files;
     @Mock FileDeletionOutboxService deletions;
+    @org.mockito.Spy private kr.it.reserve.file.service.UploadTransactions uploads = new kr.it.reserve.file.service.UploadTransactions(null);
     @InjectMocks StoreService service;
 
     @AfterEach
@@ -66,7 +68,7 @@ class StoreEditAuthorizationContractTest {
         Member stranger = Member.builder().id(9L).role(Role.BUSINESS).build();
         Store store = Store.builder().id(31L).owner(owner).name("원래 가게")
                 .status(StoreStatus.ACTIVE).autoApprovalEnabled(false).build();
-        if (operation == Operation.UPDATE) when(stores.findByIdForUpdate(31L)).thenReturn(Optional.of(store));
+        if (operation != Operation.READ_EDIT) when(stores.findByIdForUpdate(31L)).thenReturn(Optional.of(store));
         else when(stores.findById(31L)).thenReturn(Optional.of(store));
 
         assertThatThrownBy(() -> request(service, operation, stranger))
@@ -75,10 +77,34 @@ class StoreEditAuthorizationContractTest {
                 .hasMessage("가게를 수정할 권한이 없어요.");
         assertThat(store.getName()).isEqualTo("원래 가게");
         assertThat(store.getAutoApprovalEnabled()).isFalse();
-        if (operation == Operation.UPDATE) verify(stores).findByIdForUpdate(31L);
+        if (operation != Operation.READ_EDIT) verify(stores).findByIdForUpdate(31L);
         else verify(stores).findById(31L);
         verifyNoMoreInteractions(stores);
         verifyNoInteractions(files, deletions);
+    }
+
+    @Test
+    void approvalChangeChecksOwnershipAndDisplayedValueUnderTheSameLock() {
+        var owner = Member.builder().id(8L).role(Role.BUSINESS).build();
+        var stranger = Member.builder().id(9L).role(Role.BUSINESS).build();
+        var store = Store.builder().id(31L).owner(owner).name("가게").status(StoreStatus.ACTIVE)
+                .reservationEnabled(true).autoApprovalEnabled(false).build();
+        when(stores.findByIdForUpdate(31L)).thenReturn(Optional.of(store));
+        when(stores.save(store)).thenReturn(store);
+
+        assertThatThrownBy(() -> service.toggleAutoApproval(31L, false, stranger, true))
+                .isInstanceOfSatisfying(StoreException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThat(service.toggleAutoApproval(31L, true, owner, false).getAutoApprovalEnabled()).isTrue();
+        assertThatThrownBy(() -> service.toggleAutoApproval(31L, true, owner, false))
+                .isInstanceOfSatisfying(StoreException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        store.setReservationEnabled(false);
+        assertThatThrownBy(() -> service.toggleAutoApproval(31L, false, owner, true))
+                .isInstanceOfSatisfying(StoreException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        store.softDelete();
+        assertThatThrownBy(() -> service.toggleAutoApproval(31L, false, owner, true))
+                .isInstanceOfSatisfying(StoreException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        verify(stores).save(store);
+        assertThat(store.getAutoApprovalEnabled()).isTrue();
     }
 
     private static void request(StoreApiController controller, Operation operation) {

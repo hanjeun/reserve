@@ -11,6 +11,7 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class MfaChallengeCleanup {
     private final MfaChallengeRepository challenges;
+    @kr.it.reserve.global.scheduling.SharedSweep("mfa-challenge-cleanup")
     @Scheduled(fixedDelayString = "${reserve.mfa.cleanup-delay-ms:300000}")
     @Transactional
     public void cleanup() {

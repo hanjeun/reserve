@@ -32,6 +32,7 @@ class MemberProfileImageAtomicityTest {
     @Mock private FileStorageService fileStorageService;
     @Mock private FileDeletionOutboxService fileDeletionOutboxService;
 
+    @org.mockito.Spy kr.it.reserve.file.service.UploadTransactions uploads = new kr.it.reserve.file.service.UploadTransactions(org.mockito.Mockito.mock(kr.it.reserve.file.service.FileDeletionOutboxService.class));
     @InjectMocks
     private MemberService memberService;
 
@@ -47,7 +48,8 @@ class MemberProfileImageAtomicityTest {
         MockMultipartFile image = new MockMultipartFile(
                 "image", "new.png", "image/png", new byte[]{1});
         when(memberRepository.findActiveByIdForUpdate(7L)).thenReturn(Optional.of(member));
-        when(fileStorageService.storeFile(eq(image), any(String.class))).thenReturn("users/7/new.png");
+        when(memberRepository.findByIdAndDeletedAtIsNull(7L)).thenReturn(Optional.of(member));
+        when(fileStorageService.stageProfileImage(eq(image), any(String.class))).thenReturn("users/7/new.png");
         when(fileStorageService.getPublicUrl("users/7/new.png"))
                 .thenReturn("https://cdn.example.test/users/7/new.png");
         when(memberRepository.save(member)).thenReturn(member);
@@ -55,7 +57,9 @@ class MemberProfileImageAtomicityTest {
         memberService.updateProfileImage(7L, image);
 
         InOrder order = inOrder(fileStorageService, memberRepository, fileDeletionOutboxService);
-        order.verify(fileStorageService).storeFile(eq(image), any(String.class));
+        order.verify(memberRepository).findByIdAndDeletedAtIsNull(7L);
+        order.verify(fileStorageService).stageProfileImage(eq(image), any(String.class));
+        order.verify(memberRepository).findActiveByIdForUpdate(7L);
         order.verify(memberRepository).save(member);
         order.verify(fileDeletionOutboxService).enqueue(
                 "https://cdn.example.test/old.png", "MEMBER_PROFILE_IMAGE", 7L);

@@ -37,6 +37,7 @@ const buildNeutralFocus = isDark => ({
  */
 export const buildThemeConfig = (isDark, accent) => {
     const neutralFocus = buildNeutralFocus(isDark);
+    const inputBorder = { colorBorder: isDark ? '#2d3138' : rawColors.gray[200] };
     const semantic = semanticActionPalettes[isDark ? 'dark' : 'light'];
     return {
         algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
@@ -82,15 +83,13 @@ export const buildThemeConfig = (isDark, accent) => {
             // 입력 포커스는 같은 중립 테두리를 사용한다.
 
             Input: {
-                colorBgContainer: isDark ? '#23262b' : rawColors.gray[50],
+                ...inputBorder,
                 ...neutralFocus,
             },
-            InputNumber: { ...neutralFocus },
-            DatePicker: { ...neutralFocus },
-            // 채움형 입력은 gray[50], 비활성 입력은 gray[100]을 사용한다.
-
+            InputNumber: { ...inputBorder, ...neutralFocus },
+            DatePicker: { ...inputBorder, ...neutralFocus },
             Select: {
-                colorBgContainer: isDark ? '#23262b' : rawColors.gray[50],
+                ...inputBorder,
                 colorBgElevated: isDark ? '#1e2126' : '#ffffff',
                 optionSelectedBg: isDark ? '#2d3138' : rawColors.gray[200],
                 activeBorderColor: neutralFocus.activeBorderColor,

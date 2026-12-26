@@ -1,6 +1,6 @@
 import { Typography, Collapse } from '../../primitives.jsx';
 import { DownOutlined } from '../../../../frontend/src/components/common/icons.js';
-import { colors, fontWeight, fontSize, heights } from '../../../../frontend/src/styles/tokens/index.js';
+import { colors, fontWeight, fontSize } from '../../../../frontend/src/styles/tokens/index.ts';
 import { FAQS } from '../Home.data';
 
 const { Title, Text } = Typography;
@@ -63,17 +63,7 @@ const faqItems = FAQS.map((faq, i) => ({
 
 export default function FaqSection({ isMobile }) {
     return (
-        <section className="marketing-scene marketing-scene--faq"
-            id="section-faq"
-            style={{
-                minHeight: `calc(100svh - ${heights.header})`,
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                padding: isMobile ? '60px 24px' : '60px 24px',
-                boxSizing: 'border-box',
-            }}
-        >
+        <section className="marketing-scene marketing-scene--faq" id="section-faq">
 
             <div style={{ maxWidth: 800, margin: '0 auto', width: '100%' }}>
                 <div className="reveal" style={{ marginBottom: isMobile ? 28 : 40, textAlign: 'left' }}>

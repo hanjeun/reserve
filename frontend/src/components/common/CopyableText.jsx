@@ -28,7 +28,10 @@ const copyText = async (text) => {
     return copied;
 };
 
-/** 코드·주문번호처럼 복사가 필요한 값을 같은 아이콘·안내 문구로 표시한다. */
+/**
+ * 코드·주문번호처럼 복사가 필요한 값을 같은 아이콘·안내 문구로 표시한다.
+ * @param {import('react').HTMLAttributes<HTMLSpanElement> & {value?: string|number|null, label?: string, fallback?: import('react').ReactNode, wrap?: boolean}} props
+ */
 const CopyableText = ({ value, label = '내용', fallback = '-', wrap = false, className = '', style, ...spanProps }) => {
     const text = value == null ? '' : String(value);
     const hasText = Boolean(text.trim());

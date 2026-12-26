@@ -39,6 +39,16 @@ class ReviewPhotosTest {
     private final ReviewPhotos photos = new ReviewPhotos(new FeedReviewImageCodec(cipher), storage, deletions);
     private final Review review = Review.builder().id(12L).member(Member.builder().id(5L).build()).build();
 
+    private void change(List<Long> removed, List<MultipartFile> files) {
+        change(removed, files, null);
+    }
+
+    private void change(List<Long> removed, List<MultipartFile> files, List<String> order) {
+        photos.validate(review.getPhotos(), removed, files, order);
+        var staged = photos.stage(review.getMember().getId(), files);
+        photos.apply(review, removed, staged, order);
+    }
+
     @Test
     void photoKeepsItsRatioAndUsesEncryptedReviewStorage() throws IOException {
         var png = new ByteArrayOutputStream();
@@ -46,9 +56,9 @@ class ReviewPhotosTest {
         var file = new MockMultipartFile("photos", "fixture.png", "image/png", png.toByteArray());
         String prefix = "users/5/reviews/images";
         String key = prefix + "/fixture.bin";
-        when(storage.storeEncryptedReviewImage(any(), any(), eq(prefix))).thenReturn(key);
+        when(storage.stageEncryptedReviewImage(any(), any(), eq(prefix))).thenReturn(key);
 
-        photos.update(review, List.of(), List.of(file));
+        change(List.of(), List.of(file));
 
         assertThat(review.getPhotos()).singleElement().satisfies(photo -> {
             assertThat(photo.getWidth()).isEqualTo(360);
@@ -56,7 +66,7 @@ class ReviewPhotosTest {
         });
         var written = ArgumentCaptor.forClass(byte[].class);
         var thumbnail = ArgumentCaptor.forClass(byte[].class);
-        verify(storage).storeEncryptedReviewImage(written.capture(), thumbnail.capture(), eq(prefix));
+        verify(storage).stageEncryptedReviewImage(written.capture(), thumbnail.capture(), eq(prefix));
         when(storage.readEncryptedReviewThumbnail(eq(key), eq(prefix), any())).thenReturn(thumbnail.getValue());
         byte[] small = photos.read(review.getPhotos().getFirst(), ReviewPhotos.Size.THUMBNAIL).bytes();
         verify(storage, never()).readEncryptedReviewImage(any(), any());
@@ -109,7 +119,7 @@ class ReviewPhotosTest {
     void conditionalPhotoReadChecksPublicationBeforeReturningNotModified() {
         var rows = mock(ReviewRepository.class);
         var service = new ReviewService(rows, mock(ReservationRepository.class), mock(ReviewMutationGuard.class),
-                photos, mock(ReviewAuthorReader.class), mock(ReviewInteractions.class));
+                photos, mock(ReviewAuthorReader.class), mock(ReviewInteractions.class), mock(kr.it.reserve.file.service.UploadTransactions.class));
         Review published = Review.builder().store(Store.builder().build()).member(review.getMember()).build();
         var photo = new ReviewPhoto(published, "users/5/reviews/images/synthetic.bin", "image/png", 180, 300);
         when(rows.findPublishedPhoto(12L, 5L)).thenReturn(Optional.of(photo), Optional.empty());
@@ -125,12 +135,12 @@ class ReviewPhotosTest {
     @Test
     void countSizeAndForeignRemovalsAreRejectedBeforeWriting() {
         MultipartFile file = mock(MultipartFile.class);
-        assertThatThrownBy(() -> photos.update(review, List.of(), Collections.nCopies(6, file)))
+        assertThatThrownBy(() -> change(List.of(), Collections.nCopies(6, file)))
                 .isInstanceOf(ReviewException.class).hasMessageContaining("최대 5장");
         when(file.getSize()).thenReturn(4L * 1024 * 1024);
-        assertThatThrownBy(() -> photos.update(review, List.of(), List.of(file, file)))
+        assertThatThrownBy(() -> change(List.of(), List.of(file, file)))
                 .isInstanceOf(ReviewException.class).hasMessageContaining("합계 7MB");
-        assertThatThrownBy(() -> photos.update(review, List.of(99L), List.of()))
+        assertThatThrownBy(() -> change(List.of(99L), List.of()))
                 .isInstanceOf(ReviewException.class).hasMessageContaining("사진 목록이 변경됐어요");
         verifyNoInteractions(storage, deletions);
     }
@@ -139,7 +149,7 @@ class ReviewPhotosTest {
     void removesOnlyExplicitPhotosAndQueuesTheirFiles() {
         ReviewPhoto removed = storedPhoto(2L, "removed.bin");
         ReviewPhoto kept = storedPhoto(3L, "kept.bin");
-        photos.update(review, List.of(2L), List.of());
+        change(List.of(2L), List.of());
         assertThat(review.getPhotos()).containsExactly(kept);
         verify(deletions).enqueue(removed.getObjectKey(), "REVIEW_PHOTO", 12L);
         verifyNoMoreInteractions(deletions);
@@ -152,14 +162,15 @@ class ReviewPhotosTest {
         var png = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(24, 18, BufferedImage.TYPE_INT_RGB), "png", png);
         var file = new MockMultipartFile("photos", "new.png", "image/png", png.toByteArray());
-        when(storage.storeEncryptedReviewImage(any(), any(), eq("users/5/reviews/images"))).thenReturn("new.bin");
+        when(storage.stageEncryptedReviewImage(any(), any(), eq("users/5/reviews/images"))).thenReturn("new.bin");
 
-        photos.update(review, List.of(), List.of(file), List.of("e7", "n0", "e6"));
+        change(List.of(), List.of(file), List.of("e7", "n0", "e6"));
 
         assertThat(review.getPhotos()).extracting(ReviewPhoto::getObjectKey)
                 .containsExactly(second.getObjectKey(), "new.bin", first.getObjectKey());
         assertThat(review.getPhotos()).extracting(ReviewPhoto::getDisplayOrder).containsExactly(0, 1, 2);
-        verifyNoInteractions(deletions);
+        verify(deletions).attachUpload("new.bin");
+        verifyNoMoreInteractions(deletions);
     }
 
     @Test
@@ -167,10 +178,10 @@ class ReviewPhotosTest {
         ReviewPhoto first = storedPhoto(6L, "first.bin");
         ReviewPhoto second = storedPhoto(7L, "second.bin");
         for (List<String> order : List.of(List.of("e6", "e6"), List.of("e7", "e8"))) {
-            assertThatThrownBy(() -> photos.update(review, List.of(), List.of(), order))
+            assertThatThrownBy(() -> change(List.of(), List.of(), order))
                     .isInstanceOf(ReviewException.class).hasMessageContaining("사진 목록이 변경됐어요");
         }
-        assertThatThrownBy(() -> photos.update(review, List.of(6L), List.of(), List.of("e6")))
+        assertThatThrownBy(() -> change(List.of(6L), List.of(), List.of("e6")))
                 .isInstanceOf(ReviewException.class).hasMessageContaining("사진 목록이 변경됐어요");
         assertThat(review.getPhotos()).containsExactly(first, second);
         verifyNoInteractions(storage, deletions);
@@ -182,7 +193,7 @@ class ReviewPhotosTest {
         var unavailable = new ReviewPhotos(codec, storage, deletions);
         var file = new MockMultipartFile("photos", "synthetic.png", "image/png", new byte[]{1});
 
-        assertThatThrownBy(() -> unavailable.update(review, List.of(), List.of(file)))
+        assertThatThrownBy(() -> unavailable.validate(review.getPhotos(), List.of(), List.of(file), null))
                 .isInstanceOfSatisfying(ReviewException.class,
                         error -> assertThat(error.getStatus()).isEqualTo(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
         verify(codec).isEnabled();

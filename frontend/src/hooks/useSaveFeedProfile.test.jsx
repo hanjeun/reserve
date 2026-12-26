@@ -82,6 +82,18 @@ describe('unified profile saves the selected audience and image for the current 
         }, undefined);
     });
 
+    it('keeps the original version and avatar file together until the server accepts the form', async () => {
+        const file = photo();
+        const expectedVersion = 'a'.repeat(64);
+        const { result } = hook();
+        feedService.saveProfile.mockRejectedValueOnce({ status: 409, message: '프로필이나 사진이 변경됐어요.' });
+        await act(async () => submit(result, values({ expectedVersion, avatarFile: file })));
+        expect(feedService.saveProfile).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ expectedVersion }), file);
+        expect(mocks.error).toHaveBeenCalledWith('프로필이나 사진이 변경됐어요.');
+        expect(client.getQueryData(feedKeys.profile())).toEqual(PROFILE);
+        noSuccess();
+    });
+
     it('retains the saved profile after a failed photo save and retries the same file', async () => {
         const input = values({ avatarFile: photo() });
         const { result } = hook();

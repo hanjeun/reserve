@@ -3,6 +3,8 @@ import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Typography, Checkbox } from 'antd';
 import { PageContainer, Button } from '../../components/common';
+import FieldRequirement from '../../components/common/FieldRequirement';
+import TextLink from '../../components/common/TextLink';
 import { useMessage } from '../../hooks';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import api from '../../api/axios';
@@ -85,23 +87,23 @@ const SocialAgreement = () => {
                             <button type="button" style={{ ...A.itemLeft, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' }}
                                 onClick={() => setAgreements(p => ({ ...p, terms: !p.terms }))}>
                                 <Checkbox checked={agreements.terms} onChange={e => setAgreements(p => ({ ...p, terms: e.target.checked }))} />
-                                <Text style={A.itemText}><span style={A.requiredTag}>필수</span> 서비스 이용약관</Text>
+                                <Text style={A.itemText}><FieldRequirement required /> 서비스 이용약관</Text>
                             </button>
-                            <button type="button" className="reserve-text-link" style={A.viewLink} onClick={() => navigate('/terms')}>보기</button>
+                            <TextLink to="/terms" style={A.viewLink} aria-label="서비스 이용약관 보기">보기</TextLink>
                         </div>
                         <div style={A.itemRow}>
                             <button type="button" style={{ ...A.itemLeft, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' }}
                                 onClick={() => setAgreements(p => ({ ...p, privacy: !p.privacy }))}>
                                 <Checkbox checked={agreements.privacy} onChange={e => setAgreements(p => ({ ...p, privacy: e.target.checked }))} />
-                                <Text style={A.itemText}><span style={A.requiredTag}>필수</span> 개인정보 처리방침</Text>
+                                <Text style={A.itemText}><FieldRequirement required /> 개인정보 처리방침</Text>
                             </button>
-                            <button type="button" className="reserve-text-link" style={A.viewLink} onClick={() => navigate('/privacy')}>보기</button>
+                            <TextLink to="/privacy" style={A.viewLink} aria-label="개인정보 처리방침 보기">보기</TextLink>
                         </div>
                         <div style={A.itemRow}>
                             <button type="button" style={{ ...A.itemLeft, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' }}
                                 onClick={() => setAgreements(p => ({ ...p, marketing: !p.marketing }))}>
                                 <Checkbox checked={agreements.marketing} onChange={e => setAgreements(p => ({ ...p, marketing: e.target.checked }))} />
-                                <Text style={A.itemText}><span style={A.optionalTag}>선택</span> 이메일 마케팅 수신 동의</Text>
+                                <Text style={A.itemText}><FieldRequirement /> 이메일 마케팅 수신 동의</Text>
                             </button>
                         </div>
                     </div>

@@ -8,6 +8,7 @@ import api from '../../api/axios';
 import useAuthStore from '../../store/useAuthStore';
 import { deleteMailDraft, listMailDrafts, readMailDraft, saveMailDraft } from '../../utils/mailDraftStorage';
 import MailboxTab from './MailboxTab';
+import { saveWorkspaceHandoff } from '../../utils/workspaceHandoff';
 
 const { message, confirm } = vi.hoisted(() => ({ message: { success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() }, confirm: vi.fn() }));
 vi.mock('../../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
@@ -15,12 +16,192 @@ vi.mock('../../utils/mailDraftStorage', () => ({
     deleteMailDraft: vi.fn(), listMailDrafts: vi.fn(), readMailDraft: vi.fn(), saveMailDraft: vi.fn(),
 }));
 vi.mock('../../hooks', async importOriginal => ({
-    ...(await importOriginal()), useMessage: () => ({ message, confirm }), useWindowWidth: () => 1280,
+    ...(await importOriginal()), useMessage: () => ({ message, confirm }),
 }));
 
 const auth = useAuthStore.getState();
 beforeEach(() => vi.clearAllMocks());
-afterEach(() => { useAuthStore.setState(auth); vi.restoreAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); useAuthStore.setState(auth); vi.restoreAllMocks(); });
+
+it.each([true, false])('uses the mail instant once for list and detail even on a local KST server, received=%s', async received => {
+    const subject = '시간대 확인';
+    const time = { mailInstant: '2026-12-24T05:37:42.250460Z' };
+    const row = received ? { id: 3, ...time, title: subject, createdAt: '2026-12-24 14:37' }
+        : { id: 4, ...time, subject, sentAt: '2026-12-24T14:37:42' };
+    api.get.mockImplementation(async path => path.endsWith('/thread')
+        ? { messages: [{ ...time, id: row.id, subject, received, at: '2026-12-24T14:37:42', text: '시간' }] }
+        : { content: [row], page: { totalElements: 1 } });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-24T05:40:03Z'));
+    try {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(<MemoryRouter initialEntries={['/admin?tab=mailbox&mailFolder=' + (received ? 'received' : 'sent')]}>
+            <QueryClientProvider client={client}><MailboxTab /></QueryClientProvider>
+        </MemoryRouter>);
+        const rowButton = await screen.findByRole('button', { name: /시간대 확인/ });
+        expect(within(rowButton).getByText('2분 전')).toBeVisible();
+        fireEvent.click(rowButton);
+        const thread = await screen.findByRole('region', { name: '메일 대화' });
+        expect(within(thread).getByText('2026. 12. 24. 14:37')).toBeVisible();
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
+it.each(['received', 'sent'])('opens only the selected %s result after reloading the authorized folder', async folder => {
+    const received = folder === 'received';
+    const path = '/admin?tab=mailbox&mailFolder=' + folder;
+    useAuthStore.setState({ user: { id: 7, role: 'ADMIN', termsAgreed: true }, isLoggedIn: true,
+        authRestoring: false, isLoggingOut: false, sessionRevision: 31 });
+    const workspaceSearch = saveWorkspaceHandoff({ ownerId: 7, role: 'ADMIN', revision: 31, term: 'aws' }, path,
+        { id: 22, field: 'search', key: received ? 'receivedMail' : 'sentMail' }, '메일 aws');
+    const row = { id: 22, title: '일치한 문의', subject: '일치한 발신', memberName: '이름만 있는 문의',
+        toEmail: 'guest@example.test', status: 'PENDING' };
+    api.get.mockImplementation(async url => url.endsWith('/thread')
+        ? { messages: [{ ...row, received, text: '일치한 본문', email: received ? null : row.toEmail }] }
+        : { content: [{ ...row, id: 21, subject: '다른 발신', title: '다른 문의' }, row], totalElements: 2 });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<MemoryRouter initialEntries={[{ pathname: '/admin', search: path.slice(6), state: { workspaceSearch } }]}>
+        <QueryClientProvider client={client}><MailboxTab /></QueryClientProvider>
+    </MemoryRouter>);
+    const thread = await screen.findByRole('region', { name: '메일 대화' });
+    expect(screen.getByRole('heading', { name: received ? row.title : row.subject })).toBeVisible();
+    expect(api.get.mock.calls[0][1].params).toMatchObject({ page: 0, size: 20, search: 'aws', summary: true });
+    if (received) expect(within(thread).getByText(row.memberName)).toBeVisible();
+    expect(api.get.mock.calls.some(([url]) => url.endsWith('/21/thread'))).toBe(false);
+});
+
+it.each([
+    ['received', false, false], ['sent', false, false], ['received', true, false], ['received', false, true],
+])('keeps long subjects out of the toolbar and returns to the same mobile row (%s, site %s, reduced %s)',
+async (folder, siteInquiries, reduced) => {
+    vi.stubGlobal('innerWidth', 360);
+    const received = folder === 'received';
+    const subject = '신청 상태 확인 ' + 'LongSubject'.repeat(16);
+    const email = 'inquiry@example.test';
+    const row = { id: 22, title: subject, subject, toEmail: email, memberEmail: email, status: 'PENDING',
+        inboundEmail: received && !siteInquiries };
+    api.get.mockImplementation(async url => url.endsWith('/thread')
+        ? { messages: [{ ...row, received, email, text: '내용' }] }
+        : { content: [row], totalElements: 1 });
+    const match = window.matchMedia;
+    vi.spyOn(window, 'matchMedia').mockImplementation(query => query.includes('prefers-reduced-motion')
+        ? { matches: reduced, addEventListener() {}, removeEventListener() {} } : match.call(window, query));
+    const animations = [];
+    const prior = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value(frames) {
+        animations.push({ target: this, frames });
+        return { cancel() {} };
+    } });
+    try {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const path = siteInquiries ? '/admin?tab=inquiries' : '/admin?tab=mailbox&mailFolder=' + folder;
+        render(<MemoryRouter initialEntries={[path]}>
+            <QueryClientProvider client={client}><MailboxTab siteInquiries={siteInquiries} /></QueryClientProvider>
+        </MemoryRouter>);
+        const opener = await screen.findByRole('button', { name: /LongSubject/ });
+        fireEvent.click(opener);
+        await screen.findByRole('region', { name: '메일 대화' });
+        const toolbar = screen.getByRole('group', { name: '선택한 메일 작업' });
+        const title = screen.getByRole('heading', { name: subject });
+        expect(title.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(toolbar.previousElementSibling).toHaveClass('reserve-detail-info-rows');
+        expect(toolbar.nextElementSibling).toHaveClass('reserve-mail-entry-body');
+        expect(within(toolbar).getByRole('button', { name: '휴지통' })).toBeVisible();
+        expect(screen.queryAllByRole('button', { name: '답변하기' })).toHaveLength(received ? 1 : 0);
+        const back = screen.getByRole('button', { name: '목록으로' });
+        expect(toolbar).not.toContainElement(back);
+        const thread = screen.getByRole('region', { name: '메일 대화' });
+        expect(back.closest('.reserve-mail-back').nextElementSibling).toBe(thread);
+        const direction = within(thread).getByRole('heading', { name: siteInquiries ? '받은 문의' : received ? '받은 메일' : '보낸 메일' });
+        expect(thread.firstElementChild.firstElementChild).toBe(direction);
+        expect(direction.nextElementSibling).toBe(title);
+        expect(back).toHaveFocus();
+        animations.length = 0;
+        fireEvent.click(back);
+        await waitFor(() => expect(opener).toHaveFocus());
+        const returns = animations.filter(({ target }) => target.contains(opener));
+        expect(returns).toHaveLength(reduced ? 0 : 1);
+        if (!reduced) expect(returns[0].frames[0].transform).toBe('translateX(-12px)');
+        expect(api.get).toHaveBeenCalledTimes(2);
+    } finally {
+        if (prior) Object.defineProperty(HTMLElement.prototype, 'animate', prior);
+        else Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+    }
+});
+
+it.each([false, true])('changes the mailbox layout at 768px without delaying the list or fetching twice (site %s)', async siteInquiries => {
+    vi.stubGlobal('innerWidth', 1024);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let resolve;
+    api.get.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    const { container } = render(<MemoryRouter><QueryClientProvider client={client}>
+        <MailboxTab siteInquiries={siteInquiries} />
+    </QueryClientProvider></MemoryRouter>);
+    expect(container.querySelector('.reserve-mail-list-panel .reserve-mail-row-skeleton')).toBeInTheDocument();
+    expect(container.querySelector('.reserve-mail-detail-panel .reserve-skeleton-block')).toBeInTheDocument();
+    resolve({ content: [{ id: 4, title: '검증용 문의' }], page: { totalElements: 1 } });
+    const row = await screen.findByRole('button', { name: /검증용 문의/ });
+    expect(row.closest('.reserve-mail-list-panel')).toBeInTheDocument();
+    vi.stubGlobal('innerWidth', 767);
+    fireEvent.resize(window);
+    expect(container.querySelector('.reserve-mail-detail-panel')).toBeNull();
+    expect(screen.getByRole('button', { name: /검증용 문의/ })).toBeVisible();
+    vi.stubGlobal('innerWidth', 768);
+    fireEvent.resize(window);
+    expect(container.querySelector('.reserve-mail-detail-panel')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledTimes(1);
+});
+
+it.each([['received', false], ['sent', false], ['received', true]])('loads only summaries before selecting a %s message (site %s)', async (folder, siteInquiries) => {
+    const received = folder === 'received';
+    const row = received ? { id: 7, title: '문의 제목', contentPreview: '목록 미리보기', memberEmail: 'one@example.test' }
+        : { id: 7, subject: '발신 제목', bodyPreview: '목록 미리보기', toEmail: 'one@example.test' };
+    const url = siteInquiries ? '/admin?tab=inquiries' : '/admin?tab=mailbox&mailFolder=' + folder;
+    api.get.mockResolvedValueOnce({ content: [row], page: { totalElements: 1 } })
+        .mockResolvedValueOnce({ messages: [{ id: 7, received, text: '상세 전용 내용', email: 'one@example.test', attachments: [] }] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<MemoryRouter initialEntries={[url]}><QueryClientProvider client={client}>
+        <MailboxTab siteInquiries={siteInquiries} /></QueryClientProvider></MemoryRouter>);
+    const item = await screen.findByRole('button', { name: /목록 미리보기/ });
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(api.get.mock.calls[0][0]).toBe(received ? '/api/inquiries/admin/all' : '/api/admin/mail/sent');
+    expect(api.get.mock.calls[0][1].params).toEqual({ summary: true, size: 20, page: 0,
+        ...(received && { source: siteInquiries ? 'SITE' : 'EMAIL' }) });
+    expect(screen.queryByText('상세 전용 내용')).toBeNull();
+    fireEvent.click(item);
+    expect(await screen.findByText('상세 전용 내용')).toBeVisible();
+    expect(api.get.mock.calls[1][0]).toBe('/api/admin/mail/' + folder + '/7/thread');
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(client.getQueryCache().getAll().find(query => query.state.data?.mails).state.data.mails).toEqual([row]);
+});
+
+it.each([true, false])('confirms and moves only the corresponding message from the opposite folder (received %s)', async received => {
+    const sent = { id: 12, received: false, subject: '발신 안내', email: 'one@example.test', text: '같은 내용' };
+    const inbox = { ...sent, received: true, subject: 'Re: 발신 안내', status: 'PENDING', inboundEmail: true };
+    const row = received ? { ...sent, toEmail: sent.email } : { ...inbox, title: inbox.subject, memberEmail: inbox.email };
+    let messages = [sent, inbox];
+    api.get.mockImplementation(async path => path.endsWith('/thread')
+        ? { messages } : { content: [row], totalElements: 1 });
+    api.delete.mockImplementation(async () => { messages = messages.filter(item => item.received !== received); });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const folder = received ? 'sent' : 'received';
+    render(<MemoryRouter initialEntries={['/admin?tab=mailbox&mailFolder=' + folder]}>
+        <QueryClientProvider client={client}><MailboxTab /></QueryClientProvider>
+    </MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /발신 안내/ }));
+    const target = await screen.findByRole('article', { name: received ? '받은 답장' : '보낸 메일' });
+    fireEvent.click(within(target).getByRole('button', { name: '휴지통' }));
+    const dialog = confirm.mock.lastCall[0];
+    expect(dialog.title).toContain(received ? '받은 메일' : '보낸 메일');
+    expect(dialog.content).toContain('"' + (received ? inbox.subject : sent.subject) + '"');
+    expect(api.delete).not.toHaveBeenCalled();
+    await act(async () => dialog.onOk());
+    expect(api.delete).toHaveBeenCalledExactlyOnceWith(received ? '/api/inquiries/admin/12' : '/api/admin/mail/sent/12');
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1));
+    expect(screen.getByRole('article')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('heading', { name: row.subject })).toBeVisible();
+});
 
 it('opens, replies to and trashes a received inquiry independently of sent mail', async () => {
     let inquiry = { id: 9, memberEmail: 'guest@example.test', title: '합성 예약 문의', content: '합성 문의 내용',
@@ -41,7 +222,9 @@ it('opens, replies to and trashes a received inquiry independently of sent mail'
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={['/admin?tab=mailbox']}>
-        <QueryClientProvider client={client}><MailboxTab /></QueryClientProvider>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+            <QueryClientProvider client={client}><MailboxTab /></QueryClientProvider>
+        </ConfigProvider>
     </MemoryRouter>);
 
     await user.click(await screen.findByRole('button', { name: /합성 예약 문의/ }));
@@ -54,7 +237,13 @@ it('opens, replies to and trashes a received inquiry independently of sent mail'
     expect(reply.querySelector('svg')).toBeInTheDocument();
     await user.click(reply);
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByRole('textbox', { name: '답변' }), '예약을 확인했어요.');
+    const answer = within(dialog).getByRole('textbox', { name: '답변' });
+    expect(within(dialog).queryByRole('button', { name: '답변 초안' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: '초안 넣기' })).not.toBeInTheDocument();
+    expect(api.get.mock.calls.some(([path]) => path.endsWith('/reply-draft'))).toBe(false);
+    expect(answer).toHaveValue('');
+    expect(api.post).not.toHaveBeenCalled();
+    await user.type(answer, '예약을 확인했어요.');
     await user.click(within(dialog).getByRole('button', { name: '미리보기' }));
     expect(within(dialog).getByText('Re: 합성 예약 문의')).toBeInTheDocument();
     expect(await within(dialog).findByTitle('발송될 메일 디자인')).toHaveAttribute('srcdoc', expect.stringContaining('RESERVE 답변'));
@@ -71,7 +260,7 @@ it('opens, replies to and trashes a received inquiry independently of sent mail'
     await user.click(screen.getByRole('button', { name: '휴지통' }));
     await act(async () => confirm.mock.lastCall[0].onOk());
     expect(api.delete).toHaveBeenCalledWith('/api/inquiries/admin/9');
-    expect(await screen.findByText('받은 문의가 없어요.')).toBeInTheDocument();
+    expect(await screen.findByText('받은 메일이 없어요.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: '보낸 메일' }));
     await user.click(await screen.findByRole('button', { name: /합성 발송 기록/ }));

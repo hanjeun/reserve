@@ -53,13 +53,15 @@ record AiAssistantAccess(Mode mode, Set<Long> memberIds, Instant creditUntil, In
 
     String apiKey(Environment environment) {
         if (pilot()) return environment.getProperty(PILOT + "api-key", "");
-        return mode == Mode.LOCAL ? environment.getProperty("OPENAI_API_KEY", "") : "";
+        return mode == Mode.LOCAL && !enabled(environment, "reserve.ai.offline-only")
+                ? environment.getProperty("OPENAI_API_KEY", "") : "";
     }
 
     LocalAiTurnLimits limits(StringRedisTemplate redis, RedisNamespace namespace, Environment environment) {
         RedisNamespace required = pilot() ? RedisNamespace.PRODUCTION : RedisNamespace.LOCAL;
         boolean valid = namespace == required && (!pilot() || "reserve_app".equals(environment.getProperty("reserve.redis.username")));
-        return new LocalAiTurnLimits(valid ? redis : null, required, creditUntil, cutoff, grantLimit, Clock.systemUTC());
+        boolean localOnly = mode == Mode.LOCAL && enabled(environment, "reserve.ai.offline-only");
+        return new LocalAiTurnLimits(valid ? redis : null, required, creditUntil, cutoff, grantLimit, Clock.systemUTC(), localOnly);
     }
 
     private static Mode mode(Environment environment) {
@@ -102,6 +104,13 @@ record AiAssistantAccess(Mode mode, Set<Long> memberIds, Instant creditUntil, In
             return limit > 0 && limit <= LocalAiTurnLimits.PER_MONTH ? limit : 0;
         } catch (NumberFormatException invalid) {
             return 0;
+        }
+    }
+
+    static final class LocalAutomation implements Condition {
+        @Override public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            var environment = context.getEnvironment();
+            return mode(environment) == Mode.LOCAL && enabled(environment, "reserve.ai.offline-only");
         }
     }
 

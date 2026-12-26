@@ -126,8 +126,8 @@ const TrashTab = () => {
         { title: '처리', key: 'actions', width: 90,
             render: (_, r) => (
                 <div style={{ display: 'inline-flex', gap: 8, whiteSpace: 'nowrap' }}>
-                    <Button variant="ghost-sm-primary" loading={isActingOn(r)} onClick={() => handleRestore(r)}>
-                        <UndoOutlined /> 복구
+                    <Button variant="ghost-sm-primary" icon={<UndoOutlined />} loading={isActingOn(r)} onClick={() => handleRestore(r)}>
+                        복구
                     </Button>
                 </div>
             ),
@@ -144,6 +144,7 @@ const TrashTab = () => {
     } else {
         trashContent = (
             <PagedDataTable
+                motionKey={typeFilter}
                 placeholder={(loading || isPlaceholderData) && <AdminTableSkeleton
                     rows={skeletonRowCount(totalElements, page, PAGE_SIZE)}
                     cols={SKELETON_COLS} headers={SKELETON_HEADERS} actionBtns={1} />}
@@ -158,13 +159,14 @@ const TrashTab = () => {
 
     return (
         <div>
-            {/* 다른 관리자 탭과 동일한 FilterToolbar 패턴: 3초 쿨다운(rate limit) 내장 */}
             <FilterToolbar
+                filterLabel="휴지통 필터"
                 selects={[{
+                    key: 'type',
+                    ariaLabel: '삭제 항목 유형',
                     value: typeFilter,
                     onChange: handleTypeFilterChange,
                     options: ENTITY_TYPE_OPTIONS,
-                    width: 140,
                 }]}
                 count={totalElements}
                 onReload={refetch}

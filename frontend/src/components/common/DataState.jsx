@@ -51,8 +51,13 @@ const ERROR_ICON_BY_KIND = {
     unknown: ExclamationCircleOutlined,
 };
 
-/*
+/**
  * 조회 빈 결과·오류를 표시하며 폼 검증·결제 제출 오류와 구분한다.
+ * @param {import('react').HTMLAttributes<HTMLElement> & {
+ *   state?: 'empty' | 'error', requestType?: 'list' | 'detail' | 'refresh', kind?: keyof typeof EMPTY_ICON_BY_KIND | 'generic',
+ *   subject?: string, error?: unknown, description?: string, onRetry?: () => void, retrying?: boolean, retryLabel?: string,
+ *   action?: import('react').ReactNode, missingAction?: import('react').ReactNode, compact?: boolean
+ * }} props
  */
 const DataState = ({
     state = 'empty',

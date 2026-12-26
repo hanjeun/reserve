@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Flex } from 'antd';
 import { AdminTableSkeleton, DataState, FilterToolbar, PagedDataTable } from '../common';
+import FilteredTableSkeleton from '../common/FilteredTableSkeleton';
 import UnderlinedTextButton from '../common/UnderlinedTextButton';
 import { PageDescription } from '../common/PageTypography';
 import useMessage from '../../hooks/useMessage';
@@ -59,7 +60,7 @@ export default function WithdrawalRecoveryTab() {
         });
     };
     if (policy.isError) return <DataState state="error" subject="복구 정책" error={policy.error} onRetry={policy.refetch} />;
-    if (policy.isPending) return <AdminTableSkeleton />;
+    if (policy.isPending) return <FilteredTableSkeleton />;
     if (!policy.data?.enabled) return <PageDescription>현재 탈퇴 자료 복구가 비활성화되어 있어요.</PageDescription>;
 
     const columns = [
@@ -76,10 +77,11 @@ export default function WithdrawalRecoveryTab() {
     ];
     const rows = queue.data?.items ?? [];
     return <>
-        <FilterToolbar selects={[{ value: status, ariaLabel: '복구 신청 상태', options: STATUS_OPTIONS,
-            onChange: value => { setStatus(value); setPage(0); } }]} onReload={queue.refetch} loading={queue.isFetching} />
+        <FilterToolbar filterLabel="복구 신청 필터" onReload={queue.refetch} loading={queue.isFetching} initialLoading={queue.isPending}
+            selects={[{ key: 'status', value: status, ariaLabel: '복구 신청 상태', options: STATUS_OPTIONS,
+                onChange: value => { setStatus(value); setPage(0); } }]} />
         {queue.isError ? <DataState state="error" subject="복구 신청" error={queue.error} onRetry={queue.refetch} /> :
-            <PagedDataTable columns={columns} dataSource={rows} rowKey={row => row.request.id}
+            <PagedDataTable motionKey={status} columns={columns} dataSource={rows} rowKey={row => row.request.id}
                 locale={{ emptyText: '표시할 복구 신청이 없어요.' }}
                 placeholder={queue.isPending ? <AdminTableSkeleton /> : null}
                 pagination={{ current: page + 1, pageSize: PAGE_SIZE, total: page * PAGE_SIZE + rows.length + (queue.data?.hasNext ? 1 : 0),

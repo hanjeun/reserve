@@ -48,6 +48,17 @@ Redis 알림은 원본 데이터를 대신하지 않아요. 브라우저는 서�
 
 요청이 끝나면 동시 처리 자리를 반환해요. 서버가 중단되면 자리는 10분 뒤 만료되고 사용한 업로드 예산은 24시간 동안 유지돼요. 요청 본문 자체의 크기 제한은 nginx와 Spring의 기존 설정을 따라요.
 
+### 예약 알림·파일 삭제·OAuth 연결 해제
+
+MySQL에 작업을 저장하고 업무 트랜잭션이 커밋되면 Redis Streams에 작업 번호만 보내요. 알림·파일 삭제·연결 해제는 각각 독립된 스트림과 소비 그룹을 사용해요. 파일 경로·회원 정보·OAuth 토큰은 전송하지 않아요.
+
+- `reserve.redis.enabled=true`와 `reserve.outbox.streams.enabled=true`가 모두 필요해요. 스케줄링이 꺼진 프리뷰에서는 실행하지 않아요. 스트림을 끄면 기존 DB 스케줄러로 처리해요.
+- 소비자는 DB 잠금 또는 임대 ID로 처리 가능 여부를 다시 확인해요. 완료·재시도를 DB에 기록한 뒤에만 ACK하고, 응답이 없는 작업은 2분 뒤 회수해요. 스트림에 신호가 남지 않아도 DB에서 예약 알림은 5초마다, 파일과 연결 해제는 기본 60초마다 재조회해요.
+- 외부 요청 성공과 DB 커밋 사이에 장애가 나면 같은 요청이 다시 갈 수 있어요. OAuth 해제를 확인할 수 없는 영구 오류는 검토 대상으로 보존해요.
+- 키는 환경별 `reserve:local:outbox:v1:` 또는 `reserve:prod:outbox:v1:`에 `notification`, `file-deletion`, `oauth-unlink`를 붙여요. 운영에서는 `RESERVE_OUTBOX_STREAMS_ENABLED`로 세 키를 함께 제어해요. [대량 메일](messaging.md)은 `RESERVE_MAIL_BULK_ENABLED`로 `reserve:prod:mail:bulk:v1`만 따로 열어요. 두 설정의 기본값은 `false`예요.
+
+슬롯 잠금과 전역 정리 작업의 임대는 [수동 스키마](manual-ddl.md)를 먼저 확인한 뒤 모든 앱에 같은 설정을 적용해요. 잠금 방식이 다른 작성자가 동시에 예약을 처리하지 않도록 전환 중에는 쓰기를 멈춰요. 임대 만료와 외부 응답 유실에 대비해 원장과 작업별 중복 검사는 유지해요. 브라우저 연결과 각 서버의 로컬 작업은 서버별로 실행해요.
+
 ## 로그인 세션
 
 브라우저는 액세스·리프레시 정보를 HttpOnly 쿠키로 전송해요. 리프레시 쿠키는 두 인증 경로(`/api/auth`, `/api/v1/auth`)로 제한해요. 서명·issuer·audience·용도·기한을 검증하고 현재 회원 상태와 기기별 `login_session`을 확인해요.
@@ -83,9 +94,17 @@ GitHub Actions가 검사와 빌드를 수행해요. Lightsail의 Blue/Green 컨�
 
 ### 지원 메일
 
-문의 작성·관리자 새 메일·문의 답변의 미리보기는 발송과 같은 서버 HTML 템플릿을 사용해요. 미리보기 버튼을 누를 때만 렌더링하며 문의·사진·발송 기록을 저장하거나 메일을 보내지 않아요. 첨부 사진은 브라우저에서 확인하고 최종 전송 때 업로드해요. 공개 문의 미리보기는 IP별, 관리자 미리보기는 회원별 분당 20회로 제한하며 발송 한도와 분리해요. 미리보기 HTML은 스크립트·외부 요청을 차단한 iframe 안에서 표시해요. 실제 메일 앱의 폰트 지원과 화면 폭에 따라 표시가 달라질 수 있어요.
+관리자 새 메일과 문의 답장은 관리자당 합산 분당 4건, 시간당 20건, 최근 24시간에 50건까지 발송 요청을 받아요. 파일이 포함된 발송은 공통 첨부 한도도 적용해요. 서명된 수신 웹훅과 예약 안내에는 각 기능의 별도 관문을 사용해요.
 
-Resend의 이메일 수신을 연결한 뒤 **email.received**를 앱의 **POST /api/inquiries/inbound/resend**로 전달해요. 앱은 원본 본문의 Svix 서명과 수신 주소를 확인하고 Resend API에서 본문을 읽어요. 동일한 수신 식별자는 문의 한 건으로 저장해요. 본문은 텍스트로 표시해요. JPG·PNG·WebP 사진은 한 장당 2MB, 최대 3장까지 실제 형식을 확인해 문의와 함께 저장해요. 관리자 메일함에서 첨부를 확대할 수 있고, 답변과 새 메일의 사진은 MIME 첨부로 발송해요. 원본 Message-ID가 있으면 답변은 같은 메일 스레드로 이어져요. [수신 웹훅](https://resend.com/docs/dashboard/receiving/create-receiving-webhook)
+문의와 관리자 메일은 발송과 같은 HTML 템플릿으로 미리 봐요. 첨부는 브라우저에서 확인하고 전송할 때 업로드해요. 미리보기는 공개 문의 IP별, 관리자 회원별 분당 20회로 제한해요.
+
+Resend의 [수신 웹훅](https://resend.com/docs/dashboard/receiving/create-receiving-webhook) `email.received`를 `POST /api/inquiries/inbound/resend`로 전달해요. Svix 서명과 수신 주소를 확인한 뒤 수신 식별자별로 한 번 저장해요. 상대 주소와 `Message-ID`·`In-Reply-To`·`References`로 대화를 연결해요. 관리자 상세에서만 HTML을 격리해 표시하고 외부 이미지는 선택할 때 불러와요.
+
+관리자 메일함과 문의 관리는 `summary=true`로 한 페이지에 최대 20건을 조회해요. 본문은 80자까지만 미리 보여주고, 한 건을 선택하면 해당 메시지를 포함한 대화와 첨부 정보를 불러와요. [메일함](messaging.md)에서 앞뒤 메시지도 이어서 확인할 수 있어요.
+
+[메일 조회 명세](../../frontend/contracts/admin-mail.yaml)를 바꾸면 `frontend`에서 `npm run generate:mail`로 Orval의 Zod 스키마와 타입을 갱신해요. 목록과 대화는 `mailInstant`를 한국 시각으로 표시하고, 이 필드가 없는 응답은 기존 시각 필드를 사용해요.
+
+관리자 메일은 JPG·PNG·WebP·PDF·UTF-8 TXT·CSV·DOCX·XLSX·PPTX·ZIP을 최대 6개, 합계 6MiB까지 받아요. 웹 문의는 사진 3장, 장당 2MiB까지 받아요. [메일함 DDL](manual-ddl.md)에 따라 본문과 첨부를 비공개로 저장하고 해당 메일을 영구 삭제할 때 함께 지워요.
 
 [수신 메일 DDL](../../backend/src/main/resources/db/manual/inquiry-inbound-email.sql), [문의 휴지통 DDL](../../backend/src/main/resources/db/manual/inquiry-trash.sql), [첨부 사진 DDL](../../backend/src/main/resources/db/manual/support-mail-photos.sql)을 적용한 뒤 앱을 시작해요. 문의와 발송 사진은 비공개 테이블에 저장하고 조회마다 관리자 권한과 휴지통 상태를 확인해요. 문의나 발송 기록이 영구 삭제되면 사진도 삭제돼요.
 

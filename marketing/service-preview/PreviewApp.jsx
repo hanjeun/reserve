@@ -28,7 +28,7 @@ import useModalScrollLock from '../../frontend/src/hooks/useModalScrollLock';
 import useAuthStore from '../../frontend/src/store/useAuthStore';
 import api from '../../frontend/src/api/axios';
 import { createPreviewTransport } from './transport';
-import { createPreviewPlayback, isPreviewMessage, loadPreviewFont } from './playback';
+import { createPreviewPlayback, installPreviewEditing, isPreviewMessage, loadPreviewFont, onPreviewContentReady } from './playback';
 import { isPreviewScene, PREVIEW_BUSINESS_TAB, resolvePreviewLocation } from './navigation';
 import '../../frontend/src/index.css';
 import './preview.css';
@@ -71,17 +71,21 @@ function Preview({ scene, transport }) {
     useImagePreviewSwipe(); useModalScrollLock();
     useEffect(() => {
         const parentOrigin = new URL(document.baseURI).origin;
-        let readyFrame;
+        let stopReady;
+        let disposed = false;
+        // 화면 밖에서는 첫 그리기 콜백이 늦어지므로 탐색 시연의 글꼴은 사진과 함께 준비해요.
+        const exploreFont = scene === 'explore' ? loadPreviewFont(document) : null;
         const fontReady = new Promise(resolve => {
-            // 첫 프레임을 보여준 뒤 원본 글꼴을 요청한다.
-            readyFrame = window.requestAnimationFrame(() => {
-                readyFrame = window.requestAnimationFrame(() => {
-                    window.parent.postMessage({ type: 'reserve:service-preview:ready' }, parentOrigin);
-                    resolve(loadPreviewFont(document));
-                });
+            stopReady = onPreviewContentReady(window, client.getQueryCache(), async () => {
+                const font = exploreFont ?? loadPreviewFont(document);
+                resolve(font);
+                // 통계 포스터와 실제 화면의 글자 폭이 전환 순간에도 같아야 해요.
+                if (businessBuild) await font;
+                if (!disposed) window.parent.postMessage({ type: 'reserve:service-preview:ready' }, parentOrigin);
             });
         });
         const playback = createPreviewPlayback(window, { scene, transport, client, setQrOpen, fontReady });
+        const stopEditing = installPreviewEditing(window, parentOrigin);
         const receive = event => {
             if (!isPreviewMessage(event, window.parent, parentOrigin)) return;
             if (event.data.type === 'reserve:service-preview:active') {
@@ -92,8 +96,10 @@ function Preview({ scene, transport }) {
         };
         window.addEventListener('message', receive);
         return () => {
-            window.cancelAnimationFrame(readyFrame);
+            disposed = true;
+            stopReady();
             window.removeEventListener('message', receive);
+            stopEditing();
             playback.dispose();
         };
     }, [scene, client, transport]);
@@ -107,7 +113,7 @@ function Preview({ scene, transport }) {
                 <div inert style={{ display: 'contents' }}><Header />{scene === 'explore' && <DiscoveryNav />}</div>
                 <Layout.Content><RouteErrorBoundary>
                     <Routes>{businessBuild ? <Route path="/business" element={<PreviewBusiness />} /> : <>
-                        <Route path="/stores" element={<StoreList />} />
+                        <Route path="/stores" element={<StoreList rowImageLoading="eager" />} />
                         <Route path="/store/:id" element={<PreviewStoreDetail />} />
                         <Route path="/my-reservations" element={<MyReservations />} />
                     </>}</Routes>

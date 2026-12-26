@@ -71,10 +71,10 @@ const PasswordTab = ({ onBusyChange, onCancel, onUnconfirmed }) => {
             </div>
             <Form.Item name="currentPassword" style={{ marginBottom: 16 }}
                 rules={[{ required: true, message: '현재 비밀번호를 먼저 입력해주세요.' }]}>
-                <FormInput type="password" placeholder="현재 비밀번호" />
+                <FormInput type="password" autoComplete="current-password" placeholder="현재 비밀번호" />
             </Form.Item>
             <Form.Item name="newPassword" style={{ marginBottom: 16 }} rules={VALIDATION_RULES.password}>
-                <FormInput type="password" placeholder="새 비밀번호 (영문+숫자 8자 이상)" />
+                <FormInput type="password" autoComplete="new-password" placeholder="새 비밀번호 (영문+숫자 8자 이상)" />
             </Form.Item>
             <Form.Item name="confirmPassword" style={{ marginBottom: 16 }} dependencies={['newPassword']} rules={[
                 { required: true, message: '비밀번호 확인을 입력해주세요' },
@@ -85,7 +85,7 @@ const PasswordTab = ({ onBusyChange, onCancel, onUnconfirmed }) => {
                     },
                 }),
             ]}>
-                <FormInput type="password" placeholder="새 비밀번호 확인" />
+                <FormInput type="password" autoComplete="new-password" placeholder="새 비밀번호 확인" />
             </Form.Item>
             <LoginMethodFormActions submitLabel="변경" busy={loading} />
         </Form>

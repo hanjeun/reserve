@@ -18,6 +18,13 @@ describe('resolveRouteEntryMotion', () => {
         expect(resolveRouteEntryMotion({ ...base, pathname: '/stores' })).toBeNull();
     });
 
+    it.each(['PUSH', 'POP'])('changes guide sections in place on %s and keeps entrances from other pages', navigationType => {
+        expect(resolveRouteEntryMotion({ ...base, previousPathname: '/guide/user', pathname: '/guide/business', navigationType })).toBeNull();
+        expect(resolveRouteEntryMotion({ ...base, previousPathname: '/guide/common/', pathname: '/guide/user', navigationType })).toBeNull();
+        expect(resolveRouteEntryMotion({ ...base, pathname: '/guide/common', navigationType }))
+            .toBe(navigationType === 'POP' ? 'from-left' : 'from-right');
+    });
+
     it('uses tab order for discovery navigation', () => {
         expect(resolveRouteEntryMotion({
             ...base,

@@ -5,10 +5,12 @@ import kr.it.reserve.global.error.GlobalExceptionHandler;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.reservation.controller.ReservationApiController;
+import kr.it.reserve.reservation.dto.ReservationCancellationResult;
 import kr.it.reserve.reservation.dto.ReservationResponse;
 import kr.it.reserve.reservation.protection.ReservationSubmissionProtection;
 import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.service.ReservationService;
+import kr.it.reserve.reservation.service.ReservationCancellationService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,11 +28,13 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 class ReservationMyPageControllerTest {
     private final ReservationService service = mock(ReservationService.class);
+    private final ReservationCancellationService cancellations = mock(ReservationCancellationService.class);
     private final RateLimiter limiter = mock(RateLimiter.class);
     private final kr.it.reserve.reservation.service.ReservationRemovalService removals =
             mock(kr.it.reserve.reservation.service.ReservationRemovalService.class);
@@ -39,10 +43,18 @@ class ReservationMyPageControllerTest {
 
     @BeforeEach
     void prepare() {
-        mvc = standaloneSetup(new ReservationApiController(service, limiter, removals, mock(ReservationSubmissionProtection.class)))
+        mvc = standaloneSetup(new ReservationApiController(service, limiter, removals, mock(ReservationSubmissionProtection.class), cancellations))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(new ObjectMapper().findAndRegisterModules())).build();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(member, null, List.of()));
+    }
+
+    @Test void cancellationReportsPaymentUncertaintyAfterTheReservationIsCancelled() throws Exception {
+        when(cancellations.cancel(31L, member)).thenReturn(new ReservationCancellationResult(ReservationCancellationResult.PaymentOutcome.UNCONFIRMED));
+        mvc.perform(patch("/api/reservations/31/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentOutcome").value("UNCONFIRMED"));
+        verify(cancellations).cancel(31L, member);
     }
 
     @Test void removalUsesTheAuthorizedCoordinator() throws Exception {

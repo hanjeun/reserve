@@ -49,7 +49,7 @@ public class SearchService {
         return new SearchResponse(query.keyword(), groups);
     }
 
-    private SearchResponse.Group group(String key, String title, SearchQuery query, Supplier<List<SearchResponse.Item>> source) {
+    SearchResponse.Group group(String key, String title, SearchQuery query, Supplier<List<SearchResponse.Item>> source) {
         if (query.keyword().isEmpty() || !query.includes(key)) return SearchResponse.Group.empty(key, title);
         long started = System.nanoTime();
         try {

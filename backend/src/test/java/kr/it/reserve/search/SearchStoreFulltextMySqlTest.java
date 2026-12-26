@@ -1,5 +1,6 @@
 package kr.it.reserve.search;
 
+import kr.it.reserve.testsupport.IsolatedMySql;
 import jakarta.persistence.EntityManager;
 import kr.it.reserve.advertisement.entity.AdStatus;
 import kr.it.reserve.advertisement.entity.AdType;
@@ -67,7 +68,7 @@ class SearchStoreFulltextMySqlTest {
 
     @BeforeEach void onlyOwnedFixture() {
         assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).matches("reserve_release_login_[a-z0-9_]+");
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.45");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.45");
         assertThat(jdbc.queryForObject("SELECT @@ngram_token_size", Integer.class)).isEqualTo(2);
         ownedFixture = true;
         dropIndex();

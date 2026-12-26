@@ -1,23 +1,30 @@
 /**
- * 여러 줄의 선택지를 고정 열 수의 그리드로 배치한다.
- * flex-wrap에 따른 줄별 개수·폭 차이를 피하고 SegmentedControl과 선택 상태의 모양을 공유한다.
+ * 여러 줄의 선택지에서 키보드 이동과 선택 렌즈를 공유해요. 짧은 필터만 내용 너비로 배치해요.
  */
 import React from 'react';
 import PropTypes from 'prop-types';
-import useSegmentedLens from '../../hooks/useSegmentedLens';
 import useRadioGroupNavigation from '../../hooks/useRadioGroupNavigation';
+import useSegmentedLens from '../../hooks/useSegmentedLens';
 
+/**
+ * @template {string | number} T
+ * @param {{
+ *   options: readonly { value: T, label: React.ReactNode, disabled?: boolean }[],
+ *   value?: T, onChange: (value: T) => void, columns?: number | 'auto', gap?: number, disabled?: boolean,
+ *   id?: string, 'aria-label'?: string, 'aria-labelledby'?: string
+ * }} props
+ */
 const SegmentedGrid = ({ options, value, onChange, columns = 4, gap = 4, disabled = false, id, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy }) => {
-    const { groupRef, lensRef } = useSegmentedLens(value);
     const radioProps = useRadioGroupNavigation({ options, value, onChange, disabled });
+    const { groupRef, lensRef } = useSegmentedLens(value);
     return (
     <div
         ref={groupRef}
         id={id}
         className="reserve-segmented reserve-segmented--grid"
         style={{
-            display: 'grid',
-            gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+            ...(columns === 'auto' ? { display: 'flex', flexWrap: 'wrap' }
+                : { display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }),
             gap,
             width: '100%',
         }}
@@ -57,8 +64,7 @@ SegmentedGrid.propTypes = {
     })).isRequired,
     value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     onChange: PropTypes.func.isRequired,
-    /** 줄당 버튼 개수. 항목 수를 이 값의 배수로 두면 줄 끝이 비지 않는다. */
-    columns: PropTypes.number,
+    columns: PropTypes.oneOfType([PropTypes.number, PropTypes.oneOf(['auto'])]),
     gap: PropTypes.number,
     disabled: PropTypes.bool,
     id: PropTypes.string,

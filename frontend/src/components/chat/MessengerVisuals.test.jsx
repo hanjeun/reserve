@@ -236,6 +236,53 @@ describe('messenger image display boundary', () => {
 });
 
 describe('messenger home and stable support identity wiring', () => {
+    it('keeps the animated brand colors underneath the AI button label and plain reply text', () => {
+        const css = postcss.parse(readFileSync(resolve(cwd(), 'src/styles/global/feature-surfaces.css'), 'utf8'));
+        const style = selector => {
+            const rule = css.nodes.find(node => node.type === 'rule' && node.selectors.includes(selector));
+            return Object.fromEntries(rule.nodes.map(({ prop, value }) => [prop, value]));
+        };
+        expect(style('.reserve-messenger-primary-action.reserve-messenger-ai-button')).toMatchObject({
+            position: 'relative', isolation: 'isolate', overflow: 'hidden', border: '0',
+        });
+        expect(style('.reserve-messenger-ai')).toMatchObject({ position: 'relative', isolation: 'isolate' });
+        expect(style('.reserve-messenger-ai .reserve-messenger-composer-wrap')).toMatchObject({ background: 'transparent', 'border-top': '0' });
+        const mist = style('.reserve-messenger-ai-button::before');
+        expect(mist).toMatchObject({ 'z-index': '-1', 'pointer-events': 'none' });
+        expect(mist['background-image']).toContain('radial-gradient');
+        expect(css.toString()).not.toContain('.reserve-messenger-ai-avatar::before');
+        expect(style('.reserve-messenger-ai-avatar')).toMatchObject({ background: 'transparent', 'border-radius': '0' });
+        expect(style('.reserve-messenger-ai-avatar .reserve-ai-mark')).toMatchObject({ width: '28px', height: '28px' });
+        expect(style('.reserve-messenger-ai-question')).toMatchObject({ background: '#fff', color: '#1a1f27' });
+        expect(style(":where([data-theme='dark']) .reserve-messenger-ai-question")).toMatchObject({
+            background: 'var(--c-gray-200)', color: 'var(--c-text-primary)',
+        });
+        expect(style('.reserve-messenger-ai-answer > p')).toMatchObject({ border: '0', background: 'transparent' });
+        expect(style('.reserve-messenger-primary-action:focus-visible').outline).toBe('var(--reserve-focus-ring)');
+        expect(css.nodes.some(node => node.name === 'media' && node.params.includes('prefers-reduced-motion: no-preference')
+            && node.toString().includes('animation: reserve-ai-mist'))).toBe(true);
+        const sparkleAnimations = [];
+        css.walkRules(rule => {
+            if (rule.nodes.some(decl => decl.prop === 'animation' && decl.value.startsWith('reserve-ai-sparkle-'))) {
+                expect(rule.parent.params).toBe('(prefers-reduced-motion: no-preference) and (forced-colors: none)');
+                sparkleAnimations.push(...rule.selectors);
+            }
+        });
+        expect(sparkleAnimations).toEqual([
+            '.reserve-messenger-ai-orb[data-assembling] > .reserve-messenger-ai-sparkle',
+        ]);
+        const contrast = css.nodes.find(node => node.name === 'media' && node.params === '(forced-colors: active)'
+            && node.nodes.some(rule => rule.selector === '.reserve-messenger-ai-question'));
+        expect(contrast.toString()).toContain('color: CanvasText');
+    });
+    it('uses the chosen app font and shared typography for the inquiry and shortcut group headings', () => {
+        const css = postcss.parse(readFileSync(resolve(cwd(), 'src/styles/global/feature-surfaces.css'), 'utf8'));
+        const group = css.nodes.find(node => node.type === 'rule' && node.selectors.includes('.reserve-messenger-section-label')
+            && node.selectors.includes('.reserve-discovery-shortcut-group-title'));
+        expect(Object.fromEntries(group.nodes.map(({ prop, value }) => [prop, value]))).toMatchObject({
+            'font-family': 'var(--app-font)', 'font-size': '14px', 'font-weight': '600', 'line-height': '20px',
+        });
+    });
     it('derives titles from the verified room role and store snapshot', () => {
         expect(conversationTitle({ type: 'SUPPORT', counterpartName: '관리자 개인 이름' })).toBe(SUPPORT_LABEL);
         expect(conversationTitle({ type: 'STORE_CHAT', viewerRole: 'MEMBER', storeName: '한식당', counterpartName: '사장님 개인 이름' })).toBe('한식당');
@@ -334,6 +381,8 @@ describe('messenger home and stable support identity wiring', () => {
         await screen.findByText('실제 대화 응답');
         await waitFor(() => expect(chatService.getSupport).toHaveBeenCalledTimes(1));
         expect(container.querySelector('.reserve-messenger-thread-heading strong')).toHaveTextContent('RESERVE 고객지원');
+        const title = container.querySelector('#reserve-messenger-thread-title');
+        expect(within(title.nextElementSibling).getByRole('img', { name: '시스템 관리자' })).toBeInTheDocument();
         expect(container.querySelector('.reserve-messenger-thread-avatar img'))
             .toHaveAttribute('src', MESSENGER_BRAND_AVATAR);
         expect(screen.queryByText(/목록 담당자|현재 담당자/)).not.toBeInTheDocument();
@@ -449,11 +498,11 @@ describe('messenger home and stable support identity wiring', () => {
         const currentImage = 'https://images.example.invalid/store-current.jpg';
         chatService.listConversations.mockResolvedValue(page([{
             roomId: 42, type: 'STORE', storeId: 42, storeName: '한식당', viewerRole: 'MEMBER',
-            storeImageUrl: listImage, unread: 0, lastMessagePreview: '예약 문의',
+            storeImageUrl: listImage, verifiedBusiness: true, unread: 0, lastMessagePreview: '예약 문의',
         }]));
         chatService.getStore.mockResolvedValue({
             roomId: 42, type: 'STORE', storeId: 42, title: '한식당', viewerRole: 'MEMBER',
-            storeImageUrl: currentImage, canSend: true, messages: [],
+            storeImageUrl: currentImage, verifiedBusiness: true, canSend: true, messages: [],
         });
         useMessengerStore.getState().showConversations();
         const { container } = renderContent();
@@ -463,6 +512,9 @@ describe('messenger home and stable support identity wiring', () => {
         await waitFor(() => expect(chatService.getStore).toHaveBeenCalledWith(42));
         await waitFor(() => expect(container.querySelector('.reserve-messenger-thread-avatar img'))
             .toHaveAttribute('src', currentImage));
+        const title = container.querySelector('#reserve-messenger-thread-title');
+        expect(title).toHaveTextContent('한식당');
+        expect(title.nextElementSibling).toBe(within(title.parentElement).getByRole('img', { name: '인증 사업자가 운영하는 가게' }));
     });
 
     it('shows an administrators customer room once and uses the customer profile in the row and thread', async () => {
@@ -476,6 +528,7 @@ describe('messenger home and stable support identity wiring', () => {
         chatService.listAdminSupportInbox.mockResolvedValue(page([{
             id: 21, memberName: '한재은', memberProfileImage: customerPhoto,
             adminUnread: 0, lastMessagePreview: '감사합니다',
+            memberBadges: { administrator: true, verifiedBusiness: true },
         }]));
         chatService.listConversations.mockResolvedValue(page([{
             roomId: 21, type: 'SUPPORT', viewerRole: 'MEMBER', counterpartName: SUPPORT_LABEL,
@@ -486,6 +539,8 @@ describe('messenger home and stable support identity wiring', () => {
         const customerRows = await screen.findAllByRole('button', { name: /한재은/ });
         expect(customerRows).toHaveLength(1);
         expect(customerRows[0].querySelector('img')).toHaveAttribute('src', customerPhoto);
+        expect(within(customerRows[0]).getByRole('img', { name: '시스템 관리자' })).toBeInTheDocument();
+        expect(within(customerRows[0]).queryByRole('img', { name: '인증 사업자' })).toBeNull();
         expect(screen.queryByRole('button', { name: /RESERVE 고객지원.*감사합니다/ })).not.toBeInTheDocument();
 
         await user.click(customerRows[0]);
@@ -493,6 +548,35 @@ describe('messenger home and stable support identity wiring', () => {
         expect(container.querySelector('.reserve-messenger-thread-heading strong')).toHaveTextContent('한재은');
         expect(container.querySelector('.reserve-messenger-thread-avatar img')).toHaveAttribute('src', customerPhoto);
     });
+
+    it('only inserts a current admin FAQ draft on request and does not send it', async () => {
+        const user = userEvent.setup();
+        const answer = '가게별 예약 조건을 확인하고 신청해요.';
+        const path = '/api/admin/chat/rooms/22/reply-draft';
+        const originalGet = api.get.bind(api);
+        const get = vi.spyOn(api, 'get').mockImplementation((url, ...args) => url === path
+            ? Promise.resolve({ answer, sourceTitle: '예약 안내', sourceUrl: 'https://reserve.it.kr/#section-faq', messageId: 3 })
+            : originalGet(url, ...args));
+        useAuthStore.setState({ user: { id: 1, role: 'ADMIN', name: '관리자' }, isLoggedIn: true });
+        useMessengerStore.setState({ view: 'conversations', activeThread: false,
+            sessionIdentity: messengerIdentityOf(useAuthStore.getState()) });
+        chatService.listAdminSupportInbox.mockResolvedValue(page([{ id: 22, memberName: '테스트 고객', adminUnread: 0 }]));
+        chatService.getAdminSupportRoom.mockResolvedValue([{ id: 3, senderRole: 'MEMBER', content: '예약 방법이 궁금해요.' }]);
+        renderContent();
+        await user.click(await screen.findByRole('button', { name: /테스트 고객/ }));
+        const form = await screen.findByRole('textbox', { name: '메시지 입력' });
+        await user.click(await screen.findByRole('button', { name: '답변 초안' }));
+        const insert = await screen.findByRole('button', { name: '초안 넣기' });
+        expect(get).toHaveBeenCalledWith(path);
+        expect(screen.getByRole('link', { name: '예약 안내' })).toHaveAttribute('href', 'https://reserve.it.kr/#section-faq');
+        await user.type(form, '직접 작성한 답변');
+        expect(insert).toBeDisabled();
+        await user.clear(form);
+        await user.click(insert);
+        expect(form).toHaveValue(answer);
+        expect(chatService.sendAdminSupportRoom).not.toHaveBeenCalled();
+    });
+
     it.each([
         { title: '프로 사장님', pro: true, replyTo: 3 },
         { title: '무료 사장님', pro: false, replyTo: 3 },
@@ -545,6 +629,7 @@ describe('institutional admin sender groups and literal message text', () => {
     it('shows the brand name and avatar only once per consecutive support group', () => {
         const { container } = render(<ChatBubbleList mine="MEMBER" messages={[adminMessage(1), adminMessage(2)]} />);
         expect(container.querySelectorAll('.reserve-chat-sender-name')).toHaveLength(1);
+        expect(screen.getByRole('img', { name: '시스템 관리자' })).toBeInTheDocument();
         expect(container.querySelectorAll('.reserve-chat-sender-avatar-slot img')).toHaveLength(1);
         expect(container.querySelectorAll('.reserve-chat-sender-avatar-slot')).toHaveLength(2);
         expect(screen.getByText('안내 2').closest('.reserve-chat-bubble-group').parentElement).toHaveStyle({ marginTop: '2px' });

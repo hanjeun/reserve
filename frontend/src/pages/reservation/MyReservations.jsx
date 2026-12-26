@@ -32,7 +32,7 @@ import useInitialLoading from '../../hooks/useInitialLoading';
 import { useWindowWidth } from '../../hooks/useWindowWidth';
 import { isBlockingListReadError, queryErrorStatus } from '../../hooks/liveUpdateQueries';
 import useAuthStore from '../../store/useAuthStore';
-import usePaymentIncompleteNotice from '../../hooks/usePaymentIncompleteNotice.jsx';
+import usePaymentIncompleteNotice from '../../hooks/usePaymentIncompleteNotice';
 import paymentService from '../../services/paymentService';
 import { handleApiError } from '../../utils/errorHandler';
 import api from '../../api/axios';
@@ -72,7 +72,8 @@ const createReservationActions = ({ res, paying, payingReservationId, onPay, onE
     const actions = [];
     if (res.status === 'PENDING' && res.depositAmount > 0 && !res.depositPaid) {
         actions.push(
-            <Button key="pay" variant="ghost-sm-primary" icon={<CreditCardOutlined />} loading={paying && payingReservationId === res.id}
+            <Button key="pay" variant="ghost-sm-primary" className="reserve-reservation-pay-action"
+                icon={<CreditCardOutlined />} loading={paying && payingReservationId === res.id}
                 disabled={paying && payingReservationId !== res.id}
                 onClick={(e) => { e.stopPropagation(); onPay(res); }}>
                 결제하기
@@ -164,7 +165,6 @@ const ReservationHistory = () => {
     const statusFilter = resolveOptionValue(applied.status, STATUS_OPTIONS, 'ALL');
     const sort = resolveOptionValue(applied.sort, SORT_OPTIONS, 'recent');
     const [view, setView] = useViewModeParam(urlSearchParams, 'list');
-    const setToolbarParam = (key, value) => setApplied({ [key]: value, ...(key !== 'page' ? { page: '1' } : {}) });
     const page = readQueryPage(applied.page, lastQueryPage(DEFAULT_PAGE_SIZE));
     const isMobile = useWindowWidth() < MOBILE_PAGINATION_BREAKPOINT;
     const { reservations, total, totalPages, loading, refetching, error, cancelReservation, refetch, sorting, resultPage = page, resultSort = sort,
@@ -349,9 +349,9 @@ const ReservationHistory = () => {
             <ReservationListingToolbar view={view}
                 initialLoading={initialLoading}
                 onViewChange={setView}
-                status={statusFilter} onStatusChange={nextStatus => setToolbarParam('status', nextStatus)}
-                statusOptions={STATUS_OPTIONS} sort={sort}
-                onSortChange={nextSort => setToolbarParam('sort', nextSort)} sortOptions={SORT_OPTIONS} sortLoading={sorting}
+                onApply={changes => setApplied({ ...changes, page: '1' })}
+                status={statusFilter} statusOptions={STATUS_OPTIONS}
+                sort={sort} sortOptions={SORT_OPTIONS} sortLoading={sorting}
                 count={loading || !hasData || blockingError ? undefined : total} disabled={initialLoading} />
             <FilterToolbar
                 autoRefreshDomain="RESERVATION"
@@ -370,7 +370,7 @@ const ReservationHistory = () => {
             {hasData && !blockingError && total > 0 && (
                 <nav aria-label="내 예약 목록 페이지" className="reserve-listing-pagination">
                     <Pagination current={resultPage} pageSize={DEFAULT_PAGE_SIZE} total={total}
-                        onChange={nextPage => setToolbarParam('page', nextPage)}
+                        onChange={nextPage => setApplied({ page: String(nextPage) })}
                         showSizeChanger={false} showLessItems={isMobile}
                         size={isMobile ? 'small' : 'default'} align="end"
                         disabled={loading || sorting} />

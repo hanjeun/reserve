@@ -1,8 +1,9 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import Pagination from '../common/Pagination';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router-dom';
-import { Button, DataState, FilterMenu, FormModal, RefreshButton } from '../common';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Button, DataState, FormModal, RefreshButton } from '../common';
+import ListFilter from '../common/ListFilter';
 import IconTool from '../common/IconTool';
 import { DeleteOutlined, EditOutlined, EyeOutlined } from '../common/icons';
 import InterfaceIcon from '../common/InterfaceIcon';
@@ -40,6 +41,7 @@ export default function StoreNewsTab() {
     const business = canManageStoreNews(user);
     const active = useContext(WorkspaceActivityContext);
     const navigate = useNavigate();
+    const { search } = useLocation();
     const mobile = useWindowWidth() < 576;
     const listRef = useRef(null);
     const client = useQueryClient();
@@ -57,8 +59,9 @@ export default function StoreNewsTab() {
     const stores = useQuery({ queryKey: storeNewsKeys.stores(), queryFn: ({ signal }) => storeNewsService.stores(signal), enabled: active && enabled });
     const owned = Array.isArray(stores.data) ? stores.data : stores.data?.content || [];
     const queryParams = { page: page - 1, size: PAGE_SIZE, state: selectedState === 'ALL' ? 'MANAGED' : selectedState, storeId };
+    const listEnabled = active && enabled && !legacyDraftView;
     const list = useQuery({ queryKey: storeNewsKeys.mine(queryParams), queryFn: ({ signal }) => storeNewsService.mine(queryParams, signal),
-        enabled: active && enabled && !legacyDraftView, placeholderData: keepPreviousData });
+        enabled: listEnabled, placeholderData: keepPreviousData });
     const total = feedTotal(list.data), lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
     useListRefreshAnchor(listRef, `${storeId}:${selectedState}:${page}`, list.isFetching, list.data);
     const visibleNews = (list.data?.content || []).filter(item => item.state !== 'DELETED');
@@ -74,21 +77,24 @@ export default function StoreNewsTab() {
         enabled: active && enabled && preview.open && Boolean(preview.news?.id), staleTime: 0, retry: false });
     const previewNews = previewQuery.data?.id === preview.news?.id ? previewQuery.data : preview.news;
     const change = patch => setParams({ newsPage: '1', ...patch });
+    // 상위 패널의 주소 정리가 먼저 반영돼도 임시보관함 이동을 이어간다.
     useEffect(() => {
         if (!active) return;
         if (legacyDraftView && business) { navigate(draftPath('news', page, view), { replace: true }); return; }
         if (params.newsState !== selectedState) setParams({ newsState: selectedState, newsPage: '1' });
-    }, [active, business, legacyDraftView, navigate, page, view, params.newsState, selectedState, setParams]);
+    }, [active, business, legacyDraftView, navigate, page, view, params.newsState, search, selectedState, setParams]);
     useEffect(() => {
-        if (!list.isSuccess || list.isFetching || list.isPlaceholderData || page <= lastPage) return;
+        if (!listEnabled || !list.isSuccess || list.isFetching || list.isPlaceholderData || page <= lastPage) return;
         setParams({ newsPage: String(lastPage) });
-    }, [list.isSuccess, list.isFetching, list.isPlaceholderData, page, lastPage, setParams]);
+    }, [listEnabled, list.isSuccess, list.isFetching, list.isPlaceholderData, page, lastPage, setParams]);
     const deleteDialog = useRef(null);
     useEffect(() => () => deleteDialog.current?.destroy(), [active, revision]);
     const remove = useMutation({
-        mutationFn: async ({ id, session }) => {
+        mutationFn: async ({ id, session, state, expectedRevision }) => {
             assertCurrentSession(session);
-            await storeNewsService.remove(id);
+            if (expectedRevision == null) await storeNewsService.remove(id);
+            else if (state === 'DRAFT') await storeNewsService.remove(id, expectedRevision);
+            else await storeNewsService.remove(id, undefined, expectedRevision);
             assertCurrentSession(session);
         },
         onSuccess: async (_, { session }) => {
@@ -107,9 +113,14 @@ export default function StoreNewsTab() {
             afterClose: () => { deleteDialog.current = null; },
             onOk: async () => {
                 if (!isCurrentSession(session)) return;
-                try { await remove.mutateAsync({ id: item.id, session }); }
+                try { await remove.mutateAsync({ id: item.id, session, state: item.state, expectedRevision: item.revision }); }
                 catch (error) {
                     if (!isCurrentSession(session) || error?.isStaleSession || error?.isSessionExpired) return;
+                    if (error?.status === 409) {
+                        message.warning('가게 소식이 바뀌었어요. 최신 소식을 다시 확인해 주세요.');
+                        void invalidateStoreNews(client);
+                        return;
+                    }
                     if (isResponseUnconfirmed(error)) {
                         message.warning('삭제 결과를 확인하지 못했어요. 목록에서 다시 확인해주세요.');
                         void invalidateStoreNews(client);
@@ -154,9 +165,13 @@ export default function StoreNewsTab() {
                 <IconTool label="가게 소식 임시보관함" icon={<InterfaceIcon name="folder" />} to={draftPath('news', 1, view)} />
                 <ListingCount>{blockingError ? '소식 확인 필요' : `${total.toLocaleString('ko-KR')}개 소식`}</ListingCount>
             </div>
-            <div className="reserve-explore-filter-controls"><FilterMenu appearance="plain" value={storeId || 'ALL'} aria-label="내 소식 가게 필터" options={[{ value: 'ALL', label: '전체 가게' }, ...owned.map(store => ({ value: store.id, label: store.name }))]}
-                loading={stores.isPending} disabled={stores.isPending || stores.isError && !stores.data} onChange={value => change({ newsStore: value })} />
-                <FilterMenu appearance="plain" value={selectedState} options={STORE_NEWS_STATES} aria-label="내 소식 상태 필터" onChange={value => change({ newsState: value })} />
+            <div className="reserve-explore-filter-controls">
+                <ListFilter label="내 소식 필터" onApply={change} selects={[
+                    { key: 'newsStore', value: storeId || 'ALL', ariaLabel: '내 소식 가게 필터',
+                        options: [{ value: 'ALL', label: '전체 가게' }, ...owned.map(store => ({ value: store.id, label: store.name }))],
+                        loading: stores.isPending, disabled: stores.isPending || stores.isError && !stores.data },
+                    { key: 'newsState', value: selectedState, options: STORE_NEWS_STATES, ariaLabel: '내 소식 상태 필터' },
+                ]} />
                 <RefreshButton onReload={() => Promise.allSettled([list.refetch(), stores.refetch(), ...(preview.open ? [previewQuery.refetch()] : [])])}
                     loading={list.isFetching || stores.isFetching || preview.open && previewQuery.isFetching}
                     label={mobile ? '' : '새로고침'} aria-label="내 가게 소식 새로고침" /></div></div>

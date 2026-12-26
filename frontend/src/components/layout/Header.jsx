@@ -14,7 +14,6 @@ import Tooltip from '../common/Tooltip';
 import { requestMessengerRouteClose } from '../chat/messengerRouteTransition';
 import { requestRegistrationStepBack } from '../../utils/storeRegistrationNavigation';
 import { useDocumentEntry, useSkeletonShown } from './loadingPresentation';
-import { colors, heights, radius } from '../../styles/tokens';
 import { WorkspaceMenuContext, isWorkspacePath } from './workspaceMenu';
 import { SEARCH_MOTION_DURATION_MS } from './searchTransition';
 
@@ -172,8 +171,8 @@ const Header = ({ restoreControls = false }) => {
     return (
         <header data-skeleton-shown={skeletonShown ? 'true' : undefined} className={'reserve-header' + (!isLoggedIn ? ' reserve-header-is-guest' : '') + (showBack ? ' reserve-header-has-back' : '') + (renderWorkspaceMenu ? ' reserve-header-has-workspace-menu' : '') + (searchLeaving ? ' reserve-header--search-leaving' : '')}
             inert={searchLeaving ? true : undefined} aria-busy={searchLeaving || undefined}
-            style={{ ...(isDiscoveryRoot ? { ...styles.header, boxShadow: 'none' } : styles.header), '--reserve-search-motion-duration': `${SEARCH_MOTION_DURATION_MS}ms` }}>
-            <div className="reserve-header-inner" style={styles.inner}>
+            style={{ '--reserve-search-motion-duration': `${SEARCH_MOTION_DURATION_MS}ms` }}>
+            <div className="reserve-header-inner">
                 <div className="reserve-header-brand">
                     {renderWorkspaceMenu && <HeaderControlSlot kind="workspace-menu" leaving={workspaceLeaving} skipEntry={skipControlEntry}>
                     <Tooltip title={menuLabel} disabled={workspaceLeaving || searchLeaving || menu?.mobile && menu.expanded}><button type="button" id={menu?.buttonId} className="reserve-header-workspace-menu"
@@ -193,20 +192,20 @@ const Header = ({ restoreControls = false }) => {
                         </button></HeaderControlSlot>
                     )}
                     <a className="reserve-header-logo"
-                        href="/" onClick={handleLogoClick} style={styles.logo} aria-label="RESERVE 홈">
+                        href="/" onClick={handleLogoClick} aria-label="RESERVE 홈">
                         <span className="reserve-header-logo-wordmark" aria-hidden="true">RESERVE</span>
                     </a>
                 </div>
-                <div className="reserve-header-actions" style={styles.actions}>
+                <div className="reserve-header-actions">
                     <Link to={searchTarget} state={{ searchEntry: true }} onClick={handleSearchEntry} className="reserve-header-search" aria-label="통합 검색">
                         <SearchOutlined aria-hidden="true" />
                     </Link>
                     {isLoggedIn ? (
-                        <Suspense fallback={<span className="reserve-header-account-loading" aria-hidden="true" style={styles.avatarFallback} />}>
+                        <Suspense fallback={<span className="reserve-header-account-loading" aria-hidden="true" />}>
                             <HeaderAccountMenu />
                         </Suspense>
                     ) : (
-                        <div className="reserve-header-guest-actions" style={styles.guestActions}>
+                        <div className="reserve-header-guest-actions">
                             <Tooltip title="로그인"><Link to="/login" className="reserve-header-search" aria-label="로그인" onClick={event => handleAccountEntry(event, '/login')}><LockOutlined aria-hidden="true" /></Link></Tooltip>
                             <Tooltip title="회원가입"><Link to="/signup" className="reserve-header-search" aria-label="회원가입" onClick={event => handleAccountEntry(event, '/signup')}><UserOutlined aria-hidden="true" /></Link></Tooltip>
                         </div>
@@ -222,12 +221,12 @@ const Header = ({ restoreControls = false }) => {
  */
 export function HeaderPlaceholder({ discoveryRoot = false, workspace = false }) {
     return (
-        <div className={'reserve-boot-shell-header' + (!discoveryRoot ? ' reserve-header-has-back' : '') + (workspace ? ' reserve-header-has-workspace-menu' : '')} aria-hidden="true" style={discoveryRoot ? { ...styles.header, boxShadow: 'none' } : styles.header}>
-            <div className="reserve-header-inner" style={styles.inner}>
+        <div className={'reserve-boot-shell-header' + (!discoveryRoot ? ' reserve-header-has-back' : '') + (workspace ? ' reserve-header-has-workspace-menu' : '')} aria-hidden="true">
+            <div className="reserve-header-inner">
                 <div className="reserve-header-brand">
                     {workspace && <span className="reserve-header-control-slot reserve-header-workspace-menu-slot"><span className="reserve-header-workspace-menu"><MenuOutlined /></span></span>}
                     {!discoveryRoot && <span className="reserve-header-control-slot reserve-header-back-slot"><span className="reserve-header-back"><ArrowLeftOutlined /></span></span>}
-                    <span className="reserve-header-logo" style={{ color: styles.logo.color }}>
+                    <span className="reserve-header-logo">
                         <span className="reserve-header-logo-wordmark">RESERVE</span>
                     </span>
                 </div>
@@ -236,45 +235,6 @@ export function HeaderPlaceholder({ discoveryRoot = false, workspace = false }) 
     );
 }
 HeaderPlaceholder.propTypes = { discoveryRoot: PropTypes.bool, workspace: PropTypes.bool };
-
-const styles = {
-    header: {
-        // 배경이 비치는 헤더는 불투명 토큰 대신 테마 전용 색을 사용한다.
-        backgroundColor: 'var(--c-header-bg, rgba(255, 255, 255, 0.9))',
-        backdropFilter: 'blur(20px)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: 0,
-        position: 'sticky',
-        top: 0,
-        zIndex: 1000,
-
-        boxShadow: `inset 0 -1px 0 ${colors.border.light}`,
-        height: heights.header,
-        width: '100%',
-        boxSizing: 'border-box',
-    },
-    inner: {
-        width: '100%',
-        maxWidth: 1248,
-        height: '100%',
-        margin: '0 auto',
-        padding: '0 24px',
-        boxSizing: 'border-box',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-    },
-    logo: {
-        color: colors.primary.main,
-        textDecoration: 'none',
-        cursor: 'pointer',
-    },
-    actions: { display: 'flex', alignItems: 'center' },
-    guestActions: { display: 'flex', alignItems: 'center', gap: 4 },
-    avatarFallback: { width: 36, height: 36, borderRadius: radius.full, background: colors.primary.light },
-};
 
 Header.propTypes = { restoreControls: PropTypes.bool };
 export default Header;

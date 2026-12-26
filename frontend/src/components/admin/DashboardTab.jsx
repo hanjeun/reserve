@@ -3,13 +3,14 @@ import { Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import {
     BarChart, Bar, PieChart, Pie,
-    XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+    XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts';
 import {
     ShopOutlined, CalendarOutlined,
     DeleteOutlined, AuditOutlined,
 } from '../common/icons';
 import { DataState, FilterToolbar, StatCard, ChartCard, PieLegend } from '../common';
+import ChartViewport from '../common/ChartViewport';
 import { Bone } from '../common/Skeletons';
 import { adminKeys } from '../../hooks/queryKeys';
 import { colors, fontSize, chartPalette, chartGridProps, chartAxisTick, chartTooltipStyle, chartBarRadius, chartPieCornerRadius, chartMargin, chartYAxisWidth } from '../../styles/tokens';
@@ -150,7 +151,7 @@ const DashboardTab = () => {
                     {!loading && sourceAvailable('reservations') && stats?.reservationPieData?.length > 0 && (
                         <div style={{ height: '100%', display: 'flex', alignItems: 'center', gap: 16 }}>
                             <div style={{ width: 130, height: 130, flexShrink: 0 }}>
-                                <ResponsiveContainer width="100%" height="100%">
+                                <ChartViewport>
                                     <PieChart>
                                         <Pie
                                             data={stats.reservationPieData.map((entry, i) => ({
@@ -165,7 +166,7 @@ const DashboardTab = () => {
                                         />
                                         <Tooltip formatter={(v) => `${v}건`} {...chartTooltipStyle} />
                                     </PieChart>
-                                </ResponsiveContainer>
+                                </ChartViewport>
                             </div>
                             <PieLegend data={stats.reservationPieData} palette={chartPalette} />
                         </div>
@@ -195,7 +196,7 @@ const DashboardTab = () => {
                         </div>
                     )}
                     {!loading && sourceAvailable('trash') && stats?.trashBarData?.length > 0 && (
-                        <ResponsiveContainer width="100%" height={240}>
+                        <ChartViewport>
                             <BarChart data={stats.trashBarData} margin={chartMargin}>
                                 <CartesianGrid {...chartGridProps} />
                                 <XAxis dataKey="name" tick={chartAxisTick} axisLine={{ stroke: colors.gray[100] }} tickLine={false} />
@@ -203,7 +204,7 @@ const DashboardTab = () => {
                                 <Tooltip formatter={(v) => [`${v}건`, '항목 수']} {...chartTooltipStyle} />
                                 <Bar dataKey="count" fill={colors.warning.main} radius={chartBarRadius} maxBarSize={40} />
                             </BarChart>
-                        </ResponsiveContainer>
+                        </ChartViewport>
                     )}
                     {!loading && sourceAvailable('trash') && !stats?.trashBarData?.length && (
                         <DataState state="empty" title="휴지통이 비어있어요." style={{ height: '100%' }} />

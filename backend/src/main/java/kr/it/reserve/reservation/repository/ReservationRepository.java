@@ -481,4 +481,5 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
             """)
     List<Object[]> countGroupedByStoreAndStatus(@Param("storeIds") List<Long> storeIds,
             @Param("start") LocalDate start, @Param("end") LocalDate end);
+
 }

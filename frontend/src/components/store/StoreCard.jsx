@@ -11,11 +11,18 @@ import { storeDetailPath } from '../../utils/storePublicAddress';
 import { storeCoverUrl } from '../../utils/storeImages';
 import { colors, fontSize } from '../../styles/tokens';
 import adService from '../../services/adService';
-import FittedTitle from '../common/FittedTitle';
 import StoreIdentityText from './StoreIdentityText';
+import FittedTitle from '../common/FittedTitle';
 
 const { Title, Text } = Typography;
 
+/**
+ * @param {{
+ *   itemKey?: string, title?: React.ReactNode, detailPath?: string, detailLabel?: string,
+ *   onOpenDetail?: () => void, detailDisabled?: boolean, cover?: React.ReactNode, titleTools?: React.ReactNode,
+ *   actions?: React.ReactNode[], preview?: boolean, children?: React.ReactNode
+ * }} props
+ */
 export function StoreCardLayout({
     itemKey, title, detailPath, detailLabel, onOpenDetail, detailDisabled = false, cover, titleTools, actions, preview = false, children,
 }) {
@@ -88,8 +95,8 @@ StoreCard.propTypes = {
     store: PropTypes.shape({
         id: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired,
         name: PropTypes.string,
-        category: PropTypes.string,
         verifiedBusiness: PropTypes.bool,
+        category: PropTypes.string,
         mainImageUrl: PropTypes.string,
         mainImageWidth: PropTypes.number,
         mainImageHeight: PropTypes.number,

@@ -26,7 +26,7 @@ public final class RedisResourceRateLimiter {
         script.setResultType(Long.class);
     }
 
-    long acquire(String subject, String category, String receipt, Usage usage, List<Window> windows) {
+    long acquire(String subject, String category, String receipt, Usage usage, List<Window> windows, boolean upload) {
         if (!backoff.available()) throw ResourceLimitException.unavailable();
         var arguments = new ArrayList<String>();
         arguments.add(category);
@@ -34,7 +34,7 @@ public final class RedisResourceRateLimiter {
         arguments.add(String.valueOf(usage.files()));
         arguments.add(String.valueOf(usage.bytes()));
         arguments.add(String.valueOf(HISTORY_MILLIS));
-        arguments.add(String.valueOf(usage.files() > 0 ? UPLOAD_LEASE_MILLIS : 0));
+        arguments.add(String.valueOf(upload ? UPLOAD_LEASE_MILLIS : 0));
         arguments.add(String.valueOf(MAX_ACTIVE_UPLOADS));
         arguments.add(String.valueOf(UPLOAD_RETRY_MILLIS));
         for (Window window : windows) {

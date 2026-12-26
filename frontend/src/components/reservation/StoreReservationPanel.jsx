@@ -1,24 +1,25 @@
 import LoadingStatus from '../../components/common/LoadingStatus';
 import React from 'react';
+import dayjs from 'dayjs';
 import { Form } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import BookingOpeningNotice, { BookingOpeningSubmit } from './BookingOpeningNotice';
 import { PlusOutlined, MinusOutlined, ClockCircleOutlined } from '../../components/common/icons';
 import { DataState, FormTextArea, Bone } from '../../components/common';
+import FieldRequirement from '../common/FieldRequirement';
 import { BookingCalendar } from '../../components/store';
 import StoreActionPanel from '../../components/store/StoreActionPanel';
 import { formatTime } from '../../utils/date';
-import { colors, radius, fontWeight, fontSize, animation, field, transitions } from '../../styles/tokens';
+import { colors, radius, fontWeight, fontSize, animation, field } from '../../styles/tokens';
 import { MAX_RESERVATION_GUESTS, MAX_RESERVATION_REQUEST_LENGTH, VALIDATION_RULES } from '../../utils/validation';
 import { reservationKeys } from '../../hooks/queryKeys';
 import useExitAnimation from '../../hooks/useExitAnimation';
 import useReducedMotion from '../../hooks/useReducedMotion';
-import api from '../../api/axios';
-import { API_ENDPOINTS } from '../../constants';
 import RollingFieldValue from '../../components/common/RollingFieldValue';
 import ReservationEntryNotice from './ReservationEntryNotice';
 import ReservationConsentField from './ReservationConsentField';
 import reservationService from '../../services/reservationService';
+import { readAiBookingDraft } from '../../utils/aiBookingDraft';
 
 const GuestCountInput = ({ id, value = 1, max, onChange, disabled = false, 'aria-labelledby': labelledBy, 'aria-describedby': describedBy, 'aria-invalid': invalid }) => {
     const dec = () => { if (value > 1) onChange?.(value - 1); };
@@ -28,10 +29,10 @@ const GuestCountInput = ({ id, value = 1, max, onChange, disabled = false, 'aria
         <div id={id} role="group" aria-labelledby={labelledBy} aria-describedby={describedBy} aria-invalid={invalid} style={inputStyles.wrapper}>
             <span style={inputStyles.count}><RollingFieldValue value={value}>{`${value}명`}</RollingFieldValue></span>
             <div style={inputStyles.btnGroup}>
-                <button type="button" className="rsv-tap-btn reserve-guest-count-step" aria-label="인원 줄이기" onClick={dec} disabled={disabled || value <= 1} style={{ ...inputStyles.btn, opacity: value <= 1 ? 0.35 : undefined }}>
+                <button type="button" className="rsv-tap-btn reserve-guest-count-step" aria-label="인원 줄이기" onClick={dec} disabled={disabled || value <= 1}>
                     <MinusOutlined style={{ fontSize: 12 }} />
                 </button>
-                <button type="button" className="rsv-tap-btn reserve-guest-count-step" aria-label="인원 늘리기" onClick={inc} disabled={disabled || atLimit} style={{ ...inputStyles.btn, opacity: atLimit ? 0.35 : undefined }}>
+                <button type="button" className="rsv-tap-btn reserve-guest-count-step" aria-label="인원 늘리기" onClick={inc} disabled={disabled || atLimit}>
                     <PlusOutlined style={{ fontSize: 12 }} />
                 </button>
             </div>
@@ -43,16 +44,10 @@ const inputStyles = {
     wrapper: {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         background: field.bg, borderRadius: field.radius,
-        paddingInline: field.paddingInline, height: field.height, border: 'none',
+        paddingInline: field.paddingInline, height: field.height, border: field.border,
     },
     count: { ...field.textStyle, color: colors.text.primary, fontWeight: fontWeight.medium },
     btnGroup: { display: 'flex', gap: 8 },
-    btn: {
-        width: 32, height: 32, borderRadius: radius.md,
-        background: colors.gray[100], border: 'none',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        cursor: 'pointer', color: colors.text.secondary, transition: `all ${transitions.fast} ${transitions.easing}`,
-    },
 };
 
 const isExistingReservationSlot = (slot, storeId, dateKey, editingReservation) => Boolean(
@@ -68,6 +63,45 @@ const guestLimit = (store, slot) => {
     const storeLimit = store?.maxCapacityPerSlot > 0 ? store.maxCapacityPerSlot : MAX_RESERVATION_GUESTS;
     return Math.min(MAX_RESERVATION_GUESTS, storeLimit, slot?.remainingCapacity ?? MAX_RESERVATION_GUESTS);
 };
+
+function useBookingDraft({ draft, consume, form, store, availability }) {
+    const started = React.useRef(null);
+    React.useEffect(() => {
+        if (!draft || started.current?.completed && started.current.draft === draft) return;
+        const complete = () => {
+            started.current = { draft, completed: true };
+            consume?.();
+        };
+        const proposal = readAiBookingDraft(draft);
+        const fields = ['reservationDate', 'reservationTime', 'guestCount', 'specialRequest'];
+        if (!proposal || store?.bookingType === 'DAY' || form.isFieldsTouched(fields)) {
+            complete();
+            return;
+        }
+        if (started.current?.draft !== draft) {
+            started.current = { draft, completed: false };
+            if (form.getFieldValue('reservationDate')?.format('YYYY-MM-DD') !== proposal.date) {
+                form.setFields([{ name: 'reservationDate', value: dayjs(proposal.date), touched: false }]);
+                return;
+            }
+        }
+        if (form.getFieldValue('reservationDate')?.format('YYYY-MM-DD') !== proposal.date) {
+            complete();
+            return;
+        }
+        if (availability.key !== `${store.id}:${proposal.date}` || availability.status === 'loading') return;
+        const slot = availability.status === 'success' && availability.slots.find(item => item.time === proposal.time && item.available === true);
+        if (slot && guestLimit(store, slot) >= proposal.guests) {
+            form.setFields([
+                { name: 'reservationTime', value: proposal.time, touched: false, errors: [] },
+                { name: 'guestCount', value: proposal.guests, touched: false, errors: [] },
+            ]);
+        } else if (availability.status === 'success') {
+            form.setFields([{ name: 'reservationTime', errors: ['빈자리가 바뀌었어요. 예약 시간을 다시 선택해주세요.'] }]);
+        }
+        complete();
+    }, [availability, consume, draft, form, store]);
+}
 
 // DAY 예약 안내 문구 — 기존 예약 날짜 > 마감 > 기본 안내 순서로 고른다.
 const dayBookingNotice = (existingSelection, onlySlot) => {
@@ -113,7 +147,7 @@ const useTimeSlotAvailability = ({ store, dateValue, form, onAvailabilityChange,
         queryFn: async ({ signal }) => {
             const slots = reservationId != null
                 ? await reservationService.getEditAvailability(reservationId, storeId, dateKey, { signal })
-                : await api.get(API_ENDPOINTS.RESERVATION.AVAILABILITY, { params: { storeId, date: dateKey }, signal });
+                : await reservationService.getAvailability(storeId, dateKey, signal);
             if (!Array.isArray(slots)) throw new Error('Invalid availability results');
             return slots;
         },
@@ -271,7 +305,7 @@ const timeSlotStyles = {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         height: field.height, paddingInline: field.paddingInline, boxSizing: 'border-box',
         ...field.textStyle, color: field.selectionHintColor,
-        background: field.bg, borderRadius: field.radius,
+        background: field.bg, borderRadius: field.radius, border: field.border,
         transition: 'box-shadow 0.2s',
     },
     placeholderIcon: { fontSize: field.iconSize, color: field.selectionHintColor },
@@ -282,10 +316,11 @@ const timeSlotStyles = {
 export const ReservationPanel = ({
     store, form, onFinish, paying, isPC, isEditMode, editingReservation,
     reservationEntry = null,
-    editLoadError = null, editRetrying = false, onRetryEditLoad, preview = false, bookingSectionRef, openingObservedAt, submitInChat = false,
+    editLoadError = null, editRetrying = false, onRetryEditLoad, preview = false, bookingSectionRef, openingObservedAt,
+    bookingDraft, consumeBookingDraft, inModal = false, submitDisabled = false, submitInChat = false,
 }) => {
     const labelPrefix = React.useId();
-    const mobilePage = !isPC && !preview && !submitInChat;
+    const mobilePage = !isPC && !inModal && !preview && !submitInChat;
     const queryClient = useQueryClient();
     const storeId = store?.id;
     const refreshOpening = React.useCallback(() => {
@@ -298,6 +333,8 @@ export const ReservationPanel = ({
     const entry = reservationEntry?.slot === `${store?.id}:${dateValue?.format('YYYY-MM-DD')}:${formatTime(timeValue)}` ? reservationEntry : null;
     const reservationStore = React.useMemo(() => preview ? { ...store, id: undefined } : store, [preview, store]);
     const [timeAvailability, setTimeAvailability] = React.useState({ key: null, status: 'idle', slots: EMPTY_SLOTS });
+    useBookingDraft({ draft: preview || isEditMode ? null : bookingDraft, consume: consumeBookingDraft,
+        form, store, availability: timeAvailability });
     const timeAvailabilityRef = React.useRef(timeAvailability);
     const dateKey = dateValue?.format('YYYY-MM-DD');
     const selectedSlot = timeAvailability.key === `${store?.id}:${dateKey}`
@@ -309,8 +346,7 @@ export const ReservationPanel = ({
         timeAvailabilityRef.current = next;
         setTimeAvailability(next);
     }, []);
-    let submitLabel = isEditMode ? '예약 변경하기' : '예약 신청하기';
-    if (paying) submitLabel = '처리 중...';
+    const submitLabel = isEditMode ? '예약 변경하기' : '예약 신청하기';
     const FieldsContainer = isPC ? 'div' : React.Fragment;
     const fields = <Form form={form} component={preview || submitInChat ? false : 'form'} layout="vertical" onFinish={preview ? undefined : onFinish}
             initialValues={{ guestCount: 1 }} requiredMark={false}
@@ -378,17 +414,17 @@ export const ReservationPanel = ({
                         })]}>
                         <GuestCountInput aria-labelledby={`${labelPrefix}-guests`} max={maxGuests} disabled={preview} />
                     </Form.Item>
-                    <Form.Item className="reserve-booking-request" label={store?.personalRegistration ? '메모' : '요청 사항'} name="specialRequest"
+                    <Form.Item className="reserve-booking-request" label={<span>{store?.personalRegistration ? '메모' : '요청 사항'} <FieldRequirement /></span>} name="specialRequest"
                         rules={VALIDATION_RULES.specialRequest.map(rule => ({
                             ...rule, transform: value => value === editingReservation?.specialRequest ? undefined : value,
                         }))}>
                         <FormTextArea rows={3} placeholder={store?.personalRegistration ? '공간 운영자에게 전달되지 않아요.' : '요청 사항을 입력하세요.'} maxLength={MAX_RESERVATION_REQUEST_LENGTH} disabled={preview} />
                     </Form.Item>
-                    {!isEditMode && <ReservationConsentField storeId={store?.id} disabled={preview} />}
+                    {!isEditMode && <ReservationConsentField storeId={store?.id} disabled={preview} noticeInNewTab={inModal} />}
                     </FieldsContainer>
                     <div className={isPC ? 'reserve-booking-panel-submit' : undefined} style={{ marginTop: isPC ? 0 : 24 }}>
                         {entry && <ReservationEntryNotice expiresAt={entry.expiresAt} />}
-                        {!submitInChat && <BookingOpeningSubmit variant="primary" htmlType={preview ? 'button' : 'submit'} block loading={paying} disabled={preview}
+                        {!submitInChat && <BookingOpeningSubmit variant="primary" htmlType={preview ? 'button' : 'submit'} block loading={paying} disabled={preview || submitDisabled}
                             opening={store?.bookingOpening} observedAt={openingObservedAt} onOpen={refreshOpening}
                             visitDate={dateKey} editing={isEditMode}>
                             {submitLabel}
@@ -397,7 +433,7 @@ export const ReservationPanel = ({
                 </>
             )}
         </Form>;
-    if (submitInChat) return fields;
+    if (inModal) return fields;
     return (
     <StoreActionPanel sectionRef={bookingSectionRef} title={isEditMode ? '예약 변경하기' : '예약하기'} isPC={isPC}
         className={isPC ? 'reserve-booking-panel--desktop' : undefined}>

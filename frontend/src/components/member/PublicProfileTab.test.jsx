@@ -97,6 +97,19 @@ describe('public profile background read preservation', () => {
         expect(screen.getByLabelText('공개 닉네임')).toHaveValue('첫 닉네임');
     });
 
+    it('keeps the original version while the profile updates behind an edited form', async () => {
+        const initial = 'a'.repeat(64);
+        state.profile.data = { ...state.profile.data, editVersion: initial };
+        const { rerender } = render(view());
+        fireEvent.change(screen.getByLabelText('공개 닉네임'), { target: { value: '작성 중 이름' } });
+        state.profile.data = { ...state.profile.data, editVersion: 'b'.repeat(64), nickname: '서버 변경' };
+        rerender(view());
+        fireEvent.click(screen.getByRole('button', { name: '저장', exact: true }));
+        await waitFor(() => expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            nickname: '작성 중 이름', expectedVersion: initial,
+        })));
+    });
+
     it('submits the photo and selected visibility from the same form', async () => {
         render(view());
         expect(screen.getByLabelText('프로필 공개 범위')).toHaveValue('PRIVATE');

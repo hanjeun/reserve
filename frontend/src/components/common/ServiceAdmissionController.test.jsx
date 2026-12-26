@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ServiceAdmissionController from './ServiceAdmissionController';
@@ -22,6 +22,27 @@ describe('service admission preserves the current page', () => {
     });
     const tree = (path = '/store/31', children = <input aria-label="작성 중인 내용" defaultValue="남은 예약 내용" />) =>
         <MemoryRouter initialEntries={[path]}>{children}<ServiceAdmissionController /></MemoryRouter>;
+
+    it('keeps the page visible without a rank or retry prompt during initial admission checks', () => {
+        vi.useFakeTimers();
+        try {
+            admission = { ...admission, busy: true, status: { state: 'NOT_JOINED' } };
+            const view = render(tree());
+            const input = screen.getByRole('textbox');
+            act(() => vi.advanceTimersByTime(1499));
+            expect(screen.queryByRole('dialog')).toBeNull();
+            act(() => vi.advanceTimersByTime(1));
+            expect(screen.getByText('입장 상태를 확인하고 있어요.')).toBeInTheDocument();
+            expect(screen.queryByText('다시 대기하기')).toBeNull();
+            expect(screen.queryByText('번째')).toBeNull();
+            admission = { ...admission, busy: false, status: waiting };
+            view.rerender(tree());
+            expect(screen.getByText('번째').parentElement).toHaveAttribute('data-rank', '3');
+            expect(screen.getByRole('textbox')).toBe(input);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 
     it('keeps the child form mounted and its input through waiting, polling, admitted, and close', () => {
         const mounted = vi.fn(); const submitted = vi.fn();
@@ -62,6 +83,8 @@ describe('service admission preserves the current page', () => {
 
     it.each([
         ['/store/31', true], ['/store/31/', true], ['/store/register', true], ['/waiting', true],
+        ['/store/00000000-0000-4000-8000-000000000081', true],
+        ['/store/00000000-0000-4000-8000-000000000081?edit=12', false, false],
         ['/stores', false], ['/feed', false], ['/store/31/edit', false], ['/payment/result', false, false], ['/store/31?edit=12', false, false],
     ])('requests CORE form keepalive only on %s', (path, expected, entryAllowed = true) => {
         render(tree(path));
@@ -87,7 +110,18 @@ describe('service admission preserves the current page', () => {
         admission = { ...admission, error: Object.assign(new Error('second upstream response'), { status: 503 }) };
         view.rerender(tree());
         expect(screen.getByTestId('motion')).toHaveAttribute('data-motion-key', key);
-        fireEvent.click(screen.getByRole('button', { name: /다시/ }));
+        const retry = screen.getByRole('button', { name: '다시 불러오기' });
+        expect(retry).toHaveClass('reserve-text-link', 'reserve-retry-button');
+        expect(retry).not.toHaveClass('reserve-btn');
+        const icon = retry.querySelector('.anticon-sync');
+        expect(icon).toHaveAttribute('aria-hidden', 'true');
+        fireEvent.click(retry);
+        admission = { ...admission, busy: true };
+        view.rerender(tree());
+        expect(retry).toBeDisabled();
+        expect(retry).toHaveAttribute('aria-busy', 'true');
+        expect(icon).toHaveClass('anticon-spin');
+        fireEvent.click(retry);
         expect(admission.retry).toHaveBeenCalledOnce();
     });
 

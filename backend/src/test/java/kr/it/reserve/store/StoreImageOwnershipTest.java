@@ -61,6 +61,7 @@ class StoreImageOwnershipTest {
     @Mock private ObjectMapper objectMapper;
     @Mock private Executor imageUploadExecutor;
 
+    @org.mockito.Spy private kr.it.reserve.file.service.UploadTransactions uploads = new kr.it.reserve.file.service.UploadTransactions(null);
     @InjectMocks private StoreService storeService;
 
     private Member owner;
@@ -163,7 +164,7 @@ class StoreImageOwnershipTest {
         StoreUpdateRequest request = new StoreUpdateRequest();
         request.setMainImage(image);
         request.setExistingDetailImageUrls(List.of(DETAIL_A, DETAIL_B));
-        when(fileStorageService.storeFile(image, mainPrefix)).thenReturn(newKey);
+        when(fileStorageService.stageStoreImage(image, mainPrefix)).thenReturn(newKey);
         when(fileStorageService.getPublicUrl(newKey)).thenReturn(newUrl);
         when(fileStorageService.readImageDimensions(image))
                 .thenReturn(readableDimensions ? new int[] {600, 400} : null);
@@ -176,6 +177,7 @@ class StoreImageOwnershipTest {
         assertThat(response.getMainImageWidth()).isEqualTo(readableDimensions ? 600 : null);
         assertThat(response.getMainImageHeight()).isEqualTo(readableDimensions ? 400 : null);
         assertThat(store.getDetailImageList()).containsExactly(DETAIL_A, DETAIL_B);
+        verify(fileDeletionOutboxService).attachUpload(newKey);
         verify(fileDeletionOutboxService).enqueue(MAIN, "STORE_MAIN_IMAGE", STORE_ID);
         verifyNoMoreInteractions(fileDeletionOutboxService);
     }

@@ -1,4 +1,6 @@
-export function installMarketingScroll(document, motion) {
+import { isMarketingPreviewEditing, marketingLayoutHeight, marketingViewportHeight, MARKETING_PREVIEW_EDITS } from './viewport';
+
+export function installMarketingScroll(document, motion, leavePreview = () => {}) {
     const view = document.defaultView;
     const root = document.documentElement;
     let frame;
@@ -8,16 +10,21 @@ export function installMarketingScroll(document, motion) {
     let distance = 0;
     let touchPoint;
     let targetWidth;
+    let targetHeight;
 
-    const headerHeight = () => document.querySelector('.marketing-header')?.getBoundingClientRect().height ?? 64;
-    const viewportHeight = () => view.visualViewport?.scale === 1 ? view.visualViewport.height : view.innerHeight;
-    const maximum = () => Math.max(0, root.scrollHeight - viewportHeight());
+    const headerHeight = () => {
+        const rect = document.querySelector('.marketing-header')?.getBoundingClientRect();
+        return (rect?.height ?? 64) + Math.max(0, rect?.top ?? 0);
+    };
+    const viewportHeight = () => marketingViewportHeight(document);
+    const maximum = () => Math.max(0, root.scrollHeight - (root.clientHeight || viewportHeight()));
     const clamp = value => Math.max(0, Math.min(maximum(), value));
     const heroReady = hero => hero.querySelector('[data-hero-handoff][data-present="true"] [data-marketing-section-title]')?.dataset.typingState === 'complete';
     const cancel = () => {
         if (frame != null) view.cancelAnimationFrame(frame);
         frame = undefined;
         targetWidth = undefined;
+        targetHeight = undefined;
         root.classList.remove('marketing-scrolling');
     };
     const resetGesture = () => { locked = false; direction = 0; distance = 0; };
@@ -29,7 +36,8 @@ export function installMarketingScroll(document, motion) {
     const scrollTo = (target, duration = 420) => {
         cancel();
         const end = () => clamp(typeof target === 'function' ? target() : target);
-        if (typeof target === 'function' && view.innerWidth <= 768) targetWidth = view.innerWidth;
+        targetWidth = view.innerWidth;
+        if (typeof target !== 'function') targetHeight = marketingLayoutHeight(document);
         const start = view.scrollY;
         root.classList.add('marketing-scrolling');
         if (motion.matches || Math.abs(end() - start) < 1) {
@@ -117,7 +125,7 @@ export function installMarketingScroll(document, motion) {
         direction = 1; distance = 0; locked = true; afterQuiet();
     };
     const wheel = event => {
-        if (motion.matches || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey
+        if (motion.matches || isMarketingPreviewEditing(document) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey
             || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
         const nextDirection = Math.sign(event.deltaY);
         if (nativeScroll(event.target, nextDirection)) return;
@@ -144,13 +152,15 @@ export function installMarketingScroll(document, motion) {
         if (!control) return;
         const top = control.hasAttribute('data-scroll-top');
         const section = top ? null : document.getElementById(control.dataset.scrollTarget);
-        if (!top && !section) return;
+        if (!top && !section?.getClientRects().length) return;
         const hero = section?.closest('[data-hero-story]');
         const embedded = hero && section !== hero && !motion.matches;
         const target = () => embedded ? hero.getBoundingClientRect().bottom + view.scrollY - viewportHeight()
             : section.getBoundingClientRect().top + view.scrollY - headerHeight();
-        if (!top && target() > view.scrollY + 1 && forwardPending()) { holdForward(event); return; }
+        const direct = control.closest('[data-marketing-scene-nav]');
+        if (!top && !direct && target() > view.scrollY + 1 && forwardPending()) { holdForward(event); return; }
         event.preventDefault();
+        leavePreview();
         settle();
         scrollTo(top ? 0 : target);
     };
@@ -164,7 +174,7 @@ export function installMarketingScroll(document, motion) {
         if (!touch || !touchPoint) { touchPoint = null; return; }
         const delta = touchPoint.y - touch.clientY, sideways = touchPoint.x - touch.clientX;
         touchPoint = { x: touch.clientX, y: touch.clientY };
-        if (!motion.matches && event.cancelable && delta > 0 && Math.abs(delta) > Math.abs(sideways)
+        if (!motion.matches && !isMarketingPreviewEditing(document) && event.cancelable && delta > 0 && Math.abs(delta) > Math.abs(sideways)
             && !nativeScroll(event.target, 1) && forwardPending()) event.preventDefault();
     };
     const touchEnd = () => { touchPoint = null; };
@@ -172,7 +182,7 @@ export function installMarketingScroll(document, motion) {
     const keydown = event => {
         const forward = ['ArrowDown', 'PageDown', ' '].includes(event.key) && !event.shiftKey;
         const activatesControl = event.key === ' ' && event.target.closest?.('button, a, summary, [role="button"]');
-        if (!motion.matches && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey
+        if (!motion.matches && !isMarketingPreviewEditing(document) && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey
             && forward && !activatesControl && !nativeScroll(event.target, 1)) {
             if (forwardPending()) { holdForward(event); return; }
             const landing = heroLanding(event.key === 'ArrowDown' ? 40 : viewportHeight() * 0.9);
@@ -180,8 +190,11 @@ export function installMarketingScroll(document, motion) {
         }
         if (['Escape', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) settle();
     };
-    // 모바일 주소창 높이만 바뀌면 탭으로 선택한 장면의 새 위치까지 이동해요.
-    const resize = () => { if (targetWidth !== view.innerWidth) settle(); };
+    // 바 높이만 변하면 진행 중인 이동을 유지하고 고정한 목적지가 달라지면 중단해요.
+    const resize = () => {
+        if (targetWidth !== view.innerWidth || (targetHeight !== undefined &&
+            (!targetHeight || targetHeight !== marketingLayoutHeight(document)))) settle();
+    };
     document.addEventListener('wheel', wheel, { passive: false });
     document.addEventListener('click', click);
     document.addEventListener('keydown', keydown);
@@ -189,6 +202,7 @@ export function installMarketingScroll(document, motion) {
     document.addEventListener('touchmove', touchMove, { passive: false });
     document.addEventListener('touchend', touchEnd, { passive: true });
     document.addEventListener('touchcancel', touchCancel);
+    document.addEventListener(MARKETING_PREVIEW_EDITS, settle);
     motion.addEventListener('change', settle);
     view.addEventListener('resize', resize);
     view.addEventListener('pagehide', settle);
@@ -201,6 +215,7 @@ export function installMarketingScroll(document, motion) {
         document.removeEventListener('touchmove', touchMove);
         document.removeEventListener('touchend', touchEnd);
         document.removeEventListener('touchcancel', touchCancel);
+        document.removeEventListener(MARKETING_PREVIEW_EDITS, settle);
         motion.removeEventListener('change', settle);
         view.removeEventListener('resize', resize);
         view.removeEventListener('pagehide', settle);

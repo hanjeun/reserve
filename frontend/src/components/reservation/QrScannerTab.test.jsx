@@ -138,7 +138,7 @@ describe('QrScannerTab sheet surface', () => {
 
     it('keeps actions at the bottom and shows only the server-confirmed scan result', async () => {
         const onClose = vi.fn();
-        // 체크인이 성공하면 예약 캐시를 무효화한다(invalidateAfterWrite.js) — 그 호출을 감시한다.
+        // 체크인이 성공하면 예약 캐시를 무효화한다(invalidateAfterWrite) — 그 호출을 감시한다.
         const queryClient = new QueryClient();
         const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
         const { container } = render(

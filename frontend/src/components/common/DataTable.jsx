@@ -80,10 +80,10 @@ DataTable.propTypes = {
 export default DataTable;
 
 /** 본문을 교체하는 서버 표에서도 페이지 버튼의 DOM과 포커스를 유지한다. */
-export function PagedDataTable({ placeholder, pagination, ...table }) {
+export function PagedDataTable({ placeholder, pagination, motionKey = '', ...table }) {
     const isMobile = useWindowWidth() < MOBILE_PAGINATION_BREAKPOINT;
     return <>
-        <AnimatedContent motionKey={String(pagination.current ?? 1)} ready={!placeholder}
+        <AnimatedContent motionKey={`${pagination.current ?? 1}:${motionKey}`} ready={!placeholder}
             keepResultsHeight={pagination.total > (pagination.pageSize ?? DEFAULT_PAGE_SIZE)} aria-busy={Boolean(placeholder)}>
             {placeholder || <DataTable {...table} pagination={false} />}
         </AnimatedContent>
@@ -91,4 +91,4 @@ export function PagedDataTable({ placeholder, pagination, ...table }) {
             align="center" pageSize={DEFAULT_PAGE_SIZE} showSizeChanger={false} {...pagination} />}
     </>;
 }
-PagedDataTable.propTypes = { placeholder: PropTypes.node, pagination: PropTypes.object.isRequired };
+PagedDataTable.propTypes = { placeholder: PropTypes.node, pagination: PropTypes.object.isRequired, motionKey: PropTypes.string };

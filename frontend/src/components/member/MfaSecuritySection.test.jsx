@@ -9,8 +9,12 @@ import useAuthStore from '../../store/useAuthStore';
 const fixture = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), message: { error: vi.fn(), info: vi.fn() } }));
 vi.mock('../../api/axios', () => ({ default: { get: fixture.get, post: fixture.post } }));
 vi.mock('../../hooks/useMessage', () => ({ default: () => ({ message: fixture.message }) }));
-vi.mock('./MfaFlow', () => ({ default: function ManagedFlow({ ref, initialView, onCancel, revealOnMount }) {
+vi.mock('./MfaFlow', () => ({ default: function ManagedFlow({ ref, initialView, onCancel, revealOnMount, onVerified, registeredFactorsOnly }) {
     useImperativeHandle(ref, () => ({ cancel: onCancel }));
+    if (onVerified && registeredFactorsOnly) return <>
+        <button onClick={() => onVerified({ verified: true })}>등록 수단 확인</button>
+        <button onClick={onCancel}>확인 취소</button>
+    </>;
     return <span data-reveal-on-mount={String(revealOnMount)}>{initialView.verified ? '인증 수단 관리' : '기존 인증 수단 확인'}</span>;
 } }));
 const methods = { passwordEnabled: true, socialProofFresh: false, socialProvider: 'NAVER' };
@@ -23,6 +27,41 @@ describe('계정별 인증 관리', () => {
         useAuthStore.setState({ user: { id: 7, role: 'BUSINESS' }, sessionRevision: 1, isLoggedIn: true });
         fixture.get.mockResolvedValue(connected);
         fixture.post.mockResolvedValue({ purpose: 'MANAGE', verified: true });
+    });
+    it.each([['USER', true], ['BUSINESS', false]])('%s 로그인 정책은 등록 수단 확인을 마쳐야 바뀌어요', async (role, required) => {
+        useAuthStore.setState({ user: { id: 7, role } });
+        fixture.get.mockResolvedValue({ ...connected, loginRequired: !required });
+        fixture.post.mockResolvedValueOnce({ purpose: 'MANAGE', verified: false }).mockResolvedValueOnce({ sessionRenewed: true });
+        show();
+        const toggle = await screen.findByRole('switch', { name: '로그인 시 추가 인증 필수' });
+        fireEvent.click(toggle);
+        const verify = await screen.findByRole('button', { name: '등록 수단 확인' });
+        expect(toggle).toHaveAttribute('aria-checked', String(!required));
+        expect(fixture.post).toHaveBeenCalledExactlyOnceWith('/api/member/login-methods/confirm',
+            { action: required ? 'MFAON' : 'MFAOFF', password: undefined }, expect.objectContaining({ skipAuthRefresh: true }));
+        fireEvent.click(verify);
+        await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', String(required)));
+        expect(fixture.post).toHaveBeenLastCalledWith('/api/member/mfa/login-policy', { required }, expect.objectContaining({
+            headers: { 'X-Reserve-Member-Id': '7' }, skipAuthRefresh: true,
+        }));
+    });
+    it('본인 확인을 취소하면 선택 상태를 유지해요', async () => {
+        fixture.post.mockResolvedValueOnce({ purpose: 'MANAGE', verified: false });
+        show();
+        const toggle = await screen.findByRole('switch', { name: '로그인 시 추가 인증 필수' });
+        fireEvent.click(toggle);
+        fireEvent.click(await screen.findByRole('button', { name: '확인 취소' }));
+        await waitFor(() => expect(toggle).toBeEnabled());
+        expect(toggle).toHaveAttribute('aria-checked', 'false');
+        expect(fixture.post).toHaveBeenCalledOnce();
+        expect(fixture.message.error).not.toHaveBeenCalled();
+    });
+    it.each([['ADMIN', false], ['USER', true]])('%s 고정 정책에는 선택을 표시하지 않아요', async (role, required) => {
+        useAuthStore.setState({ user: { id: 7, role } });
+        fixture.get.mockResolvedValue({ ...connected, required, loginRequired: true });
+        show();
+        await screen.findByRole('button', { name: '패스키·인증 앱 관리' });
+        expect(screen.queryByRole('switch')).toBeNull();
     });
     it('소셜 확인 전에 패스키 등록 목적과 다음 화면을 안내해요', async () => {
         fixture.get.mockResolvedValue({ available: true, enabled: false, required: false, credentials: [] });
@@ -96,10 +135,16 @@ describe('계정별 인증 관리', () => {
     it.each(['admin', 'social'])('%s의 관리 요청을 기다릴 때 임시 확인 폼을 표시하지 않아요', async kind => {
         let complete;
         fixture.post.mockImplementation(() => new Promise(resolve => { complete = resolve; }));
-        if (kind === 'admin') fixture.get.mockResolvedValue({ ...connected, required: true });
+        if (kind === 'admin') fixture.get.mockResolvedValue({ ...connected, required: true, recoveryCodes: 1 });
         show({ ...methods, socialProofFresh: kind === 'social' });
         fireEvent.click(await screen.findByRole('button', { name: '패스키·인증 앱 관리' }));
-        expect(screen.getByRole('status', { name: '인증 수단을 확인하는 중' })).toHaveAttribute('aria-busy', 'true');
+        const loading = screen.getByRole('status', { name: '인증 수단을 확인하는 중' });
+        expect(loading).toHaveAttribute('aria-busy', 'true');
+        if (kind === 'admin') {
+            const choices = loading.querySelectorAll('.reserve-login-actions .reserve-skeleton-block');
+            expect(choices).toHaveLength(2);
+            for (const choice of choices) expect(choice).toHaveStyle({ height: '44px' });
+        }
         expect(screen.queryByRole('form')).toBeNull();
         expect(screen.queryByLabelText('현재 비밀번호')).toBeNull();
         await act(async () => complete({ purpose: 'MANAGE', verified: false }));

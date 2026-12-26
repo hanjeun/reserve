@@ -54,8 +54,9 @@ describe('ChatReportsPanel', () => {
         chatService.listReports.mockResolvedValue({ content: [], page: { number: 0, totalPages: 0, totalElements: 0 } });
         const { container } = renderPanel();
 
-        const statusFilter = await screen.findByRole('button', { name: '채팅 신고 상태' });
-        expect(statusFilter).toHaveTextContent('전체 상태');
+        const statusFilter = await screen.findByRole('button', { name: '채팅 신고 필터' });
+        expect(statusFilter.querySelector('svg')).toBeInTheDocument();
+        expect(statusFilter).toHaveAttribute('aria-description', '채팅 신고 상태 전체 상태');
         expect(container.querySelector('.reserve-management-toolbar-leading')).toHaveTextContent('0건');
         expect(container.querySelector('.reserve-management-toolbar-trailing')).toContainElement(statusFilter);
         expect(container.querySelector('.reserve-management-toolbar-trailing')).toContainElement(
@@ -63,7 +64,11 @@ describe('ChatReportsPanel', () => {
         );
 
         await user.click(statusFilter);
-        await user.click(await screen.findByText('접수'));
+        const statuses = within(await screen.findByRole('radiogroup', { name: '채팅 신고 상태' }));
+        expect(statuses.getByRole('radio', { name: '전체 상태' })).toBeChecked();
+        await user.click(statuses.getByRole('radio', { name: '접수' }));
+        expect(chatService.listReports).toHaveBeenLastCalledWith(0, undefined);
+        await user.click(screen.getByRole('button', { name: '적용' }));
         await waitFor(() => expect(chatService.listReports).toHaveBeenLastCalledWith(0, 'OPEN'));
     });
 

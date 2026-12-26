@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Tag } from 'antd';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { AdminTableSkeleton, Button, DataState, PagedDataTable, FilterToolbar, SegmentedControl } from '../common';
+import { onFilterSelect } from '../common/filterSelection';
 import CopyableText from '../common/CopyableText';
 import { useMessage } from '../../hooks';
 import { adminKeys } from '../../hooks/queryKeys';
@@ -21,6 +22,7 @@ const FILTERS = [{ value: 'open', label: '확인 필요' }, { value: 'all', labe
 const AdPaymentOperations = () => {
     const [page, setPage] = useState(1);
     const [openOnly, setOpenOnly] = useState(true);
+    const filter = openOnly ? 'open' : 'all';
     const { message, confirm } = useMessage();
     const client = useQueryClient();
     const query = useQuery({
@@ -84,7 +86,8 @@ const AdPaymentOperations = () => {
     return (
         <div>
             <p>결제 시도별 기록이에요. 취소 요청과 환불 완료는 달라요. 과거에 덮어쓴 주문번호는 별도 PG 이력 대사가 필요해요.</p>
-            <SegmentedControl options={FILTERS} value={openOnly ? 'open' : 'all'} onChange={value => { setOpenOnly(value === 'open'); setPage(1); }} />
+            <SegmentedControl options={FILTERS} value={filter}
+                onChange={onFilterSelect(filter, 'open', value => { setOpenOnly(value === 'open'); setPage(1); })} />
             <FilterToolbar count={query.data?.page?.totalElements ?? query.data?.totalElements ?? 0}
                 onReload={query.refetch} loading={query.isFetching} initialLoading={query.isLoading} />
             {ledgerContent}

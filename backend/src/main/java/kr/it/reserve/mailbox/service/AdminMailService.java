@@ -1,11 +1,12 @@
 package kr.it.reserve.mailbox.service;
 
-import kr.it.reserve.global.error.BusinessException;
-import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.audit.service.AuditLogService;
 import kr.it.reserve.file.service.SupportMailPhotos;
-import kr.it.reserve.file.util.ImageFileValidator.ValidatedImage;
+import kr.it.reserve.file.service.MailAttachment;
+import kr.it.reserve.global.common.PageRequests;
 import kr.it.reserve.mailbox.dto.AdminSentMailResponse;
+import kr.it.reserve.mailbox.dto.AdminSentMailSummary;
 import kr.it.reserve.mailbox.dto.ComposeMailRequest;
 import kr.it.reserve.mailbox.entity.AdminSentMail;
 import kr.it.reserve.mailbox.repository.AdminSentMailRepository;
@@ -17,7 +18,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -27,6 +27,7 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -56,9 +57,10 @@ public class AdminMailService {
     private final JavaMailSender mailSender;
     private final MemberRepository memberRepository;
     private final AuditLogService auditLogService;
-    private final RateLimiter rateLimiter;
+    private final ResourceRateLimiter resourceLimits;
     private final SupportMailPhotos mailPhotos;
     private final AdminMailDeliveryLedger deliveries;
+    private final AdminMailArchive archive;
 
     @Value("${mail.from:${mail.username}}")
     private String fromEmail;
@@ -75,48 +77,56 @@ public class AdminMailService {
             requireMarketingConsent(request.getToEmail());
         }
         String key = "compose:" + adminId + ":" + (requestId == null ? UUID.randomUUID() : requestId);
-        sendAndSave(adminId, key, request.isMarketing(), request.getToEmail(), request.getSubject(), request.getBody(), null, null,
-                SupportMailPhotos.validateUploads(uploads));
+        sendAndSave(adminId, key, request.isMarketing(), request.getToEmail(), request.getSubject(), request.getBody(),
+                null, null, null, MailAttachment.validateUploads(uploads));
     }
 
     @Transactional
     public void sendInquiryReply(long adminId, long inquiryId, String email, String subject, String answer, boolean inbound, String messageId,
-            List<ValidatedImage> photos) {
-        sendAndSave(adminId, "inquiry:" + inquiryId, false, email, subject, answer, inbound ? inboundAddress : null, messageId, photos);
-    }
-
-    private void requireSendAllowance(long adminId) {
-        if (!rateLimiter.tryConsume(Long.toString(adminId), RateLimiter.Policy.ADMIN_MAIL_SEND)) {
-            throw new BusinessException("메일 발송 요청이 너무 많아요. 잠시 후 다시 시도해주세요.", HttpStatus.TOO_MANY_REQUESTS);
-        }
+            List<MailAttachment> attachments) {
+        sendAndSave(adminId, "inquiry:" + inquiryId, false, email, subject, answer,
+                inquiryId, inbound ? inboundAddress : null, messageId, attachments);
     }
 
     private void sendAndSave(long adminId, String key, boolean marketing, String email, String subject, String body,
-                             String replyTo, String messageId, List<ValidatedImage> photos) {
-        var attempt = deliveries.begin(key, () -> fingerprint(photos, Boolean.toString(marketing), email, subject, body, replyTo, messageId));
+                             Long inquiryId, String replyTo, String parentId, List<MailAttachment> attachments) {
+        var attempt = deliveries.begin(key, () -> fingerprint(attachments, Boolean.toString(marketing), email, subject, body, replyTo, parentId));
         if (attempt.isEmpty()) return;
-        requireSendAllowance(adminId);
-        AdminSentMail sent = AdminSentMail.builder()
-                .toEmail(email)
-                .subject(subject)
-                .body(body)
-                .build();
-        sentMailRepository.save(sent);
-        mailPhotos.saveSent(sent.getId(), photos);
-        sendReplyEmail(email, subject, body, replyTo, messageId, photos, attempt.get());
+        resourceLimits.adminMail(adminId);
+        AdminSentMail sent = saveSent(email, subject, body, attachments);
+        String html = buildReplyHtml(body);
+        String messageId = "<" + UUID.randomUUID() + "@" + fromEmail.substring(fromEmail.lastIndexOf('@') + 1) + ">";
+        String references = archive.recordSent(sent, inquiryId, messageId, html);
+        sendReplyEmail(email, subject, html, replyTo, parentId, messageId, references, attachments, attempt.get());
 
         log.info("Mail composed and saved: mailId={}", sent.getId());
     }
 
-    private static String fingerprint(List<ValidatedImage> photos, String... fields) {
+    private AdminSentMail saveSent(String email, String subject, String body, List<MailAttachment> attachments) {
+        AdminSentMail sent = AdminSentMail.builder().toEmail(email).subject(subject).body(body).build();
+        sentMailRepository.save(sent);
+        mailPhotos.saveSentAttachments(sent.getId(), attachments);
+        return sent;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long archiveBulkDelivery(String email, String subject, String body, String html, String messageId,
+                                    List<MailAttachment> attachments) {
+        AdminSentMail sent = saveSent(email, subject, body, attachments);
+        archive.recordSent(sent, null, messageId, html);
+        return sent.getId();
+    }
+
+    public static String fingerprint(List<MailAttachment> attachments, String... fields) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             for (String value : fields) {
                 fingerprintPart(digest, value == null ? new byte[0] : value.getBytes(StandardCharsets.UTF_8));
             }
-            for (ValidatedImage photo : photos) {
-                fingerprintPart(digest, photo.contentType().getBytes(StandardCharsets.UTF_8));
-                fingerprintPart(digest, photo.bytes());
+            for (MailAttachment attachment : attachments) {
+                fingerprintPart(digest, attachment.filename().getBytes(StandardCharsets.UTF_8));
+                fingerprintPart(digest, attachment.contentType().getBytes(StandardCharsets.UTF_8));
+                fingerprintPart(digest, attachment.bytes());
             }
             return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException impossible) {
@@ -150,20 +160,21 @@ public class AdminMailService {
         }
     }
 
-    /** 한 번에 내려줄 수 있는 최대 건수. 호출측이 큰 size 를 보내 전량을 끌어가지 못하게 막는다. */
-    private static final int MAX_PAGE_SIZE = 100;
-
     public Page<AdminSentMailResponse> getSentMailList(int page, int size, String search) {
-        int safeSize = Math.clamp(size, 1, MAX_PAGE_SIZE);
-        int safePage = Math.max(page, 0);
-        Pageable pageable = PageRequest.of(safePage, safeSize);
-
-        String keyword = search != null ? search.trim() : "";
-        Page<AdminSentMail> mails = keyword.isEmpty()
+        Pageable pageable = PageRequests.bounded(page, size);
+        String pattern = MailSearch.pattern(search);
+        Page<AdminSentMail> mails = pattern == null
                 ? sentMailRepository.findByDeletedAtIsNullOrderBySentAtDesc(pageable)
-                : sentMailRepository.searchByToEmailOrSubject(keyword, pageable);
+                : sentMailRepository.searchForAdmin(pattern, pageable);
 
         return mails.map(AdminSentMailResponse::from);
+    }
+
+    public Page<AdminSentMailSummary> getSentMailSummaries(int page, int size, String search) {
+        var pageable = MailSearch.summaryPage(page, size);
+        String pattern = MailSearch.pattern(search);
+        return pattern == null ? sentMailRepository.findAdminSummaries(pageable)
+                : sentMailRepository.searchAdminSummaries(pattern, pageable);
     }
 
 
@@ -190,8 +201,8 @@ public class AdminMailService {
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "메일을 찾을 수 없어요."));
     }
 
-    private void sendReplyEmail(String toEmail, String subject, String body, String replyTo, String messageId,
-            List<ValidatedImage> photos, AdminMailDeliveryLedger.Attempt attempt) {
+    private void sendReplyEmail(String toEmail, String subject, String html, String replyTo, String parentId,
+            String messageId, String references, List<MailAttachment> attachments, AdminMailDeliveryLedger.Attempt attempt) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -199,14 +210,12 @@ public class AdminMailService {
             helper.setTo(toEmail);
             helper.setSubject(subject);
             if (replyTo != null && !replyTo.isBlank()) helper.setReplyTo(replyTo);
-            if (messageId != null) {
-                message.setHeader("In-Reply-To", messageId);
-                message.setHeader("References", messageId);
-            }
-            helper.setText(buildReplyHtml(body), true);
-            for (int i = 0; i < photos.size(); i++) {
-                ValidatedImage photo = photos.get(i);
-                helper.addAttachment(SupportMailPhotos.filename(photo, i + 1), new ByteArrayResource(photo.bytes()), photo.contentType());
+            message.setHeader("Message-ID", messageId);
+            if (parentId != null) message.setHeader("In-Reply-To", parentId);
+            if (references != null) message.setHeader("References", references);
+            helper.setText(html, true);
+            for (MailAttachment attachment : attachments) {
+                helper.addAttachment(attachment.filename(), new ByteArrayResource(attachment.bytes()), attachment.contentType());
             }
             attempt.enterTransport();
             mailSender.send(message);

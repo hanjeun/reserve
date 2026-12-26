@@ -29,7 +29,9 @@ export default function ReviewRows({ reviews, memberId, storeId, linked = false,
     const restoreFocus = useRef(null);
     const timers = useRef(new Map());
     const [exits, setExits] = useState([]);
-    const [editingId, setEditingId] = useState(null);
+    // 조회가 갱신돼도 작성 중인 내용과 확인한 사진 목록의 버전을 함께 유지해요.
+    const [editingReview, setEditingReview] = useState(null);
+    const editingId = editingReview?.id;
     const { data: profile, error, isLoading } = useFeedProfile(memberId != null && editingId != null);
     const visibleProfile = !isReadAccessDenied(error) && ['PUBLIC', 'MEMBERS'].includes(profile?.visibility) ? profile : null;
 
@@ -46,19 +48,24 @@ export default function ReviewRows({ reviews, memberId, storeId, linked = false,
         }
     }, [cards, editingId, isLoading]);
 
-    const onError = (failure, { epoch }) => { if (isCurrentSession(epoch)) handleApiError(failure, message); };
+    const onError = (failure, { epoch }) => {
+        if (!isCurrentSession(epoch)) return;
+        if (failure.status === 409) void invalidateReviewData(client);
+        handleApiError(failure, message);
+    };
     const edit = useMutation({
         mutationFn: ({ id, payload, files, removed }) => reviewService.updateReview(id, payload, files, removed),
         onSuccess: async (saved, { id, epoch, targetStore }) => {
             if (!await updateOwnerReviewPages(client, targetStore, memberId, epoch, id, saved)) return;
             void invalidateReviewData(client);
             message.success('리뷰가 수정됐어요.');
-            setEditingId(current => current === id ? null : current);
+            setEditingReview(current => current?.id === id ? null : current);
         },
         onError,
     });
     const remove = useMutation({
-        mutationFn: ({ id }) => reviewService.deleteReview(id),
+        mutationFn: ({ id, expectedVersion }) => expectedVersion == null
+            ? reviewService.deleteReview(id) : reviewService.deleteReview(id, expectedVersion),
         onSuccess: async (_, { id, epoch, targetStore }) => {
             if (!isCurrentSession(epoch)) return;
             const index = reviews.findIndex(review => review.id === id);
@@ -76,12 +83,12 @@ export default function ReviewRows({ reviews, memberId, storeId, linked = false,
         },
         onError,
     });
-    const confirmDeletion = (id, targetStore) => {
+    const confirmDeletion = ({ id, editVersion }, targetStore) => {
         const { epoch } = currentSession();
         confirm({
             title: '리뷰를 삭제할까요?', content: '등록한 리뷰와 사진이 삭제돼요. 같은 예약에는 리뷰를 다시 쓸 수 없어요.',
             okText: '삭제하기', okButtonProps: { danger: true },
-            onOk: () => { if (isCurrentSession(epoch)) return remove.mutateAsync({ id, epoch, targetStore }); },
+            onOk: () => { if (isCurrentSession(epoch)) return remove.mutateAsync({ id, expectedVersion: editVersion, epoch, targetStore }); },
         });
     };
     const rows = reviews.map(review => ({ id: review.id, review }));
@@ -102,13 +109,14 @@ export default function ReviewRows({ reviews, memberId, storeId, linked = false,
                 ready={!editing || !isLoading} animateOnMount={createdId === id}>
                 {editing ? <div className="reserve-review-edit-item">
                     {isLoading ? <ReviewEditorSkeleton editing />
-                        : <ReviewEditor review={review} profile={visibleProfile} editorRef={cardRef}
-                            submitting={edit.isPending} onCancel={() => setEditingId(null)}
+                        : <ReviewEditor review={editingReview} profile={visibleProfile} editorRef={cardRef}
+                            submitting={edit.isPending} onCancel={() => setEditingReview(null)}
                             onSubmit={(payload, files, removed) => edit.mutate({
-                                id, payload, files, removed, epoch: currentSession().epoch, targetStore,
+                                id, payload: editingReview.editVersion ? { ...payload, expectedVersion: editingReview.editVersion } : payload,
+                                files, removed, epoch: currentSession().epoch, targetStore,
                             })} />}
                 </div> : <ReviewCard review={review} cardRef={cardRef} mine={mine} signedIn={memberId != null} showStore={linked}
-                    onEdit={() => { restoreFocus.current = id; setEditingId(id); }} onDelete={() => confirmDeletion(id, targetStore)}
+                    onEdit={() => { restoreFocus.current = id; setEditingReview(review); }} onDelete={() => confirmDeletion(review, targetStore)}
                     onLogin={onLogin} onReport={onReport} commentsKey={reviewCommentsKey(targetStore, id, review.authorAlias)}
                     onInteractions={(reviewId, changes) => updateReviewInteractions(client, targetStore, memberId, reviewId, changes)} />}
             </AnimatedContent>;

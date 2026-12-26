@@ -84,6 +84,15 @@ final class StoreDirectory {
 
     Page<StoreResponse> search(
             String keyword, String sort, Pageable pageable, Double lat, Double lng, StoreService.SearchScope scope) {
+        return search(keyword, sort, pageable, lat, lng, scope, false);
+    }
+
+    Page<StoreResponse> searchWithoutDeposit(String addressTerm, Pageable pageable) {
+        return search(null, "rating", pageable, null, null, new StoreService.SearchScope(null, null, addressTerm), true);
+    }
+
+    private Page<StoreResponse> search(String keyword, String sort, Pageable pageable, Double lat, Double lng,
+                                       StoreService.SearchScope scope, boolean withoutDeposit) {
         String normalizedSort = normalizeSort(sort);
         if (DISTANCE_SORT.equals(normalizedSort) && !validCoordinates(lat, lng)) {
             normalizedSort = "rating";
@@ -101,6 +110,12 @@ final class StoreDirectory {
                         scope.addressTerm(),
                         new StoreSearchSpecification.DistanceCandidates(lat, lng, DISTANCE_CANDIDATE_RADIUS_KM),
                         ServiceTime.today());
+        // 예약금이 없는 가게를 먼저 고른 뒤 정렬과 페이지 제한을 적용해요.
+        if (withoutDeposit) {
+            literalSearch = literalSearch.and((root, query, builder) -> builder.and(
+                    builder.or(builder.isNull(root.get("reservationEnabled")), builder.isTrue(root.get("reservationEnabled"))),
+                    builder.or(builder.isNull(root.get("noShowDeposit")), builder.equal(root.get("noShowDeposit"), 0))));
+        }
         if (fulltextEnabled) {
             String candidate = storeFulltextSearch.candidateQuery(normalized);
             if (!candidate.isEmpty()) {

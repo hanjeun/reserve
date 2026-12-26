@@ -35,6 +35,33 @@ describe('emergency retry cooldown', () => {
             await expect(api.get('/api/chat/rooms/1/messages')).rejects.toMatchObject({ status, retryAfterSeconds: expected });
         });
 
+    it('honors ordinary Retry-After across repeat reads without blocking writes or account changes', async () => {
+        const adapter = vi.fn(value => Promise.reject({ config: value, response: {
+            status: 429, data: { success: false }, headers: { 'retry-after': '60' },
+        } }));
+        api.defaults.adapter = adapter;
+        await expect(api.get('/api/waiting/stores?page=1')).rejects.toMatchObject({ status: 429, retryAfterSeconds: 60 });
+        clock += 15_000;
+        await expect(api.get('/api/v1/waiting/stores?page=2')).rejects.toMatchObject({
+            status: 429, retryAfterSeconds: 45, isReadRateLimited: true,
+        });
+        expect(adapter).toHaveBeenCalledOnce();
+        api.defaults.adapter = success;
+        expect(await api.post('/api/waiting/stores', {})).toBe('ok');
+        advanceSession();
+        expect(await api.get('/api/waiting/stores')).toBe('ok');
+    });
+
+    it('allows the next ordinary read once the server delay has elapsed', async () => {
+        api.defaults.adapter = value => Promise.reject({ config: value, response: {
+            status: 429, data: { success: false }, headers: { 'retry-after': '60' },
+        } });
+        await expect(api.get('/api/holidays')).rejects.toMatchObject({ status: 429 });
+        clock += 60_000;
+        api.defaults.adapter = success;
+        expect(await api.get('/api/holidays')).toBe('ok');
+    });
+
     it.each(['', 'v1'])('blocks a repeated write locally and never replays it (%s)', async version => {
         vi.stubEnv('VITE_API_VERSION', version);
         const listener = vi.fn();

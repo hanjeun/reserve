@@ -10,6 +10,12 @@ import SkeletonText from './SkeletonText';
 /*
  * 통계 아이콘은 중립 색을 사용하고 경고는 의미별 상태로 구분한다.
  */
+/**
+ * @param {{
+ *   icon: import('react').ReactNode, label: string, value?: string | number,
+ *   suffix?: string, trend?: number, loading?: boolean, className?: string
+ * }} props
+ */
 const StatCard = ({ icon, label, value, suffix, trend, loading = false, className }) => (
     <div className={className} style={styles.card}>
         <div style={styles.iconBadge}>

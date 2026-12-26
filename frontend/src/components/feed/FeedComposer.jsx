@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { Form } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, DataState, FormSelect, FormTextArea } from '../common';
+import FieldRequirement from '../common/FieldRequirement';
 import { ModalActionGroup } from '../common/ModalActions';
 import FeedPostCard from './FeedPostCard';
 import { useEditorDialog } from '../common/editorDialogContext';
@@ -17,14 +18,14 @@ import { FEED_CONTENT_LIMIT } from '../../utils/feed';
 import { prepareFeedPhoto, reorderFeedPhotos } from '../../utils/feedPhoto';
 import { assertCurrentSession, currentSession } from '../../api/sessionScope';
 
-export default function FeedComposer({ open, post, profile, config, onClose, onSaved }) {
+export default function FeedComposer({ open, post, profile, config, onClose, onSaved, guard }) {
     const [form] = Form.useForm();
     const user = useAuthStore(state => state.user);
     const client = useQueryClient();
     const { message, confirm } = useMessage();
     const [images, setImages] = useState([]);
     const [preview, setPreview] = useState(false);
-    const [progress, setProgress] = useState('');
+    const [photoProgress, setPhotoProgress] = useState('');
     const [preparingPhotos, setPreparingPhotos] = useState(false);
     const [preparingPreview, setPreparingPreview] = useState(false);
     const [preparingSave, setPreparingSave] = useState(false);
@@ -59,23 +60,28 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
     }, [open, post, form]);
     useEffect(() => () => { urls.current.forEach(url => URL.revokeObjectURL(url)); }, []);
 
+    const assertWriting = session => {
+        assertCurrentSession(session);
+        if (guard && !guard.current()) throw new Error('확인 시간이 지났어요. 피드에서 다시 확인해 주세요.');
+    };
     const save = useMutation({
+        ...(guard && { networkMode: 'always', retry: false, gcTime: 0 }),
         mutationFn: async variables => {
             const { draft, fields, selected } = variables;
-            assertCurrentSession(variables.session);
+            assertWriting(variables.session);
             const mediaIds = [];
             for (let index = 0; index < selected.length; index += 1) {
                 const image = selected[index];
                 if (image.id) { mediaIds.push(image.id); continue; }
-                setProgress(`사진 ${index + 1}/${selected.length} 올리는 중`);
+                setPhotoProgress(`사진 ${index + 1}/${selected.length} 올리는 중`);
                 const uploaded = await feedService.upload(image.file);
-                assertCurrentSession(variables.session);
+                assertWriting(variables.session);
                 mediaIds.push(uploaded.id);
                 // 저장 실패 시 소유한 업로드를 재사용해 객체 중복을 방지한다.
                 setImages(current => current.map(item => item.uid === image.uid ? { ...item, ...uploaded, file: undefined } : item));
             }
-            setProgress(draft ? '임시저장 중' : '게시하는 중');
-            assertCurrentSession(variables.session);
+            setPhotoProgress('');
+            assertWriting(variables.session);
             const request = { content: fields.content?.trim() || '', region: fields.region || null,
                 storeId: user?.role === 'BUSINESS' ? fields.storeId || null : null,
                 mediaIds, draft };
@@ -85,12 +91,20 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
         },
         onSuccess: async (saved, variables) => {
             assertCurrentSession(variables.session);
+            if (guard && !guard.current()) { void invalidateFeed(client); return; }
             const expectedMedia = variables.mediaIds || [];
-            const retryMatched = saved.content === (variables.fields.content?.trim() || '')
+            const retryMatched = saved?.content === (variables.fields.content?.trim() || '')
                 && saved.state === (variables.draft ? 'DRAFT' : 'PUBLISHED')
                 && (saved.region || null) === (variables.fields.region || null)
                 && (saved.store?.id || null) === (variables.fields.storeId || null)
                 && expectedMedia.join(',') === (saved.images || []).map(image => image.id).join(',');
+            if (guard && (saved?.mine !== true || !Number.isSafeInteger(saved.id) || saved.id <= 0 || saved.news
+                || !Number.isSafeInteger(saved.revision) || original.current && (!retryMatched
+                    || saved.id !== original.current.id || saved.revision < original.current.revision))) {
+                void invalidateFeed(client);
+                message.warning('저장 결과를 확인하지 못했어요. 내 게시물에서 먼저 확인해 주세요.');
+                return;
+            }
             if (!original.current && !retryMatched) {
                 original.current = { id: saved.id, revision: saved.revision, state: saved.state, createdAt: saved.createdAt };
                 setPersistedTarget(original.current);
@@ -108,11 +122,15 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
             dirty.current = false;
             await invalidateFeed(client);
             assertCurrentSession(variables.session);
+            if (guard && !guard.current()) return;
             message.success(variables.draft ? '임시저장했어요.' : '게시물을 저장했어요.');
             onSaved(saved, variables.draft);
         },
-        onError: error => { if (!error.isStaleSession) message.error(error.status === 409 ? '다른 화면에서 게시물이 변경됐어요. 최신 글을 다시 열어주세요.' : error.message); },
-        onSettled: () => setProgress(''),
+        onError: error => {
+            if (error.isStaleSession || guard && !guard.current()) return;
+            message.error(error.status === 409 ? '다른 화면에서 게시물이 변경됐어요. 최신 글을 다시 열어주세요.' : error.message);
+        },
+        onSettled: () => setPhotoProgress(''),
     });
 
     const busy = save.isPending || preparingPhotos || preparingPreview || preparingSave;
@@ -139,6 +157,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
                 return;
             }
             assertCurrentSession(session);
+            if (guard && !await guard.approve({ fields, draft, images, post, profile })) return;
             await save.mutateAsync({ draft, fields, selected: [...images], session });
         } catch { /* 필드·저장 오류는 기존 표시 위치를 유지한다. */ }
         finally { submitLock.current = false; setPreparingSave(false); }
@@ -147,7 +166,10 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
         if (busy || submitLock.current) return;
         if (!dirty.current) { onClose(); return; }
         confirm({ title: '작성을 닫을까요?', content: '임시저장하지 않은 내용은 사라져요. 계속 작성하거나 임시저장할 수 있어요.',
-            okText: '저장하지 않고 닫기', cancelText: '계속 작성', onOk: onClose });
+            okText: '저장하지 않고 닫기', cancelText: '계속 작성', onOk: () => {
+                dirty.current = false;
+                onClose();
+            } });
     };
     const addImages = async files => {
         if (!files.length || busy || submitLock.current) return;
@@ -200,6 +222,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
         <div hidden={preview}>
             <Form form={form} layout="vertical" disabled={busy} onValuesChange={() => { dirty.current = true; }}>
                 <PhotoAttachControl images={images} onSelect={addImages} onRemove={removeImage} onReorder={reorderImages}
+                    progressLabel={photoProgress || (preparingPhotos ? '사진을 준비하고 있어요.' : undefined)}
                     maxImages={maxImages} maxBytes={maxBytes} busy={busy} enabled={config.imageEnabled} label="피드 사진" />
                 <Form.Item name="content" label="글" rules={[{ max: FEED_CONTENT_LIMIT, message: `${FEED_CONTENT_LIMIT}자 이하로 입력해주세요.` }]}>
                     <FormTextArea rows={6} maxLength={FEED_CONTENT_LIMIT} showCount aria-label="게시물 글" placeholder="나누고 싶은 이야기를 적어주세요." />
@@ -207,18 +230,16 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
                 <Form.Item name="region" hidden getValueProps={value => ({ value: value || '' })}><input type="hidden" /></Form.Item>
                 {user?.role === 'BUSINESS' && <>
                     {stores.isError && <DataState state="error" title="내 가게를 불러오지 못했어요." error={stores.error} onRetry={stores.refetch} retrying={stores.isFetching} />}
-                    <Form.Item name="storeId" label="내 가게 연결 (선택)"><FormSelect allowClear loading={stores.isPending}
+                    <Form.Item name="storeId" label={<span>내 가게 연결 <FieldRequirement /></span>}><FormSelect allowClear loading={stores.isPending}
                         options={[{ value: '', label: '가게 없이 게시' }, ...owned.map(store => ({ value: store.id, label: store.name }))]} aria-label="연결할 내 가게" placeholder="가게 없이 게시" /></Form.Item>
                 </>}
             </Form>
             <p className="reserve-feed-note">게시한 글과 사진은 누구나 볼 수 있어요.</p>
         </div>
         {preview && <FeedPostCard post={previewPost} preview detail />}
-        {progress && <p className="reserve-feed-note" role="status">{progress}</p>}
-        {preparingPhotos && <p className="reserve-feed-note" role="status">사진을 준비하고 있어요.</p>}
         {preparingPreview && <p className="reserve-feed-note" role="status">미리보기를 준비하고 있어요.</p>}
         {blockedTarget && <p className="reserve-field-error" role="status">삭제되거나 숨겨진 글에는 저장할 수 없어요. 작성 중인 내용은 닫기 전에 복사할 수 있어요.</p>}
     </>;
 }
 FeedComposer.propTypes = { open: PropTypes.bool.isRequired, post: PropTypes.object, profile: PropTypes.object.isRequired,
-    config: PropTypes.object.isRequired, onClose: PropTypes.func.isRequired, onSaved: PropTypes.func.isRequired };
+    config: PropTypes.object.isRequired, onClose: PropTypes.func.isRequired, onSaved: PropTypes.func.isRequired, guard: PropTypes.object };

@@ -87,6 +87,7 @@ export default function ReviewComments({ id, queryKey, open, signedIn, onLogin, 
                 {!isError && data?.content.map(comment => <FeedCommentRow key={comment.id}
                     item={{ ...comment, state: 'PUBLISHED', author: {
                         nickname: comment.authorName, publicId: comment.authorPublicId, avatarUrl: comment.authorAvatarUrl,
+                        badges: comment.authorBadges,
                     } }}
                     actions={comment.mine ? [{ key: 'delete', icon: 'delete', label: '댓글 삭제', danger: true, onClick: () => removeComment(comment.id) }] : []} />)}
             </AnimatedContent>

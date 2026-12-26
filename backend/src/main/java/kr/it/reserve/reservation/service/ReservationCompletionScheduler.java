@@ -17,6 +17,7 @@ public class ReservationCompletionScheduler {
     private final ReservationRepository reservations;
     private final ReservationAutoCompletion completion;
 
+    @kr.it.reserve.global.scheduling.SharedSweep("reservation-completion")
     @Scheduled(fixedDelayString = "${reserve.reservation.auto-completion-delay-ms:60000}")
     public void completeDue() {
         for (Long id : reservations.findAutoCompletionIds(ServiceTime.now(), PageRequest.of(0, 50))) {

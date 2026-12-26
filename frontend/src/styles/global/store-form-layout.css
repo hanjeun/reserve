@@ -18,6 +18,10 @@
     margin: 0;
     padding: 0;
 }
+.reserve-draft-list > li { min-width: 0; }
+.reserve-draft-list--cards { align-items: start; }
+.reserve-draft-list :is(.reserve-btn, .reserve-draft-resume-link) { min-height: 44px; white-space: nowrap; }
+.reserve-draft-resume-link { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 13px; }
 .reserve-draft-row {
     display: flex;
     flex-wrap: wrap;
@@ -28,9 +32,6 @@
     padding-block: 10px;
     border-bottom: 1px solid var(--c-border-light);
 }
-.reserve-draft-row-copy { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
-.reserve-draft-row p { margin: 4px 0 0; color: var(--c-text-secondary); }
-.reserve-draft-row > .reserve-text-link,
 .reserve-draft-section-heading > .reserve-text-link { display: inline-flex; align-items: center; min-height: 44px; }
 .reserve-draft-skeleton-copy { display: grid; flex: 1; gap: 6px; }
 .reserve-draft-empty { margin: 12px 0 0; color: var(--c-text-secondary); }
@@ -77,8 +78,8 @@
 .reserve-store-form-skeleton-control--textarea { height: 121px; }
 .reserve-store-form-skeleton-control--upload { height: 102px; }
 .reserve-store-form-skeleton-control--switch { width: 44px; height: 22px; --reserve-store-form-skeleton-radius: 999px; }
-.reserve-store-form .reserve-store-photo-field .ant-form-item-extra { margin-block-start: 4px; }
 .reserve-store-form .reserve-store-photo-autoplay .ant-form-item-control-input { min-height: 22px; }
+.reserve-store-form .reserve-store-photo-field .ant-form-item-extra { margin-block-start: 4px; }
 .reserve-store-form-skeleton-control--check {
     height: 40px;
     display: grid;
@@ -223,7 +224,6 @@
         --ant-select-font-size: 16px;
         /* 실제 content 줄 높이(16px × 1.5)와 맞춰 padding 계산 후에도 정확히 44px가 된다. */
         --ant-select-font-height: 24px;
-        --ant-select-border-size: 0px;
     }
 
     .reserve-store-form .reserve-form-field:not(textarea),
@@ -293,3 +293,4 @@
     gap: 12px;
 }
 .reserve-store-list-image-choice > .reserve-store-list-row-image { flex: none; }
+.reserve-store-list-image-choice > .reserve-store-list-row-image:not(:has(> [data-square])) { border-radius: 0; }

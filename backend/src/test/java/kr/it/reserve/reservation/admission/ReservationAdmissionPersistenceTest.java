@@ -17,6 +17,7 @@ import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.repository.ReservationRepository;
 import kr.it.reserve.reservation.service.ReservationEditQueryService;
 import kr.it.reserve.reservation.service.ReservationService;
+import kr.it.reserve.store.entity.BookingOpening;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.repository.StoreRepository;
 import org.junit.jupiter.api.*;
@@ -73,7 +74,7 @@ class ReservationAdmissionPersistenceTest {
         if (owner != null) members.deleteById(owner.getId());
         customers.clear();
     }
-    private Member member(Role role) { return members.saveAndFlush(Member.builder().name("synthetic")
+    Member member(Role role) { return members.saveAndFlush(Member.builder().name("synthetic")
             .email("admission-" + UUID.randomUUID() + "@example.test").role(role).termsAgreed(true).build()); }
     private ReservationCreateRequest request() {
         var r = new ReservationCreateRequest(store.getId(), date, LocalTime.NOON, 1, null, false);
@@ -121,7 +122,21 @@ class ReservationAdmissionPersistenceTest {
         assertThatThrownBy(() -> service.createReservation(request, customers.getFirst())).isInstanceOf(ReservationException.class).hasMessageContaining("요청 번호");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation WHERE store_id = ?", Integer.class, store.getId())).isEqualTo(1);
     }
-    @Test void simultaneousCustomersNeverOverbook() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void simultaneousCustomersNeverOverbook(boolean scheduled) throws Exception {
+        if (scheduled) {
+            store.setBookingOpening(new BookingOpening(ServiceTime.now().plusHours(1), date, date));
+            stores.saveAndFlush(store);
+            assertThatThrownBy(() -> service.createReservation(request(), customers.getFirst()))
+                    .isInstanceOf(ReservationException.class).hasMessageContaining("아직 예약이 열리지 않았어요");
+            assertThat(service.getMonthCalendar(store.getId(), YearMonth.from(date)))
+                    .filteredOn(day -> day.getDate().equals(date.toString()))
+                    .singleElement().satisfies(day -> assertThat(day.getStatus()).isEqualTo("NOT_OPEN_YET"));
+            assertThat(service.getAvailability(store.getId(), date.plusDays(1))).anyMatch(slot -> slot.isAvailable());
+            store.setBookingOpening(new BookingOpening(ServiceTime.now().minusSeconds(1), date, date));
+            stores.saveAndFlush(store);
+        }
         var results = parallel(2, index -> {
             try { service.createReservation(request(), customers.get(index)); return true; }
             catch (ReservationException full) { assertThat(full.getMessage()).contains("마감"); return false; }
@@ -193,7 +208,7 @@ class ReservationAdmissionPersistenceTest {
         assertThat(reservations.findById(a.getId()).orElseThrow().getStatus()).isEqualTo(Reservation.ReservationStatus.COMPLETED);
     }
 
-    private static <T> List<T> parallel(int size, java.util.function.IntFunction<T> action) throws Exception {
+    static <T> List<T> parallel(int size, java.util.function.IntFunction<T> action) throws Exception {
         var start = new CountDownLatch(1); var calls = new ArrayList<Future<T>>();
         try (var workers = Executors.newFixedThreadPool(size)) {
             for (int i=0; i<size; i++) { int index=i; calls.add(workers.submit(() -> { start.await(); return action.apply(index); })); }

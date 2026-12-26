@@ -65,13 +65,15 @@ class FeedMediaBoundaryTest {
                 .category(Promotion.PromotionCategory.CAFE).benefitState(Promotion.BenefitState.APPROVED).build();
         FeedPost carrier = FeedPostBoundaryTest.post(internal); carrier.linkNews(benefit, "서울", NOW);
         setupRead(carrier); when(posts.findForRead(20L)).thenReturn(Optional.of(carrier));
-        when(storage.readEncryptedFeedImage(eq("owned.bin"), anyString())).thenReturn(new byte[] {1});
+        when(storage.readPublicFeedImage(eq("owned.bin"), anyString())).thenReturn(new byte[] {1});
         when(cipher.decrypt(any(), anyString())).thenReturn(new byte[] {2});
         FeedMediaService independent = new FeedMediaService(new FeedPolicy(false), new StoreNewsAvailability(true), cipher,
-                feeds, media, posts, reports, evidence, audits, storage, entityManager, promotions, comments, commentReports, commentEvidence);
+                feeds, media, posts, reports, evidence, audits, storage, entityManager, promotions, comments, commentReports, commentEvidence,
+                mock(kr.it.reserve.file.service.UploadTransactions.class));
 
         assertThat(independent.readNews(41L, null).bytes()).containsExactly((byte) 2);
         assertThat(internal.isConfigured()).isFalse();
+        verify(storage).readPublicFeedImage("owned.bin", "users/7/feed/images");
         verify(feeds, never()).myProfile(anyLong());
     }
 
@@ -89,6 +91,44 @@ class FeedMediaBoundaryTest {
                 .isInstanceOfSatisfying(FeedException.class, failure -> assertThat(failure.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
         verifyNoInteractions(storage, audits);
         verify(cipher, never()).decrypt(any(), anyString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aLegacyThumbnailKeepsTheImageRatioAndUsesTheProtectedReadPath(boolean news) throws Exception {
+        Member owner = FeedPostBoundaryTest.member(7L); owner.setRole(Role.BUSINESS);
+        FeedPost post = FeedPostBoundaryTest.post(FeedProfile.mediaOwner(owner, NOW));
+        if (news) post.linkNews(Promotion.builder().id(11L).member(owner).store(Store.builder().id(3L).owner(owner).name("가게").build())
+                .title("혜택").content("본문").category(Promotion.PromotionCategory.CAFE)
+                .benefitState(Promotion.BenefitState.APPROVED).build(), "서울", NOW);
+        var fixture = new BufferedImage(1200, 600, BufferedImage.TYPE_INT_RGB);
+        var noise = new java.util.Random(7L);
+        for (int y = 0; y < fixture.getHeight(); y++) {
+            for (int x = 0; x < fixture.getWidth(); x++) fixture.setRGB(x, y, noise.nextInt());
+        }
+        var output = new ByteArrayOutputStream();
+        ImageIO.write(fixture, "jpg", output);
+        byte[] original = output.toByteArray();
+        setupRead(post);
+        FeedMedia row = media.findById(41L).orElseThrow();
+        ReflectionTestUtils.setField(row, "width", 1200);
+        ReflectionTestUtils.setField(row, "height", 600);
+        ReflectionTestUtils.setField(row, "byteCount", (long) original.length);
+        when(posts.findForRead(20L)).thenReturn(Optional.of(post));
+        if (!news) when(feeds.isPublic(post)).thenReturn(true);
+        when(storage.readPublicFeedImage(eq("owned.bin"), anyString())).thenReturn(original);
+        when(storage.readEncryptedFeedThumbnail(eq("owned.bin"), anyString(), any()))
+                .thenAnswer(call -> call.<java.util.function.Supplier<byte[]>>getArgument(2).get());
+        when(cipher.encrypt(any(), anyString())).thenAnswer(call -> call.getArgument(0));
+        when(cipher.decrypt(any(), anyString())).thenAnswer(call -> call.getArgument(0));
+
+        byte[] thumbnail = (news ? images.readNews(41L, null, true) : images.read(41L, null, true)).bytes();
+        var decoded = ImageIO.read(new java.io.ByteArrayInputStream(thumbnail));
+        assertThat(decoded.getWidth()).isEqualTo(news ? 512 : 768);
+        assertThat(decoded.getHeight()).isEqualTo(news ? 256 : 384);
+        assertThat(thumbnail.length).isLessThan(original.length);
+        assertThat((news ? images.readNews(41L, null) : images.read(41L, null)).bytes()).isEqualTo(original);
+        verify(cipher).encrypt(eq(thumbnail), eq("users/7/feed/images/news-thumbnail-v1"));
     }
 
     @Test
@@ -110,6 +150,20 @@ class FeedMediaBoundaryTest {
 
         assertThatThrownBy(() -> images.read(41L, 99L)).isInstanceOf(FeedException.class);
         verifyNoInteractions(storage, audits);
+    }
+
+    @Test
+    void ownerReadingTheirHiddenPhotoBypassesThePublicCache() {
+        FeedPost post = FeedPostBoundaryTest.post(FeedPostBoundaryTest.profile(FeedPostBoundaryTest.member(7L)));
+        post.setVisibility(true, NOW);
+        setupRead(post);
+        when(posts.findForRead(20L)).thenReturn(Optional.of(post));
+        when(feeds.isPublic(post)).thenReturn(false);
+        when(storage.readEncryptedFeedImage("owned.bin", "users/7/feed/images")).thenReturn(new byte[] {1});
+        when(cipher.decrypt(any(), anyString())).thenReturn(new byte[] {2});
+
+        assertThat(images.read(41L, 7L).bytes()).containsExactly((byte) 2);
+        verify(storage, never()).readPublicFeedImage(anyString(), anyString());
     }
 
     @Test

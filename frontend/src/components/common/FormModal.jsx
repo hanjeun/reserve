@@ -3,40 +3,63 @@
  * 하단 액션은 공용 ModalActions에 맡겨 같은 역할의 모달 버튼과 모양을 맞춘다.
  * 테이블·카드 안의 작은 텍스트 액션과는 역할을 구분한다.
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { Typography } from 'antd';
 import ResponsiveModal from './ResponsiveModal';
 import ModalActions from './ModalActions';
-// colors 는 더 이상 쓰지 않는다 — 에러 텍스트 색은 index.css 의 .reserve-field-error 가 맡는다.
+import FormInput from './FormInput';
+import FormSelect from './FormSelect';
+import FormTextArea from './FormTextArea';
 import { fontSize } from '../../styles/tokens';
 import useWorkspaceDraftGuard from '../../hooks/useWorkspaceDraftGuard';
 
 const { Text } = Typography;
 
-/**
- * 라벨·입력·필드 오류를 묶는다. 필드 오류는 해당 입력 아래의 alert로 표시한다.
- * 서버·네트워크 오류 같은 전체 결과 안내와 구분하고 오류가 있을 때만 공간을 차지한다.
- */
-export const FormField = ({ label, children, error }) => (
-    <div>
-        {label && (
-            <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>{label}</Text>
-        )}
-        {children}
-        {/* FormField와 AntD Form.Item이 같은 오류 규격을 사용하도록 전역 CSS가 스타일을 담당한다. */}
-        {error && (
-            <span className="reserve-field-error" role="alert">{error}</span>
-        )}
-    </div>
-);
+const FIELD_CONTROLS = [FormInput, FormSelect, FormTextArea];
+
+/** @param {{ label?: React.ReactNode, children?: React.ReactNode, error?: string }} props */
+export const FormField = ({ label, children, error }) => {
+    const fieldId = useId();
+    const errorId = `${fieldId}-error`;
+    // 복합 입력과 직접 지정한 이름은 유지하고 단일 입력에만 라벨과 오류를 연결한다.
+    const control = React.isValidElement(children) && FIELD_CONTROLS.includes(children.type) ? children : null;
+    const props = control?.props;
+    const attachLabel = control && typeof label === 'string' && label && !props['aria-label'] && !props['aria-labelledby'];
+    const inputId = props?.id ?? fieldId;
+    const input = control && (attachLabel || error) ? React.cloneElement(control, {
+        ...(attachLabel && { id: inputId }),
+        ...(error && {
+            'aria-invalid': props['aria-invalid'] ?? true,
+            'aria-describedby': [props['aria-describedby'], errorId].filter(Boolean).join(' '),
+        }),
+    }) : children;
+    return <div>
+        {label && <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
+            {attachLabel ? <label htmlFor={inputId}>{label}</label> : label}
+        </Text>}
+        {input}
+        {error && <span id={errorId} className="reserve-field-error" role="alert">{error}</span>}
+    </div>;
+};
 
 FormField.propTypes = {
-    label: PropTypes.string,
+    label: PropTypes.node,
     children: PropTypes.node,
     error: PropTypes.string,
 };
 
+/**
+ * @param {{
+ *   title?: React.ReactNode, open?: boolean, onClose?: () => void, afterClose?: () => void,
+ *   onCancelAction?: () => void, onSubmit?: () => void, submitting?: boolean,
+ *   submitText?: string, cancelText?: string, submitDisabled?: boolean, width?: number, footer?: React.ReactNode,
+ *   extraAction?: React.ReactNode, rootClassName?: string, mobileSize?: 'content' | 'tall' | 'form',
+ *   mobileSheet?: boolean, transitionName?: string, scrollResetKey?: string | number,
+ *   navigationDirty?: boolean, navigationAllowUnload?: boolean, onSaveDraft?: () => Promise<void>,
+ *   draftSaving?: boolean, children?: React.ReactNode
+ * }} props
+ */
 const FormModal = ({
     title,
     open,

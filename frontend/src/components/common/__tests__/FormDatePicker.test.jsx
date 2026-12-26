@@ -25,6 +25,31 @@ vi.mock('antd', async importOriginal => {
 });
 
 describe('FormDatePicker', () => {
+    it('uses the calendar for month selection and keeps unconfirmed typing out of the value', async () => {
+        const user = userEvent.setup();
+        const onChange = vi.fn();
+        render(<FormDatePicker.MonthPicker value={dayjs('1000-06-01')} minYear={1000} onChange={onChange} />);
+        const trigger = screen.getByRole('button', { name: '1000년 6월' });
+        await user.click(trigger);
+        let dialog = within(await screen.findByRole('dialog', { name: '월 선택' }));
+        expect(dialog.getByRole('button', { name: '이전 해' })).toBeDisabled();
+        expect(dialog.getByRole('button', { name: '1000년 6월 선택됨' })).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.change(dialog.getByRole('textbox', { name: '월 직접 입력' }), { target: { value: '0999-12' } });
+        expect(dialog.getByRole('button', { name: '선택 완료' })).toBeDisabled();
+        await user.click(dialog.getByRole('button', { name: '취소' }));
+        expect(onChange).not.toHaveBeenCalled();
+
+        await user.click(trigger);
+        dialog = within(await screen.findByRole('dialog', { name: '월 선택' }));
+        const input = dialog.getByRole('textbox', { name: '월 직접 입력' });
+        expect(input).toHaveValue('1000-06');
+        fireEvent.change(input, { target: { value: '2026년 12월' } });
+        expect(dialog.getByRole('button', { name: '2026년 12월 선택됨' })).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onChange).toHaveBeenCalledTimes(1);
+        expect(onChange.mock.calls[0][0].format('YYYY-MM-DD')).toBe('2026-12-01');
+    });
+
     it('keeps public holidays marked when selected or disabled instead of turning them into ordinary gray dates', async () => {
         const user = userEvent.setup();
         const { rerender } = render(<FormDatePicker value={dayjs('2027-12-25')} highlightHolidays />);

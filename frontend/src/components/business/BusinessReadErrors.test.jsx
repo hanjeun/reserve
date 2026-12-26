@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import StoreNewsTab from './StoreNewsTab';
 import ChatIntroTab from './ChatIntroTab';
+import businessTabSearch from '../../pages/business/businessTabQuery';
+import { adminTabSearch } from '../../pages/admin/adminTabQuery';
 
-const state = vi.hoisted(() => ({ config: {}, stores: {}, list: {}, intro: {} }));
+const state = vi.hoisted(() => ({ config: {}, stores: {}, list: {}, intro: {}, useParams: vi.fn() }));
 vi.mock('@tanstack/react-query', () => ({
     useQuery: ({ queryKey: key }) => key[1] === 'config' ? state.config : key[1] === 'stores' ? state.stores : state.list,
     keepPreviousData: data => data,
@@ -18,7 +20,7 @@ vi.mock('../../hooks', () => ({
     useQueryParamsState: defaults => [defaults, vi.fn()],
 }));
 vi.mock('../../hooks/useChatIntro', () => ({ default: () => state.intro }));
-vi.mock('../../hooks/useQueryParamState', () => ({ default: defaults => [defaults, vi.fn()] }));
+vi.mock('../../hooks/useQueryParamState', () => ({ default: state.useParams }));
 vi.mock('../../hooks/useStoreNewsEvents', () => ({ default: () => {} }));
 vi.mock('../../hooks/useListRefreshAnchor', () => ({ default: () => {} }));
 vi.mock('../../hooks/useLiveUpdatesStatus', () => ({ default: () => ({ domains: ['NEWS'] }) }));
@@ -28,7 +30,6 @@ vi.mock('../../store/useAuthStore', () => ({ default: selector => selector({ use
 vi.mock('../common', async () => ({
     DataState: (await import('../common/DataState')).default,
     Button: ({ children }) => <button>{children}</button>,
-    FilterMenu: () => null,
     FilterToolbar: () => null,
     FormModal: () => null,
     RefreshButton: () => null,
@@ -51,9 +52,60 @@ beforeEach(() => {
     state.stores = query([{ id: 12, name: '합성 가게' }]);
     state.list = query({ content: [{ id: 4, title: '합성 소식', state: 'DRAFT' }], totalElements: 1 });
     state.intro = { isError: false, isLoading: false, isFetching: false, refetch: vi.fn().mockResolvedValue({}) };
+    state.useParams.mockImplementation(defaults => [defaults, vi.fn()]);
+});
+
+it.each([
+    ['/business', businessTabSearch], ['/admin', adminTabSearch],
+])('keeps the legacy draft page and view when %s normalizes the address and managed news has fewer pages', async (path, tabSearch) => {
+    const { useQueryParamsState } = await vi.importActual('../../hooks/useQueryParamState');
+    state.useParams.mockImplementation(useQueryParamsState);
+    function Workspace() {
+        const { search } = useLocation();
+        const navigate = useNavigate();
+        useEffect(() => {
+            const normalized = `?${tabSearch(search, 'news')}`;
+            if (normalized !== search) navigate({ search: normalized }, { replace: true });
+        }, [search, navigate]);
+        return <StoreNewsTab />;
+    }
+    function DraftLocation() {
+        const { search } = useLocation();
+        return <output aria-label="임시보관함 주소">{search}</output>;
+    }
+    render(<MemoryRouter initialEntries={[`${path}?tab=news&newsStore=ALL&newsState=DRAFT&newsPage=3&view=cards`]}>
+        <Routes>
+            <Route path={path} element={<Workspace />} />
+            <Route path="/drafts" element={<DraftLocation />} />
+        </Routes>
+    </MemoryRouter>);
+    expect((await screen.findByRole('status', { name: '임시보관함 주소' })).textContent).toBe('?tab=news&page=3&view=cards');
 });
 
 describe('business read failure ownership', () => {
+    it('내 소식에서 가게와 상태를 함께 적용하면 기존 보기를 유지하고 첫 페이지로 돌아가요', async () => {
+        const { useQueryParamsState } = await vi.importActual('../../hooks/useQueryParamState');
+        state.useParams.mockImplementation(useQueryParamsState);
+        state.list = query({ content: [], totalElements: 61 });
+        function Location() {
+            const { search } = useLocation();
+            return <output aria-label="소식 목록 주소">{search}</output>;
+        }
+        render(<MemoryRouter initialEntries={['/business?tab=news&newsPage=2&view=cards']}>
+            <StoreNewsTab /><Location />
+        </MemoryRouter>);
+        const current = () => new URLSearchParams(screen.getByRole('status', { name: '소식 목록 주소' }).textContent);
+        const before = current().toString();
+        fireEvent.click(screen.getByRole('button', { name: '내 소식 필터' }));
+        fireEvent.click(await screen.findByRole('radio', { name: '합성 가게' }));
+        fireEvent.click(screen.getByRole('radio', { name: '게시됨' }));
+        expect(current().toString()).toBe(before);
+        fireEvent.click(screen.getByRole('button', { name: '적용' }));
+        expect(Object.fromEntries(current())).toMatchObject({
+            tab: 'news', newsStore: '12', newsState: 'PUBLISHED', newsPage: '1', view: 'cards',
+        });
+    });
+
     it('keeps the view, write and drafts controls together in the management toolbar', () => {
         const { container } = show(<StoreNewsTab />);
         const tools = container.querySelector('.reserve-store-news-manage-toolbar > .reserve-store-news-actions');

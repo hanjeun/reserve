@@ -8,10 +8,12 @@ import { reservationKeys } from '../queryKeys';
 import { handleApiError } from '../../utils/errorHandler';
 import useAuthStore from '../../store/useAuthStore';
 
+const success = vi.hoisted(() => vi.fn());
+
 vi.mock('../../services/reservationService', () => ({ default: { getMyReservations: vi.fn(), cancelReservation: vi.fn() } }));
-vi.mock('../useMessage', () => ({ default: () => ({ message: { success: vi.fn(), error: vi.fn() } }) }));
+vi.mock('../useMessage', () => ({ default: () => ({ message: { success, error: vi.fn() } }) }));
 vi.mock('../useLiveUpdatesStatus', () => ({ default: () => ({ connected: true, domains: ['RESERVATION'] }) }));
-vi.mock('../../utils/errorHandler', () => ({ handleApiError: vi.fn() }));
+vi.mock('../../utils/errorHandler', async original => ({ ...await original(), handleApiError: vi.fn() }));
 
 let client;
 const wrapper = ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -33,6 +35,15 @@ it('leaves read failures to the page state and keeps cancellation failure feedba
     });
     expect(handleApiError).toHaveBeenCalledOnce();
     expect(handleApiError).toHaveBeenCalledWith(failure, expect.anything(), '예약 취소에 실패했어요');
+});
+
+it('reports a successful cancellation even when payment has not been verified', async () => {
+    reservationService.getMyReservations.mockResolvedValue({ content: [] });
+    reservationService.cancelReservation.mockResolvedValue({ paymentOutcome: 'UNCONFIRMED' });
+    const hook = renderHook(() => useReservations(), { wrapper });
+    await act(async () => { await hook.result.current.cancelReservation(7); });
+    expect(success).toHaveBeenCalledExactlyOnceWith('예약이 취소됐어요. 결제 여부는 아직 확인되지 않았어요.');
+    expect(handleApiError).not.toHaveBeenCalled();
 });
 
 it('keeps each server page in a separate cache and accepts nested and legacy page metadata', async () => {

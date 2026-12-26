@@ -17,7 +17,8 @@ export function RecoveryEmailFields({ emailPlaceholder, sent, pending, timeLeft,
     return <>
         <Form.Item name="email" rules={VALIDATION_RULES.email}>
             <FormInput.WithButton placeholder={emailPlaceholder} type="email" autoComplete="email" disabled={sent || pending === 'send'}
-                buttonText={sent ? '재발송' : '코드발송'} buttonLoading={pending === 'send'} buttonDisabled={Boolean(pending)} onButtonClick={onSend} />
+                buttonText={sent ? '재발송' : '코드발송'} buttonWidthLabel="코드발송"
+                buttonLoading={pending === 'send'} buttonDisabled={Boolean(pending)} onButtonClick={onSend} />
         </Form.Item>
         {sent && <Form.Item name="verificationCode" validateTrigger={[]} rules={[{ required: true, message: '인증번호를 입력해주세요' }]}
             style={{ animation: animation?.slideUpIn }} extra={<span role={codeNotice ? 'status' : undefined}

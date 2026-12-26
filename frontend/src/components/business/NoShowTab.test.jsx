@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import NoShowTab from './NoShowTab';
+import NoShowTabSkeleton from '../reservation/NoShowTabSkeleton';
 import ListSearchField from '../common/ListSearchField';
 
 const fixture = vi.hoisted(() => ({ read: vi.fn(), noShow: vi.fn(), complete: vi.fn(), refetch: vi.fn(), undo: vi.fn(), pages: 1 }));
@@ -17,11 +18,6 @@ vi.mock('../reservation/ReservationCard', () => ({ default: ({ reservation, onNo
     <button onClick={() => onUndoNoShow(reservation.id)}>노쇼 되돌리기</button><span>{view}</span>
 </div> }));
 vi.mock('./NoShowMembers', () => ({ default: () => <p>노쇼 인원 표</p> }));
-vi.mock('../reservation/ReservationListingToolbar', () => ({ default: props => <>
-    <select aria-label={props.statusAriaLabel} value={props.status} onChange={event => props.onStatusChange(event.target.value)}>
-        {props.statusOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </select><button onClick={() => props.onViewChange('cards')}>카드 보기</button>
-</> }));
 vi.mock('../common', () => ({
     DataState: ({ title }) => <div>{title}</div>, ReservationCardSkeleton: () => <div>불러오는 중</div>,
     FilterToolbar: ({ search }) => <ListSearchField {...search} />,
@@ -29,6 +25,19 @@ vi.mock('../common', () => ({
 }));
 
 beforeEach(() => { vi.clearAllMocks(); fixture.pages = 1; });
+
+it.each([
+    ['', '노쇼 예약', 'row', 3],
+    ['noShowView=cards', '노쇼 예약', 'card', 3],
+    ['noShowSection=members&noShowView=cards', '노쇼 인원', null, 2],
+])('노쇼 진입 골격은 선택한 구역에 맞는 보기와 필터 도구를 표시해요 (%s)', (search, section, kind, tools) => {
+    const { container } = render(<NoShowTabSkeleton params={new URLSearchParams(search)} />);
+    expect(container.querySelector('.reserve-segmented-btn--active')).toHaveTextContent(section);
+    expect(container.querySelectorAll('.reserve-icon-tool--skeleton')).toHaveLength(tools);
+    expect(container.querySelectorAll('.reserve-reservation-card-skeleton')).toHaveLength(kind === 'card' ? 5 : 0);
+    expect(container.querySelectorAll('.reserve-reservation-row-skeleton')).toHaveLength(kind === 'row' ? 5 : 0);
+    expect(screen.queryByRole('button')).toBeNull();
+});
 
 it('검색 확정에서 이전 페이지를 조회하지 않아요', async () => {
     fixture.pages = 3;
@@ -50,8 +59,20 @@ it('허용한 노쇼 상태만 조회하고 조회만으로 확정이나 완료�
     await waitFor(() => expect(fixture.read).toHaveBeenCalledWith(expect.objectContaining({ status: 'UNCONFIRMED', storeId: 7 })));
     expect(fixture.noShow).not.toHaveBeenCalled();
     expect(fixture.complete).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('노쇼 확인 상태'), { target: { value: 'NO_SHOW' } });
-    await waitFor(() => expect(fixture.read).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'NO_SHOW', page: 0 })));
+    const transition = vi.fn(() => ({ cancel: vi.fn() }));
+    screen.getByText('예약 9').closest('.reserve-list-view-motion').animate = transition;
+    fireEvent.click(screen.getByRole('button', { name: '노쇼 예약 목록 필터' }));
+    expect(await screen.findByRole('radiogroup', { name: '노쇼 확인 상태' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: '확인 필요' })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: '예약 확정' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: '확정된 노쇼' }));
+    fireEvent.click(screen.getByRole('radio', { name: '전체 가게' }));
+    fireEvent.click(screen.getByRole('radio', { name: '방문 일시순' }));
+    expect(fixture.read.mock.lastCall[0]).toMatchObject({ status: 'UNCONFIRMED', storeId: 7, sort: 'recent' });
+    expect(transition).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    await waitFor(() => expect(fixture.read.mock.lastCall[0]).toMatchObject({ status: 'NO_SHOW', page: 0, storeId: undefined, sort: 'visit' }));
+    expect(transition).toHaveBeenCalledOnce();
     expect(fixture.noShow).not.toHaveBeenCalled();
 });
 
@@ -64,7 +85,7 @@ it('노쇼 화면에서도 기존 예약 실행 콜백에 같은 예약 번호�
 
 it('확정된 노쇼를 카드 보기에서 되돌리며 인원 탭은 별도로 열려요', async () => {
     render(<MemoryRouter initialEntries={['/business?tab=no-show&noShowStatus=NO_SHOW']}><NoShowTab /></MemoryRouter>);
-    fireEvent.click(screen.getByRole('button', { name: '카드 보기' }));
+    fireEvent.click(screen.getByRole('button', { name: '사진형 보기로 전환' }));
     expect(await screen.findByText('cards')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '노쇼 되돌리기' }));
     expect(fixture.undo).toHaveBeenCalledExactlyOnceWith(9);

@@ -67,6 +67,28 @@ describe('service admission intent, lifecycle, and account boundary', () => {
         expect(service.join).toHaveBeenCalledOnce();
     });
 
+    it.each([true, false])('only dismisses the automatic read resumption (read-only %s)', async resumingReadsOnly => {
+        const view = renderAdmission();
+        await advance(1);
+        completeServiceAdmission.mockReturnValueOnce({ resumingReadsOnly });
+        service.join.mockResolvedValueOnce(status('ADMITTED'));
+        needed();
+        await advance(1);
+        expect(view.result.current).toMatchObject({ open: !resumingReadsOnly, status: { state: 'ADMITTED' } });
+        expect(service.join).toHaveBeenCalledOnce();
+    });
+
+    it('does not show a previous admission while a new gate is pending', async () => {
+        service.status.mockResolvedValueOnce(status('ADMITTED'));
+        const view = renderAdmission();
+        await advance(1);
+        expect(view.result.current.status.state).toBe('ADMITTED');
+        needed();
+        expect(view.result.current).toMatchObject({ busy: true, status: null });
+        await advance(1);
+        expect(view.result.current.status.state).toBe('WAITING');
+    });
+
     it.each(['CORE', 'EMERGENCY'])('restores an admitted %s cookie without reopening the modal', async mode => {
         service.status.mockImplementation(() => Promise.resolve(status('ADMITTED', { mode })));
         const view = renderAdmission(); await advance(1);

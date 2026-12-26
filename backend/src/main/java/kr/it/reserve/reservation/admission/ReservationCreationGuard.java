@@ -91,6 +91,8 @@ public class ReservationCreationGuard {
                 out.writeUTF(java.util.Objects.toString(consent.noticeHash(), ""));
                 out.writeBoolean(consent.privacyAccepted()); out.writeBoolean(consent.conditionsAccepted());
             }
+            // 기존 요청의 재조회는 유지하고 새 조건이 붙은 경우에만 별도로 구분해요.
+            if (Boolean.TRUE.equals(r.getZeroDepositOnly())) out.writeUTF("zero-deposit-only");
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()));
         } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }

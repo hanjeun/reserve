@@ -36,7 +36,7 @@ const hasAttachment = message => !message.retracted && !message.expired && Boole
 
 function AttachmentSurface({ message, roomId, thumbnailReadStartedAt, readOnly }) {
     const local = message.localAttachment;
-    if (message.fileUrl || chatAttachmentKind(local) === 'document') return <ChatFileDownload key={message.fileUrl} url={message.fileUrl}
+    if (message.fileUrl || chatAttachmentKind(local) === 'document') return <ChatFileDownload url={message.fileUrl}
         filename={message.fileName || local?.name} bytes={message.fileBytes ?? local?.size} roomId={roomId} />;
     return <div className="reserve-chat-image-message">
         <ChatImage url={message.imageUrl} thumbnailUrl={message.imageThumbnailUrl} roomId={roomId}

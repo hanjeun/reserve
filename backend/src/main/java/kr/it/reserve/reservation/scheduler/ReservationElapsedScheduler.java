@@ -46,6 +46,7 @@ public class ReservationElapsedScheduler {
     private static final int BATCH_SIZE = 100;
     private final ReservationCandidateCursor cursor = new ReservationCandidateCursor(BATCH_SIZE);
 
+    @kr.it.reserve.global.scheduling.SharedSweep("reservation-elapsed")
     @Scheduled(fixedDelay = 10 * 60 * 1000)
     @Transactional(propagation = Propagation.NEVER)
     public synchronized void processElapsedReservations() {

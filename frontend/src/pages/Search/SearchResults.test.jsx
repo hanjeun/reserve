@@ -54,6 +54,15 @@ it('shows headings only for groups with actual results and reuses the correspond
     expect(screen.getByRole('link', { name: '일치하는 공방' }).querySelector('.anticon-shop')).toBeTruthy();
     expect(view.container.querySelector('.reserve-data-state')).toBeNull();
 });
+it('keeps the verification icon immediately beside the store title', () => {
+    const value = result();
+    value.publicData.groups[0].items = [{ id: 81, title: 'reserve', path: '/store/81', verifiedBusiness: true }];
+    show(value);
+    const title = screen.getByText('reserve');
+    const badge = screen.getByRole('img', { name: '인증 사업자가 운영하는 가게' });
+    expect(title.nextElementSibling).toBe(badge);
+    expect(badge.parentElement).toHaveClass('reserve-messenger-badged-title');
+});
 it('places a public store thumbnail in the store row and falls back to the shop icon on image error', () => {
     const thumbnailUrl = 'https://cdn.reserve.it.kr/users/7/stores/81/thumbnails/store.webp';
     const value = result();
@@ -62,9 +71,15 @@ it('places a public store thumbnail in the store row and falls back to the shop 
     const row = screen.getByRole('link', { name: '일치하는 공방' });
     const thumbnail = row.querySelector('.reserve-search-store-thumbnail');
     expect(thumbnail).toHaveAttribute('aria-hidden', 'true');
+    expect(thumbnail).toHaveClass('reserve-store-list-row-image');
     const image = thumbnail.querySelector('img');
     expect(image).toHaveAttribute('src', thumbnailUrl);
     expect(image).toHaveAttribute('loading', 'lazy');
+    expect(image).not.toHaveAttribute('width');
+    expect(image).not.toHaveAttribute('height');
+    fireEvent.load(image);
+    expect(image).toHaveClass('reserve-store-list-row-photo');
+    expect(image).not.toHaveClass('reserve-loading-image');
     fireEvent.error(image);
     expect(thumbnail.querySelector('img')).toBeNull();
     expect(thumbnail.querySelector('.anticon-shop')).toBeInTheDocument();

@@ -1,14 +1,27 @@
 import { expect, test } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
+import { collectBrowserDiagnostics } from './fixtures/browser-diagnostics.js';
 
-test.beforeEach(async ({ context, page }) => {
+const diagnosticsByPage = new WeakMap();
+
+test.beforeEach(async ({ baseURL, context, page }) => {
     await context.clearCookies();
-    page.on('pageerror', (error) => console.error(`[browser error] ${error.message}`));
+    diagnosticsByPage.set(page, await collectBrowserDiagnostics(page, { origin: new URL(baseURL).origin, captureIssues: false }));
     await page.addInitScript(() => {
+        // 하위 프레임이 열릴 때 같은 출처의 로그인 상태를 다시 지우지 않아요.
+        if (window !== window.top) return;
         window.localStorage.clear();
         window.sessionStorage.clear();
     });
+});
+
+test.afterEach(async ({ page }) => {
+    const diagnostics = diagnosticsByPage.get(page);
+    if (!diagnostics) return;
+    const exceptions = diagnostics.read().filter(event => event.kind === 'javascript-exception');
+    await diagnostics.stop();
+    expect(exceptions, 'Uncaught JavaScript exceptions').toEqual([]);
 });
 
 const user = {
@@ -252,7 +265,7 @@ test('business ads and analytics: shared toolbars fit desktop and mobile without
     if (!isMobile) {
         const positions = await page.locator('.reserve-statistics-tab .reserve-filter-toolbar-primary').evaluate((toolbar) => {
             const box = (selector) => toolbar.querySelector(selector)?.getBoundingClientRect();
-            const store = box('.reserve-filter-menu--plain');
+            const store = box('[aria-label="통계 가게 필터"]');
             const range = box('.reserve-filter-toolbar-extra');
             const refresh = box('.reserve-filter-toolbar-refresh');
             return { store, range, refresh };

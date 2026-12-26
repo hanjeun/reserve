@@ -5,7 +5,10 @@ import { Checkbox, Form, Tag } from 'antd';
 import { useSearchParams } from 'react-router-dom';
 import Pagination from '../common/Pagination';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, DataState, FilterMenu, FormModal, FormSelect, FormTextArea, SegmentedControl } from '../common';
+import { Button, DataState, FormModal, FormSelect, FormTextArea, SegmentedControl } from '../common';
+import ListFilter from '../common/ListFilter';
+import AnimatedContent from '../common/AnimatedContent';
+import useInitialLoading from '../../hooks/useInitialLoading';
 import FeedPostCard from '../feed/FeedPostCard';
 import CommentReportsPanel from './CommentReportsPanel';
 import { useFeedInteractions } from '../../hooks/feedInteractionQueries';
@@ -116,7 +119,8 @@ export default function FeedReportsPanel({ initialReportId = null, initialCommen
     };
     const busy = validating || update.isPending || visibility.isPending || draft.refreshing;
     const reasonLabel = reason => FEED_REPORT_REASONS.find(item => item.value === reason)?.label || reason;
-    if (configPending || enabled && mode !== 'comments' && activeList.isPending) return <section aria-label="피드·가게 소식 신고 관리"><FeedReportsSkeleton mode={mode} status={status} auditAction={auditAction} /></section>;
+    const firstLoading = useInitialLoading(configPending || enabled && mode !== 'comments' && activeList.isPending);
+    if (firstLoading) return <section aria-label="피드·가게 소식 신고 관리"><FeedReportsSkeleton mode={mode} /></section>;
     const renderList = () => {
         if (mode === 'comments') return interactions.isPending ? <FeedReportListSkeleton label="댓글 신고를 불러오는 중" />
             : interactions.isError ? <DataState state="error" title="댓글 신고 상태를 불러오지 못했어요." error={interactions.error} onRetry={interactions.refetch} retrying={interactions.isFetching} />
@@ -147,13 +151,14 @@ export default function FeedReportsPanel({ initialReportId = null, initialCommen
         <ManagementListToolbar leading={<SegmentedControl value={mode} options={[{ value: 'reports', label: '신고' },
             ...(interactions.data?.enabled || mode === 'comments' ? [{ value: 'comments', label: '댓글 신고' }] : []), { value: 'audit', label: '처리 기록' }]}
             onChange={value => requestAction(() => changeMode(value))} />}
-            trailing={mode === 'audit' ? <FilterMenu appearance="plain" value={auditAction} options={REPORT_AUDIT_ACTION_OPTIONS}
-                aria-label="피드·가게 소식 처리 종류" onChange={value => setQuery({ reportAuditAction: value, reportAuditPage: '1' })} />
-                : <FilterMenu appearance="plain" value={status} options={REPORT_STATUS_OPTIONS}
-                aria-label={mode === 'comments' ? '댓글 신고 상태' : '피드·가게 소식 신고 상태'} onChange={value => setQuery({
-                    [mode === 'comments' ? 'commentReportStatus' : 'reportStatus']: value, [pageKey]: '1',
-                })} />} />
-        {renderList()}
+            trailing={<ListFilter label={mode === 'audit' ? '처리 기록 필터' : mode === 'comments' ? '댓글 신고 필터' : '피드·가게 소식 신고 필터'}
+                onApply={changes => setQuery({ ...changes, [pageKey]: '1' })}
+                selects={[mode === 'audit'
+                    ? { key: 'reportAuditAction', value: auditAction, options: REPORT_AUDIT_ACTION_OPTIONS, ariaLabel: '피드·가게 소식 처리 종류' }
+                    : { key: mode === 'comments' ? 'commentReportStatus' : 'reportStatus', value: status, options: REPORT_STATUS_OPTIONS,
+                        ariaLabel: mode === 'comments' ? '댓글 신고 상태' : '피드·가게 소식 신고 상태' }]} />} />
+        {mode === 'comments' ? renderList() : <AnimatedContent motionKey={`${mode}:${mode === 'audit' ? auditAction : status}:${page}`}
+            ready={!configPending && !activeList.isPending && !activeList.isPlaceholderData}>{renderList()}</AnimatedContent>}
         {mode !== 'comments' && activeList.isSuccess && feedTotal(activeList.data) > PAGE_SIZE && <Pagination current={page} total={feedTotal(activeList.data)} pageSize={PAGE_SIZE}
             showSizeChanger={false} onChange={setPage} disabled={activeList.isFetching} />}
         <FormModal title="피드·가게 소식 신고 검토" open={Boolean(selected)} onClose={() => { if (!busy) setSelected(null); }} width={760}

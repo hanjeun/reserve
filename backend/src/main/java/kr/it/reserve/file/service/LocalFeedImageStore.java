@@ -15,6 +15,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** 로컬 프로필에서 피드·리뷰 사진의 암호문을 저장한다. */
@@ -23,8 +24,7 @@ public class LocalFeedImageStore {
     private static final String NAMESPACE = "local-feed/";
     private static final String PREFIX_PATTERN = "users/\\d+/(feed|reviews)/images";
     private static final String UUID_PATTERN = "/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-    private static final String KEY_PATTERN = NAMESPACE + "(?:" + PREFIX_PATTERN + UUID_PATTERN + "\\.bin"
-            + "|users/\\d+/reviews/images" + UUID_PATTERN + "\\.(?:with-thumb|thumb)\\.bin)";
+    private static final String KEY_PATTERN = NAMESPACE + PREFIX_PATTERN + UUID_PATTERN + "\\.(?:(?:with-thumb|thumb)\\.)?bin";
     private static final int LIMIT = (int) ImageFileValidator.MAX_FILE_BYTES + 28;
     private final boolean enabled;
     private final Path root;
@@ -66,16 +66,21 @@ public class LocalFeedImageStore {
     }
 
     String store(byte[] encrypted, String prefix, byte[] thumbnail) {
+        return store(encrypted, prefix, thumbnail, key -> {});
+    }
+
+    String store(byte[] encrypted, String prefix, byte[] thumbnail, Consumer<String> beforeWrite) {
         if (!enabled || prefix == null || !prefix.matches(PREFIX_PATTERN)
                 || encrypted == null || encrypted.length < 28 || encrypted.length > LIMIT) {
             throw FileException.invalid("올바른 로컬 피드 사진이 아니에요.");
         }
         String key = NAMESPACE + prefix + "/" + UUID.randomUUID()
-                + (thumbnail == null ? ".bin" : FileStoragePaths.REVIEW_IMAGE_WITH_THUMBNAIL);
-        String smallKey = FileStoragePaths.reviewThumbnailKey(key);
+                + (thumbnail == null ? ".bin" : FileStoragePaths.ENCRYPTED_IMAGE_WITH_THUMBNAIL);
+        String smallKey = FileStoragePaths.encryptedImageThumbnailKey(key);
         if (thumbnail != null && (smallKey == null || thumbnail.length < 28 || thumbnail.length > LIMIT)) {
-            throw FileException.invalid("올바른 로컬 리뷰 사진이 아니에요.");
+            throw FileException.invalid("올바른 로컬 축소 사진이 아니에요.");
         }
+        beforeWrite.accept(key);
         if (smallKey != null) write(smallKey, thumbnail);
         try { write(key, encrypted); }
         catch (RuntimeException failure) {

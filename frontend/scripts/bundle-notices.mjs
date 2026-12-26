@@ -30,6 +30,9 @@ function modulePackage(moduleId) {
 function supplementalNotices(identity, directory) {
     const supplemental = [];
     if (preserved[identity]) supplemental.push(readFileSync(resolve(frontendRoot, preserved[identity]), 'utf8'));
+    if (identity.startsWith('@hyzyla/pdfium@')) {
+        supplemental.push(readFileSync(join(directory, 'THIRD_PARTY_NOTICES.md'), 'utf8'));
+    }
     if (identity === 'is-mobile@5.0.0') {
         const readme = readFileSync(join(directory, 'README.md'), 'utf8');
         supplemental.push(readme.slice(readme.indexOf('## License')));
@@ -79,6 +82,12 @@ export function bundleNotices() {
         generateBundle(_options, bundle) {
             const dependencyNotices = collectDependencyNotices(Object.values(bundle).flatMap(chunk => chunk.type === 'chunk' ? chunk.moduleIds : []));
             const sections = [readFileSync(resolve('../THIRD_PARTY_NOTICES.md'), 'utf8')];
+            sections.push('--- AI Elements Shimmer: Copyright 2023 Vercel, Inc. (Apache-2.0) ---\n'
+                + readFileSync(resolve(frontendRoot, '../backend/licenses/upstream/apache-2.0.txt'), 'utf8'),
+                '--- Motion-Primitives Text Shimmer (MIT) ---\n'
+                + readFileSync(resolve(frontendRoot, 'licenses/motion-primitives-LICENCE.md'), 'utf8'));
+            sections.push('--- Liquid Glass UI WebGL2 engine (MIT) ---\n'
+                + readFileSync(resolve(frontendRoot, 'licenses/liquid-glass-MIT.txt'), 'utf8'));
             sections.push('--- Pretendard font license ---\n'
                 + readFileSync(resolve('node_modules/pretendard/dist/LICENSE.txt'), 'utf8'),
                 '--- SUITE font license ---\n'

@@ -84,6 +84,29 @@ class CspReportControllerTest {
     }
 
     @Test
+    void reportingApiEvalRecordsOnlyCategoriesWithoutDocumentOrScriptDetails() throws Exception {
+        Logger logger = (Logger) LoggerFactory.getLogger(CspReportController.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            mockMvc.perform(post("/api/csp-reports").contentType("application/reports+json").content("""
+                    [{"type":"csp-violation","body":{"effectiveDirective":"script-src","blockedURL":"eval",
+                    "sourceFile":"https://app.reserve.it.kr/assets/private.js?q=synthetic",
+                    "documentURL":"https://app.reserve.it.kr/private#fragment","sample":"synthetic-script",
+                    "originalPolicy":"script-src 'self'"}}]
+                    """)).andExpect(status().isNoContent());
+            assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
+                    "CSP violation observed: directive=script, blockedScheme=eval, sourceCategory=first-party, blockedCategory=relative");
+            assertThat(appender.list.getFirst().getArgumentArray()).containsExactly("script", "eval", "first-party", "relative");
+            assertThat(appender.list.getFirst().getThrowableProxy()).isNull();
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
     void malformedSourceUriDoesNotLeakPrivateReportData() throws Exception {
         String sourceFile = "https://private-user:private-password@reserve.it.kr/private-source.js"
                 + "?token=private%zz-token#private-fragment";

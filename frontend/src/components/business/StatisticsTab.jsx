@@ -4,10 +4,12 @@ import { Typography } from 'antd';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     AreaChart, Area, PieChart, Pie,
-    XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+    XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts';
 import { StarFilled, WalletOutlined, CommentOutlined, NotificationOutlined } from '../common/icons';
 import { DataState, StatCard, ChartCard, SegmentedControl, PieLegend, FilterToolbar } from '../common';
+import ChartViewport from '../common/ChartViewport';
+import { onFilterSelect } from '../common/filterSelection';
 import StatisticsCsvAction from './StatisticsCsvAction';
 import BusinessStoreComparison from './BusinessStoreComparison';
 import { Bone } from '../common/Skeletons';
@@ -128,7 +130,7 @@ const resolveStoreId = (myStores, statisticsStore) => {
 };
 
 const resolveRange = (statisticsRange) => (
-    RANGE_OPTIONS.some(option => option.value === statisticsRange) ? statisticsRange : '30d'
+    RANGE_OPTIONS.some(option => option.value === statisticsRange) ? statisticsRange : STATISTICS_QUERY_DEFAULTS.statisticsRange
 );
 
 const buildStatusPieData = (statusBreakdown) => (
@@ -168,7 +170,7 @@ const renderReservationTrend = (loading, stats, reservationGradient) => {
     }
     if (stats?.reservationTrend?.some((d) => d.value > 0)) {
         return (
-            <ResponsiveContainer width="100%" height={260}>
+            <ChartViewport>
                 <AreaChart data={stats.reservationTrend} margin={chartMargin}>
                     <defs>
                         <linearGradient id={reservationGradient.id} x1="0" y1="0" x2="0" y2="1">
@@ -183,7 +185,7 @@ const renderReservationTrend = (loading, stats, reservationGradient) => {
                     <Tooltip labelFormatter={shortDate} formatter={(v) => [`${v}건`, '예약']} {...chartTooltipStyle} />
                     <Area type="monotone" dataKey="value" stroke={colors.primary.main} strokeWidth={2} fill={`url(#${reservationGradient.id})`} />
                 </AreaChart>
-            </ResponsiveContainer>
+            </ChartViewport>
         );
     }
     return (
@@ -211,7 +213,7 @@ const renderStatusPie = (loading, statusPieData) => {
         return (
             <div style={{ height: '100%', display: 'flex', alignItems: 'center', gap: 16 }}>
                 <div style={{ width: 130, height: 130, flexShrink: 0 }}>
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ChartViewport>
                         <PieChart>
                             <Pie
                                 data={statusPieData.map((entry, i) => ({
@@ -226,7 +228,7 @@ const renderStatusPie = (loading, statusPieData) => {
                             />
                             <Tooltip formatter={(v) => `${v}건`} {...chartTooltipStyle} />
                         </PieChart>
-                    </ResponsiveContainer>
+                    </ChartViewport>
                 </div>
                 <PieLegend data={statusPieData} palette={chartPalette} />
             </div>
@@ -249,7 +251,7 @@ const renderRevenueTrend = (loading, stats, revenueGradient) => {
     }
     if (stats?.revenueTrend?.some((d) => d.value > 0)) {
         return (
-            <ResponsiveContainer width="100%" height={260}>
+            <ChartViewport>
                 <AreaChart data={stats.revenueTrend} margin={chartMargin}>
                     <defs>
                         <linearGradient id={revenueGradient.id} x1="0" y1="0" x2="0" y2="1">
@@ -264,7 +266,7 @@ const renderRevenueTrend = (loading, stats, revenueGradient) => {
                     <Tooltip labelFormatter={shortDate} formatter={(v) => [`${Number(v).toLocaleString()}원`, '순결제액']} {...chartTooltipStyle} />
                     <Area type="monotone" dataKey="value" stroke={colors.success.main} strokeWidth={2} fill={`url(#${revenueGradient.id})`} />
                 </AreaChart>
-            </ResponsiveContainer>
+            </ChartViewport>
         );
     }
     return (
@@ -409,13 +411,13 @@ const StatisticsTab = ({ showCsvActions = true }) => {
     const reloadComparison = () => plan.data.pro
         ? queryClient.refetchQueries({ queryKey: comparisonKey, exact: true, type: 'active' })
         : plan.refetch();
-    const reloadStoreStatistics = storeId ? refetch : refetchStores;
-    const handleReload = comparing ? reloadComparison : reloadStoreStatistics;
+    const handleReload = comparing ? reloadComparison : storeId ? refetch : refetchStores;
     const storeOptions = myStores.map(store => ({ value: store.id, label: store.name }));
     if (canCompare) storeOptions.push({ value: STORE_COMPARISON, label: '여러 가게 비교' });
 
     const toolbar = (
         <FilterToolbar
+            filterLabel="통계 가게 필터"
             selects={[{
                 key: 'store',
                 ariaLabel: '통계 가게 필터',
@@ -426,14 +428,13 @@ const StatisticsTab = ({ showCsvActions = true }) => {
                 },
                 disabled: storesLoading || Boolean(storesError) && !myStores.length,
                 loading: storesLoading,
-                width: 148,
-                mobileWidth: 112,
                 options: storeOptions,
             }]}
             extra={(
                 <SegmentedControl
                     value={range}
-                    onChange={nextRange => setStatisticsParams({ statisticsRange: nextRange })}
+                    onChange={onFilterSelect(range, STATISTICS_QUERY_DEFAULTS.statisticsRange,
+                        nextRange => setStatisticsParams({ statisticsRange: nextRange }))}
                     options={RANGE_OPTIONS}
                     block={false}
                     disabled={toolbarLoading}

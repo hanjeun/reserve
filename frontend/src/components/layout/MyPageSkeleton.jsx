@@ -36,14 +36,28 @@ function BusinessSkeleton({ user }) {
         <Bone height={100} borderRadius={12} /><Bone height={46} borderRadius={16} /></div>;
 }
 BusinessSkeleton.propTypes = { user: PropTypes.object };
-const TAB_SKELETONS = { name: NameSkeleton, profile: PublicProfileSkeleton, location: LocationSkeleton, business: BusinessSkeleton };
+function SettingsSkeleton({ user }) {
+    const rows = ['예약 알림 메일', '이메일 마케팅 수신'];
+    if (hasOwnerAccess(user?.role)) rows.push('가게 자동 임시저장');
+    return <div style={{ ...gapStyle, gap: 8 }}>
+        {rows.map((label, index) => <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, paddingBlock: 8 }}>
+            <div style={{ ...gapStyle, gap: 6, flex: 1, minWidth: 0 }}>
+                <SkeletonText style={{ alignSelf: 'start' }}>{label}</SkeletonText>
+                {index < 2 && <Bone width="90%" height={12} />}
+            </div>
+            <Bone width={28} height={16} borderRadius={100} />
+        </div>)}
+    </div>;
+}
+SettingsSkeleton.propTypes = { user: PropTypes.object };
+const TAB_SKELETONS = { name: NameSkeleton, profile: PublicProfileSkeleton, location: LocationSkeleton, settings: SettingsSkeleton, business: BusinessSkeleton };
 
 // 이미 복원한 계정의 역할·로그인 방식으로 실제 마이페이지에 있는 탭과 설정 자리만 표시한다.
 export default function MyPageSkeleton({ search = '' }) {
     const isPC = useWindowWidth() >= breakpoints.tablet;
     const user = useAuthStore(state => state.user);
     const tabs = [
-        ['name', '이름'], ['profile', '프로필'], ['location', '위치'],
+        ['name', '이름'], ['profile', '프로필'], ['location', '위치'], ['settings', '설정'],
         ...(!hasAdminAccess(user?.role) ? [['business', '사업자']] : []),
     ];
     const requested = normalizeProfileSettingsTab(new URLSearchParams(search).get('tab'));
@@ -75,15 +89,15 @@ export default function MyPageSkeleton({ search = '' }) {
                     </div>
                     <TabSkeleton user={user} />
                 </div>
-                <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, ...gapStyle, marginTop: 8 }}>
+                {isPC && securitySection}
+            </div>
+            <div style={{ ...gapStyle, gap: 32, flex: isPC ? '1 1 300px' : undefined, width: '100%', minWidth: isPC ? 280 : 0, maxWidth: isPC ? 420 : undefined }}>
+                <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, ...gapStyle }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <SkeletonText>요금제 관리</SkeletonText><Bone width={44} height={44} />
                     </div>
                     <Bone height={44} />
                 </div>
-                {isPC && securitySection}
-            </div>
-            <div style={{ ...gapStyle, gap: 32, flex: isPC ? '1 1 300px' : undefined, width: '100%', minWidth: isPC ? 280 : 0, maxWidth: isPC ? 420 : undefined }}>
                 <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, ...gapStyle }}>
                     <SkeletonText style={{ alignSelf: 'start' }}>디자인</SkeletonText>
                     <Bone height={44} borderRadius={16} />
@@ -99,18 +113,6 @@ export default function MyPageSkeleton({ search = '' }) {
                         <Bone width={28} height={16} borderRadius={100} />
                     </div>
                 </div>
-                <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, ...gapStyle }}>
-                    <Bone width={88} height={24} />
-                    <Bone height={38} /><Bone height={38} />
-                </div>
-                {hasOwnerAccess(user?.role) && <div className="reserve-my-page-skeleton-card" style={cardStyle}>
-                    <Bone width={96} height={24} style={{ marginBottom: 16 }} />
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '8px 0' }}>
-                        <div style={{ ...gapStyle, gap: 6, flex: 1, minWidth: 0 }}><Bone width={90} height={13} /><Bone width="90%" height={12} /></div>
-                        <Bone width={28} height={16} borderRadius={100} />
-                    </div>
-                    <Bone height={36} />
-                </div>}
                 {!isPC && securitySection}
             </div>
         </div>

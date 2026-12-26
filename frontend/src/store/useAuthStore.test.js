@@ -12,6 +12,49 @@ const deferred = () => { let resolve, reject; const promise = new Promise((yes, 
 describe('auth identity transitions', () => {
     beforeEach(() => { useAuthStore.getState().logout(); api.get.mockReset(); api.post.mockReset(); });
     afterEach(() => vi.useRealTimers());
+    it('로그인과 프로필 변경 후에도 탭 동기화에 필요한 계정 표지만 저장해요', () => {
+        useAuthStore.getState().login({ ...a, phone: 'synthetic', profileImage: '/internal', suspendReason: 'private' });
+        useAuthStore.getState().updateUser({ ...a, name: 'renamed', termsAgreed: true, status: 'ACTIVE' });
+        expect(useAuthStore.getState().user.name).toBe('renamed');
+        expect(JSON.parse(localStorage.getItem('auth-storage'))).toEqual({
+            version: 1, state: { user: { id: a.id, role: a.role }, isLoggedIn: true },
+        });
+    });
+    it('이전 프로필 저장값을 즉시 축소하고 인증 상태는 서버 응답으로만 복구해요', async () => {
+        localStorage.setItem('auth-storage', JSON.stringify({
+            version: 0, state: { user: { ...a, role: 'ADMIN' }, isLoggedIn: true, sessionRevision: -1 },
+        }));
+        await useAuthStore.persist.rehydrate();
+        expect(useAuthStore.getState()).toMatchObject({ user: null, isLoggedIn: false });
+        expect(JSON.parse(localStorage.getItem('auth-storage'))).toEqual({
+            version: 1, state: { user: { id: a.id, role: 'ADMIN' }, isLoggedIn: true },
+        });
+        const pending = deferred();
+        api.get.mockReturnValueOnce(pending.promise);
+        const initial = useAuthStore.getState().initializeAuth();
+        expect(useAuthStore.getState()).toMatchObject({ user: null, isLoggedIn: false, authRestoring: true });
+        expect(JSON.parse(localStorage.getItem('auth-storage')).state.user.id).toBe(a.id);
+        pending.resolve({ member: b, refreshPossible: false });
+        await initial;
+        expect(useAuthStore.getState()).toMatchObject({ user: b, isLoggedIn: true, storedAccount: null });
+        expect(JSON.parse(localStorage.getItem('auth-storage')).state.user).toEqual({ id: b.id, role: b.role });
+    });
+    it('연결이 끊긴 첫 진입에서는 계정을 신뢰하지 않고 연결이 돌아올 때 한 번만 다시 확인해요', async () => {
+        vi.useFakeTimers();
+        localStorage.setItem('auth-storage', JSON.stringify({ version: 0, state: { user: a, isLoggedIn: true } }));
+        await useAuthStore.persist.rehydrate();
+        api.get.mockRejectedValue(new Error('offline'));
+        const initial = useAuthStore.getState().initializeAuth();
+        await vi.advanceTimersByTimeAsync(1600);
+        await expect(initial).resolves.toBeNull();
+        expect(api.get).toHaveBeenCalledTimes(3);
+        expect(useAuthStore.getState()).toMatchObject({ user: null, isLoggedIn: false, authRestoring: false });
+        api.get.mockResolvedValueOnce({ member: a, refreshPossible: false });
+        window.dispatchEvent(new Event('online'));
+        window.dispatchEvent(new Event('online'));
+        await vi.waitFor(() => expect(useAuthStore.getState().user).toEqual(a));
+        expect(api.get).toHaveBeenCalledTimes(4);
+    });
     it('인증 변경이 겹쳐도 모두 끝날 때까지 개인 조회를 보류하고 계정은 유지해요', async () => {
         useAuthStore.getState().login(a);
         const first = deferred(), second = deferred();
@@ -106,6 +149,22 @@ describe('auth identity transitions', () => {
         await expect(initialized).resolves.toEqual(a);
         expect(api.get).toHaveBeenCalledTimes(2);
         expect(useAuthStore.getState().user).toEqual(a);
+    });
+
+    it.each(['logout', 'switch'])('중간에 세션이 바뀌면 초기 인증 재시도를 취소해요 (%s)', async step => {
+        vi.useFakeTimers();
+        api.get.mockRejectedValueOnce({ status: 503 }).mockResolvedValueOnce({ member: a });
+        const initial = useAuthStore.getState().initializeAuth();
+        await vi.advanceTimersByTimeAsync(200);
+        if (step === 'logout') useAuthStore.getState().logout();
+        else useAuthStore.getState().login(b);
+        await vi.advanceTimersByTimeAsync(2000);
+
+        await expect(initial).resolves.toBeNull();
+        expect(api.get).toHaveBeenCalledTimes(1);
+        expect(useAuthStore.getState().user).toEqual(step === 'logout' ? null : b);
+        if (step === 'logout') expect(localStorage.getItem('auth-storage')).toBeNull();
+        expect(useAuthStore.getState().authRestoring).toBe(false);
     });
 
     it('anonymous startup uses a neutral session read without probing protected or refresh routes', async () => {

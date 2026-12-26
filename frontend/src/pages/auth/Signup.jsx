@@ -5,6 +5,8 @@ import api from "../../api/axios";
 import useAuthStore from "../../store/useAuthStore";
 import { Form, Typography, Flex, Checkbox } from 'antd';
 import { PageContainer, Button, FormInput } from '../../components/common';
+import FieldRequirement from '../../components/common/FieldRequirement';
+import TextLink from '../../components/common/TextLink';
 import { UserOutlined } from '../../components/common/icons';
 import { useMessage, useEmailVerification, useFormErrors } from '../../hooks';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
@@ -96,20 +98,24 @@ const Signup = () => {
                 <PageTitle aria-label="회원가입" className="reserve-auth-title" style={styles.title}><UserOutlined aria-hidden="true" /></PageTitle>
                 <PageDescription style={styles.subtitle}>간편한 가입으로 예약을 시작하세요</PageDescription>
 
-                <Form form={form} onFinish={onSignupSubmit} layout="vertical" size="large" requiredMark={false}
+                <Form name="signup" form={form} onFinish={onSignupSubmit} layout="vertical" size="large" requiredMark={false}
                       scrollToFirstError={SCROLL_TO_FIRST_ERROR}>
 
                     {/* 이름 */}
                     <Form.Item name="name" rules={[{ required: true, message: '이름을 입력해주세요' }]}>
-                        <FormInput placeholder="이름" />
+                        <FormInput name="name" autoComplete="name" placeholder="이름" />
                     </Form.Item>
 
                     {/* 이메일 + 코드발송 */}
                     <Form.Item name="email" rules={VALIDATION_RULES.email}>
                         <FormInput.WithButton
+                            type="email"
+                            name="email"
+                            autoComplete="email"
                             placeholder="이메일 주소"
                             disabled={isVerified}
                             buttonText={isCodeSent ? '재발송' : '코드발송'}
+                            buttonWidthLabel="코드발송"
                             buttonLoading={sendLoading}
                             buttonDisabled={isVerified}
                             onButtonClick={sendCode}
@@ -129,9 +135,13 @@ const Signup = () => {
                             }
                         >
                             <FormInput.WithButton
+                                name="verificationCode"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
                                 placeholder="6자리 인증번호"
                                 disabled={isVerified}
                                 buttonText={isVerified ? '인증됨' : '확인'}
+                                buttonWidthLabel="인증됨"
                                 buttonLoading={verifyLoading}
                                 buttonDisabled={isVerified}
                                 onButtonClick={verifyCode}
@@ -142,7 +152,7 @@ const Signup = () => {
 
                     {/* 비밀번호 */}
                     <Form.Item name="password" rules={VALIDATION_RULES.password}>
-                        <FormInput type="password" placeholder="비밀번호 (8자 이상, 영문+숫자)" />
+                        <FormInput type="password" name="password" autoComplete="new-password" placeholder="비밀번호 (8자 이상, 영문+숫자)" />
                     </Form.Item>
 
                     {/* 비밀번호 확인 */}
@@ -159,7 +169,7 @@ const Signup = () => {
                             }),
                         ]}
                     >
-                        <FormInput type="password" placeholder="비밀번호 확인" />
+                        <FormInput type="password" name="confirmPassword" autoComplete="new-password" placeholder="비밀번호 확인" />
                     </Form.Item>
 
                     {/* 약관 동의 */}
@@ -168,7 +178,7 @@ const Signup = () => {
 
                         <button type="button" style={{ ...A.allRow, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left', width: '100%' }}
                             onClick={() => toggleAll(!allChecked)}>
-                            <Checkbox checked={allChecked} onChange={e => { toggleAll(e.target.checked); clearAgreeError('agreements'); }} onClick={e => e.stopPropagation()} />
+                            <Checkbox name="allAgreements" checked={allChecked} onChange={e => { toggleAll(e.target.checked); clearAgreeError('agreements'); }} onClick={e => e.stopPropagation()} />
                             <span style={A.allText}>전체 동의하기</span>
                         </button>
 
@@ -181,19 +191,15 @@ const Signup = () => {
                                 <div key={key} style={A.itemRow}>
                                     <button type="button" style={{ ...A.itemLeft, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' }}
                                         onClick={() => toggle(key)}>
-                                        <Checkbox checked={agreements[key]} onChange={() => { toggle(key); clearAgreeError('agreements'); }} onClick={e => e.stopPropagation()} />
+                                        <Checkbox name={key} checked={agreements[key]} onChange={() => { toggle(key); clearAgreeError('agreements'); }} onClick={e => e.stopPropagation()} />
                                         <span style={A.itemText}>
-                                            <span style={required ? A.requiredTag : A.optionalTag}>
-                                                {required ? '필수' : '선택'}
-                                            </span>
-                                            {label}
+                                            <FieldRequirement required={required} /> {label}
                                         </span>
                                     </button>
                                     {path && (
-                                        <button type="button" className="reserve-text-link" style={A.viewLink}
-                                            onClick={e => { e.stopPropagation(); navigate(path); }}>
+                                        <TextLink to={path} style={A.viewLink} aria-label={`${label} 보기`}>
                                             보기
-                                        </button>
+                                        </TextLink>
                                     )}
                                 </div>
                             ))}
@@ -221,7 +227,7 @@ const Signup = () => {
 
                 <Flex align="center" justify="center" gap={4} style={{ marginTop: '32px' }}>
                     <Text type="secondary" style={{ fontSize: fontSize.base }}>이미 계정이 있으신가요?</Text>
-                    <Button variant="link" onClick={() => navigate('/login')}>로그인</Button>
+                    <TextLink to="/login" tone="accent">로그인</TextLink>
                 </Flex>
             </div>
         </PageContainer>

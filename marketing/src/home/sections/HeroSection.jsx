@@ -26,7 +26,9 @@ export default function HeroSection({ heroVideo, isMobile }) {
             </div>
         </div>
         {video && <div className="marketing-hero-handoff" data-hero-handoff inert aria-hidden="true"><FeatureSection sec={BOOKING_HANDOFF} index={1} embedded /></div>}
-        <BounceArrow targetId={video ? BOOKING_HANDOFF.id : 'section-0'} style={{ position: 'absolute', bottom: 16, left: 0, right: 0 }} />
+        <div className="marketing-hero-arrow">
+            <BounceArrow targetId={video ? BOOKING_HANDOFF.id : 'section-0'} />
+        </div>
         </div>
         {video && <div className="marketing-hero-landing" aria-hidden="true" />}
     </section>;

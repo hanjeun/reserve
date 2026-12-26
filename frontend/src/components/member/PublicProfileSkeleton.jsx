@@ -2,6 +2,7 @@ import { useContext } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import Bone from '../common/Bone';
 import Button from '../common/Button';
+import FieldRequirement from '../common/FieldRequirement';
 import SkeletonText from '../common/SkeletonText';
 import { field, radius } from '../../styles/tokens';
 import { feedKeys } from '../../hooks/feedQueries';
@@ -28,7 +29,7 @@ export default function PublicProfileSkeleton() {
             <Bone width="100%" height={field.height} borderRadius={field.radius} />
         </div>
         <div style={{ marginBottom: 16 }}>
-            <div style={{ paddingBottom: 8, fontSize: 16, lineHeight: '24px' }}><SkeletonText>소개 (선택)</SkeletonText></div>
+            <div style={{ paddingBottom: 8, fontSize: 16, lineHeight: '24px' }}><SkeletonText>소개 <FieldRequirement /></SkeletonText></div>
             <Bone width="100%" height={96} borderRadius={field.radius} />
         </div>
         <div style={{ marginBottom: 16 }}>

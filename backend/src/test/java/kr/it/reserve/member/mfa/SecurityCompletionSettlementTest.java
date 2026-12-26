@@ -619,6 +619,24 @@ class SecurityCompletionSettlementTest {
         assertThat(mfa.status(state.ticket().value(), current(owner), state.sid()).verified()).isTrue();
     }
 
+    @Test void testSettlementAccountRequiresARegisteredFactorAfterThePrimaryProof() {
+        var login = tokens.issueSession(current(owner), null);
+        var initialSid = tokens.verifyAuthentication(login.accessToken()).sessionId();
+        assertThatThrownBy(() -> mfa.beginSensitive(current(owner), initialSid, null, "fixture-password", false, null,
+                MfaService.SensitiveAction.SETTLEMENT)).isInstanceOf(AuthException.class).hasMessageContaining("패스키나 인증 앱");
+        var enrollment = enroll(owner);
+        var sid = tokens.verifyAuthentication(enrollment.session().accessToken()).sessionId();
+        var proof = mfa.beginSensitive(current(owner), sid, null, "fixture-password", false, null, MfaService.SensitiveAction.SETTLEMENT);
+        var choice = mfa.status(proof.value(), current(owner), sid);
+        assertThat(choice.verified()).isFalse();
+        assertThat(choice.totpAvailable()).isTrue();
+        assertThat(choice.recoveryCodeAvailable()).isFalse();
+        assertThatThrownBy(() -> mfa.verify(proof.value(), current(owner), sid, "BACKUP", enrollment.codes().getFirst()))
+                .isInstanceOf(MfaService.RejectedProof.class);
+        String code = MfaCrypto.code(enrollment.secret(), Instant.now().getEpochSecond() / 30 + 1, 6);
+        assertThat(mfa.verify(proof.value(), current(owner), sid, "TOTP", code).view().verified()).isTrue();
+    }
+
     @Test void requestBoundarySuccessfulProofRefundsOnlyItsAttemptAndKeepsEarlierFailures() {
         administrator(owner);
         var enrollment = enroll(owner);
@@ -821,7 +839,103 @@ class SecurityCompletionSettlementTest {
     }
     private Member current(Member member) { return members.findById(member.getId()).orElseThrow(); }
     private record Enrollment(String secret, List<String> codes, TokenProvider.IssuedSession session) { }
-    private Enrollment enroll(Member member) {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = Role.class, names = {"USER", "BUSINESS"})
+    void requiredAtEnrollmentProtectsEveryNewLogin(Role role) {
+        tx.executeWithoutResult(ignored -> members.findById(owner.getId()).orElseThrow().setRole(role));
+        var enrollment = enroll(owner, true);
+        var member = current(owner);
+        assertThat(mfa.settings(member).loginRequired()).isTrue();
+        assertThat(mfa.settings(member).required()).isFalse();
+        var password = mfa.beginLogin(member, null);
+        assertThat(password).isNotNull();
+        assertThatThrownBy(() -> mfa.deferEnrollment(password.value(), null, null)).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> mfa.finish(password.value(), null, null)).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> tokens.issueSession(member, null)).isInstanceOf(AuthException.class);
+        assertThat(mfa.beginQrLogin(member, null, false)).isNotNull();
+        var sid = tokens.verifyAuthentication(enrollment.session().accessToken()).sessionId();
+        var manage = mfa.beginManage(member, sid, null, "fixture-password");
+        assertThatThrownBy(() -> mfa.disable(manage.value(), member, sid)).isInstanceOf(AuthException.class);
+        tx.executeWithoutResult(ignored -> {
+            var linked = members.findById(owner.getId()).orElseThrow();
+            linked.setProvider(AuthProvider.GOOGLE);
+            linked.setProviderId("fixture-social");
+            linked.setOauthAuthenticatedAt(LocalDateTime.now(Clock.systemUTC()));
+        });
+        var social = current(owner);
+        assertThat(mfa.beginLogin(social, social.getOauthAuthenticatedAt(), Instant.now().plusSeconds(60), false)).isNotNull();
+        assertThatThrownBy(() -> tokens.issueSession(social, social.getOauthAuthenticatedAt(), false)).isInstanceOf(AuthException.class);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"USER,true", "BUSINESS,true", "USER,false", "BUSINESS,false"})
+    void policyChangeNeedsBoundFreshFactorAndRevokesOtherSessions(Role role, boolean required) {
+        tx.executeWithoutResult(ignored -> members.findById(owner.getId()).orElseThrow().setRole(role));
+        var enrollment = enroll(owner, !required);
+        var member = current(owner);
+        var other = tokens.issueVerifiedSession(member, null, "PASSWORD_MFA", false);
+        var sid = tokens.verifyAuthentication(enrollment.session().accessToken()).sessionId();
+        var action = required ? MfaService.SensitiveAction.MFAON : MfaService.SensitiveAction.MFAOFF;
+        var ticket = mfa.beginSensitive(member, sid, null, null, false, null, action).value();
+        assertThat(mfa.status(ticket, member, sid).recoveryCodeAvailable()).isFalse();
+        assertThatThrownBy(() -> mfa.changeLoginPolicy(ticket, member, sid, required)).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> mfa.verify(ticket, member, sid, "BACKUP", enrollment.codes().getFirst()))
+                .isInstanceOf(MfaService.RejectedProof.class);
+        String code = MfaCrypto.code(enrollment.secret(), Instant.now().getEpochSecond() / 30 + 1, 6);
+        mfa.verify(ticket, member, sid, "TOTP", code);
+        assertThatThrownBy(() -> mfa.changeLoginPolicy(ticket, member, tokens.getSessionId(other.accessToken()), required)).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> mfa.changeLoginPolicy(ticket, member, sid, !required)).isInstanceOf(AuthException.class);
+        var replacement = mfa.changeLoginPolicy(ticket, member, sid, required).session();
+        assertThat(tokens.verifyAuthentication(replacement.accessToken()).loginMethod()).isEqualTo("PASSWORD_MFA");
+        assertThatThrownBy(() -> tokens.verifyAuthentication(other.accessToken())).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> tokens.verifyAuthentication(enrollment.session().accessToken())).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> mfa.changeLoginPolicy(ticket, member, sid, required)).isInstanceOf(AuthException.class);
+        assertThat(mfa.settings(current(owner)).enabled()).isTrue();
+        assertThat(mfa.settings(current(owner)).loginRequired()).isEqualTo(required);
+        assertThat(mfa.beginLogin(current(owner), null) != null).isEqualTo(required);
+    }
+
+    @Test void adminCannotMakeSecondFactorOptional() {
+        administrator(owner);
+        var enrollment = enroll(owner);
+        var sid = tokens.verifyAuthentication(enrollment.session().accessToken()).sessionId();
+        assertThat(mfa.settings(current(owner)).required()).isTrue();
+        assertThat(mfa.settings(current(owner)).loginRequired()).isTrue();
+        assertThatThrownBy(() -> mfa.beginSensitive(current(owner), sid, null, null, false, null, MfaService.SensitiveAction.MFAOFF))
+                .isInstanceOf(AuthException.class);
+    }
+
+    @Test
+    void releaseMarkerOnlyGatesNewRequirements(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var previous = properties.getLoginPolicyMarker();
+        var marker = dir.resolve("login-mfa-v1");
+        tx.executeWithoutResult(ignored -> members.findById(owner.getId()).orElseThrow().setRole(Role.USER));
+        try {
+            properties.setLoginPolicyMarker(marker);
+            assertThatThrownBy(() -> enroll(owner, true)).isInstanceOfSatisfying(AuthException.class,
+                    error -> assertThat(error.getStatus().value()).isEqualTo(409));
+            assertThat(mfa.settings(current(owner)).enabled()).isFalse();
+            assertThat(credentials.findByMemberIdOrderByCreatedAtAsc(owner.getId())).isEmpty();
+            var enrollment = enroll(owner, false);
+            var member = current(owner);
+            var sid = tokens.verifyAuthentication(enrollment.session().accessToken()).sessionId();
+            var ticket = mfa.beginSensitive(member, sid, null, null, false, null, MfaService.SensitiveAction.MFAON).value();
+            mfa.verify(ticket, member, sid, "TOTP", MfaCrypto.code(enrollment.secret(), Instant.now().getEpochSecond() / 30 + 1, 6));
+            assertThatThrownBy(() -> mfa.changeLoginPolicy(ticket, member, sid, true)).isInstanceOfSatisfying(AuthException.class,
+                    error -> assertThat(error.getStatus().value()).isEqualTo(409));
+            assertThat(current(owner).isLoginMfaRequired()).isFalse();
+            java.nio.file.Files.createFile(marker);
+            mfa.changeLoginPolicy(ticket, member, sid, true);
+            java.nio.file.Files.delete(marker);
+            assertThat(mfa.beginLogin(current(owner), null)).isNotNull();
+            assertThatThrownBy(() -> tokens.issueSession(current(owner), null)).isInstanceOf(AuthException.class);
+        } finally {
+            properties.setLoginPolicyMarker(previous);
+        }
+    }
+
+    private Enrollment enroll(Member member) { return enroll(member, null); }
+    private Enrollment enroll(Member member, Boolean loginRequired) {
         Member authenticated = null;
         String sid = null;
         MfaService.Ticket ticket;
@@ -836,10 +950,11 @@ class SecurityCompletionSettlementTest {
         if (current(member).isAdmin()) assertThatThrownBy(()->tokens.issueSession(current(member),null)).isInstanceOf(AuthException.class);
         var setup=mfa.beginTotp(ticket.value(),authenticated,sid);
         String code=MfaCrypto.code(setup.secret(),Instant.now().getEpochSecond()/30,6);
-        var codes=mfa.confirmTotp(ticket.value(),authenticated,sid,code).codes();
+        var codes=mfa.confirmTotp(ticket.value(),authenticated,sid,code,loginRequired).codes();
         var session=mfa.finish(ticket.value(),null,null).session();
         assertThat(codes).hasSize(10);
-        assertThat(tokens.verifyAuthentication(session.accessToken()).loginMethod()).isEqualTo(current(member).isAdmin() ? "PASSWORD_MFA" : "PASSWORD");
+        assertThat(tokens.verifyAuthentication(session.accessToken()).loginMethod())
+                .isEqualTo(current(member).isAdmin() || Boolean.TRUE.equals(loginRequired) ? "PASSWORD_MFA" : "PASSWORD");
         assertThatThrownBy(()->mfa.finish(ticket.value(),null,null)).isInstanceOf(AuthException.class);
         return new Enrollment(setup.secret(),codes,session);
     }

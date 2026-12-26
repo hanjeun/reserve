@@ -1,5 +1,6 @@
 package kr.it.reserve.search;
 
+import kr.it.reserve.testsupport.IsolatedMySql;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -22,7 +23,7 @@ class SearchMySqlTest extends SearchPersistenceTest {
         properties.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
     }
     @Test void checksRunOnTheRequiredMySqlEngine() {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.45");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.45");
     }
     private static String required(String name) {
         String value = System.getenv(name);

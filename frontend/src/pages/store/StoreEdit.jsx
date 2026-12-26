@@ -31,7 +31,7 @@ const StoreEdit = () => {
 
     const validId = /^\d+$/.test(id ?? '') && Number.isSafeInteger(Number(id)) && Number(id) > 0;
     const { store, loading, error, refetch } = useStoreData(validId ? id : null, {
-        forEdit: true, editDraftEntryKey: state?.storeDraftResume ? entryKey : null,
+        forEdit: true, editDraftEntryKey: state?.storeDraftResume || state?.assistantStoreEntry ? entryKey : null,
     });
 
     // 소유자 검증 — store 로딩 후 본인 가게가 아니면 리다이렉트

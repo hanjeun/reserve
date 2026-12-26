@@ -115,7 +115,7 @@ const AdminAdsTab = () => {
             title: '처리', key: 'actions', width: 110,
             render: (_, r) => (
                 r.status === 'ACTIVE'
-                    ? <Button variant="ghost-sm-danger" loading={suspendMutation.isPending && suspendMutation.variables?.adId === r.id} onClick={() => handleSuspend(r)}><StopOutlined /> 중단</Button>
+                    ? <Button variant="ghost-sm-danger" icon={<StopOutlined />} loading={suspendMutation.isPending && suspendMutation.variables?.adId === r.id} onClick={() => handleSuspend(r)}>중단</Button>
                     : null
             ),
         },

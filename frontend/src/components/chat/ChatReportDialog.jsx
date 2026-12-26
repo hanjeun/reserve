@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { FormField, FormModal, FormSelect, FormTextArea } from '../common';
+import FieldRequirement from '../common/FieldRequirement';
 import { useMessage } from '../../hooks';
 import { chatService } from '../../services';
 import useAuthStore from '../../store/useAuthStore';
@@ -50,7 +51,7 @@ export default function ChatReportDialog({ roomId, viewerRole, messageId, onClos
             <FormSelect value={reason} onChange={value => { setReason(value); setError(''); }}
                 options={REASONS} placeholder="사유를 선택해주세요" />
         </FormField>
-        <FormField label="상세 설명 (선택)">
+        <FormField label={<>상세 설명 <FieldRequirement /></>}>
             <FormTextArea value={details} onChange={event => setDetails(event.target.value)} rows={4}
                 maxLength={500} showCount placeholder="관리자가 확인할 내용을 적어주세요" />
         </FormField>

@@ -12,7 +12,7 @@ const store = {
 const emptyPage = { content: [], page: { number: 0, totalElements: 0, totalPages: 0 } };
 const ok = (route, data) => route.fulfill({ json: { success: true, data } });
 
-async function mockUiApi(page, { signedIn = false } = {}) {
+async function mockUiApi(page, { signedIn = false, recovery = false } = {}) {
     const requests = { readiness: 0, deletion: 0 };
     await page.route('https://reserve-image.test/ui-*.svg', route => route.fulfill({
         contentType: 'image/svg+xml',
@@ -38,8 +38,10 @@ async function mockUiApi(page, { signedIn = false } = {}) {
         }
         if (path === '/api/member/withdrawal-readiness') {
             requests.readiness += 1;
+            if (recovery) return ok(route, { canWithdraw: true, recoveryEnabled: true });
             return ok(route, { canWithdraw: false, openStores: 1, unresolvedReservations: 2, unresolvedRefunds: 0, openPaymentIssues: 0, unfinishedWebhooks: 0 });
         }
+        if (path === '/api/member/login-methods') return ok(route, { passwordEnabled: true });
         if (path === '/api/member/delete') {
             requests.deletion += 1;
             return route.fulfill({ status: 409, json: { success: false, message: 'UI 검사는 계정을 삭제하지 않습니다.' } });
@@ -171,6 +173,24 @@ test('withdrawal opens confirmation first, cancellation sends nothing, and serve
     expect(requests).toEqual({ readiness: 1, deletion: 0 });
     await expect(withdraw).toBeEnabled();
     await expect(page).toHaveURL(/\/my-page\?tab=name$/);
+});
+
+test('withdrawal recovery waits for the first dialog and returns focus to the original action', async ({ page }) => {
+    const requests = await mockUiApi(page, { signedIn: true, recovery: true });
+    await page.goto('/my-page');
+    const withdraw = page.locator('#root').getByRole('button', { name: '탈퇴하기', exact: true });
+    await withdraw.click();
+    const confirm = page.getByRole('dialog', { name: '회원 탈퇴', exact: true });
+    await confirm.getByRole('button', { name: '탈퇴하기', exact: true }).click();
+    const proof = page.getByRole('dialog', { name: '회원 탈퇴 전 확인', exact: true });
+    await expect(proof).toBeVisible();
+    await expect(confirm).toBeHidden();
+    await proof.getByRole('checkbox', { name: '복구용 자료를 30일 보관할래요' }).check();
+    await expect(proof.getByLabel('현재 비밀번호')).toBeVisible();
+    await proof.getByRole('button', { name: '취소', exact: true }).click();
+    await expect(proof).toBeHidden();
+    await expect(withdraw).toBeFocused();
+    expect(requests).toEqual({ readiness: 1, deletion: 0 });
 });
 
 test('mobile messages fill changing viewport heights without bottom dead space or document scrolling', async ({ page }) => {

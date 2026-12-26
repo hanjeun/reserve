@@ -38,6 +38,7 @@ public class FeedCommentRetentionService {
     public void withdraw(MemberWithdrawn event) {
         comments.withdraw(event.memberId(), FeedService.now()); likes.withdraw(event.memberId());
     }
+    @kr.it.reserve.global.scheduling.SharedSweep("feed-comment-retention")
     @Scheduled(fixedDelayString = "${feed.retention.interval-ms:3600000}")
     public void run() {
         var transactions = new TransactionTemplate(transactionManager);

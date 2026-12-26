@@ -365,5 +365,8 @@ it('rejects arbitrary URLs and non-image responses before creating a download', 
     expect(chatService.getImage).not.toHaveBeenCalled();
     chatService.getImage.mockResolvedValue(imageAttachment('html', 'text/html'));
     await expect(downloadChatImage('/api/chat/images/33', new AbortController().signal, () => true)).rejects.toThrow('사진 응답 형식');
+    chatService.getImage.mockResolvedValue(imageAttachment('invalid', 'constructor'));
+    await expect(getChatImageBlob('/api/chat/images/33', new AbortController().signal))
+        .rejects.toMatchObject({ code: 'CHAT_IMAGE_INVALID' });
     expect(URL.createObjectURL).not.toHaveBeenCalled();
 });

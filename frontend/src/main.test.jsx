@@ -6,7 +6,9 @@ const sentry = vi.hoisted(() => ({
     browserSessionIntegration: vi.fn(() => ({ name: 'BrowserSession' })),
 }));
 vi.mock('@sentry/react', () => sentry);
-vi.mock('react-dom/client', () => ({ createRoot: () => ({ render: vi.fn() }) }));
+const boot = vi.hoisted(() => ({ preload: vi.fn(), render: vi.fn() }));
+vi.mock('react-dom/client', () => ({ createRoot: () => ({ render: boot.render }) }));
+vi.mock('./components/layout/publicPageLoader', () => ({ preloadInitialPage: boot.preload }));
 vi.mock('./App.jsx', () => ({ default: () => null }));
 vi.mock('./index.css', () => ({}));
 vi.mock('./hooks/useTheme', () => ({ initTheme: vi.fn() }));
@@ -19,6 +21,8 @@ describe('Sentry 11 production collection boundary', () => {
         vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.invalid/1');
         try {
             await import('./main.jsx');
+            expect(boot.preload).toHaveBeenCalledExactlyOnceWith(window.location.pathname);
+            expect(boot.preload).toHaveBeenCalledBefore(boot.render);
             const options = sentry.init.mock.calls[0][0];
             expect(options.enabled).toBe(true);
             expect(options.dataCollection).toEqual({
@@ -33,6 +37,15 @@ describe('Sentry 11 production collection boundary', () => {
                 graphQL: { document: false, variables: false },
             });
             expect(options).not.toHaveProperty('sendDefaultPii');
+            const propagates = url => options.tracePropagationTargets.some(pattern => pattern.test(url));
+            for (const url of ['/api', '/api/v1/stores', 'https://reserve.it.kr/api/chat', 'https://app.reserve.it.kr/api/updates/events']) {
+                expect(propagates(url)).toBe(true);
+            }
+            for (const url of ['/apiary', '//external.invalid/api/', 'https://reserve.it.kr/api-key',
+                'https://reserve.it.kr.external.invalid/api/', 'https://app.reserve.it.kr@external.invalid/api/',
+                'https://external.invalid/?next=localhost', 'http://app.reserve.it.kr/api/', 'https://cdn.reserve.it.kr/api/']) {
+                expect(propagates(url)).toBe(false);
+            }
             expect(options).toMatchObject({
                 tracesSampleRate: 0.1,
                 replaysSessionSampleRate: 0.1,

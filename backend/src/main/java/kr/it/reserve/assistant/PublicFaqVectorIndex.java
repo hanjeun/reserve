@@ -1,19 +1,8 @@
 package kr.it.reserve.assistant;
 
-import io.qdrant.client.ConditionFactory;
-import io.qdrant.client.PointIdFactory;
 import io.qdrant.client.QdrantClient;
-import io.qdrant.client.QueryFactory;
-import io.qdrant.client.WithPayloadSelectorFactory;
-import io.qdrant.client.WithVectorsSelectorFactory;
-import io.qdrant.client.grpc.Collections.Distance;
-import io.qdrant.client.grpc.Common.Filter;
-import io.qdrant.client.grpc.Common.PointId;
-import io.qdrant.client.grpc.Points.QueryPoints;
-import io.qdrant.client.grpc.Points.ScoredPoint;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.qdrant.QdrantVectorStore;
 
@@ -25,17 +14,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
-import java.util.stream.Collectors;
 
 final class PublicFaqVectorIndex {
     static final String COLLECTION = "reserve_public_faq";
     private static final Logger LOG = LoggerFactory.getLogger(PublicFaqVectorIndex.class);
-    private static final String VERSION = "faq_version";
     private static final long RETRY_NANOS = Duration.ofMinutes(1).toNanos();
     private static final int CACHE_SIZE = 128;
     static final int CANDIDATES = 6;
@@ -43,14 +29,7 @@ final class PublicFaqVectorIndex {
     private static final double MIN_LEAD = 0.08;
     private static final double MIN_CORROBORATED_SCORE = 0.25;
     private static final double MAX_CORROBORATED_GAP = 0.16;
-    private final QdrantClient client;
-    private final String collection;
-    private final QdrantVectorStore vectors;
-    private final EmbeddingModel embeddings;
-    private final List<Document> documents;
-    private final Map<String, PublicHelp.Article> articles;
-    private final List<PointId> currentIds;
-    private final Filter currentVersions;
+    private final Source source;
     private final LongSupplier nanoTime;
     private final ReentrantLock prepareLock = new ReentrantLock();
     private volatile long nextProbeNanos;
@@ -59,26 +38,38 @@ final class PublicFaqVectorIndex {
         @Override protected boolean removeEldestEntry(Map.Entry<String, PublicHelp.Article> eldest) { return size() > CACHE_SIZE; }
     });
 
+    record Prepared(boolean ready, boolean changed) {}
+
+    interface Source {
+        Prepared prepare(boolean reindex) throws Exception;
+        Optional<PublicHelp.Article> find(PublicFaqQuery question) throws InterruptedException, ExecutionException;
+    }
+
     PublicFaqVectorIndex(QdrantClient client, String collection, QdrantVectorStore vectors, EmbeddingModel embeddings,
                          List<PublicHelp.Article> corpus, String embeddingModel, LongSupplier nanoTime) {
-        this.client = client;
-        this.collection = collection;
-        this.vectors = vectors;
-        this.embeddings = embeddings;
+        this(new QdrantPublicFaqVectors(client, collection, vectors, embeddings, corpus, embeddingModel), nanoTime);
+    }
+
+    PublicFaqVectorIndex(LocalStoreEmbeddingWorker worker, PublicHelp help, LongSupplier nanoTime) {
+        this(worker, help, null, nanoTime);
+    }
+
+    PublicFaqVectorIndex(LocalStoreEmbeddingWorker worker, PublicHelp help, LocalFaqQdrant qdrant, LongSupplier nanoTime) {
+        this(worker, help, qdrant, new LocalFaqFeatures(true, true, qdrant != null), nanoTime);
+    }
+
+    PublicFaqVectorIndex(LocalStoreEmbeddingWorker worker, PublicHelp help, LocalFaqQdrant qdrant,
+                         LocalFaqFeatures features, LongSupplier nanoTime) {
+        this(new LocalPublicFaqVectors(worker, help, qdrant, features, nanoTime), nanoTime);
+    }
+
+    private PublicFaqVectorIndex(Source source, LongSupplier nanoTime) {
+        this.source = source;
         this.nanoTime = nanoTime;
         nextProbeNanos = nanoTime.getAsLong();
-        var versions = new LinkedHashMap<String, PublicHelp.Article>();
-        documents = corpus.stream().map(article -> {
-            String text = article.searchText();
-            String version = documentId(embeddingModel + "\n" + article.id() + "\n" + text);
-            versions.put(version, article);
-            return new Document(version, text, Map.of(VERSION, version, "faq_id", article.id(),
-                    "embedding_model", embeddingModel, "source", PublicHelp.SOURCE));
-        }).toList();
-        articles = Map.copyOf(versions);
-        currentIds = versions.keySet().stream().map(id -> PointIdFactory.id(UUID.fromString(id))).toList();
-        currentVersions = Filter.newBuilder().addMust(ConditionFactory.hasId(currentIds)).build();
     }
+
+    boolean onDevice() { return source instanceof LocalPublicFaqVectors; }
 
     boolean prepare(boolean reindex) throws Exception {
         prepareLock.lockInterruptibly();
@@ -95,7 +86,7 @@ final class PublicFaqVectorIndex {
         if (nanoTime.getAsLong() - nextProbeNanos < 0 || !prepareLock.tryLock()) return false;
         try {
             if (ready || nanoTime.getAsLong() - nextProbeNanos < 0) return ready;
-            // 장애 복구는 현재 발행본만 대조하며 벡터를 새로 만들지 않는다.
+            // 운영은 발행본만 대조하고 로컬은 공개 자료로만 복구해요.
             prepareVectors(false);
             if (ready) LOG.info("Public FAQ vector index ready after recovery");
         } catch (InterruptedException interrupted) {
@@ -110,49 +101,25 @@ final class PublicFaqVectorIndex {
     }
 
     private boolean prepareVectors(boolean reindex) throws Exception {
-        ready = false;
-        if (documents.isEmpty()) return false;
-        if (reindex) vectors.afterPropertiesSet();
-        else if (!client.collectionExistsAsync(collection).get()) return false;
-        var params = client.getCollectionInfoAsync(collection).get().getConfig().getParams().getVectorsConfig().getParams();
-        if (params.getSize() != PublicFaqVectorConfiguration.DIMENSIONS || params.getDistance() != Distance.Cosine) {
-            throw new IllegalStateException("Public FAQ collection requires matching cosine vectors");
-        }
-        var existing = storedIds(client, collection, currentIds);
-        var missing = documents.stream().filter(document -> !existing.contains(document.getId())).toList();
-        if (missing.isEmpty()) {
-            ready = true;
-            return false;
-        }
-        if (!reindex) return false;
-        vectors.add(missing);
-        ready = storedIds(client, collection, currentIds).containsAll(articles.keySet());
-        return ready;
-    }
-
-    private static Set<String> storedIds(QdrantClient client, String collection, List<PointId> ids)
-            throws InterruptedException, ExecutionException {
-        return client.retrieveAsync(collection, ids, false, false, null).get().stream()
-                .map(point -> point.getId().getUuid()).collect(Collectors.toSet());
+        // 로컬은 새 발행본이 완성될 때까지 기존 검색과 캐시를 유지해요.
+        if (!onDevice()) ready = false;
+        var prepared = source.prepare(reindex);
+        ready = prepared.ready();
+        return prepared.changed();
     }
 
     boolean ready() { return ready; }
 
     Optional<PublicHelp.Article> cached(String question) {
+        if (source instanceof LocalPublicFaqVectors local) return local.cached(question);
         return Optional.ofNullable(answers.get(documentId(question)));
     }
 
     Optional<PublicHelp.Article> find(PublicFaqQuery question) {
         if (!ready || !question.searchable()) return Optional.empty();
-        List<ScoredPoint> matches;
+        Optional<PublicHelp.Article> answer;
         try {
-            // 문서 본문은 발행본에서 읽으므로 응답에는 ID와 점수만 필요하다.
-            var request = QueryPoints.newBuilder().setCollectionName(collection)
-                    .setQuery(QueryFactory.nearest(embeddings.embed(question.text())))
-                    .setFilter(currentVersions).setLimit(CANDIDATES)
-                    .setWithPayload(WithPayloadSelectorFactory.enable(false))
-                    .setWithVectors(WithVectorsSelectorFactory.enable(false)).build();
-            matches = client.queryAsync(request).get();
+            answer = source.find(question);
         } catch (InterruptedException | ExecutionException | RuntimeException failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
             // 다음 질문의 임베딩은 기존 벡터를 다시 확인한 뒤에만 요청한다.
@@ -160,11 +127,7 @@ final class PublicFaqVectorIndex {
             ready = false;
             throw new IllegalStateException("Public FAQ retrieval failed", failure);
         }
-        var candidates = matches.stream()
-                .map(hit -> new Match(articles.get(hit.getId().getUuid()), Float.isFinite(hit.getScore()) ? hit.getScore() : 0))
-                .toList();
-        var answer = groundedAnswer(question, candidates, articles.values());
-        answer.ifPresent(article -> answers.put(documentId(question.text()), article));
+        if (!onDevice()) answer.ifPresent(article -> answers.put(documentId(question.text()), article));
         return answer;
     }
 
@@ -201,7 +164,7 @@ final class PublicFaqVectorIndex {
         return selected.filter(question::covers);
     }
 
-    private static String documentId(String content) {
+    static String documentId(String content) {
         return UUID.nameUUIDFromBytes(content.getBytes(StandardCharsets.UTF_8)).toString();
     }
 }

@@ -1,8 +1,9 @@
 package kr.it.reserve.chat.controller;
 
-import kr.it.reserve.chat.service.ChatIntroService;
-import kr.it.reserve.chat.dto.ChatIntroResponse;
 import kr.it.reserve.chat.dto.ReplyDraftResponse;
+
+import kr.it.reserve.chat.service.SupportChatReplyProvider;
+import kr.it.reserve.chat.dto.ChatIntroResponse;
 import kr.it.reserve.chat.dto.ChatMessageResponse;
 import kr.it.reserve.chat.dto.ChatReportContextResponse;
 import kr.it.reserve.chat.dto.ChatReportResponse;
@@ -11,6 +12,7 @@ import kr.it.reserve.chat.dto.CreateChatReportRequest;
 import kr.it.reserve.chat.dto.ReviewChatReportRequest;
 import kr.it.reserve.chat.dto.SendMessageRequest;
 import kr.it.reserve.chat.entity.ChatReport;
+import kr.it.reserve.chat.service.ChatIntroService;
 import kr.it.reserve.chat.service.ChatImageService;
 import kr.it.reserve.chat.service.ChatModerationService;
 import kr.it.reserve.chat.service.ChatService;
@@ -28,6 +30,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -84,11 +87,12 @@ class ChatControllerResponseContractTest {
             String endpoint, Consumer<Fixture> contract) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(fixture.member, null, List.of()));
+        fixture.allowRead();
 
         contract.accept(fixture);
 
-        verifyNoMoreInteractions(fixture.chatService, fixture.moderationService,
-                fixture.imageService, fixture.rateLimiter);
+        verifyNoMoreInteractions(fixture.chatService, fixture.moderationService, fixture.imageService, fixture.replyDrafts);
+        verifyNoMoreInteractions(org.mockito.Mockito.ignoreStubs(fixture.rateLimiter));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -99,7 +103,7 @@ class ChatControllerResponseContractTest {
                 .isExactlyInstanceOf(MemberException.class)
                 .hasMessage(EXPECTED_LOGIN_REQUIRED);
 
-        verifyNoInteractions(fixture.chatService, fixture.moderationService, fixture.imageService, fixture.rateLimiter);
+        verifyNoInteractions(fixture.chatService, fixture.moderationService, fixture.imageService, fixture.rateLimiter, fixture.replyDrafts);
     }
 
     @Test
@@ -118,6 +122,43 @@ class ChatControllerResponseContractTest {
         verifyNoInteractions(fixture.chatService, fixture.imageService);
     }
 
+    @Test
+    void storeReplyDraftUsesTheRoomStoreAndSeparatesTheReplyFromSending() {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(fixture.member, null, List.of()));
+        fixture.allowRead();
+        when(fixture.chatService.getStoreReplyQuestion(fixture.member, ROOM_ID))
+                .thenReturn(new ChatService.StoreReplyQuestion(STORE_ID, MESSAGE_ID, "주차 되나요?"));
+        when(fixture.introService.draftStoreReply(fixture.member, STORE_ID, "주차 되나요?"))
+                .thenReturn(new ChatIntroResponse.ReplySource("주차 되나요?", "건물 뒤 주차장을 이용해주세요.", "/business?tab=chat-intro&chatIntroStore=" + STORE_ID));
+
+        var response = fixture.chat.storeReplyDraft(ROOM_ID);
+
+        assertSuccess(response, new ReplyDraftResponse("건물 뒤 주차장을 이용해주세요.", "주차 되나요?",
+                "/business?tab=chat-intro&chatIntroStore=" + STORE_ID, MESSAGE_ID), "답변 초안을 확인했어요.");
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+        verify(fixture.chatService).getStoreReplyQuestion(fixture.member, ROOM_ID);
+        verify(fixture.introService).draftStoreReply(fixture.member, STORE_ID, "주차 되나요?");
+        verifyNoMoreInteractions(fixture.chatService, fixture.introService);
+    }
+
+    @Test
+    void exhaustedReadQuotaStopsPollingAndHistoryBeforeLoadingTheRoom() {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(fixture.member, null, List.of()));
+        assertThatThrownBy(() -> fixture.chat.pollConversation(ROOM_ID, AFTER_ID))
+                .isInstanceOfSatisfying(kr.it.reserve.global.ratelimit.ResourceLimitException.class,
+                        error -> {
+                            assertThat(error.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+                            assertThat(error.retryAfterSeconds()).isEqualTo(60);
+                        });
+        assertThatThrownBy(() -> fixture.chat.conversationHistory(ROOM_ID, AFTER_ID, 50))
+                .isInstanceOf(kr.it.reserve.global.ratelimit.ResourceLimitException.class);
+        verify(fixture.rateLimiter, org.mockito.Mockito.times(2))
+                .tryConsume("member:" + ACTOR_ID, RateLimiter.Policy.CHAT_READ);
+        verifyNoInteractions(fixture.chatService);
+    }
+
     private static Stream<Arguments> authenticatedResponses() {
         return Stream.concat(adminResponses(), chatResponses());
     }
@@ -133,6 +174,16 @@ class ChatControllerResponseContractTest {
                     when(f.chatService.getRoomAsAdmin(ROOM_ID, ACTOR_ID)).thenReturn(f.messages);
                     assertSuccess(f.admin.messages(ROOM_ID), f.messages, EXPECTED_QUERY_SUCCESS);
                     verify(f.chatService).getRoomAsAdmin(ROOM_ID, ACTOR_ID);
+                }),
+                success("AdminChat.replyDraft", f -> {
+                    var draft = new ReplyDraftResponse("공개 안내", "공개 FAQ", "https://reserve.it.kr/#section-faq", MESSAGE_ID);
+                    when(f.chatService.getRoomAsAdmin(ROOM_ID, ACTOR_ID)).thenReturn(f.messages);
+                    when(f.replyDrafts.fromChat(f.messages)).thenReturn(draft);
+                    var response = f.admin.replyDraft(ROOM_ID);
+                    assertSuccess(response, draft, EXPECTED_QUERY_SUCCESS);
+                    assertThat(response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+                    verify(f.chatService).getRoomAsAdmin(ROOM_ID, ACTOR_ID);
+                    verify(f.replyDrafts).fromChat(f.messages);
                 }),
                 success("AdminChat.openRoom", f -> {
                     when(f.chatService.readRoomAsAdmin(ROOM_ID, ACTOR_ID)).thenReturn(f.messages);
@@ -262,6 +313,7 @@ class ChatControllerResponseContractTest {
     private static Stream<Arguments> loginRequiredEndpoints() {
         return Stream.of(
                 login("AdminChat.messages", f -> f.admin.messages(ROOM_ID)),
+                login("AdminChat.replyDraft", f -> f.admin.replyDraft(ROOM_ID)),
                 login("AdminChat.openRoom", f -> f.admin.openRoom(ROOM_ID)),
                 login("AdminChat.poll", f -> f.admin.poll(ROOM_ID, AFTER_ID)),
                 login("AdminChat.reply", f -> f.admin.reply(ROOM_ID, f.sendRequest)),
@@ -315,33 +367,15 @@ class ChatControllerResponseContractTest {
         assertThat(body.getData()).isEqualTo(data);
     }
 
-    @Test
-    void storeReplyDraftUsesTheRoomStoreAndSeparatesTheReplyFromSending() {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(fixture.member, null, List.of()));
-        when(fixture.chatService.getStoreReplyQuestion(fixture.member, ROOM_ID))
-                .thenReturn(new ChatService.StoreReplyQuestion(STORE_ID, MESSAGE_ID, "주차 되나요?"));
-        when(fixture.introService.draftStoreReply(fixture.member, STORE_ID, "주차 되나요?"))
-                .thenReturn(new ChatIntroResponse.ReplySource("주차 되나요?", "건물 뒤 주차장을 이용해주세요.", "/business?tab=chat-intro&chatIntroStore=" + STORE_ID));
-
-        var response = fixture.chat.storeReplyDraft(ROOM_ID);
-
-        assertSuccess(response, new ReplyDraftResponse("건물 뒤 주차장을 이용해주세요.", "주차 되나요?",
-                "/business?tab=chat-intro&chatIntroStore=" + STORE_ID, MESSAGE_ID), "답변 초안을 확인했어요.");
-        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
-        verify(fixture.chatService).getStoreReplyQuestion(fixture.member, ROOM_ID);
-        verify(fixture.introService).draftStoreReply(fixture.member, STORE_ID, "주차 되나요?");
-        verifyNoMoreInteractions(fixture.chatService, fixture.introService);
-    }
-
     private static final class Fixture {
         private final ChatService chatService = mock(ChatService.class);
         private final ChatModerationService moderationService = mock(ChatModerationService.class);
         private final ChatImageService imageService = mock(ChatImageService.class);
         private final RateLimiter rateLimiter = mock(RateLimiter.class);
         private final ReservationNotificationService reservationNotifications = mock(ReservationNotificationService.class);
-        private final AdminChatController admin = new AdminChatController(chatService, moderationService, imageService, rateLimiter);
+        private final SupportChatReplyProvider replyDrafts = mock(SupportChatReplyProvider.class);
         private final ChatIntroService introService = mock(ChatIntroService.class);
+        private final AdminChatController admin = new AdminChatController(chatService, moderationService, imageService, rateLimiter, replyDrafts);
         private final ChatApiController chat = new ChatApiController(chatService, moderationService, rateLimiter, reservationNotifications, introService,
                 new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(kr.it.reserve.chat.service.StoreReplyMatcher.class));
         private final Member member = Member.builder().id(ACTOR_ID).name("계약 검사")
@@ -380,6 +414,10 @@ class ChatControllerResponseContractTest {
 
         private void allowMemberSend() {
             when(rateLimiter.tryConsume(ACTOR_ID.toString(), RateLimiter.Policy.CHAT_MEMBER_SEND)).thenReturn(true);
+        }
+
+        private void allowRead() {
+            when(rateLimiter.tryConsume("member:" + ACTOR_ID, RateLimiter.Policy.CHAT_READ)).thenReturn(true);
         }
 
         private void verifyMemberSend() {

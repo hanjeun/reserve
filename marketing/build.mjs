@@ -4,7 +4,7 @@ import { basename, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { buildServicePreview } from './build-service-preview.mjs';
-import { isPreviewScene, previewDocumentPath } from './service-preview/navigation.js';
+import { isPreviewScene, PREVIEW_POSTER_IMAGES, previewDocumentPath } from './service-preview/navigation.js';
 import { collectDependencyNotices } from '../frontend/scripts/bundle-notices.mjs';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const output = resolve(root, 'dist');
@@ -60,7 +60,7 @@ function staticMarkup(source, mobile = false) {
                 if (/^on/i.test(a.name)) throw new Error('Inline event handlers are not allowed');
                 if (photos.has(a.value)) a.value = photos.get(a.value);
                 if (a.name === 'src' && !a.value.startsWith('/')) throw new Error('Marketing media must be bundled locally');
-                if (mobile && (a.name === 'id' || a.name === 'data-scroll-target' || a.name === 'data-scene-mark' || a.name === 'name')) a.value = `mobile-${a.value}`;
+                if (mobile && (a.name === 'id' || a.name === 'data-scroll-target' || a.name === 'name')) a.value = `mobile-${a.value}`;
             }
         }
         node.childNodes?.forEach(visit);
@@ -116,7 +116,8 @@ await copyFile(resolve(root, '../frontend/node_modules/pretendard/dist/LICENSE.t
 await copyFile(resolve(root, '../frontend/public/fonts/SUITE-Variable.woff2'), resolve(output, 'fonts/SUITE-Variable.woff2'));
 await copyFile(resolve(root, '../frontend/public/fonts/SUITE-LICENSE.txt'), resolve(output, 'fonts/SUITE-LICENSE.txt'));
 for (const file of ['og-image.png', 'icons/favicon.svg', 'icons/R_logo.png']) await copyFile(resolve(root, '../frontend/public', file), resolve(output, file));
-for (const file of ['pilates.jpg', 'hair.jpg', 'device/iphone16-pro.png', 'device/cellular.svg', 'device/wifi.svg', 'device/battery.svg']) {
+for (const file of ['pilates.jpg', 'hair.jpg', 'device/iphone16-pro.png', 'device/cellular.svg', 'device/wifi.svg', 'device/battery.svg',
+    ...new Set(Object.values(PREVIEW_POSTER_IMAGES))]) {
     await copyFile(resolve(root, 'images', file), resolve(output, 'marketing-images', file));
 }
 await copyFile(resolve(root, '../frontend/node_modules/hangul-js/LICENSE'), resolve(output, 'Hangul-js-LICENSE.txt'));

@@ -10,25 +10,19 @@
     pointer-events: none;
 }
 .reserve-season-preview-paint {
-    position: absolute;
-    inset: 0;
+    position: relative;
+    block-size: max(200px, calc(var(--season-viewport, 100lvh) - var(--season-top, 0px)));
     z-index: -1;
     overflow: hidden;
 }
-/* 푸터에서 끝나는 본문을 따라가되, 장식은 헤더와 탐색 탭 아래 한 화면만 그려요. */
-.reserve-discovery-home > .reserve-season-preview > .reserve-season-preview-paint {
+.reserve-discovery-home > .reserve-season-preview {
     --season-top: calc(var(--reserve-home-header-height, 64px) + 44px);
-    position: sticky;
-    inset: auto;
-    inset-block-start: var(--season-top);
-    block-size: min(100%, calc(100svh - var(--season-top)));
-    block-size: min(100%, calc(100dvh - var(--season-top)));
 }
 .reserve-season-particles {
     position: absolute;
     inset: 0;
     container-type: size;
-    --season-travel: 100svh;
+    --season-travel: var(--season-viewport, 100lvh);
 }
 @supports (height: 100cqh) {
     .reserve-season-particles { --season-travel: 100cqh; }
@@ -40,7 +34,7 @@
     block-size: calc(var(--season-size) * .62);
     border-radius: 70% 35% 65% 45%;
     background: var(--season-color);
-    animation: reserve-season-fall var(--season-duration) linear var(--season-delay) infinite;
+    animation: reserve-season-fall var(--season-duration) linear calc(var(--season-delay) + var(--season-phase, 0s)) infinite;
 }
 .reserve-season-particles--spring {
     --season-color: #da92ad;

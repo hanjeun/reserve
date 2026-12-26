@@ -2,6 +2,10 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { colors, fontSize, fontWeight } from '../../styles/tokens';
 
+/**
+ * @template {{label: string, Icon: import('react').ElementType, value?: import('react').ReactNode, highlight?: boolean}} Row
+ * @param {{rows: Row[], renderValue?: (row: Row) => import('react').ReactNode, renderAction?: (row: Row) => import('react').ReactNode, className?: string}} props
+ */
 export default function DetailInfoRows({ rows, renderValue = row => row.value, renderAction, className = '' }) {
     return <div className={'reserve-detail-info-rows ' + className} style={styles.card}>
         {rows.map((row, index) => <React.Fragment key={row.label}>

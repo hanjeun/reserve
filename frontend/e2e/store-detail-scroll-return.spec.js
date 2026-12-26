@@ -82,7 +82,7 @@ test('mobile returns from search cancel to the same review position', async ({ p
 
 test('mobile restores the current position when the store was opened at a different review', async ({ page }) => {
     await page.goto(profilePath + '?tab=reviews');
-    await page.getByRole('link', { name: store.name, exact: true }).tap();
+    await page.getByRole('link', { name: '가게에서 이 리뷰 보기 · ' + reviews[0].title, exact: true }).tap();
     await expect(page.getByRole('article').filter({ hasText: reviews[0].title }).first()).toBeFocused();
     const top = await scrollToReview(page);
     await page.getByRole('link', { name: '통합 검색' }).tap();

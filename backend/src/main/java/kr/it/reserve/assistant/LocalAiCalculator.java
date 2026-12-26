@@ -7,6 +7,7 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -21,6 +22,31 @@ final class LocalAiCalculator {
     private static final int MAX_EXPRESSION = 200;
     private static final int DEFAULT_PLACES = 10;
     private static final Pattern DECIMAL = Pattern.compile("[0-9]{1,18}(?:\\.[0-9]{1,12})?");
+    // 시각을 묻는 경우에는 자정부터 센 분을 그대로 반환하지 않아요.
+    private static final Pattern CLOCK_OFFSET = Pattern.compile(
+            "(?:(?<day>오늘|내일|모레)\\h*)?" + LocalAiBooking.CLOCK_TIME
+            + "\\h*(?:부터|에서|에\\h*시작해서|기준으로)?\\h*"
+            + "(?:(?<hours>\\d{1,2})\\h*시간\\h*(?:(?<extra>\\d{1,2})\\h*분|(?<extraHalf>반))?|(?<minutes>\\d{1,4})\\h*분)"
+            + "\\h*(?<direction>전|뒤|후)(?:에|는|면|이면)?\\h*(?:끝나면\\h*)?몇\\h*시(?:야|지|인가요|예요|일까|일까요)?[?？!.]*");
+
+    static TurnResult clockOffset(String question) {
+        var match = CLOCK_OFFSET.matcher(LocalAiBookingTerms.normalized(question));
+        if (!match.matches()) return null;
+        String clock = LocalAiBooking.timeOf(match);
+        if (clock == null) return TurnResult.note("시작 시각을 다시 알려주세요.");
+        int hour = Integer.parseInt(match.group("hour"));
+        if (hour >= 1 && hour <= 12 && match.group("period") == null && match.group("colonMinute") == null) {
+            return TurnResult.note("시작 시각은 오전인가요, 오후인가요?");
+        }
+        int minutes = match.group("minutes") != null ? Integer.parseInt(match.group("minutes"))
+                : Integer.parseInt(match.group("hours")) * 60 + (match.group("extra") != null
+                ? Integer.parseInt(match.group("extra")) : match.group("extraHalf") != null ? 30 : 0);
+        int total = LocalTime.parse(clock).toSecondOfDay() / 60 + ("전".equals(match.group("direction")) ? -minutes : minutes);
+        int days = Math.floorDiv(total, 1440);
+        String day = days == 0 ? "" : days == 1 ? "다음 날 " : days == -1 ? "전날 "
+                : Math.abs(days) + (days > 0 ? "일 뒤 " : "일 전 ");
+        return new TurnResult(false, List.of(), List.of(), day + LocalTime.MIDNIGHT.plusMinutes(total) + "예요.");
+    }
     private static final Pattern UNIT = Pattern.compile("[\\p{L}%°²³/]{0,12}");
     private static final Pattern REQUESTED_MEASURE = QuestionPatterns.compile("requested-measure");
     private static final Pattern ROUND_AT = Pattern.compile("(?<![\\d,])(1(0{0,6}))\\s*[\\p{L}%]{1,5}\\s*단위(?:로|까지|에서)?\\s*(반올림|내림|올림|버림)");

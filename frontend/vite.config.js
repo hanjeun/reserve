@@ -1,10 +1,16 @@
 import { defineConfig, loadEnv, normalizePath } from 'vite';
-import react from '@vitejs/plugin-react';
+import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+import babel from '@rolldown/plugin-babel';
+import { codeSplitting } from './vite.rolldown.config.js';
 import process from 'node:process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { bundleNotices } from './scripts/bundle-notices.mjs';
 import { siteOrigins } from './scripts/site-origins.mjs';
+import { legacyCoverPreview } from './scripts/legacy-cover-preview.mjs';
+import { migratedSourcePreview } from './scripts/migrated-source-preview.mjs';
+import { liquidGlassPreview, sharedGlassStyles } from './scripts/liquid-glass-preview.mjs';
 import { RETIRED_DETAIL_PATH } from './src/utils/publicAddress.js';
 
 const revisionOf = (...paths) => {
@@ -15,18 +21,31 @@ const revisionOf = (...paths) => {
 const messengerCoverRevision = revisionOf('./public/og-image.png');
 const messengerDarkRevision = revisionOf('./public/images/messenger-cover-dark.png', './public/icons/RESERVE_logo_dark.png');
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ command, mode, isPreview }) => {
 const env = loadEnv(mode, process.cwd(), 'VITE_');
+const glassPreview = command === 'serve' && !isPreview;
+const generatedCovers = new URL('../backend/build/legacy-store-covers/', import.meta.url);
+const explicitCovers = process.env.RESERVE_LEGACY_COVER_DIR;
+const coverDirectory = explicitCovers || (existsSync(new URL('manifest.json', generatedCovers)) && fileURLToPath(generatedCovers));
+const legacyCovers = legacyCoverPreview(command === 'serve' ? coverDirectory : null);
 return {
     define: {
         'import.meta.env.VITE_MESSENGER_COVER_REVISION': JSON.stringify(messengerCoverRevision),
         'import.meta.env.VITE_MESSENGER_DARK_REVISION': JSON.stringify(messengerDarkRevision),
+        'import.meta.env.VITE_RESERVE_LEGACY_COVERS': JSON.stringify(legacyCovers.sources),
+        'import.meta.env.VITE_RESERVE_GLASS_PREVIEW': JSON.stringify(glassPreview),
+        ...(explicitCovers && legacyCovers.plugin && { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('') }),
     },
     plugins: [
         react(),
+        babel({ presets: [reactCompilerPreset({ compilationMode: 'annotation' })] }),
+        ...(glassPreview ? [liquidGlassPreview(), migratedSourcePreview(), ...(await import('@tailwindcss/vite')).default()] : []),
+        legacyCovers.plugin,
+        { ...sharedGlassStyles(), apply: 'build' },
         {
             name: 'reserve-glass-preview-exclusion',
             apply: 'build',
+            enforce: 'pre',
             generateBundle: {
                 order: 'post',
                 handler(_options, bundle) {
@@ -46,6 +65,21 @@ return {
                     if (included) this.error('Liquid Glass preview assets cannot be included in a release build.');
                     if (!hasSurface || !hasSelect) this.error('Shared Liquid Glass styles are missing from the release build.');
                 },
+            },
+        },
+        {
+            name: 'reserve-local-app-origin',
+            configureServer(server) {
+                server.middlewares.use((request, response, next) => {
+                    const url = request.url ?? '/';
+                    const path = url.split('?')[0];
+                    if (request.headers.host !== '127.0.0.1:5173' || !['GET', 'HEAD'].includes(request.method)
+                        || !request.headers.accept?.includes('text/html') || !url.startsWith('/')
+                        || /^\/(?:api|oauth2|login\/oauth2)(?:\/|$)/.test(path)) return next();
+                    // 로컬 OAuth 복귀와 브라우저 쿠키를 같은 호스트에 둔다.
+                    response.writeHead(307, { Location: 'http://localhost:5173' + url, 'Cache-Control': 'no-store' });
+                    response.end();
+                });
             },
         },
         {
@@ -70,22 +104,7 @@ return {
 
     build: {
         chunkSizeWarningLimit: 600,
-        rollupOptions: {
-            output: {
-                onlyExplicitManualChunks: true,
-                // 앱 공통 라이브러리만 고정 청크로 묶고 화면 전용 코드는 지연 로드한다.
-
-                manualChunks(id) {
-                    const module = id.replaceAll('\\', '/');
-                    // Replay는 기본 오류 수집 SDK와 분리해 첫 화면 뒤에 로드한다.
-                    if (/\/node_modules\/@sentry\/(?!replay\/)/.test(module)
-                        || /\/node_modules\/web-vitals\//.test(module)) return 'vendor-sentry';
-                    // 첫 화면에서 함께 쓰는 런타임은 한 청크로 압축해 중복 압축·요청 비용을 줄여요.
-                    if (module.includes('commonjsHelpers.js')
-                        || /\/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler|axios|@tanstack\/react-query|@tanstack\/query-core|zustand)\//.test(module)) return 'vendor-runtime';
-                },
-            },
-        },
+        rolldownOptions: { output: { codeSplitting } },
     },
 
     server: {
@@ -102,14 +121,14 @@ return {
     },
 
     test: {
-        include: ['src/**/*.{test,spec}.{js,jsx}'],
+        include: ['src/**/*.{test,spec}.{js,jsx,ts,tsx}'],
         environment: 'jsdom',
         setupFiles: './src/test/setup.js',
         clearMocks: true,
         coverage: {
             provider: 'v8',
-            include: ['src/**/*.{js,jsx}'],
-            exclude: ['src/**/*.{test,spec}.{js,jsx}', 'src/test/**'],
+            include: ['src/**/*.{js,jsx,ts,tsx}'],
+            exclude: ['src/**/*.{test,spec}.{js,jsx,ts,tsx}', 'src/test/**'],
             reporter: [['lcovonly', { projectRoot: '..' }], 'text-summary'],
         },
         css: true,

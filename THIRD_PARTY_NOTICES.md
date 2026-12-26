@@ -10,6 +10,15 @@ RESERVE의 코드와 사용한 라이브러리·글꼴·이미지의 권리는 �
 
 전체 의존성이 한 가지 라이선스나 허용적인 라이선스만 사용한다고 보장하지 않아요. MySQL Connector/J에는 GPLv2와 추가 허용·Universal FOSS Exception이 적용돼요. 바이너리와 이미지의 배포 방식에 맞는 원문 조건을 확인해야 해요.
 
+## AI 메신저의 대기 표시
+
+- 질문 확인·조회·답변 작성 중에는 Jakub Antalik의 Thinking Orbs 0.3.2를 사용해요. 제작자는 Orbs에 기여한 Alexandr Brinza도 소개하고 있어요. 배포본에 패키지의 MIT 저작권·허가 고지를 포함해요. [패키지 라이선스](https://github.com/Jakubantalik/Libraries.dev/blob/5e7afad5fc8f3661e0bf0b4cd3f87de482ffcf16/packages/thinking-orbs/LICENSE) · [제작자 안내](https://libraries.dev/orbs)
+- 대기 문구는 Vercel AI Elements Shimmer의 글자 길이별 그라데이션을 RESERVE의 테마 색·CSS 키프레임·모션 줄이기 설정에 맞게 수정했어요. Copyright 2023 Vercel, Inc. 관련 Text Shimmer의 Copyright (c) 2024 ibelick 고지도 함께 제공해요. [Shimmer 소스](https://github.com/vercel/ai-elements/blob/ca8be600bfd01b3131f9bf6134b51602a71f4374/packages/elements/src/shimmer.tsx) · [Apache License 2.0](https://github.com/vercel/ai-elements/blob/ca8be600bfd01b3131f9bf6134b51602a71f4374/LICENSE) · [Text Shimmer 소스](https://github.com/ibelick/motion-primitives/blob/120f64f6ca60348e251f929e9c81f11ccbe45eda/components/core/text-shimmer.tsx) · [MIT 라이선스](frontend/licenses/motion-primitives-LICENCE.md)
+
+## 리퀴드 글래스
+
+RESERVE의 표면 스타일에 Bilal Abdullah Gürşen의 Liquid Glass UI 렌더링 엔진을 사용해요. 배포본에 MIT 원문 고지를 포함해요. [엔진 소스](https://github.com/bilalgursen/liquid-glass/blob/a8f7f3608a6c4983092f3701b661b8524d1cb525/src/components/liquid-glass/engine.ts) · [MIT 라이선스](frontend/licenses/liquid-glass-MIT.txt)
+
 ## 글꼴
 
 | 글꼴 | 라이선스 | 고지 |
@@ -17,7 +26,7 @@ RESERVE의 코드와 사용한 라이브러리·글꼴·이미지의 권리는 �
 | Pretendard | OFL-1.1 | npm 패키지의 원문 |
 | SUITE | OFL-1.1 | [SUITE-LICENSE.txt](frontend/public/fonts/SUITE-LICENSE.txt) |
 
-글꼴과 함께 원문 라이선스와 저작권 고지를 보존해요. 예약 확인서 PDF의 Pretendard TTF는 [백엔드 글꼴 라이선스](backend/src/main/resources/payment/fonts/Pretendard-LICENSE.txt)와 함께 배포해요.
+글꼴과 함께 원문 라이선스와 저작권 고지를 보존해요.
 
 ## 상태 그림과 아이콘
 

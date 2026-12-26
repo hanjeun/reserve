@@ -44,14 +44,8 @@ const ReviewCardSkeletonItem = () => (
   </div>
 );
 
-const ReviewCardSkeleton = ({ count = 3, isPC = false }) => (
-  <div
-    style={
-      isPC
-        ? { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }
-        : { display: 'flex', flexDirection: 'column', gap: 12 }
-    }
-  >
+const ReviewCardSkeleton = ({ count = 3 }) => (
+  <div className="reserve-store-review-skeleton">
     {skeletonKeys(count, 'rev').map((key) => <ReviewCardSkeletonItem key={key} />)}
   </div>
 );
@@ -167,7 +161,7 @@ const StoreDetailSkeleton = ({ imageHint, isPC: isPCProp }) => {
       {/* 리뷰 — pcGrid 밖 풀와이드 섹션 (실제 StoreDetail.jsx와 동일한 위치/폭) */}
       <Bone height={1} borderRadius={0} style={{ margin: '24px 0' }} />
       <Bone width="15%" height={20} style={{ marginBottom: 16 }} />
-      <ReviewCardSkeleton count={4} isPC />
+      <ReviewCardSkeleton count={4} />
     </div>
   );
 
@@ -187,7 +181,6 @@ const StoreDetailSkeleton = ({ imageHint, isPC: isPCProp }) => {
 
 ReviewCardSkeleton.propTypes = {
   count: PropTypes.number,
-  isPC: PropTypes.bool,
 };
 StoreDetailSkeleton.propTypes = {
   imageHint: PropTypes.shape({ width: PropTypes.number, height: PropTypes.number, layoutRatio: PropTypes.number }),

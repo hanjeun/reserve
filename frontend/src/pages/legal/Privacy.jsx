@@ -68,7 +68,7 @@ const Privacy = () => {
         <PageContainer size="md" paddingTop="60px">
             <div style={{ marginBottom: 40 }}>
                 <PageTitle>개인정보 처리방침</PageTitle>
-                <Text style={{ color: colors.text.tertiary, fontSize: fontSize.sm }}>시행일: 2026년 5월 17일 · 최종 수정: 2026년 12월 16일</Text>
+                <Text style={{ color: colors.text.tertiary, fontSize: fontSize.sm }}>시행일: 2026년 5월 17일 · 최종 수정: 2026년 12월 15일</Text>
             </div>
             {failure && <DataState compact state="error" title="최신 개인정보 안내를 확인하지 못했어요."
                 error={failure.error} onRetry={() => refetchFailedReads(policies)} retrying={policies.some(query => query.isFetching)} />}
@@ -118,6 +118,11 @@ const Privacy = () => {
 
             <FeedPrivacy data={feed.data} news={news} interactions={interactions} />
 
+            <Section title="탈퇴 자료 복구 선택 보관">
+                <Paragraph>탈퇴 시 보관에 동의하면 새 계정에서 자료 복구를 신청할 수 있도록 종료한 가게의 영업시간·휴무일·예약 간격·정원 등 운영 설정과 예약·피드 건수, 복구코드의 해시를 보관합니다. 신청 후에는 신청 계정과 처리 상태·시각, 검토한 관리자 식별자를 함께 처리합니다.</Paragraph>
+                <Paragraph>탈퇴일부터 30일간 보관합니다. 검토 기간이 남은 보관 기간보다 길면 접수일부터 최장 7일까지 연장합니다. 반려 시 자료와 코드 해시를 지우고 처리 기록은 만료일까지 보관합니다. 만료 시 나머지 기록을 파기합니다. 보관에 동의하지 않아도 탈퇴할 수 있으며 이후 자료 복구 신청은 이용할 수 없습니다.</Paragraph>
+            </Section>
+
             <Section title="4. 개인정보 파기 절차 및 방법">
                 <Paragraph><strong>파기 절차:</strong> 탈퇴 전 운영 중인 가게와 미결 예약·환불·결제 상태를 확인합니다. 처리가 완료되면 계정 식별정보를 같은 트랜잭션에서 비식별화하고, 보존 목적이 없는 개인화·커뮤니티 데이터는 삭제합니다.</Paragraph>
                 <Paragraph><strong>파기 방법:</strong> 전자적 정보는 DB 삭제 또는 비식별 값 치환으로 처리합니다. S3의 프로필 사진·사업자등록증·폐업 가게 이미지·만료 채팅 사진·삭제된 피드와 가게 소식 사진은 DB에 삭제 작업을 먼저 기록한 뒤 별도 작업자가 삭제하며, 일시적인 AWS 오류가 발생하면 완료될 때까지 재시도합니다. 신고 증거가 보존 중인 사진은 그 보존이 끝나고 다른 대화·게시물·신고 참조가 없을 때 삭제합니다.</Paragraph>
@@ -128,9 +133,9 @@ const Privacy = () => {
                 <ul style={{ paddingLeft: 20 }}>
                     <li style={{ marginBottom: 6 }}><strong>암호화:</strong> 비밀번호는 BCrypt 일방향 해시로 저장하며, 평문으로 저장하지 않습니다.</li>
                     <li style={{ marginBottom: 6 }}><strong>통신 암호화:</strong> 모든 데이터 통신은 SSL/TLS(HTTPS)를 통해 암호화됩니다.</li>
-                    <li style={{ marginBottom: 6 }}><strong>인증 토큰:</strong> JWT 기반 인증을 사용하며 HttpOnly 쿠키로 저장하여 XSS 공격을 방어합니다.</li>
-                    <li style={{ marginBottom: 6 }}><strong>접근 제어:</strong> 역할 기반 접근 제어(RBAC)를 적용하여 불필요한 데이터 접근을 차단합니다.</li>
-                    <li style={{ marginBottom: 6 }}><strong>인프라:</strong> AWS Lightsail 클라우드 환경에서 운영되며 방화벽 및 포트 최소화 정책을 적용합니다.</li>
+                    <li style={{ marginBottom: 6 }}><strong>인증 및 세션 관리:</strong> JWT로 로그인 상태를 확인하고, 웹페이지의 스크립트가 인증 정보를 직접 읽을 수 없도록 보호합니다.</li>
+                    <li style={{ marginBottom: 6 }}><strong>접근 제어:</strong> 역할 기반 접근 제어(RBAC)를 적용해 각 역할에 필요한 기능과 데이터에만 접근할 수 있도록 제한합니다.</li>
+                    <li style={{ marginBottom: 6 }}><strong>인프라 보호:</strong> AWS Lightsail에서 서비스를 운영하며, 방화벽에서 운영에 필요한 외부 연결만 허용합니다.</li>
                 </ul>
             </Section>
 
@@ -170,9 +175,11 @@ const Privacy = () => {
             </Section>
 
             <Section title="8. 쿠키 및 세션">
-                <Paragraph>서비스는 로그인 상태 유지를 위해 HttpOnly 쿠키를 사용합니다. 쿠키는 브라우저에서 삭제할 수 있으나, 삭제 시 로그인이 유지되지 않을 수 있습니다.</Paragraph>
+                <Paragraph>서비스는 로그인 상태를 유지하기 위해 웹페이지의 스크립트가 직접 읽을 수 없는 쿠키를 사용합니다. 쿠키는 브라우저에서 삭제할 수 있으나, 삭제 시 로그인이 유지되지 않을 수 있습니다.</Paragraph>
                 <Paragraph>접속 환경 확인을 마친 후 이용자가 선택하면 브라우저 식별용 임의 쿠키를 최대 30일 동안 저장합니다. 회원별로 IP 대역과 운영체제·브라우저 종류를 해시 처리해 함께 확인하며, 이 쿠키만으로 로그인할 수 없습니다. 로그인 및 보안 설정에서 기억을 해제하거나 브라우저에서 쿠키를 삭제할 수 있습니다.</Paragraph>
+                <Paragraph>AI 도우미를 사용할 수 있는 계정의 질문·답변과 선택한 검색 조건은 해당 브라우저에 회원별로 저장합니다. 이용자는 AI 도우미 메뉴의 ‘대화 내용 삭제’에서 이 브라우저에서 해당 대화의 기록과 선택 조건을 삭제할 수 있습니다. ‘이번 질문만’을 선택하면 이전 문답과 가게·조회 조건을 다음 질문에 보내지 않습니다.</Paragraph>
                 <Paragraph>열람한 채팅 사진과 문서의 사본은 브라우저에 계정별로 암호화해 저장합니다. 저장한 날부터 사진은 최대 90일, 문서는 최대 7일 동안 재사용할 수 있습니다. 저장된 사본을 다시 열 때는 서버에서 열람 권한을 확인합니다. 기한이 지나기 전에 권한을 확인하고 사진을 복호화하면 그날부터 최대 90일로 기한이 갱신될 수 있습니다. 문서의 기한과 서버 원본의 보관 기간은 연장되지 않습니다.</Paragraph>
+                <Paragraph>기한이 지난 사본은 재사용하지 않고 다음 캐시 접근 시 정리합니다. 로그아웃하거나 브라우저에서 RESERVE의 사이트 데이터를 지우면 이 사본을 삭제할 수 있습니다.</Paragraph>
             </Section>
 
             <Section title="9. 이용자의 권리">
@@ -193,19 +200,19 @@ const Privacy = () => {
                 <ul style={{ paddingLeft: 20 }}>
                     <li style={{ marginBottom: 8 }}>
                         <strong>개인정보침해신고센터</strong><br />
-                        <span style={{ color: colors.text.tertiary }}>국번없이 <TextLink href="tel:118" style={{ color: colors.primary.main }}>118</TextLink> ·{' '}<TextLink href="https://privacy.kisa.or.kr" target="_blank" rel="noopener noreferrer">privacy.kisa.or.kr</TextLink></span>
+                        <span style={{ color: colors.text.tertiary }}>국번없이 <TextLink href="tel:118" tone="accent">118</TextLink> ·{' '}<TextLink href="https://privacy.kisa.or.kr" target="_blank" rel="noopener noreferrer">privacy.kisa.or.kr</TextLink></span>
                     </li>
                     <li style={{ marginBottom: 8 }}>
                         <strong>개인정보분쟁조정위원회</strong><br />
-                        <span style={{ color: colors.text.tertiary }}>국번없이 <TextLink href="tel:1833-6972" style={{ color: colors.primary.main }}>1833-6972</TextLink> ·{' '}<TextLink href="https://kopico.go.kr/main/main.do" target="_blank" rel="noopener noreferrer">kopico.go.kr</TextLink></span>
+                        <span style={{ color: colors.text.tertiary }}>국번없이 <TextLink href="tel:1833-6972" tone="accent">1833-6972</TextLink> ·{' '}<TextLink href="https://kopico.go.kr/main/main.do" target="_blank" rel="noopener noreferrer">kopico.go.kr</TextLink></span>
                     </li>
                     <li style={{ marginBottom: 8 }}>
                         <strong>공소청</strong><br />
-                        <span style={{ color: colors.text.tertiary }}>국번없이 <TextLink href="tel:1301" style={{ color: colors.primary.main }}>1301</TextLink>(유료) ·{' '}<TextLink href="https://www.spo.go.kr/" target="_blank" rel="noopener noreferrer">spo.go.kr</TextLink></span>
+                        <span style={{ color: colors.text.tertiary }}>국번없이 <TextLink href="tel:1301" tone="accent">1301</TextLink>(유료) ·{' '}<TextLink href="https://www.spo.go.kr/" target="_blank" rel="noopener noreferrer">spo.go.kr</TextLink></span>
                     </li>
                     <li style={{ marginBottom: 8 }}>
                         <strong>경찰청 사이버범죄 신고시스템</strong><br />
-                        <span style={{ color: colors.text.tertiary }}>국번없이 <TextLink href="tel:182" style={{ color: colors.primary.main }}>182</TextLink>(유료) ·{' '}<TextLink href="https://ecrm.police.go.kr/" target="_blank" rel="noopener noreferrer">ecrm.police.go.kr</TextLink></span>
+                        <span style={{ color: colors.text.tertiary }}>국번없이 <TextLink href="tel:182" tone="accent">182</TextLink>(유료) ·{' '}<TextLink href="https://ecrm.police.go.kr/" target="_blank" rel="noopener noreferrer">ecrm.police.go.kr</TextLink></span>
                     </li>
                 </ul>
             </Section>

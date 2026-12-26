@@ -42,6 +42,7 @@ class FeedProfileAvatarBoundaryTest {
     @Mock MemberRepository members;
     @Mock FileStorageService storage;
     @Mock FileDeletionOutboxService fileDeletions;
+    @org.mockito.Spy kr.it.reserve.file.service.UploadTransactions uploads = new kr.it.reserve.file.service.UploadTransactions(org.mockito.Mockito.mock(kr.it.reserve.file.service.FileDeletionOutboxService.class));
     @InjectMocks FeedService feeds;
 
     @Test void omittedAvatarFieldsAreDistinctFromLegacyOptOut() throws Exception {
@@ -104,7 +105,7 @@ class FeedProfileAvatarBoundaryTest {
     }
 
     @Test void uploadRequiresConfiguredProfileBeforeAnyStorageWrite() {
-        Member member = writer();
+        Member member = photoWriter(false);
         when(profiles.findByMember_Id(7L)).thenReturn(Optional.of(FeedProfile.mediaOwner(member, NOW)));
 
         assertThatThrownBy(() -> feeds.uploadProfileAvatar(7L, image())).isInstanceOf(FeedException.class);
@@ -124,10 +125,10 @@ class FeedProfileAvatarBoundaryTest {
     }
 
     @Test void replacementSavesCustomImageThenQueuesOnlyPreviousCustomKey() {
-        Member member = writer(); FeedProfile profile = custom(member);
+        Member member = photoWriter(true); FeedProfile profile = custom(member);
         when(profiles.findByMember_Id(7L)).thenReturn(Optional.of(profile));
         MockMultipartFile image = image();
-        when(storage.storeFile(image, PREFIX)).thenReturn(NEW);
+        when(storage.stageProfileImage(image, PREFIX)).thenReturn(NEW);
         when(storage.isManagedFileUnderPrefix(OLD, PREFIX)).thenReturn(true);
         when(storage.isManagedFileUnderPrefix(NEW, PREFIX)).thenReturn(true);
         when(storage.getPublicUrl(NEW)).thenReturn("https://cdn.example.test/" + NEW);
@@ -135,8 +136,9 @@ class FeedProfileAvatarBoundaryTest {
         var result = feeds.uploadProfileAvatar(7L, image);
 
         var order = inOrder(members, storage, profiles, fileDeletions);
+        order.verify(members).findByIdAndDeletedAtIsNull(7L);
+        order.verify(storage).stageProfileImage(image, PREFIX);
         order.verify(members).findActiveByIdForUpdate(7L);
-        order.verify(storage).storeFile(image, PREFIX);
         order.verify(profiles).saveAndFlush(profile);
         order.verify(fileDeletions).enqueue(OLD, "FEED_PROFILE_IMAGE", 7L);
         assertThat(result.avatarSource()).isEqualTo(FeedDto.AvatarSource.CUSTOM);
@@ -146,10 +148,10 @@ class FeedProfileAvatarBoundaryTest {
     }
 
     @Test void failedUploadKeepsPreviousAvatarAndNeverQueuesIt() {
-        FeedProfile profile = custom(writer());
+        FeedProfile profile = custom(photoWriter(false));
         when(profiles.findByMember_Id(7L)).thenReturn(Optional.of(profile));
         MockMultipartFile image = image();
-        when(storage.storeFile(image, PREFIX)).thenThrow(FileException.uploadFailed());
+        when(storage.stageProfileImage(image, PREFIX)).thenThrow(FileException.uploadFailed());
 
         assertThatThrownBy(() -> feeds.uploadProfileAvatar(7L, image)).isInstanceOf(FileException.class);
 
@@ -160,10 +162,10 @@ class FeedProfileAvatarBoundaryTest {
     }
 
     @Test void databaseFailureNeverQueuesThePreviouslyCommittedAvatar() {
-        FeedProfile profile = custom(writer());
+        FeedProfile profile = custom(photoWriter(true));
         when(profiles.findByMember_Id(7L)).thenReturn(Optional.of(profile));
         MockMultipartFile image = image();
-        when(storage.storeFile(image, PREFIX)).thenReturn(NEW);
+        when(storage.stageProfileImage(image, PREFIX)).thenReturn(NEW);
         when(profiles.saveAndFlush(profile)).thenThrow(new org.springframework.dao.DataIntegrityViolationException("fixture"));
 
         assertThatThrownBy(() -> feeds.uploadProfileAvatar(7L, image))
@@ -261,14 +263,14 @@ class FeedProfileAvatarBoundaryTest {
     }
 
     @Test void uploadAndScopeUseTheSameSaveAndOnePhoto() {
-        Member member = writer();
+        Member member = photoWriter(true);
         FeedProfile profile = configured(member);
         when(profiles.findByMember_Id(7L)).thenReturn(Optional.of(profile));
         MockMultipartFile image = image();
         String prefix = FileStoragePaths.userProfile(7L);
         String key = "local/" + prefix + "/next.png";
         String selected = "https://cdn.example.test/" + key;
-        when(storage.storeFile(image, prefix)).thenReturn(key);
+        when(storage.stageProfileImage(image, prefix)).thenReturn(key);
         when(storage.getPublicUrl(key)).thenReturn(selected);
         when(storage.isManagedFileUnderPrefix(anyString(), anyString())).thenAnswer(call ->
                 call.<String>getArgument(0).contains("/" + call.getArgument(1) + "/"));
@@ -285,6 +287,12 @@ class FeedProfileAvatarBoundaryTest {
         return new FeedDto.ProfileRequest("공개 이름", "소개", null, null, scope, resetPhoto);
     }
 
+    private Member photoWriter(boolean commit) {
+        Member member = Member.builder().id(7L).termsAgreed(true).profileImage(ACCOUNT).build();
+        when(members.findByIdAndDeletedAtIsNull(7L)).thenReturn(Optional.of(member));
+        if (commit) when(members.findActiveByIdForUpdate(7L)).thenReturn(Optional.of(member));
+        return member;
+    }
     private Member writer() {
         Member member = Member.builder().id(7L).termsAgreed(true).profileImage(ACCOUNT).build();
         when(members.findActiveByIdForUpdate(7L)).thenReturn(Optional.of(member));

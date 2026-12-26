@@ -44,6 +44,11 @@ public class RateLimiter {
         PAYMENT_RECEIPT(12, Duration.ofMinutes(1)),
         PAYMENT_RECEIPT_VERIFY(30, Duration.ofMinutes(1)),
         PRO_TEST_CHECKOUT(20, Duration.ofMinutes(1)),
+        TEST_SETTLEMENT_READ(45, Duration.ofMinutes(1)),
+        TEST_SETTLEMENT_EXPORT(6, Duration.ofMinutes(1)),
+        TEST_SETTLEMENT_SIMULATE(8, Duration.ofMinutes(1)),
+        TEST_SETTLEMENT_ACCOUNT_START(4, Duration.ofMinutes(10)),
+        TEST_SETTLEMENT_ACCOUNT_VERIFY(8, Duration.ofMinutes(10)),
         WAITING_JOIN(5, Duration.ofMinutes(1)),         // 회원·IP별 고객 웨이팅 접수 제한
         SIGNUP(5, Duration.ofMinutes(10)),              // 10분에 5회 회원가입
         /**
@@ -70,7 +75,10 @@ public class RateLimiter {
         SEARCH_PUBLIC_IP(45, Duration.ofMinutes(1)),
         SEARCH_PERSONAL_MEMBER(24, Duration.ofMinutes(1)),
         SEARCH_PERSONAL_IP(90, Duration.ofMinutes(1)),
+        SEARCH_WORKSPACE_MEMBER(12, Duration.ofMinutes(1)),
+        SEARCH_WORKSPACE_IP(45, Duration.ofMinutes(1)),
         PUBLIC_DIRECTORY_READ(90, Duration.ofMinutes(1)),
+        PUBLIC_DETAIL_READ(180, Duration.ofMinutes(1)),
         PUBLIC_AVAILABILITY_READ(90, Duration.ofMinutes(1)),
         PUBLIC_REVIEW_READ(60, Duration.ofMinutes(1)),
         SERVICE_ENTRY_IP_READ(600, Duration.ofMinutes(1)),
@@ -88,6 +96,7 @@ public class RateLimiter {
         /** 메시지 저장량을 제한하기 위해 채팅 전송에 IP별 상한을 적용한다. */
         CHAT_SEND(30, Duration.ofMinutes(1)),
         CHAT_MEMBER_SEND(20, Duration.ofMinutes(1)),
+        CHAT_READ(180, Duration.ofMinutes(1)),
         CHAT_ATTACHMENT_READ(240, Duration.ofMinutes(1)),
         ADMIN_ANNOUNCEMENT_PREVIEW(20, Duration.ofMinutes(1)),
         ADMIN_ANNOUNCEMENT_SEND(5, Duration.ofMinutes(10)),
@@ -104,6 +113,7 @@ public class RateLimiter {
         INQUIRY_CREATE(4, Duration.ofMinutes(10)),
         INQUIRY_MEMBER_CREATE(3, Duration.ofMinutes(10)),
         ADMIN_MAIL_SEND(10, Duration.ofMinutes(1)),
+        ADMIN_MAIL_BATCH(4, Duration.ofHours(1)),
         MAIL_PREVIEW(20, Duration.ofMinutes(1)),
         RESEND_WEBHOOK_IP(120, Duration.ofMinutes(1)),
         RESEND_MAIL_RETRIEVE(2, Duration.ofSeconds(1)),
@@ -221,7 +231,9 @@ public class RateLimiter {
     }
 
     private boolean usesSharedRequestLimits(Policy policy) {
-        return policy == Policy.WAITING_JOIN || policy == Policy.QR_CHECKIN || policy == Policy.PRO_TEST_CHECKOUT
+        return policy == Policy.ADMIN_MAIL_BATCH || policy == Policy.WAITING_JOIN || policy == Policy.QR_CHECKIN || policy == Policy.PRO_TEST_CHECKOUT
+                || policy == Policy.TEST_SETTLEMENT_SIMULATE || policy == Policy.TEST_SETTLEMENT_EXPORT
+                || policy == Policy.TEST_SETTLEMENT_ACCOUNT_START || policy == Policy.TEST_SETTLEMENT_ACCOUNT_VERIFY
                 || policy == Policy.ADMIN_ANNOUNCEMENT_SEND || policy == Policy.ADMIN_ANNOUNCEMENT_PREVIEW
                 || shareReservationLimits && (policy == Policy.RESERVATION_MEMBER_CREATE || policy == Policy.RESERVATION_CHALLENGE_THRESHOLD);
     }

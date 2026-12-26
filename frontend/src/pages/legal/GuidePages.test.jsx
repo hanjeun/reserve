@@ -48,6 +48,7 @@ describe('public user, business and common guides', () => {
 
     it('connects actual business tools and keeps existing waits active during an intake pause', () => {
         renderGuide('/guide/business');
+        expect(screen.getByText(/내 공간 관리에서 무료 공간 한 곳/)).toHaveTextContent(/예약자 개인정보는 표시하지 않아요.*예약금 없이 자동 승인.*사업자 인증/);
         expect(screen.getByText(/기존 대기는 유지되어 호출·입장 처리가 가능/)).toBeInTheDocument();
         expect(screen.getByText(/직원이 직접 대기 접수를 등록/)).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '가게 등록하기' })).toHaveAttribute('href', '/store/register');

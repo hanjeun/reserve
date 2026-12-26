@@ -18,6 +18,7 @@ public class TrashCleanupScheduler {
 
     private final AuditLogService auditLogService;
 
+    @kr.it.reserve.global.scheduling.SharedSweep("trash-cleanup")
     @Scheduled(cron = "0 0 3 * * *")
     public void cleanupExpiredSoftDeletes() {
         log.info("TrashCleanupScheduler triggered");

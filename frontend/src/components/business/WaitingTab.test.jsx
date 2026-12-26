@@ -25,8 +25,6 @@ vi.mock('../common', () => {
     Button: ({ children, onClick, disabled, loading, ...props }) => <button onClick={onClick} disabled={disabled || loading} aria-label={props['aria-label']}>{children}</button>,
     DataState: ({ title, error, compact, onRetry }) => <div data-compact={Boolean(compact)}>{title || error?.message}
         {onRetry && <button onClick={onRetry}>다시 불러오기</button>}</div>,
-    FilterMenu: ({ options, value, onChange, ...props }) => <select aria-label={props['aria-label']}
-        value={value} onChange={event => onChange(event.target.value)}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>,
     FilterToolbar: ({ search }) => <input placeholder={search.placeholder} value={search.value} onChange={search.onChange} />,
     FormField: ({ children, error }) => <div>{children}{error && <span role="alert">{error}</span>}</div>,
     FormInput: ({ type = 'text', value, onChange, disabled, ...props }) => <input type={type} value={value ?? ''} disabled={disabled}
@@ -213,7 +211,9 @@ it('keeps finished entries read-only and ignores old confirmations and write res
     waitingService.create.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     const view = setup();
     await screen.findByRole('listitem', { name: '1번 대기 접수' });
-    fireEvent.change(screen.getByRole('combobox', { name: '대기 접수 상태' }), { target: { value: 'ALL' } });
+    fireEvent.click(screen.getByRole('button', { name: '웨이팅 필터' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '전체 상태' }));
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
     const finished = within(await screen.findByRole('listitem', { name: '2번 대기 접수' }));
     expect(finished.getAllByRole('button')).toHaveLength(1);
     expect(finished.getByRole('button', { name: '2번 웨이팅 상세 보기' })).toBeInTheDocument();
@@ -236,6 +236,29 @@ it('keeps finished entries read-only and ignores old confirmations and write res
     view.unmount(); view.client.clear();
 });
 
+it('가게와 상태를 함께 바꿀 때 이전 명단을 비우고 필터 버튼은 유지해요', async () => {
+    state.stores = [{ id: 5, name: '가게 A' }, { id: 6, name: '가게 B' }];
+    let finish;
+    waitingService.getBoard.mockResolvedValueOnce(board([entry(1)]))
+        .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const view = setup();
+    await screen.findByRole('listitem', { name: '1번 대기 접수' });
+    const filters = screen.getByRole('button', { name: '웨이팅 필터' });
+    fireEvent.click(filters);
+    fireEvent.click(await screen.findByRole('radio', { name: '가게 B' }));
+    fireEvent.click(screen.getByRole('radio', { name: '입장 완료' }));
+    expect(waitingService.getBoard).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    await waitFor(() => expect(waitingService.getBoard).toHaveBeenLastCalledWith(6, expect.any(AbortSignal)));
+    expect(screen.getByRole('button', { name: '웨이팅 필터' })).toBe(filters);
+    expect(screen.queryByRole('listitem', { name: '1번 대기 접수' })).toBeNull();
+    await act(async () => finish({ ...board([{ ...entry(2, 'SEATED'), storeId: 6 }, { ...entry(3), storeId: 6 }]), storeId: 6 }));
+    expect(await screen.findByRole('listitem', { name: '2번 대기 접수' })).toBeInTheDocument();
+    expect(screen.queryByRole('listitem', { name: '3번 대기 접수' })).toBeNull();
+    expect(waitingService.getBoard).toHaveBeenCalledTimes(2);
+    view.unmount(); view.client.clear();
+});
+
 it('filters the loaded board by name and waiting number without issuing another network request', async () => {
     waitingService.getBoard.mockResolvedValue(board([
         { ...entry(1), displayName: '김손님' },
@@ -255,8 +278,11 @@ it('filters the loaded board by name and waiting number without issuing another 
     expect(screen.getByText('검색에 맞는 대기 접수가 없어요.')).toBeInTheDocument();
     fireEvent.change(search, { target: { value: '' } });
     expect(screen.queryByRole('listitem', { name: '3번 대기 접수' })).toBeNull();
-    fireEvent.change(screen.getByRole('combobox', { name: '대기 접수 상태' }), { target: { value: 'SEATED' } });
-    expect(screen.getByRole('listitem', { name: '3번 대기 접수' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '웨이팅 필터' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '입장 완료' }));
+    expect(screen.queryByRole('listitem', { name: '3번 대기 접수' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    expect(await screen.findByRole('listitem', { name: '3번 대기 접수' })).toBeInTheDocument();
     expect(screen.queryByRole('listitem', { name: '1번 대기 접수' })).toBeNull();
     expect(screen.queryByRole('region', { name: '오늘 종료된 대기 접수' })).toBeNull();
     expect(waitingService.getBoard).toHaveBeenCalledTimes(1);

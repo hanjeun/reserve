@@ -33,6 +33,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import kr.it.reserve.file.service.UploadTransactions;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -67,6 +69,7 @@ public class ChatService {
     private final ReviewAuthorReader profileAuthors;
     private final FeedService profiles;
     private final ChatIntroService intro;
+    private final UploadTransactions uploads;
 
     // 손님
 
@@ -121,17 +124,30 @@ public class ChatService {
         return roomRepository.sumMemberUnread(member.getId());
     }
 
-    /** 첨부는 방 잠금과 참여 권한·차단·멱등 검사를 통과한 뒤에만 저장한다. */
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public ChatMessageResponse sendAttachment(Member member, Long roomId, String content, String clientMessageId,
                                                Supplier<ChatAttachmentPayload> upload) {
         return sendAttachment(member, roomId, content, clientMessageId, null, upload);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public ChatMessageResponse sendAttachment(Member member, Long roomId, String content, String clientMessageId,
                                                Long replyToMessageId, Supplier<ChatAttachmentPayload> upload) {
-        ChatRoom room = findRoomForUpdate(roomId);
+        var existing = uploads.inspect(() -> attachment(findRoom(roomId), member, content, clientMessageId, replyToMessageId, null));
+        if (existing != null) return existing;
+        var staged = java.util.Objects.requireNonNull(upload.get());
+        // 업로드 중 차단, 권한 변경, 같은 메시지의 선행 커밋이 가능해요.
+        return uploads.write(() -> attachment(findRoomForUpdate(roomId), member, content, clientMessageId, replyToMessageId, staged));
+    }
+
+    private ChatMessageResponse attachment(ChatRoom room, Member authenticated, String content, String clientMessageId,
+                                            Long replyToMessageId, ChatAttachmentPayload attachment) {
+        Long roomId = room.getId();
+        Member member = memberRepository.findByIdAndDeletedAtIsNull(authenticated.getId())
+                .filter(current -> !current.isSuspended() && !current.isAccountProtected()
+                        && current.getAuthVersion() == authenticated.getAuthVersion()
+                        && current.getRole() == authenticated.getRole())
+                .orElseThrow(() -> new ChatException("다시 로그인해주세요.", HttpStatus.UNAUTHORIZED));
         if (room.getType() == ChatRoom.RoomType.DIRECT) {
             requireDirectParticipant(room, member);
             throw new ChatException("개인 대화에서는 문자 메시지를 보낼 수 있어요.");
@@ -152,7 +168,8 @@ public class ChatService {
                 roomId, member.getId(), clientMessageId);
         if (existing.isPresent()) return messageResponses(List.of(existing.get()), member.getId()).getFirst();
         validateReplyTarget(room, member.getId(), replyToMessageId);
-        ChatAttachmentPayload attachment = upload.get();
+        if (attachment == null) return null;
+        uploads.attach(attachment.key());
         String caption = content == null ? "" : content.trim();
         ChatMessage saved = messageRepository.save(ChatMessage.builder().room(room).senderRole(sender)
                 .senderMemberId(member.getId()).clientMessageId(clientMessageId).content(caption)

@@ -2,7 +2,13 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "strict": true,
+    "rootDirs": [".", "./.react-router/types"],
     "types": ["vite/client"]
   },
-  "include": ["src/api/**/*.ts", "src/components/chat/**/*.tsx", "src/types/**/*.d.ts"]
+  "include": [
+    "src/**/*.ts", "src/**/*.tsx", "guides/**/*.ts", "guides/**/*.tsx",
+    "vitest.browser.config.ts", ".storybook/*.ts", "orval.config.ts",
+    "react-router.config.ts", ".react-router/types/+routes.ts", "contracts/**/*.ts"
+  ],
+  "exclude": ["src/vendor", "node_modules"]
 }

@@ -21,6 +21,7 @@ public class FeedRetentionScheduler {
     private final FeedRetentionService retention;
     private final kr.it.reserve.promotion.repository.PromotionRepository promotions;
 
+    @kr.it.reserve.global.scheduling.SharedSweep("feed-retention")
     @Scheduled(fixedDelayString = "${feed.retention.interval-ms:3600000}")
     public void run() {
         var now = FeedService.now(); var batch = PageRequest.of(0, 100);

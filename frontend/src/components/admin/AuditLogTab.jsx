@@ -168,6 +168,7 @@ const AuditLogTab = () => {
     } else {
         logsContent = (
             <PagedDataTable
+                motionKey={typeFilter}
                 placeholder={(loading || isPlaceholderData) && <AdminTableSkeleton
                     rows={skeletonRowCount(totalElements, page, PAGE_SIZE)}
                     cols={SKELETON_COLS} headers={SKELETON_HEADERS} actionBtns={0} />}
@@ -191,13 +192,14 @@ const AuditLogTab = () => {
 
     return (
         <div>
-            {/* 다른 관리자 탭과 동일한 FilterToolbar 패턴: 필터 Select + 건수 + 새로고침(3초 쿨다운) 한 줄 */}
             <FilterToolbar
+                filterLabel="시스템 로그 필터"
                 selects={[{
+                    key: 'type',
+                    ariaLabel: '로그 유형',
                     value: typeFilter,
                     onChange: handleFilterChange,
                     options: AUDIT_TYPE_OPTIONS,
-                    width: 140,
                 }]}
                 count={totalElements}
                 onReload={refetch}

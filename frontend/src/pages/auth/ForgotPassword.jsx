@@ -223,6 +223,7 @@ const ForgotPassword = () => {
 
                 <Form
                     form={form}
+                    name="password-reset"
                     layout="vertical"
                     size="large"
                     requiredMark={false}
@@ -235,7 +236,7 @@ const ForgotPassword = () => {
                     {isVerified && (
                         <>
                             <Form.Item name="newPassword" rules={VALIDATION_RULES.password}>
-                                <FormInput type="password" placeholder="새 비밀번호 (8자 이상, 영문+숫자)" />
+                                <FormInput type="password" name="newPassword" autoComplete="new-password" placeholder="새 비밀번호 (8자 이상, 영문+숫자)" />
                             </Form.Item>
                             <Form.Item
                                 name="confirmNewPassword"
@@ -250,7 +251,7 @@ const ForgotPassword = () => {
                                     }),
                                 ]}
                             >
-                                <FormInput type="password" placeholder="새 비밀번호 확인" />
+                                <FormInput type="password" name="confirmNewPassword" autoComplete="new-password" placeholder="새 비밀번호 확인" />
                             </Form.Item>
                             <Text style={{ display: 'block', color: colors.text.tertiary, marginBottom: 12 }}>{timerText}</Text>
                             <Button variant="primary" htmlType="submit" block loading={pending === 'reset'} icon={<LockOutlined />}>

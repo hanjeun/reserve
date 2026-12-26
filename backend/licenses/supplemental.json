@@ -1,5 +1,20 @@
 {
   "documents": {
+    "itu": {
+      "file": "upstream/itu.txt",
+      "source": "https://raw.githubusercontent.com/ethlo/itu/v1.14.0/LICENSE",
+      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+    },
+    "json-schema-validator-notice": {
+      "file": "upstream/json-schema-validator-notice.txt",
+      "source": "https://raw.githubusercontent.com/networknt/json-schema-validator/2.0.8/NOTICE",
+      "sha256": "e07548ec1594ee4bf91da37db97e6d331aa05948ec9a7ba2257a065a08e84038"
+    },
+    "mcp-java": {
+      "file": "upstream/mcp-java-2.2.0.txt",
+      "source": "https://raw.githubusercontent.com/modelcontextprotocol/java-sdk/v2.2.0/LICENSE",
+      "sha256": "077f5c1f533a15ec6c67d61b0c09b5df60bb57a1839a7d1fb27faaf7b746195f"
+    },
     "antlr": {
       "file": "upstream/antlr.txt",
       "source": "https://raw.githubusercontent.com/antlr/antlr4/4.13.2/LICENSE.txt",
@@ -12,7 +27,7 @@
     },
     "asm": {
       "file": "upstream/asm.txt",
-      "source": "https://gitlab.ow2.org/asm/asm/-/raw/ASM_9_7_1/LICENSE.txt",
+      "source": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.11.1/asm-9.11.1-sources.jar#org/objectweb/asm/ClassReader.java",
       "sha256": "293b6af371eee28b0ff16f0334ea19e20a3d5522143faa4b95b346855507879a"
     },
     "bucket4j-core-source-notices": {
@@ -20,20 +35,10 @@
       "source": "https://repo.maven.apache.org/maven2/com/bucket4j/bucket4j-core/8.10.1/bucket4j-core-8.10.1-sources.jar",
       "sha256": "c56a400615b084b61d7ccc605e24015d0154d9ca06e3b603c0bdab63b70388e3"
     },
-    "cc0-1.0": {
-      "file": "upstream/cc0-1.0.txt",
-      "source": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
-      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
-    },
     "content-type": {
       "file": "upstream/content-type.txt",
       "source": "https://bitbucket.org/connect2id/nimbus-content-type/raw/2.3/LICENSE.txt",
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-    },
-    "datautilities-source-notices": {
-      "file": "upstream/datautilities-source-notices.txt",
-      "source": "https://repo.maven.apache.org/maven2/com/github/peteroupc/datautilities/1.1.0/datautilities-1.1.0-sources.jar",
-      "sha256": "226b2f887df987aaba2a23c856478c8ccf8adc7ed7abb86b313ba3496dee0026"
     },
     "epl-2.0": {
       "file": "upstream/epl-2.0.txt",
@@ -80,11 +85,6 @@
       "source": "https://raw.githubusercontent.com/eclipse-ee4j/jaxb-istack-commons/4.1.2/NOTICE.md",
       "sha256": "47c2e638db178ecd17f586cc2ec464f4c886b2354b619b839d6b80d4ed0a1807"
     },
-    "j2objc-3.1": {
-      "file": "upstream/j2objc-3.1.txt",
-      "source": "https://raw.githubusercontent.com/google/j2objc/1671e9afb72a16126d448f468db3e582358fba47/LICENSE",
-      "sha256": "22418fba3d2030cc22690f1c0c38ae423d5540110e9d61519027e3210ac29726"
-    },
     "jandex": {
       "file": "upstream/jandex.txt",
       "source": "https://raw.githubusercontent.com/smallrye/jandex/3.2.0/LICENSE.txt",
@@ -107,7 +107,7 @@
     },
     "json-smart": {
       "file": "upstream/json-smart.txt",
-      "source": "https://raw.githubusercontent.com/netplex/json-smart-v2/v2.6.0/LICENSE",
+      "source": "https://raw.githubusercontent.com/netplex/json-smart-v2/v2.6.1/LICENSE",
       "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
     },
     "lang-tag": {
@@ -132,23 +132,18 @@
     },
     "netty": {
       "file": "upstream/netty.txt",
-      "source": "https://raw.githubusercontent.com/netty/netty/netty-4.2.19.Final/LICENSE.txt",
+      "source": "https://raw.githubusercontent.com/netty/netty/netty-4.2.20.Final/LICENSE.txt",
       "sha256": "aac73b3148f6d1d7111dbca32099f68d26c644c6813ae1e4f05f6579aa2663fe"
     },
     "netty-notice": {
       "file": "upstream/netty-notice.txt",
-      "source": "https://raw.githubusercontent.com/netty/netty/netty-4.2.19.Final/NOTICE.txt",
+      "source": "https://raw.githubusercontent.com/netty/netty/netty-4.2.20.Final/NOTICE.txt",
       "sha256": "1775b0d91666fcb82493a5198f761b59a6d4d050bae6a4d26ecc377354068571"
     },
     "nimbus-jwt": {
       "file": "upstream/nimbus-jwt.txt",
       "source": "https://bitbucket.org/connect2id/nimbus-jose-jwt/raw/10.9.1/LICENSE.txt",
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-    },
-    "numbers": {
-      "file": "upstream/numbers.txt",
-      "source": "https://raw.githubusercontent.com/peteroupc/numbers-java/7e49b7b3e992724d30bde619c49785eea3ab4ad4/LICENSE.md",
-      "sha256": "845f5ff764d899c09fc88be34d307d94cc75dbcad1a78940fd8fd7939663618a"
     },
     "oauth2": {
       "file": "upstream/oauth2.txt",
@@ -160,16 +155,6 @@
       "source": "https://raw.githubusercontent.com/reactive-streams/reactive-streams-jvm/v1.0.4/LICENSE",
       "sha256": "96a3b2d45af72054d0676e8eb9a944a096812a7f8ff1b71bd82dadbc60ce0444"
     },
-    "redis-authx": {
-      "source": "https://raw.githubusercontent.com/redis/jvm-redis-authx-entraid/1e6cb85fbd376db092fed18f079dfa7594156b6c/LICENSE",
-      "sha256": "bce18846018d0abb9b4c9a3751755d36ae87de2f23872b8124a83321a86ed58f",
-      "file": "upstream/redis-authx.txt"
-    },
-    "redis-authx-source-notices": {
-      "source": "https://repo.maven.apache.org/maven2/redis/clients/authentication/redis-authx-core/0.1.1-beta2/redis-authx-core-0.1.1-beta2-sources.jar",
-      "sha256": "62533790d055d7b88f86106865dd146fccabef8811e7c790c7ae8c3782195d5a",
-      "file": "upstream/redis-authx-source-notices.txt"
-    },
     "sentry": {
       "file": "upstream/sentry.txt",
       "source": "https://raw.githubusercontent.com/getsentry/sentry-java/8.58.0/LICENSE",
@@ -180,25 +165,10 @@
       "source": "https://raw.githubusercontent.com/getsentry/sentry-java/8.59.0/LICENSE",
       "sha256": "c90147c075a17f4aecfea27a56510ddf7c76508c8488df533623402008b9d052"
     },
-    "sentry-8.61.0": {
-      "file": "upstream/sentry-8.59.0.txt",
-      "source": "https://raw.githubusercontent.com/getsentry/sentry-java/8.61.0/LICENSE",
-      "sha256": "c90147c075a17f4aecfea27a56510ddf7c76508c8488df533623402008b9d052"
-    },
     "snakeyaml": {
       "file": "upstream/snakeyaml.txt",
       "source": "https://bitbucket.org/snakeyaml/snakeyaml/raw/snakeyaml-2.6/LICENSE.txt",
       "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
-    },
-    "twelvemonkeys": {
-      "file": "upstream/twelvemonkeys.txt",
-      "source": "https://raw.githubusercontent.com/haraldk/TwelveMonkeys/twelvemonkeys-3.15.0/LICENSE.txt",
-      "sha256": "10e1e2688c74b337e0ca9e3a6a02e16319c3ee4cec79b768bca28ab8823ffde2"
-    },
-    "unlicense": {
-      "file": "upstream/unlicense.txt",
-      "source": "https://raw.githubusercontent.com/peteroupc/CBOR-Java/e61997127fa2b7955265ba6f4b7ff5469089f9ec/LICENSE.md",
-      "sha256": "328f7a29fe35eabd6a9f68bc244257f6fd82d00c2b81e9b77546c06a5c325305"
     },
     "validation": {
       "file": "upstream/validation.txt",
@@ -215,6 +185,56 @@
       "source": "https://raw.githubusercontent.com/jakartaee/validation/3.1.1/NOTICE.md",
       "sha256": "ec537c7af98d652c6cd2da2d67b344f37c1bab1fb8ee98600b7d072856015d8d"
     },
+    "redis-authx": {
+      "source": "https://raw.githubusercontent.com/redis/jvm-redis-authx-entraid/1e6cb85fbd376db092fed18f079dfa7594156b6c/LICENSE",
+      "sha256": "bce18846018d0abb9b4c9a3751755d36ae87de2f23872b8124a83321a86ed58f",
+      "file": "upstream/redis-authx.txt"
+    },
+    "redis-authx-source-notices": {
+      "source": "https://repo.maven.apache.org/maven2/redis/clients/authentication/redis-authx-core/0.1.1-beta2/redis-authx-core-0.1.1-beta2-sources.jar",
+      "sha256": "62533790d055d7b88f86106865dd146fccabef8811e7c790c7ae8c3782195d5a",
+      "file": "upstream/redis-authx-source-notices.txt"
+    },
+    "sentry-8.61.0": {
+      "file": "upstream/sentry-8.59.0.txt",
+      "source": "https://raw.githubusercontent.com/getsentry/sentry-java/8.61.0/LICENSE",
+      "sha256": "c90147c075a17f4aecfea27a56510ddf7c76508c8488df533623402008b9d052"
+    },
+    "sentry-8.63.0": {
+      "file": "upstream/sentry-8.59.0.txt",
+      "source": "https://raw.githubusercontent.com/getsentry/sentry-java/8.63.0/LICENSE",
+      "sha256": "c90147c075a17f4aecfea27a56510ddf7c76508c8488df533623402008b9d052"
+    },
+    "datautilities-source-notices": {
+      "file": "upstream/datautilities-source-notices.txt",
+      "source": "https://repo.maven.apache.org/maven2/com/github/peteroupc/datautilities/1.1.0/datautilities-1.1.0-sources.jar",
+      "sha256": "226b2f887df987aaba2a23c856478c8ccf8adc7ed7abb86b313ba3496dee0026"
+    },
+    "numbers": {
+      "file": "upstream/numbers.txt",
+      "source": "https://raw.githubusercontent.com/peteroupc/numbers-java/7e49b7b3e992724d30bde619c49785eea3ab4ad4/LICENSE.md",
+      "sha256": "845f5ff764d899c09fc88be34d307d94cc75dbcad1a78940fd8fd7939663618a"
+    },
+    "j2objc-3.1": {
+      "file": "upstream/j2objc-3.1.txt",
+      "source": "https://raw.githubusercontent.com/google/j2objc/1671e9afb72a16126d448f468db3e582358fba47/LICENSE",
+      "sha256": "22418fba3d2030cc22690f1c0c38ae423d5540110e9d61519027e3210ac29726"
+    },
+    "cc0-1.0": {
+      "file": "upstream/cc0-1.0.txt",
+      "source": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+    },
+    "unlicense": {
+      "file": "upstream/unlicense.txt",
+      "source": "https://raw.githubusercontent.com/peteroupc/CBOR-Java/e61997127fa2b7955265ba6f4b7ff5469089f9ec/LICENSE.md",
+      "sha256": "328f7a29fe35eabd6a9f68bc244257f6fd82d00c2b81e9b77546c06a5c325305"
+    },
+    "twelvemonkeys": {
+      "file": "upstream/twelvemonkeys.txt",
+      "source": "https://raw.githubusercontent.com/haraldk/TwelveMonkeys/twelvemonkeys-3.15.0/LICENSE.txt",
+      "sha256": "10e1e2688c74b337e0ca9e3a6a02e16319c3ee4cec79b768bca28ab8823ffde2"
+    },
     "zxing-3.5.4-license": {
       "file": "upstream/zxing-3.5.4-license.txt",
       "source": "https://raw.githubusercontent.com/zxing/zxing/zxing-3.5.4/LICENSE",
@@ -225,45 +245,40 @@
       "source": "https://raw.githubusercontent.com/zxing/zxing/zxing-3.5.4/NOTICE",
       "sha256": "4db4b60aace29ec6c5c4f13ca9cac1930d3c0c54bcc67dceead0c10771120e66"
     },
-    "itu": {
-      "file": "upstream/itu.txt",
-      "source": "https://raw.githubusercontent.com/ethlo/itu/v1.14.0/LICENSE",
-      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+    "spring-ai-2.0.3-license": {
+      "file": "upstream/spring-ai-2.0.3-license.txt",
+      "source": "https://raw.githubusercontent.com/spring-projects/spring-ai/v2.0.3/LICENSE.txt",
+      "sha256": "aac73b3148f6d1d7111dbca32099f68d26c644c6813ae1e4f05f6579aa2663fe"
     },
     "victools-5.0.0-license": {
       "file": "upstream/victools-5.0.0-license.txt",
       "source": "https://raw.githubusercontent.com/victools/jsonschema-generator/v5.0.0/LICENSE",
       "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
     },
-    "protobuf-36.2-license": {
-      "file": "upstream/protobuf-36.2-license.txt",
-      "source": "https://raw.githubusercontent.com/protocolbuffers/protobuf/v36.2/LICENSE",
-      "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
-    },
     "jtokkit-1.1.0-license": {
       "file": "upstream/jtokkit-1.1.0-license.txt",
       "source": "https://raw.githubusercontent.com/knuddelsgmbh/jtokkit/1.1.0/LICENSE",
       "sha256": "1591448c197de536ece69aa858d63044f148ba73f14e96e981c46753a9d8ba71"
-    },
-    "json-schema-validator-notice": {
-      "file": "upstream/json-schema-validator-notice.txt",
-      "source": "https://raw.githubusercontent.com/networknt/json-schema-validator/2.0.8/NOTICE",
-      "sha256": "e07548ec1594ee4bf91da37db97e6d331aa05948ec9a7ba2257a065a08e84038"
     },
     "openai-java-4.101.0-license": {
       "file": "upstream/openai-java-4.101.0-license.txt",
       "source": "https://raw.githubusercontent.com/openai/openai-java/v4.101.0/LICENSE",
       "sha256": "636eb7d79da9bb6d515a4b3fd417aa26679eb3cf16396ddab4bc55fa74e616e4"
     },
+    "protobuf-36.2-license": {
+      "file": "upstream/protobuf-36.2-license.txt",
+      "source": "https://raw.githubusercontent.com/protocolbuffers/protobuf/v36.2/LICENSE",
+      "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
+    },
+    "animal-sniffer-1.27-license": {
+      "file": "upstream/animal-sniffer-1.27-license.txt",
+      "source": "https://raw.githubusercontent.com/mojohaus/animal-sniffer/animal-sniffer-1.27/LICENSE",
+      "sha256": "0d17e86dbd1f3504cfa311e67827e1569ad27bbfff29cc405194e4a2549e9df8"
+    },
     "grpc-java-1.84.1-notice": {
       "file": "upstream/grpc-java-1.84.1-notice.txt",
       "source": "https://raw.githubusercontent.com/grpc/grpc-java/v1.84.1/NOTICE.txt",
       "sha256": "d891421cec918666dce9dc4516dad6a76557d12203fec121662efff365e72d63"
-    },
-    "mcp-java": {
-      "file": "upstream/mcp-java-2.2.0.txt",
-      "source": "https://raw.githubusercontent.com/modelcontextprotocol/java-sdk/v2.2.0/LICENSE",
-      "sha256": "077f5c1f533a15ec6c67d61b0c09b5df60bb57a1839a7d1fb27faaf7b746195f"
     },
     "stringtemplate-4.3.4-license": {
       "file": "upstream/stringtemplate-4.3.4-license.txt",
@@ -275,20 +290,10 @@
       "source": "https://raw.githubusercontent.com/antlr/antlr3/3.5.3/tool/LICENSE.txt",
       "sha256": "95fc87cbe29814a32fc97f6f8eb7ae55e4816d4b75143635c4db736e7e374fa2"
     },
-    "animal-sniffer-1.27-license": {
-      "file": "upstream/animal-sniffer-1.27-license.txt",
-      "source": "https://raw.githubusercontent.com/mojohaus/animal-sniffer/animal-sniffer-1.27/LICENSE",
-      "sha256": "0d17e86dbd1f3504cfa311e67827e1569ad27bbfff29cc405194e4a2549e9df8"
-    },
     "kotlin-2.3.21-notice": {
       "file": "upstream/kotlin-2.3.21-notice.txt",
       "source": "https://raw.githubusercontent.com/JetBrains/kotlin/v2.3.21/license/NOTICE.txt",
       "sha256": "0b09a83d3ef7795c7dec65e815866597c066c53898f2852a76599b8f5552941a"
-    },
-    "spring-ai-2.0.3-license": {
-      "file": "upstream/spring-ai-2.0.3-license.txt",
-      "source": "https://raw.githubusercontent.com/spring-projects/spring-ai/v2.0.3/LICENSE.txt",
-      "sha256": "aac73b3148f6d1d7111dbca32099f68d26c644c6813ae1e4f05f6579aa2663fe"
     }
   },
   "packages": {
@@ -315,6 +320,12 @@
         "apache-2.0"
       ]
     },
+    "com.ethlo.time:itu:1.14.0": {
+      "jarSha256": "5cf40ab0cc77828ab2b875b1f3ecd71c8295d7721933476abc2e08fddcea164a",
+      "documents": [
+        "itu"
+      ]
+    },
     "com.github.peteroupc:datautilities:1.1.0": {
       "jarSha256": "9afa371db3083782216e63e706d83a50d19c7e8db74af47e7339c419380f82bb",
       "documents": [
@@ -333,6 +344,30 @@
       "jarSha256": "4fccff8382aafc589962c4edb262f6aa595e34f1e11e61057d1c6a96e8fc7323",
       "documents": [
         "jcip"
+      ]
+    },
+    "com.google.android:annotations:4.1.1.4": {
+      "jarSha256": "ba734e1e84c09d615af6a09d33034b4f0442f8772dec120efb376d86a565ae15",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
+    "com.google.api.grpc:proto-google-common-protos:2.64.1": {
+      "jarSha256": "beb8107f340dc0bb04bf40d1a61631a21e450c58aad93c160959f0292136d99f",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
+    "com.google.code.findbugs:jsr305:3.0.2": {
+      "jarSha256": "766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
+    "com.google.code.gson:gson:2.13.2": {
+      "jarSha256": "dd0ce1b55a3ed2080cb70f9c655850cda86c206862310009dcb5e5c95265a5e0",
+      "documents": [
+        "apache-2.0"
       ]
     },
     "com.google.errorprone:error_prone_annotations:2.50.0": {
@@ -359,6 +394,18 @@
         "j2objc-3.1"
       ]
     },
+    "com.google.protobuf:protobuf-java-util:4.36.2": {
+      "jarSha256": "b67a109066cf06f60bb447a6cbcc6709b94d1a5a41ced84330d68e8023e8e0c5",
+      "documents": [
+        "protobuf-36.2-license"
+      ]
+    },
+    "com.google.protobuf:protobuf-java:4.36.2": {
+      "jarSha256": "0773e72eaf375e1285df330575bfec5bda5da674d544d0e142a17f89c8f754da",
+      "documents": [
+        "protobuf-36.2-license"
+      ]
+    },
     "com.google.zxing:core:3.5.4": {
       "jarSha256": "71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13",
       "documents": [
@@ -370,6 +417,13 @@
       "jarSha256": "90b11dc413da82070ef15fc943282c1408e6ffd34fa68998335fea8603b5ff20",
       "documents": [
         "h2"
+      ]
+    },
+    "com.networknt:json-schema-validator:2.0.8": {
+      "jarSha256": "26602201cca8a0bc03cd893dad5a719d5218ab3c0b7cda5a68bfbbaa55b6711a",
+      "documents": [
+        "apache-2.0",
+        "json-schema-validator-notice"
       ]
     },
     "com.nimbusds:content-type:2.3": {
@@ -457,321 +511,6 @@
         "apache-2.0"
       ]
     },
-    "io.jsonwebtoken:jjwt-api:0.13.0": {
-      "jarSha256": "5af8a971c7215acb6c3708794a3912c56eb7066ca3b1ee73f87988c9e0d6c067",
-      "documents": [
-        "jjwt"
-      ]
-    },
-    "io.jsonwebtoken:jjwt-impl:0.13.0": {
-      "jarSha256": "b351baaa302889a416e83683f110948017cee671303262522d4ba477688ca89f",
-      "documents": [
-        "jjwt"
-      ]
-    },
-    "io.jsonwebtoken:jjwt-jackson:0.13.0": {
-      "jarSha256": "e5ca43b49deca1ad818b2572f0af4d902370205089bdcd15d5dbb6095d17416b",
-      "documents": [
-        "jjwt"
-      ]
-    },
-    "io.netty:netty-buffer:4.2.19.Final": {
-      "jarSha256": "863f09b46cfe7d83872c9499086b9681cd9878c30a319d9f1f3a681bbfb0b12f",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-codec-base:4.2.19.Final": {
-      "jarSha256": "5702c8097cc81e939dd12e5b39ac2e81f83737c320f6f4d88553577842f9ceb6",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-codec-compression:4.2.19.Final": {
-      "jarSha256": "8935c51c7217780ae56d178c938b50ea5729b1e088cf3c2568674e331665554c",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-codec-dns:4.2.19.Final": {
-      "jarSha256": "d8177c55f0864807f6ab02d0af7c72a6b88dd6bfd1a39f3a17e5954e0942fcad",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-codec-http2:4.2.19.Final": {
-      "jarSha256": "f45756b12a75b907e98cd0158dc947308ca463cd3d27b9035d11a025a4fdbc4d",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-codec-http:4.2.19.Final": {
-      "jarSha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-codec-marshalling:4.2.19.Final": {
-      "jarSha256": "5b24976fda31fd52a85fb7f79f2a5867a0416f68f7b03a9d6ea062b2959d50f7",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-codec-protobuf:4.2.19.Final": {
-      "jarSha256": "f4d10c51f9237d4cffe78978dee2d2473c0eacdb021f0c04a0cc4f123e01f15d",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-codec:4.2.19.Final": {
-      "jarSha256": "9da978357522895ed6141e14c81f776173206f6cdd72e92b637c60e6e624735b",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-common:4.2.19.Final": {
-      "jarSha256": "22fa74761f6e35c8c88972f35cf65664566b922dd73d3424528e97c34278fa79",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-handler:4.2.19.Final": {
-      "jarSha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-resolver-dns:4.2.19.Final": {
-      "jarSha256": "417aaf5cf25cd07865ea91d2e08916b6974995c54aa83730264fc0e06dd4ea90",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-resolver:4.2.19.Final": {
-      "jarSha256": "3ded47536faeb3c4c544a84871d82f461511589afb2a892a180ca425f281363e",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-transport-classes-epoll:4.2.19.Final": {
-      "jarSha256": "4d96ba8dd98ace998f6ae7bfe53ae9e581bd92ad2f7ebe5bd994d1a24306db7e",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-transport-native-unix-common:4.2.19.Final": {
-      "jarSha256": "341e91b8e69e6b7d92c353c845ffd91f34e921b7186254c176a64c7089b3e721",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.netty:netty-transport:4.2.19.Final": {
-      "jarSha256": "d82d4e200456b8c5d8a1647a3724603f80616e5b35b9ada6e7a20d048f175075",
-      "documents": [
-        "netty",
-        "netty-notice"
-      ]
-    },
-    "io.sentry:sentry-reactor:8.61.0": {
-      "jarSha256": "5effd4bdddf13c02e91bb909b512475a3a630e36e40517fa9a35168cd798561d",
-      "documents": [
-        "sentry-8.61.0"
-      ]
-    },
-    "io.sentry:sentry-spring-7:8.61.0": {
-      "jarSha256": "9a8e81eaf687c616c0a73324873e31432a9e8e40cd33822b116eff43a10c363e",
-      "documents": [
-        "sentry-8.61.0"
-      ]
-    },
-    "io.sentry:sentry-spring-boot-4-starter:8.61.0": {
-      "jarSha256": "276ad3ec8fc14a48e1c73109911a870ee372953e38ed36c0b6a7154fe0d0ae9f",
-      "documents": [
-        "sentry-8.61.0"
-      ]
-    },
-    "io.sentry:sentry-spring-boot-4:8.61.0": {
-      "jarSha256": "ec29e164ea990d1afbbf6ea91fb3aec00e77175dc971bdf65236a2d108d5e8c3",
-      "documents": [
-        "sentry-8.61.0"
-      ]
-    },
-    "io.sentry:sentry:8.61.0": {
-      "jarSha256": "6f216e48f46146bad58091a77b740791cd793bff6e6cb3e42b719bcb82631f27",
-      "documents": [
-        "sentry-8.61.0"
-      ]
-    },
-    "jakarta.validation:jakarta.validation-api:3.1.1": {
-      "jarSha256": "63ce00156388c365f3ac1be71fcfaf114682fc0c452020b5df6e7ec236e142ab",
-      "documents": [
-        "validation",
-        "validation-notice",
-        "validation-copyright"
-      ]
-    },
-    "net.minidev:accessors-smart:2.6.0": {
-      "jarSha256": "222c9f547bb20a99fc486403a398352d1306fb671b38abd7ecab6401df170e61",
-      "documents": [
-        "json-smart"
-      ]
-    },
-    "net.minidev:json-smart:2.6.0": {
-      "jarSha256": "1ae4b561458afb540be8ec5c6dbb4f2e715a319a7ae64854998aaf924770d61b",
-      "documents": [
-        "json-smart"
-      ]
-    },
-    "org.antlr:antlr4-runtime:4.13.2": {
-      "jarSha256": "dd3e8a13a2d669bf84fb8d834de35ce4875f27157698d206241ec8488aadcaf7",
-      "documents": [
-        "antlr"
-      ]
-    },
-    "org.jboss.logging:jboss-logging:3.6.3.Final": {
-      "jarSha256": "7c12ee575508f81e22b1db9334b969d0ec54ef0fd1dcba24eeab1a44235fc366",
-      "documents": [
-        "jboss-logging"
-      ]
-    },
-    "org.jspecify:jspecify:1.0.1": {
-      "jarSha256": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66",
-      "documents": [
-        "apache-2.0"
-      ]
-    },
-    "org.ow2.asm:asm:9.7.1": {
-      "jarSha256": "8cadd43ac5eb6d09de05faecca38b917a040bb9139c7edeb4cc81c740b713281",
-      "documents": [
-        "asm"
-      ]
-    },
-    "org.reactivestreams:reactive-streams:1.0.4": {
-      "jarSha256": "f75ca597789b3dac58f61857b9ac2e1034a68fa672db35055a8fb4509e325f28",
-      "documents": [
-        "reactive-streams"
-      ]
-    },
-    "org.yaml:snakeyaml:2.6": {
-      "jarSha256": "c8f7a98e7394adda02f6317249710e4d1b4c7a25aa8c7eace0c2eea52eb8bf85",
-      "documents": [
-        "snakeyaml"
-      ]
-    },
-    "redis.clients.authentication:redis-authx-core:0.1.1-beta2": {
-      "jarSha256": "cc56edb08b3df8562cddac108dca61907d21cc4ad04de05e9f5d1b01058390af",
-      "documents": [
-        "redis-authx",
-        "redis-authx-source-notices"
-      ]
-    },
-    "software.amazon.eventstream:eventstream:1.0.1": {
-      "jarSha256": "0c37d8e696117f02c302191b8110b0d0eb20fa412fce34c3a269ec73c16ce822",
-      "documents": [
-        "eventstream-source-notices",
-        "apache-2.0"
-      ]
-    },
-    "com.ethlo.time:itu:1.14.0": {
-      "jarSha256": "5cf40ab0cc77828ab2b875b1f3ecd71c8295d7721933476abc2e08fddcea164a",
-      "documents": [
-        "itu"
-      ]
-    },
-    "com.github.victools:jsonschema-generator:5.0.0": {
-      "jarSha256": "dc17156260641870fd0f2dcbda5866f7d2fdffc668a41928487b1008ae3335c0",
-      "documents": [
-        "victools-5.0.0-license"
-      ]
-    },
-    "com.github.victools:jsonschema-module-jackson:5.0.0": {
-      "jarSha256": "5c0d08b4696fd734b314c1b9dd517d932de4055f1cf9a074eafc95a580bb8da2",
-      "documents": [
-        "victools-5.0.0-license"
-      ]
-    },
-    "com.github.victools:jsonschema-module-swagger-2:5.0.0": {
-      "jarSha256": "5c4d6931de56b4b58917c7b9bd3e801b041744ecce1bfed14b0e525379e570c3",
-      "documents": [
-        "victools-5.0.0-license"
-      ]
-    },
-    "com.google.android:annotations:4.1.1.4": {
-      "jarSha256": "ba734e1e84c09d615af6a09d33034b4f0442f8772dec120efb376d86a565ae15",
-      "documents": [
-        "apache-2.0"
-      ]
-    },
-    "com.google.api.grpc:proto-google-common-protos:2.64.1": {
-      "jarSha256": "beb8107f340dc0bb04bf40d1a61631a21e450c58aad93c160959f0292136d99f",
-      "documents": [
-        "apache-2.0"
-      ]
-    },
-    "com.google.code.findbugs:jsr305:3.0.2": {
-      "jarSha256": "766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7",
-      "documents": [
-        "apache-2.0"
-      ]
-    },
-    "com.google.code.gson:gson:2.13.2": {
-      "jarSha256": "dd0ce1b55a3ed2080cb70f9c655850cda86c206862310009dcb5e5c95265a5e0",
-      "documents": [
-        "apache-2.0"
-      ]
-    },
-    "com.google.protobuf:protobuf-java-util:4.36.2": {
-      "jarSha256": "b67a109066cf06f60bb447a6cbcc6709b94d1a5a41ced84330d68e8023e8e0c5",
-      "documents": [
-        "protobuf-36.2-license"
-      ]
-    },
-    "com.google.protobuf:protobuf-java:4.36.2": {
-      "jarSha256": "0773e72eaf375e1285df330575bfec5bda5da674d544d0e142a17f89c8f754da",
-      "documents": [
-        "protobuf-36.2-license"
-      ]
-    },
-    "com.knuddels:jtokkit:1.1.0": {
-      "jarSha256": "1501ce0259ab897c6746ccfafa1d208acd404fb17e1ac62e157172f2678b1183",
-      "documents": [
-        "jtokkit-1.1.0-license"
-      ]
-    },
-    "com.networknt:json-schema-validator:2.0.8": {
-      "jarSha256": "26602201cca8a0bc03cd893dad5a719d5218ab3c0b7cda5a68bfbbaa55b6711a",
-      "documents": [
-        "apache-2.0",
-        "json-schema-validator-notice"
-      ]
-    },
-    "com.openai:openai-java-core:4.101.0": {
-      "jarSha256": "43a34d1e16ce9e47b9463337e66d469f27ac0a7b76fc309a0be90971af6aec8f",
-      "documents": [
-        "openai-java-4.101.0-license"
-      ]
-    },
-    "com.squareup.okio:okio-jvm:3.6.0": {
-      "jarSha256": "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412",
-      "documents": [
-        "apache-2.0"
-      ]
-    },
     "io.grpc:grpc-api:1.84.1": {
       "jarSha256": "1b81e8c74e0eff61cc032f127120d8c05d0e1a47d3fedbfe8c832e8b30a5fba2",
       "documents": [
@@ -821,6 +560,24 @@
         "grpc-java-1.84.1-notice"
       ]
     },
+    "io.jsonwebtoken:jjwt-api:0.13.0": {
+      "jarSha256": "5af8a971c7215acb6c3708794a3912c56eb7066ca3b1ee73f87988c9e0d6c067",
+      "documents": [
+        "jjwt"
+      ]
+    },
+    "io.jsonwebtoken:jjwt-impl:0.13.0": {
+      "jarSha256": "b351baaa302889a416e83683f110948017cee671303262522d4ba477688ca89f",
+      "documents": [
+        "jjwt"
+      ]
+    },
+    "io.jsonwebtoken:jjwt-jackson:0.13.0": {
+      "jarSha256": "e5ca43b49deca1ad818b2572f0af4d902370205089bdcd15d5dbb6095d17416b",
+      "documents": [
+        "jjwt"
+      ]
+    },
     "io.modelcontextprotocol.sdk:mcp-core:2.2.0": {
       "jarSha256": "92859034871b85dde8e2d1523c8d0b5764f282255e6af145e804a6d6419ce672",
       "documents": [
@@ -833,14 +590,280 @@
         "mcp-java"
       ]
     },
-    "io.perfmark:perfmark-api:0.27.0": {
-      "jarSha256": "c7b478503ec524e55df19b424d46d27c8a68aeb801664fadd4f069b71f52d0f6",
+    "io.netty:netty-buffer:4.2.20.Final": {
+      "jarSha256": "794136fc6be78e44a286c2b1420a182e135c6d06eb8c397030c1551ee50acccd",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-codec-base:4.2.20.Final": {
+      "jarSha256": "5a66da26b86d7eecedd9e0d8fe0e22ef1733bbf873e476cb9b860afbed22210c",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-codec-compression:4.2.20.Final": {
+      "jarSha256": "7ebae4ac80c01e2d279d0e50d377bcdaf0cf8f2f65797e0578afc810a66ab57d",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-codec-dns:4.2.20.Final": {
+      "jarSha256": "8296127e74eb871eea6e17520ad5d12aec37700252a61165057b28df6e5f9499",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-codec-http2:4.2.20.Final": {
+      "jarSha256": "168790c8d10d2e7cc53fa08906162e3d6c23b4528e7d062eea328d4a281484c6",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-codec-http:4.2.20.Final": {
+      "jarSha256": "d08b0d473c48c61ebb2bc4d145111fa1777832aee4d2be1024891e904e36eaf5",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-codec-marshalling:4.2.20.Final": {
+      "jarSha256": "49ceb3f4f29f7f29a9acbb31b134b1c886d8fb843278d8dab530bf83cd6dfd0d",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-codec-protobuf:4.2.20.Final": {
+      "jarSha256": "dc995dcfc841c8593c482604d38aab0fa414e9a7c8ea49dc36ebf188064a6470",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-codec:4.2.20.Final": {
+      "jarSha256": "f6616d7c26c6198c7fa3d94e20a1a0d17e8ef9fc2433de792f4009cf38b00c15",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-common:4.2.20.Final": {
+      "jarSha256": "5807fef7eb619bc0a5d1c0e6c83199ea9bca8503203a3eb73cfdccec2d215743",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-handler:4.2.20.Final": {
+      "jarSha256": "211dbbba074298046b37f841ad9ca89ed91968f6b9e97400c99ab4e6177b1f96",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-resolver-dns:4.2.20.Final": {
+      "jarSha256": "9a1dc5abc7f146bf0ff0938dceb384f7c972dc052cd9cd2f367cb30a0718fa71",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-resolver:4.2.20.Final": {
+      "jarSha256": "cb7a6027e4f366fb28dcea7e1f7088ca16bd23c2cc38e8ddfdac77a77bd144dc",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-transport-classes-epoll:4.2.20.Final": {
+      "jarSha256": "814438f990be4eddb997f4bee67617e19bab8554d9ee2c7bd8c9c8adb970bf69",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-transport-native-unix-common:4.2.20.Final": {
+      "jarSha256": "6f600d5cbd3ce39e50680de66b00d7e6a9652dac7d08a5b022101d717cb7fb52",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.netty:netty-transport:4.2.20.Final": {
+      "jarSha256": "ff4f1f8158c714c1b485ef10cf2456fbd3c1b2930256b70287aeb7dc3ad94783",
+      "documents": [
+        "netty",
+        "netty-notice"
+      ]
+    },
+    "io.sentry:sentry-reactor:8.61.0": {
+      "jarSha256": "5effd4bdddf13c02e91bb909b512475a3a630e36e40517fa9a35168cd798561d",
+      "documents": [
+        "sentry-8.61.0"
+      ]
+    },
+    "io.sentry:sentry-spring-7:8.61.0": {
+      "jarSha256": "9a8e81eaf687c616c0a73324873e31432a9e8e40cd33822b116eff43a10c363e",
+      "documents": [
+        "sentry-8.61.0"
+      ]
+    },
+    "io.sentry:sentry-spring-boot-4-starter:8.61.0": {
+      "jarSha256": "276ad3ec8fc14a48e1c73109911a870ee372953e38ed36c0b6a7154fe0d0ae9f",
+      "documents": [
+        "sentry-8.61.0"
+      ]
+    },
+    "io.sentry:sentry-spring-boot-4:8.61.0": {
+      "jarSha256": "ec29e164ea990d1afbbf6ea91fb3aec00e77175dc971bdf65236a2d108d5e8c3",
+      "documents": [
+        "sentry-8.61.0"
+      ]
+    },
+    "io.sentry:sentry:8.61.0": {
+      "jarSha256": "6f216e48f46146bad58091a77b740791cd793bff6e6cb3e42b719bcb82631f27",
+      "documents": [
+        "sentry-8.61.0"
+      ]
+    },
+    "io.sentry:sentry-reactor:8.63.0": {
+      "jarSha256": "1a2e6401a760a69421ce4ba8b404ef98b1354b6f82c823bf09fce917c6c2e672",
+      "documents": [
+        "sentry-8.63.0"
+      ]
+    },
+    "io.sentry:sentry-spring-7:8.63.0": {
+      "jarSha256": "54764266c31693256a92da956ac3d519c574be1614837257ac02a9747c7b592d",
+      "documents": [
+        "sentry-8.63.0"
+      ]
+    },
+    "io.sentry:sentry-spring-boot-4-starter:8.63.0": {
+      "jarSha256": "0f34d5defd6eaa41809b1f9f5c7d50f7f6eb8cea8995e09fb5d6506b2df1cd0b",
+      "documents": [
+        "sentry-8.63.0"
+      ]
+    },
+    "io.sentry:sentry-spring-boot-4:8.63.0": {
+      "jarSha256": "f64a60bbf4c309190b23806324ed274dab363abbb75c71e87a0f7645eb1903cc",
+      "documents": [
+        "sentry-8.63.0"
+      ]
+    },
+    "io.sentry:sentry:8.63.0": {
+      "jarSha256": "5b70b1fec9ca67a85005f1b428595dfdffae02fa6c52d722488f4d9c7b9e1845",
+      "documents": [
+        "sentry-8.63.0"
+      ]
+    },
+    "jakarta.validation:jakarta.validation-api:3.1.1": {
+      "jarSha256": "63ce00156388c365f3ac1be71fcfaf114682fc0c452020b5df6e7ec236e142ab",
+      "documents": [
+        "validation",
+        "validation-notice",
+        "validation-copyright"
+      ]
+    },
+    "net.minidev:accessors-smart:2.6.1": {
+      "jarSha256": "05d0bbc1ca20163b8ed60a45596d95ed526a71732c47e5cc58e6454d6a5c9694",
+      "documents": [
+        "json-smart"
+      ]
+    },
+    "net.minidev:json-smart:2.6.1": {
+      "jarSha256": "30f83e94e2ed0fe0e090b5d00fcae8bc0c95aa6883d3b9601ea67fc51418237e",
+      "documents": [
+        "json-smart"
+      ]
+    },
+    "org.antlr:antlr4-runtime:4.13.2": {
+      "jarSha256": "dd3e8a13a2d669bf84fb8d834de35ce4875f27157698d206241ec8488aadcaf7",
+      "documents": [
+        "antlr"
+      ]
+    },
+    "org.jboss.logging:jboss-logging:3.6.3.Final": {
+      "jarSha256": "7c12ee575508f81e22b1db9334b969d0ec54ef0fd1dcba24eeab1a44235fc366",
+      "documents": [
+        "jboss-logging"
+      ]
+    },
+    "org.jspecify:jspecify:1.0.1": {
+      "jarSha256": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66",
       "documents": [
         "apache-2.0"
       ]
     },
-    "io.qdrant:client:1.18.0": {
-      "jarSha256": "36bfb3261a4cd4829f29bf4ab6527720e20d38991d1782fb41b65ec3d4e91e42",
+    "org.ow2.asm:asm:9.11.1": {
+      "jarSha256": "ae4e6e10d59d0a1500317764b21881ad883f8550e33c66e6142f7032c6fb566c",
+      "documents": [
+        "asm"
+      ]
+    },
+    "org.reactivestreams:reactive-streams:1.0.4": {
+      "jarSha256": "f75ca597789b3dac58f61857b9ac2e1034a68fa672db35055a8fb4509e325f28",
+      "documents": [
+        "reactive-streams"
+      ]
+    },
+    "org.yaml:snakeyaml:2.6": {
+      "jarSha256": "c8f7a98e7394adda02f6317249710e4d1b4c7a25aa8c7eace0c2eea52eb8bf85",
+      "documents": [
+        "snakeyaml"
+      ]
+    },
+    "redis.clients.authentication:redis-authx-core:0.1.1-beta2": {
+      "jarSha256": "cc56edb08b3df8562cddac108dca61907d21cc4ad04de05e9f5d1b01058390af",
+      "documents": [
+        "redis-authx",
+        "redis-authx-source-notices"
+      ]
+    },
+    "software.amazon.eventstream:eventstream:1.0.1": {
+      "jarSha256": "0c37d8e696117f02c302191b8110b0d0eb20fa412fce34c3a269ec73c16ce822",
+      "documents": [
+        "eventstream-source-notices",
+        "apache-2.0"
+      ]
+    },
+    "com.github.victools:jsonschema-generator:5.0.0": {
+      "jarSha256": "dc17156260641870fd0f2dcbda5866f7d2fdffc668a41928487b1008ae3335c0",
+      "documents": [
+        "victools-5.0.0-license"
+      ]
+    },
+    "com.github.victools:jsonschema-module-jackson:5.0.0": {
+      "jarSha256": "5c0d08b4696fd734b314c1b9dd517d932de4055f1cf9a074eafc95a580bb8da2",
+      "documents": [
+        "victools-5.0.0-license"
+      ]
+    },
+    "com.github.victools:jsonschema-module-swagger-2:5.0.0": {
+      "jarSha256": "5c4d6931de56b4b58917c7b9bd3e801b041744ecce1bfed14b0e525379e570c3",
+      "documents": [
+        "victools-5.0.0-license"
+      ]
+    },
+    "com.knuddels:jtokkit:1.1.0": {
+      "jarSha256": "1501ce0259ab897c6746ccfafa1d208acd404fb17e1ac62e157172f2678b1183",
+      "documents": [
+        "jtokkit-1.1.0-license"
+      ]
+    },
+    "com.openai:openai-java-core:4.101.0": {
+      "jarSha256": "43a34d1e16ce9e47b9463337e66d469f27ac0a7b76fc309a0be90971af6aec8f",
+      "documents": [
+        "openai-java-4.101.0-license"
+      ]
+    },
+    "com.squareup.okio:okio-jvm:3.6.0": {
+      "jarSha256": "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412",
       "documents": [
         "apache-2.0"
       ]
@@ -855,12 +878,6 @@
       "jarSha256": "68bf9f5a33dfcb34033495c587e6236bef4e37aa6612919f5b1e843b90669fb9",
       "documents": [
         "antlr-runtime-3.5.3-license"
-      ]
-    },
-    "org.codehaus.mojo:animal-sniffer-annotations:1.27": {
-      "jarSha256": "cfd7e51a828fe6b98bc0dbb99e34900c9e9012322cb9ddd57fd8dd0b02da5e27",
-      "documents": [
-        "animal-sniffer-1.27-license"
       ]
     },
     "org.jetbrains.kotlin:kotlin-reflect:2.3.21": {
@@ -897,6 +914,24 @@
         "apache-2.0"
       ]
     },
+    "io.perfmark:perfmark-api:0.27.0": {
+      "jarSha256": "c7b478503ec524e55df19b424d46d27c8a68aeb801664fadd4f069b71f52d0f6",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
+    "io.qdrant:client:1.20.0": {
+      "jarSha256": "7ca27382b39a36cf91899964f8ecc49d86f289720cba13c1717a051ab7e79273",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
+    "org.codehaus.mojo:animal-sniffer-annotations:1.27": {
+      "jarSha256": "cfd7e51a828fe6b98bc0dbb99e34900c9e9012322cb9ddd57fd8dd0b02da5e27",
+      "documents": [
+        "animal-sniffer-1.27-license"
+      ]
+    },
     "org.springframework.ai:spring-ai-commons:2.0.3": {
       "jarSha256": "ccdc02ed67156a0c25700ec73d7cbf9e2e1cddfad0e75bc9f64fd0a1a3a1b82e",
       "documents": [
@@ -931,6 +966,42 @@
       "jarSha256": "bfd7946caea3e998b60d312a9ab0e33105154939c8b1450a449cd5a120e25d42",
       "documents": [
         "spring-ai-2.0.3-license"
+      ]
+    },
+    "io.opentelemetry:opentelemetry-api:1.62.0": {
+      "jarSha256": "d58143928c049233653e6bf1282ff8a767ebdd5e6a82b3f336158c30e40b431d",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
+    "io.opentelemetry:opentelemetry-common:1.62.0": {
+      "jarSha256": "d6310bebde67d65c1519696728d8604005315ed08ab14071956fc0826fd71815",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
+    "io.opentelemetry:opentelemetry-context:1.62.0": {
+      "jarSha256": "8ec86c3609222b9b6307bf40154c1f1c288d1f18ada0155409e7797adbdbe517",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
+    "io.opentelemetry:opentelemetry-sdk-common:1.62.0": {
+      "jarSha256": "bf9d13df9a50e49a5db664ba8ebfad79f73f03219d2ac6f6709d432f6896eba0",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
+    "io.opentelemetry:opentelemetry-sdk-trace:1.62.0": {
+      "jarSha256": "fb6c0953b229a6da1db813135ae11a621bf9da56b7356c1e93049ed4b088c232",
+      "documents": [
+        "apache-2.0"
+      ]
+    },
+    "org.springframework.batch:spring-batch-infrastructure:6.0.6": {
+      "jarSha256": "2d5d29e5569efe0b434248df48b8a61b15a9a37d96fb5562cc0651291b7231c1",
+      "documents": [
+        "apache-2.0"
       ]
     }
   }

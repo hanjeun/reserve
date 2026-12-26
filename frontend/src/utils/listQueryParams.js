@@ -53,9 +53,10 @@ const schemas = {
     '/waiting': { view: VIEW_MODES, keyword: value => value.length <= 100, region: isRegion, status: valuesOf(WAITING_STORE_STATUSES),
         sort: valuesOf(WAITING_STORE_SORTS), page: isWaitingPage },
     '/benefits': { newsType: new Set(['ALL', ...STORE_NEWS_TYPES.map(option => option.value)]),
-        period: new Set(['ONGOING', 'ALL']),
+        period: new Set(['ONGOING', 'ALL']), keyword: value => value.length <= 100,
         page: isFeedPage },
-    '/feed': { view: valuesOf(FEED_DIRECTORY_VIEWS), region: value => value === 'all' || feedRegion(value) !== null,
+    // 이전 링크의 임시보관함 선택을 피드 진입점까지 보존한다.
+    '/feed': { view: valuesOf(FEED_DIRECTORY_VIEWS).add('drafts'), region: value => value === 'all' || feedRegion(value) !== null,
         page: isFeedPage },
     '/profile/:publicId': { tab: new Set(['posts', 'comments', 'stores', 'reviews', 'favorites']),
         view: VIEW_MODES, store: value => normalizePublicId(value) !== null,
@@ -126,18 +127,21 @@ export function normalizeListQueryParams(pathname, searchParams) {
     }
     if (path === '/feed' && !['mine', 'drafts'].includes(next.get('view'))) defaultValues.region = 'all';
     for (const key of new Set(next.keys())) {
-        if (isAttribution(key)) continue;
+        if (!isAttribution(key) && !Object.hasOwn(schema, key)) next.delete(key);
+    }
+    // 주소에 들어온 이름으로 함수를 찾지 않고 화면에 등록한 규칙만 실행한다.
+    for (const [key, rule] of Object.entries(schema)) {
+        if (!next.has(key)) continue;
         let value = readQuerySelection(key, next.get(key));
         if (key === 'keyword') value = value.trim();
         if (key === 'region' && value === '' && ['/stores', '/waiting', '/feed'].includes(path)) {
             value = 'all';
             next.set(key, value);
         }
-        const rule = schema[key];
         // 빈 전체 선택은 region=all로 정규화해 저장된 지역과 구분한다.
         const emptySelection = value === '' && (defaultValues[key] === ''
             || key === 'region' && (path === '/stores' || path === '/waiting'));
-        const valid = Object.hasOwn(schema, key) && (emptySelection || value !== ''
+        const valid = emptySelection || (value !== ''
             && (rule == null || (rule instanceof Set ? rule.has(value) : rule(value))));
         if (!valid) next.delete(key);
         else next.set(key, writeQuerySelection(key, value)); // 지원하는 옵션마다 값 하나만 유지한다.

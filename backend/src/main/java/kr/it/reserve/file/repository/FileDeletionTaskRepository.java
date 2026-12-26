@@ -17,6 +17,10 @@ public interface FileDeletionTaskRepository extends JpaRepository<FileDeletionTa
     Optional<FileDeletionTask> findByTargetHash(String targetHash);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM FileDeletionTask t WHERE t.targetHash = :hash")
+    Optional<FileDeletionTask> lockByTargetHash(@Param("hash") String hash);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM FileDeletionTask t WHERE t.id = :id")
     Optional<FileDeletionTask> findByIdForUpdate(@Param("id") Long id);
 

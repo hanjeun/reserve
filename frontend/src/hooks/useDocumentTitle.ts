@@ -1,0 +1,46 @@
+import { useContext, useLayoutEffect } from 'react';
+import { DiscoveryPreviewContext } from '../components/layout/discoveryPreviewContext';
+
+const SITE_NAME = 'RESERVE';
+const DEFAULT_DESCRIPTION = '예약이 필요한 순간, 원하는 가게를 찾고 가장 빠르게 예약하세요.';
+
+/*
+ * 페이지 제목과 검색용 설명을 동기화한다. 제목이 없으면 홈 기본값을 사용한다.
+ */
+const useDocumentTitle = (pageTitle?: string | null, description?: string | null) => {
+    const preview = useContext(DiscoveryPreviewContext);
+    // 새 페이지가 보이는 프레임에 제목과 공유 메타정보도 함께 갱신한다.
+    useLayoutEffect(() => {
+        if (preview) return undefined;
+
+        const title = pageTitle
+            ? `${pageTitle} | ${SITE_NAME}`
+            : `${SITE_NAME} | 예약이 필요한 순간`;
+
+        document.title = title;
+
+        const desc = description || DEFAULT_DESCRIPTION;
+        const setMeta = (selector: string, value: string) => {
+            const el = document.querySelector(selector);
+            if (el) el.setAttribute('content', value);
+        };
+
+        setMeta('meta[name="description"]', desc);
+        setMeta('meta[property="og:title"]', title);
+        setMeta('meta[property="og:description"]', desc);
+        setMeta('meta[name="twitter:title"]', title);
+        setMeta('meta[name="twitter:description"]', desc);
+
+        // 페이지 이탈 시 기본값으로 복원
+        return () => {
+            document.title = `${SITE_NAME} | 예약이 필요한 순간`;
+            setMeta('meta[name="description"]', DEFAULT_DESCRIPTION);
+            setMeta('meta[property="og:title"]', `${SITE_NAME} | 예약이 필요한 순간`);
+            setMeta('meta[property="og:description"]', DEFAULT_DESCRIPTION);
+            setMeta('meta[name="twitter:title"]', `${SITE_NAME} | 예약이 필요한 순간`);
+            setMeta('meta[name="twitter:description"]', DEFAULT_DESCRIPTION);
+        };
+    }, [pageTitle, description, preview]);
+};
+
+export default useDocumentTitle;

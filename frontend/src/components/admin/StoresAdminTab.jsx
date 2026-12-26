@@ -160,7 +160,7 @@ const StoresAdminTab = () => {
                     <Button variant="ghost-sm-danger" onClick={() => { setStoreSanctionTarget(r); setStoreBanOpen(true); }}><StopOutlined /> 영구폐업</Button>
                 </>)}
                 {(r.status === 'SUSPENDED' || r.status === 'BANNED') && (
-                    <Button variant="ghost-sm-success" loading={unbanMutation.isPending && unbanMutation.variables === r.id} onClick={() => handleStoreUnban(r)}><UndoOutlined /> 정지해제</Button>
+                    <Button variant="ghost-sm-success" icon={<UndoOutlined />} loading={unbanMutation.isPending && unbanMutation.variables === r.id} onClick={() => handleStoreUnban(r)}>정지해제</Button>
                 )}
             </div>
         )},

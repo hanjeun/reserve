@@ -1,7 +1,7 @@
 package kr.it.reserve.chat.controller;
 
-import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import jakarta.validation.Valid;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.chat.dto.ChatIntroRequest;
 import kr.it.reserve.chat.dto.ChatIntroResponse;
 import kr.it.reserve.chat.service.ChatIntroService;

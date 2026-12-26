@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Component
@@ -41,6 +42,11 @@ public final class ResourceRateLimiter {
         long millis() { return duration.toMillis(); }
     }
 
+    private static final Usage REQUEST = new Usage(0, 0);
+    private static final List<Window> AUTH_MAIL = List.of(requests(1, Duration.ofMinutes(1)),
+            requests(3, Duration.ofHours(1)), requests(6, Duration.ofDays(1)));
+    private static final List<Window> ADMIN_MAIL = List.of(requests(4, Duration.ofMinutes(1)),
+            requests(20, Duration.ofHours(1)), requests(50, Duration.ofDays(1)));
     private static final List<Window> UPLOADS = List.of(
             new Window(Measure.FILES, Duration.ofDays(1), 50, false),
             new Window(Measure.BYTES, Duration.ofDays(1), 100 * 1024 * 1024, false));
@@ -61,6 +67,8 @@ public final class ResourceRateLimiter {
             windows = List.copyOf(all);
         }
     }
+
+    public enum AuthEmail { SIGNUP, PASSWORD_RESET }
 
     public enum StoreAi {
         SAVE("답변 자료 저장", 2, 12),
@@ -93,13 +101,14 @@ public final class ResourceRateLimiter {
     private final RedisResourceRateLimiter shared;
     private final LocalResourceRateLimiter local;
     private final LocalResourceRateLimiter localStoreAi;
-    private final byte[] guestKey;
+    private final byte[] recipientKey;
+    private final RateLimiter legacy;
     private final boolean enabled;
 
     @Autowired
     public ResourceRateLimiter(ObjectProvider<RedisResourceRateLimiter> shared, @Value("${jwt.secret-key}") String signingKey,
-                               Environment environment) {
-        this(shared.getIfAvailable(), Clock.systemUTC(), signingKey.getBytes(StandardCharsets.UTF_8),
+                               RateLimiter legacy, Environment environment) {
+        this(shared.getIfAvailable(), Clock.systemUTC(), signingKey.getBytes(StandardCharsets.UTF_8), legacy,
                 environment.getProperty("reserve.resource-limits.enabled", Boolean.class, false),
                 environment.acceptsProfiles(Profiles.of("prod | blue | green"))
                         || environment.getProperty("reserve.redis.enabled", Boolean.class, false),
@@ -107,20 +116,64 @@ public final class ResourceRateLimiter {
     }
 
     ResourceRateLimiter(RedisResourceRateLimiter shared, Clock clock, byte[] serverKey) {
-        this(shared, clock, serverKey, true, false, false);
+        this(shared, clock, serverKey, null, true, false, false);
     }
 
     private ResourceRateLimiter(RedisResourceRateLimiter shared, Clock clock, byte[] serverKey,
-                                boolean enabled, boolean requireShared, boolean localPreview) {
+                                RateLimiter legacy, boolean enabled, boolean requireShared, boolean localPreview) {
         this.shared = shared;
+        this.legacy = legacy;
         this.enabled = enabled;
         local = shared == null && !requireShared ? new LocalResourceRateLimiter(clock) : null;
+        // 단일 로컬 앱의 자료 저장과 미리보기는 Redis 상태와 관계없이 같은 한도를 이어서 쓴다.
         localStoreAi = localPreview ? (local == null ? new LocalResourceRateLimiter(clock) : local) : null;
-        // 비회원 IP는 원문이나 공개 해시로 보관하지 않아요.
-        guestKey = hmac(serverKey, "reserve:resource-limits:recipient:v1");
+        // 수신 주소는 원문이나 공개 해시로 보관하지 않는다.
+        recipientKey = hmac(serverKey, "reserve:resource-limits:recipient:v1");
     }
 
     boolean enabled() { return enabled; }
+
+    public void authEmail(AuthEmail purpose, String email) {
+        String normalized = email.strip().toLowerCase(Locale.ROOT);
+        if (normalized.length() > 512) {
+            throw ResourceLimitException.exceeded("이메일 발송", RateLimiter.Policy.EMAIL_SEND.refillDuration.toMillis());
+        }
+        String fingerprint = fingerprint(normalized);
+        if (!enabled) {
+            if (purpose == AuthEmail.PASSWORD_RESET) {
+                requireLegacy("password-reset:email:" + fingerprint, RateLimiter.Policy.EMAIL_SEND, "이메일 발송");
+            }
+            return;
+        }
+        admit("auth:" + purpose.name() + ":" + fingerprint, purpose.name(), REQUEST, AUTH_MAIL,
+                "이메일 발송", false);
+    }
+
+    public void adminMail(long adminId) {
+        if (!enabled) {
+            requireLegacy(Long.toString(adminId), RateLimiter.Policy.ADMIN_MAIL_SEND, "메일 발송");
+            return;
+        }
+        admit("mail:" + adminId, "ADMIN_MAIL", REQUEST, ADMIN_MAIL, "메일 발송", false);
+    }
+
+    public void storeAi(StoreAi action, long memberId, long storeId) {
+        admitStoreAi("store-ai:store:" + storeId, action, action.storeLimits);
+        admitStoreAi("store-ai:member:" + memberId, action, action.memberLimits);
+    }
+
+    public void businessRegistry(BusinessRegistry action, long memberId) {
+        admit("business-registry:" + memberId, action.name(), REQUEST, action.windows, action.label, false);
+    }
+
+    private void admitStoreAi(String subject, StoreAi action, List<Window> windows) {
+        if (localStoreAi == null) {
+            admit(subject, action.name(), REQUEST, windows, action.label, false);
+            return;
+        }
+        long retryAfter = localStoreAi.acquire(subject, action.name(), UUID.randomUUID().toString(), REQUEST, windows, false);
+        if (retryAfter > 0) throw ResourceLimitException.exceeded(action.label, retryAfter);
+    }
 
     public Runnable upload(long memberId, Upload category, int fileCount, long bytes) {
         return upload("uploads:" + memberId, category, fileCount, bytes);
@@ -130,40 +183,28 @@ public final class ResourceRateLimiter {
         return upload("uploads:guest:" + fingerprint("ip:" + clientIp), category, fileCount, bytes);
     }
 
-    public void storeAi(StoreAi action, long memberId, long storeId) {
-        admitStoreAi("store-ai:store:" + storeId, action, action.storeLimits);
-        admitStoreAi("store-ai:member:" + memberId, action, action.memberLimits);
-    }
-
-    public void businessRegistry(BusinessRegistry action, long memberId) {
-        // 사업자 조회는 업로드 제한 설정과 별개로 외부 API 한도를 지켜야 한다.
-        admit("business-registry:" + memberId, action.name(), new Usage(0, 0), action.windows, action.label);
-    }
-
-    private void admitStoreAi(String subject, StoreAi action, List<Window> windows) {
-        if (localStoreAi == null) {
-            admit(subject, action.name(), new Usage(0, 0), windows, action.label);
-            return;
-        }
-        long retryAfter = localStoreAi.acquire(subject, action.name(), UUID.randomUUID().toString(), new Usage(0, 0), windows);
-        if (retryAfter > 0) throw ResourceLimitException.exceeded(action.label, retryAfter);
-    }
-
     private Runnable upload(String subject, Upload category, int fileCount, long bytes) {
         if (fileCount <= 0 || bytes <= 0) throw new IllegalArgumentException("Upload limits require at least one file");
         if (!enabled) return () -> {};
-        String receipt = admit(subject, category.name(), new Usage(fileCount, bytes), category.windows, "파일 업로드");
-        return shared == null ? () -> local.release(subject, receipt) : () -> shared.release(subject, receipt);
+        return admit(subject, category.name(), new Usage(fileCount, bytes), category.windows,
+                "파일 업로드", true);
     }
 
-    private String admit(String subject, String category, Usage usage, List<Window> windows, String label) {
+    private void requireLegacy(String key, RateLimiter.Policy policy, String operation) {
+        if (!legacy.tryConsume(key, policy)) {
+            throw ResourceLimitException.exceeded(operation, policy.refillDuration().toMillis());
+        }
+    }
+
+    private Runnable admit(String subject, String category, Usage usage, List<Window> windows, String operation, boolean upload) {
         if (shared == null && local == null) throw ResourceLimitException.unavailable();
         String receipt = UUID.randomUUID().toString();
         long retryAfter = shared == null
-                ? local.acquire(subject, category, receipt, usage, windows)
-                : shared.acquire(subject, category, receipt, usage, windows);
-        if (retryAfter > 0) throw ResourceLimitException.exceeded(label, retryAfter);
-        return receipt;
+                ? local.acquire(subject, category, receipt, usage, windows, upload)
+                : shared.acquire(subject, category, receipt, usage, windows, upload);
+        if (retryAfter > 0) throw ResourceLimitException.exceeded(operation, retryAfter);
+        if (!upload) return null;
+        return shared == null ? () -> local.release(subject, receipt) : () -> shared.release(subject, receipt);
     }
 
     private static Window requests(long count, Duration duration) {
@@ -175,7 +216,7 @@ public final class ResourceRateLimiter {
     }
 
     private String fingerprint(String value) {
-        return HexFormat.of().formatHex(hmac(guestKey, value));
+        return HexFormat.of().formatHex(hmac(recipientKey, value));
     }
 
     private static byte[] hmac(byte[] key, String value) {

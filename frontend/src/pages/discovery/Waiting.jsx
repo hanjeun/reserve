@@ -62,13 +62,15 @@ export default function Waiting() {
         refetchInterval: poll ? 30_000 : false,
         refetchIntervalInBackground: false, refetchOnWindowFocus: poll ? 'always' : false, refetchOnReconnect: false });
     if (!settled && (result.isSuccess || result.isError)) setSettled(true);
-    const change = (key, value) => {
-        if (key === 'region' && !rememberRegion(value)) return;
+    const change = changes => {
+        if (Object.hasOwn(changes, 'region') && !rememberRegion(changes.region)) return;
         setParams(current => {
             const next = new URLSearchParams(current);
-            if (value != null && (value !== '' || key === 'region')) next.set(key, String(writeQuerySelection(key, value)));
-            else next.delete(key);
-            if (key !== 'page') next.set('page', '1');
+            for (const [key, value] of Object.entries(changes)) {
+                if (value != null && (value !== '' || key === 'region')) next.set(key, String(writeQuerySelection(key, value)));
+                else next.delete(key);
+            }
+            if (!Object.hasOwn(changes, 'page')) next.set('page', '1');
             return next;
         });
     };
@@ -96,12 +98,11 @@ export default function Waiting() {
         }, { replace: true });
     }, [preview, total, page, result.isSuccess, result.isFetching, result.isPlaceholderData, setParams]);
     const Item = view === 'cards' ? StoreCard : StoreListRow;
-    if (!settled) return <WaitingPageSkeleton view={view} status={status} sort={sort} />;
+    if (!settled) return <WaitingPageSkeleton view={view} />;
     return <PageContainer size="xl" paddingTop="16px" className="reserve-explore-page" aria-label="웨이팅 가게">
         <WaitingStoreToolbar view={view} onViewChange={setView} count={blockingError ? undefined : total} region={region} regionOpen={regionOpen}
-            onRegionOpen={() => setRegionOpen(true)} status={status} onStatusChange={value => change('status', value)}
-            sort={sort} onSortChange={value => change('sort', value)} disabled={false} sortLoading={Boolean(previousOrder)} />
-        <FilterToolbar search={{ value: keyword, onSubmit: value => change('keyword', value),
+            onRegionOpen={() => setRegionOpen(true)} status={status} sort={sort} onApply={change} disabled={false} sortLoading={Boolean(previousOrder)} />
+        <FilterToolbar search={{ value: keyword, onSubmit: value => change({ keyword: value }),
             placeholder: '웨이팅 가게 검색' }} onReload={reload} loading={refreshing || (result.isFetching && result.isError)} />
         <AnimatedListingContent motionKey={view} ready={!loading} keepResultsHeight={total > PAGE_SIZE}
             notice={result.error && result.data && !blockingError && <DataState compact state="error" requestType="refresh" subject="웨이팅 가게 목록" error={result.error} onRetry={reload} retrying={result.isFetching} />}>
@@ -115,12 +116,12 @@ export default function Waiting() {
         </AnimatedListingContent>
         {!blockingError && total > PAGE_SIZE && <nav className="reserve-listing-pagination" aria-label="웨이팅 가게 목록 페이지">
             <Pagination current={(previousOrder?.page ?? page) + 1} total={total} pageSize={PAGE_SIZE} disabled={loading || Boolean(previousOrder)} onChange={next => {
-                change('page', String(next));
+                change({ page: String(next) });
                 window.scrollTo({ top: 0, left: 0, behavior: reducedMotion ? 'instant' : 'smooth' });
             }} showSizeChanger={false} showLessItems={isMobile} size={isMobile ? 'small' : 'default'} align="end" />
         </nav>}
         <RegionSheet open={regionOpen} value={region} onClose={() => setRegionOpen(false)} onApply={value => {
-            change('region', value); setRegionOpen(false);
+            change({ region: value }); setRegionOpen(false);
         }} />
     </PageContainer>;
 }

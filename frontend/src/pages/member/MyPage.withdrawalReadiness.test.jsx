@@ -1,8 +1,8 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import MyPage from './MyPage';
 import useAuthStore from '../../store/useAuthStore';
 import { memberService } from '../../services';
@@ -17,6 +17,9 @@ vi.mock('../../services', () => ({
     memberService: { getWithdrawalReadiness: vi.fn(), deleteMember: vi.fn() },
     businessService: { getMyStatus: vi.fn() },
 }));
+vi.mock('../../services/memberService', () => ({ default: { getPlan: vi.fn(async () => ({
+    business: false, pro: false, storeLimit: 0, publicBadgesVisible: true,
+})) } }));
 vi.mock('../../hooks', () => ({ useMessage: () => feedback, useWindowWidth: () => feedback.width }));
 vi.mock('../../hooks/useMessage', () => ({ default: () => feedback }));
 vi.mock('../../hooks/useTheme', () => ({
@@ -32,8 +35,9 @@ vi.mock('react-router-dom', async importOriginal => ({
 }));
 vi.mock('../../components/common', async () => ({
     Button: (await import('../../components/common/Button')).default,
-    RefreshButton: (await import('../../components/common/RefreshButton')).default,
     FormInput: (await import('../../components/common/FormInput')).default,
+    FormModal: (await import('../../components/common/FormModal')).default,
+    RefreshButton: (await import('../../components/common/RefreshButton')).default,
     PageContainer: ({ children }) => <main>{children}</main>,
     Avatar: () => null, Bone: () => <span />, SegmentedControl: () => null, FormSelect: () => null,
 }));
@@ -46,8 +50,8 @@ const deferred = () => {
     return { promise, resolve, reject };
 };
 const show = () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return render(<QueryClientProvider client={client}><MemoryRouter><MyPage /></MemoryRouter></QueryClientProvider>);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    return render(<QueryClientProvider client={queryClient}><MemoryRouter><MyPage /></MemoryRouter></QueryClientProvider>);
 };
 const startWithdrawal = () => fireEvent.click(screen.getByRole('button', { name: '탈퇴하기' }));
 const latestConfirm = () => feedback.confirm.mock.calls.at(-1)[0];
@@ -100,8 +104,8 @@ describe('MyPage withdrawal session readiness gate', () => {
         const security = screen.getByRole('region', { name: '로그인 및 보안' });
         expect(screen.getByRole('main').lastElementChild).toBe(security);
         expect(security).toContainElement(screen.getByRole('button', { name: '탈퇴하기' }));
-        expect(screen.getByText('알림 설정').compareDocumentPosition(security) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        if (role === 'BUSINESS') expect(screen.getByText('가게 작성 설정').compareDocumentPosition(security) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        const info = screen.getByRole('region', { name: '내 정보 수정' });
+        expect(info.compareDocumentPosition(security) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it('keeps security in the left desktop column before the app settings', () => {

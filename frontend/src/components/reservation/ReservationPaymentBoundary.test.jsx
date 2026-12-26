@@ -87,14 +87,16 @@ it.each([false, true])('목록 오른쪽은 버튼이 없어도 상세를 열지
     const { container } = render(<ReservationRow reservation={pending} onOpenDetail={open} renderActions={() => actions} />);
     const side = container.querySelector('.reserve-reservation-row-side');
     const detail = screen.getByRole('button', { name: '합성 가게 예약 상세 보기' });
-    expect(side).toBeInTheDocument();
     expect(detail).not.toContainElement(side);
     fireEvent.click(side);
+    fireEvent.click(side.firstElementChild);
+    fireEvent.click(screen.getByText('10,000원'));
     expect(open).not.toHaveBeenCalled(); expect(cancel).not.toHaveBeenCalled();
     if (withActions) {
         fireEvent.click(screen.getByRole('button', { name: '취소' }));
         expect(cancel).toHaveBeenCalledOnce(); expect(open).not.toHaveBeenCalled();
     }
-    fireEvent.click(screen.getByRole('button', { name: '합성 가게 예약 상세 보기' }));
-    expect(open).toHaveBeenCalledOnce();
+    fireEvent.click(detail.querySelector('img'));
+    fireEvent.click(detail);
+    expect(open).toHaveBeenCalledTimes(2);
 });

@@ -10,9 +10,7 @@
     src: url('/fonts/SUITE-Variable.woff2') format('woff2-variations');
 }
 :root {
-  /* --app-font는 useTheme가 <html>에 직접 세팅한다(글꼴 옵션).
-     아직 세팅되기 전이거나 localStorage를 못 읽는 환경에서는 기존 값으로 폴백한다. */
-  --app-font: "Pretendard Variable", Pretendard, -apple-system, sans-serif;
+  --app-font: var(--reserve-font-pretendard);
   --reserve-focus-ring: 1px solid var(--c-gray-500, #8b95a1);
   font-family: var(--app-font);
 }

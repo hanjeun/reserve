@@ -38,6 +38,13 @@ public class ReviewUpdateRequest {
     @Size(max = 5, message = "사진 순서를 다시 선택해주세요.")
     private List<@NotBlank @Pattern(regexp = "[en]\\d{1,19}") String> photoOrder;
 
+    @Size(max = 64, message = "리뷰를 다시 확인해주세요.")
+    private String expectedVersion;
+
+    public ReviewUpdateRequest(Integer rating, String title, String content, String authorAlias, List<String> photoOrder) {
+        this(rating, title, content, authorAlias, photoOrder, null);
+    }
+
     public ReviewUpdateRequest(Integer rating, String title, String content) {
         this(rating, title, content, null, null);
     }

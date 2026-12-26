@@ -27,7 +27,8 @@ class LocalAiWaitingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"내 웨이팅", "제 대기 순서를 알려주세요", "내 대기 순서가 어떻게 돼?", "제가 접수한 웨이팅 보여줘",
-            "나 몇 번째야?", "나 지금 몇 번이야?", "지금 저는 몇 번째인가요?", "내 웨이팅이 몇 번째인지 알려줘", "내 앞에 몇 팀 남았어?"})
+            "나 몇 번째야?", "나 지금 몇 번이야?", "지금 저는 몇 번째인가요?", "내 웨이팅이 몇 번째인지 알려줘", "내 앞에 몇 팀 남았어?",
+            "내 대기번호 몇 번이야?", "제 웨이팅 호출됐나요?", "내 웨이팅 몇 팀 남았어?", "혹시 내 웨이팅 현황 좀 알려줘"})
     void recognizesExplicitPersonalReads(String question) {
         assertThat(LocalAiWaiting.isPersonalQuestion(question)).isTrue();
     }
@@ -39,6 +40,17 @@ class LocalAiWaitingTest {
             "나 몇 번째로 가입했어?"})
     void leavesPublicQueriesHelpAndWritesToTheirOwnFlows(String question) {
         assertThat(LocalAiWaiting.isPersonalQuestion(question)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"내 웨이팅 취소해줘", "웨이팅 걸어 주세요", "대기 등록해줘"})
+    void guidesWithoutWritingOrReturningPersonalEntries(String question) {
+        var result = LocalAiWaiting.actionGuide(question);
+        assertThat(result.privateData()).isTrue();
+        assertThat(result.reservationAction()).isNull();
+        assertThat(result.bookingDraft()).isNull();
+        assertThat(result.stores()).isEmpty();
+        verifyNoInteractions(waiting);
     }
 
     @Test

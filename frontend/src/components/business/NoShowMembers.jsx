@@ -104,14 +104,12 @@ export default function NoShowMembers({ storeList }) {
     ];
 
     return <div className="reserve-no-show-tab">
-        <FilterToolbar selects={[
-            { value: storeId == null ? 'ALL' : String(storeId), options: [{ value: 'ALL', label: '전체 가게' },
-                ...stores.map(store => ({ value: String(store.id), label: store.name }))], fitContent: true,
-                ariaLabel: '노쇼 인원 가게', loading: storesLoading, onChange: value => change({ noShowMemberStore: value }) },
-            { value: params.filter, options: FILTERS, fitContent: true, ariaLabel: '수동 제한 상태',
-                onChange: value => change({ noShowMemberFilter: value }) },
-            { value: params.sort, options: SORTS, fitContent: true, ariaLabel: '노쇼 인원 정렬',
-                onChange: value => change({ noShowMemberSort: value }) },
+        <FilterToolbar filterLabel="노쇼 인원 필터" onApply={change} selects={[
+            { key: 'noShowMemberStore', value: storeId == null ? 'ALL' : String(storeId), options: [{ value: 'ALL', label: '전체 가게' },
+                ...stores.map(store => ({ value: String(store.id), label: store.name }))],
+                ariaLabel: '노쇼 인원 가게', loading: storesLoading },
+            { key: 'noShowMemberFilter', value: params.filter, options: FILTERS, ariaLabel: '수동 제한 상태' },
+            { key: 'noShowMemberSort', value: params.sort, options: SORTS, ariaLabel: '노쇼 인원 정렬' },
         ]} count={query.data && !blocking ? total : null} search={{ value: filters.noShowMemberSearch, disabled: !hasStores,
             onSubmit: value => change({ noShowMemberSearch: value }), placeholder: '사용자 이름, 회원 번호 검색' }}
             onReload={reload} loading={storesLoading || query.isFetching} initialLoading={storesLoading || query.isLoading} />
@@ -122,6 +120,7 @@ export default function NoShowMembers({ storeList }) {
                     title="노쇼 인원을 불러오지 못했어요." onRetry={reload} retrying={query.isFetching} /> :
                     !hasStores ? <DataState state="empty" kind="reservation" title="관리할 가게가 없어요." /> :
                         <PagedDataTable columns={columns} dataSource={rows} stickyFirstColumn
+                            motionKey={JSON.stringify([storeId, params.filter, params.sort, params.search])}
                             placeholder={(query.isPending || query.isPlaceholderData) && <AdminTableSkeleton
                                 cols={columns.map(column => column.width)} headers={columns.map(column => column.title)} />}
                             rowKey={row => `${row.storeId ?? storeId}:${row.memberId == null ? `restriction-${row.restrictionId}` : `member-${row.memberId}`}`}

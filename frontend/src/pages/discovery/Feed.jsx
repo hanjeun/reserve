@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Pagination from '../../components/common/Pagination';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { DataState, FilterMenu } from '../../components/common';
+import { DataState } from '../../components/common';
+import ListFilter from '../../components/common/ListFilter';
 import FeedPostCard from '../../components/feed/FeedPostCard';
 import FeedModalLoading from '../../components/feed/FeedModalLoading';
 import FeedEditor from '../../components/feed/FeedEditor';
@@ -127,7 +128,8 @@ function FeedDirectory() {
             <div className="reserve-feed-column-tools">
             {!ownView && <IconTool label={`피드 지역 선택, ${region ? formatRegionLabel(region) : '전체 피드'}`}
                 kind="navigation" icon={<InterfaceIcon name="map" />} active={Boolean(region)} expanded={regionOpen} onClick={() => setRegionOpen(true)} />}
-            <FilterMenu appearance="plain" options={views} value={view} aria-label="피드 보기" onChange={value => setFilter('view', value)} />
+            <ListFilter label="피드 필터" selects={[{ key: 'view', ariaLabel: '피드 보기', value: view, options: views,
+                onChange: value => setFilter('view', value) }]} />
             </div>
         </div>}
         {profileFailure && <DataState compact state="error" title={profile.data === undefined ? '프로필을 불러오지 못했어요.' : '프로필을 갱신하지 못했어요.'} error={profile.error} onRetry={retryReads} retrying={retrying} />}

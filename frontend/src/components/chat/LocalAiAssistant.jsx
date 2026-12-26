@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import PropTypes from 'prop-types';
 import { Link, useLocation } from 'react-router-dom';
 import { Dropdown } from 'antd';
+import { QueryClientContext } from '@tanstack/react-query';
 import { useStore } from 'zustand';
 import useMessengerStore from '../../store/useMessengerStore';
 import useAuthStore from '../../store/useAuthStore';
@@ -12,7 +13,8 @@ import { readAiReservationReply } from '../../utils/aiBookingDraft';
 import useMessage from '../../hooks/useMessage';
 import useTheme from '../../hooks/useTheme';
 import { useChatBackground, useChatFlag, useChatFont } from '../../hooks/useChatPreferences';
-import { EFFORT_OPTIONS } from './aiReplyOptions';
+import { replyMode } from './aiReplyOptions';
+import { refreshLocalAiCredits } from './localAiStatusQuery';
 import { ArrowLeftOutlined, DeleteOutlined, LogoutOutlined, MoreOutlined, SparkleOutlined } from '../common/icons';
 import AnimatedContent from '../common/AnimatedContent';
 import Bone from '../common/Bone';
@@ -22,6 +24,7 @@ import IdentityBadges from '../common/IdentityBadges';
 import LoadingStatus from '../common/LoadingStatus';
 import AssistantReservationSkeleton from './AssistantReservationSkeleton';
 import Tooltip from '../common/Tooltip';
+import AssistantWelcome from './AssistantWelcome';
 import AiHelpSources from './AiHelpSources';
 import AssistantReservationResults from './AssistantReservationResults';
 import AssistantPreferenceControls from './AssistantPreferenceControls';
@@ -35,6 +38,8 @@ const ThinkingOrb = lazy(() => import('thinking-orbs')
     .catch(() => ({ default: StillSparkleDots })));
 const AssistantReservationConversation = lazy(() => import('./AssistantReservationDialog'));
 const AssistantBookingConfirmation = lazy(() => import('./AssistantBookingConfirmation'));
+const AssistantTask = lazy(() => import('./AssistantTask'));
+const WatchStatus = lazy(() => import('./AssistantWatch').then(module => ({ default: module.WatchStatus })));
 const stillMedia = () => window.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)');
 const prefersStill = () => stillMedia()?.matches ?? true;
 function subscribeStillMedia(onChange) {
@@ -216,12 +221,12 @@ function AiPendingStatus({ toolMessage, messages, still }) {
 
 AiPendingStatus.propTypes = { toolMessage: PropTypes.string, messages: PropTypes.arrayOf(PropTypes.string).isRequired, still: PropTypes.bool.isRequired };
 
-function AiReply({ turn, pending, phase, arrived, still, onNavigate, onReveal, actionRef, onCompleteReservation, onReservationBusy,
-    onResolveControls, onOpenUnread, onPrepareReply }) {
+function AiReply({ turn, pending, phase, arrived, still, fast, onNavigate, onReveal, actionRef, onCompleteReservation, onReservationBusy,
+    onResolveControls, onOpenUnread, onPrepareReply, allowNext, preapproved }) {
     const { answer, partialText } = turn;
     const [assembled, setAssembled] = useState(false);
     const animated = !still && typeof window.CanvasRenderingContext2D === 'function';
-    const assembling = animated && arrived && Boolean(answer) && !assembled;
+    const assembling = animated && !fast && arrived && Boolean(answer) && !assembled;
     useEffect(() => {
         if (!assembling) return undefined;
         const timer = window.setTimeout(() => setAssembled(true), SPARKLE_ASSEMBLY_MS);
@@ -262,7 +267,8 @@ function AiReply({ turn, pending, phase, arrived, still, onNavigate, onReveal, a
         {controls?.kind === 'reply' && onPrepareReply && <Button variant="ghost-sm-primary" size="sm"
             onClick={onPrepareReply}>답장할 대화 선택</Button>}
         {(controls?.kind === 'read' || controls?.kind === 'change') && !inactive &&
-            <AssistantPreferenceControls controls={controls} prompt={answer.message} resolve={onResolveControls} />}
+            <AssistantPreferenceControls controls={controls} prompt={answer.message} resolve={onResolveControls}
+                allowNext={allowNext} preapproved={preapproved} />}
         {!showBooking && !message && !controls && !reservationOutcome && !stores?.length && !posts?.length && !reservations?.length && !sources?.length && <small>저장된 답변 내용이 없어요.</small>}
         {!timesInMessage && !bookingDraft && <StoreResults stores={stores ?? []} onNavigate={onNavigate} />}
         {reservationReplies?.length > 0 && <div>
@@ -288,20 +294,23 @@ function AiReply({ turn, pending, phase, arrived, still, onNavigate, onReveal, a
 }
 
 AiReply.propTypes = {
+    fast: PropTypes.bool,
     still: PropTypes.bool.isRequired,
     onResolveControls: PropTypes.func, onOpenUnread: PropTypes.func, onPrepareReply: PropTypes.func,
+    allowNext: PropTypes.bool, preapproved: PropTypes.bool,
     turn: PropTypes.object.isRequired, pending: PropTypes.bool.isRequired, phase: PropTypes.string, arrived: PropTypes.bool.isRequired,
     onNavigate: PropTypes.func.isRequired, onReveal: PropTypes.func.isRequired, actionRef: PropTypes.object,
     onCompleteReservation: PropTypes.func.isRequired, onReservationBusy: PropTypes.func.isRequired,
 };
 
-export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBack, backLabel = '메시지 홈으로 돌아가기', onOpenUnread, onPrepareReply }) {
+export default function LocalAiAssistant({ headingLevel, memberId, threadId, canSend, onBack, backLabel = '메시지 홈으로 돌아가기', onOpenUnread, onPrepareReply, localAutomation = false, localModel }) {
     const titleId = useId();
     const { backgroundStyle } = useChatBackground();
     const { size } = useChatFont();
     const [progress] = useChatFlag('progress');
     const still = useSyncExternalStore(subscribeStillMedia, prefersStill, () => true) || !progress;
     const backButton = useRef(null);
+    const inputRef = useRef(null);
     const feedRef = useRef(null);
     const followLatest = useRef(true);
     const lastScrollTop = useRef(0);
@@ -312,13 +321,21 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBa
     const actionRef = useRef(null);
     const [busyRevision, setBusyRevision] = useState(null);
     const sessionRevision = useAuthStore(state => state.sessionRevision);
+    const queryClient = useContext(QueryClientContext);
     const reservationBusy = busyRevision === sessionRevision;
     const setReservationBusy = useCallback(busy => setBusyRevision(current =>
         busy ? sessionRevision : current === sessionRevision ? null : current), [sessionRevision]);
     const closePanel = useMessengerStore(state => state.closePanel);
-    const [conversation] = useState(() => getLocalAiConversation(memberId));
-    const { turns, draft, effort, pendingId, phase, sentId, arrivedId, error, storageWarning, clearing,
-        historyLoading, hasOlder, loadingOlder } = useStore(conversation.state);
+    const [conversation] = useState(() => getLocalAiConversation(memberId, threadId));
+    const { turns, draft, effort, localOnly, speed, pendingId, phase, sentId, arrivedId, error, storageWarning, clearing,
+        historyLoading, hasOlder, loadingOlder, contextEnabled, appearanceGrant } = useStore(conversation.state);
+    useEffect(() => {
+        if (!appearanceGrant) return undefined;
+        const timer = window.setTimeout(conversation.revokeAppearanceGrant, Math.max(0, appearanceGrant.expiresAt - Date.now()));
+        return () => window.clearTimeout(timer);
+    }, [appearanceGrant, conversation]);
+    const { ready, mode, modes, label: modeLabel } = replyMode(effort, localOnly, localModel);
+    const localUnavailable = localOnly && !ready;
     const { pathname } = useLocation();
     const { confirm, message } = useMessage();
     const lastTurn = turns.at(-1);
@@ -370,11 +387,12 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBa
     const submit = method => {
         olderAnchor.current = null;
         followLatest.current = true;
-        void method(currentAiStorePublicId(pathname));
+        const request = method(currentAiStorePublicId(pathname));
+        if (queryClient) void request.finally(() => refreshLocalAiCredits(queryClient, memberId, sessionRevision));
     };
     const send = () => {
         const question = draft.trim();
-        if (reservationBusy || !question) return;
+        if (reservationBusy || localUnavailable || !question) return;
         if (activeAction) {
             if (actionRef.current?.reply(question)) {
                 olderAnchor.current = null;
@@ -397,12 +415,13 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBa
     const manage = ({ key }) => {
         setMenuOpen(false);
         if (key === 'leave') { onBack(); return; }
+        if (key === 'revoke') { conversation.revokeAppearanceGrant(); return; }
         if (key === 'reply') { if (canSend && !pendingId && !clearing && !reservationBusy) onPrepareReply?.(); return; }
         if (key !== 'clear') return;
         if (confirmation.current) return;
         confirmation.current = confirm({
             title: 'AI 대화 내용을 삭제할까요?',
-            content: '이 브라우저에 저장된 내 AI 질문과 답변을 모두 지워요. 삭제한 대화는 복구할 수 없어요.',
+            content: '이 브라우저에서 현재 대화의 질문과 답변만 지워요. 삭제한 대화는 복구할 수 없어요.',
             okText: '삭제', okButtonProps: { danger: true }, focusable: { autoFocusButton: 'cancel' },
             onOk: async () => {
                 try { await conversation.clear(); }
@@ -426,6 +445,7 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBa
             <Dropdown trigger={['click']} open={menuOpen} onOpenChange={setMenuOpen} autoFocus menu={{ onClick: manage, items: [
                 ...(onPrepareReply && canSend ? [{ key: 'reply', label: '답장할 대화 선택', icon: <SparkleOutlined aria-hidden="true" />,
                     disabled: Boolean(pendingId) || clearing || reservationBusy }] : []),
+                ...(appearanceGrant ? [{ key: 'revoke', label: '디자인 변경 허용 취소' }] : []),
                 { key: 'clear', label: '대화 내용 삭제', icon: <DeleteOutlined aria-hidden="true" />, disabled: !turns.length || clearing || reservationBusy, danger: true },
                 { key: 'leave', label: '채팅방 나가기', icon: <LogoutOutlined aria-hidden="true" /> },
             ] }}>
@@ -447,6 +467,12 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBa
                 if (movingUp && top <= 32) loadOlder();
             }}>
             {historyLoading && !turns.length && <AiHistorySkeleton />}
+            {canSend && !historyLoading && !turns.length && !pendingId && !clearing && !error &&
+                <AssistantWelcome local={localOnly && ready} disabled={Boolean(draft) || Boolean(localUnavailable)}
+                    onChoose={question => {
+                        conversation.setDraft(question);
+                        inputRef.current?.focus({ preventScroll: true });
+                    }} />}
             {hasOlder && <div className="reserve-messenger-history-action">
                 <Button variant="ghost-sm" size="sm" loading={loadingOlder} disabled={clearing}
                     onClick={loadOlder}>이전 대화 더 보기</Button>
@@ -455,33 +481,48 @@ export default function LocalAiAssistant({ headingLevel, memberId, canSend, onBa
                 {turns.map(turn => <div key={turn.id} className="reserve-messenger-ai-turn" tabIndex={-1}>
                     <p className="reserve-chat-message-bubble reserve-chat-text-bubble reserve-messenger-ai-question"
                         data-sent={turn.id === sentId || undefined}>{turn.question}</p>
-                    <AiReply key={sessionRevision} turn={turn} still={still} pending={turn.id === pendingId} phase={turn.id === pendingId ? phase : null}
+                    <AiReply key={sessionRevision} turn={turn} still={still} fast={speed === 'fast'} pending={turn.id === pendingId} phase={turn.id === pendingId ? phase : null}
                         arrived={turn.id === arrivedId} onNavigate={closeForLink} onReveal={scrollToLatest}
                         onOpenUnread={canSend && !pendingId && !clearing && turn === lastTurn ? onOpenUnread : undefined}
                         onPrepareReply={canSend && !pendingId && !clearing && turn === lastTurn ? onPrepareReply : undefined}
                         onResolveControls={canSend && !pendingId && !clearing && turn === lastTurn && turn.answer?.controls
-                            ? (text, apply) => conversation.resolveControls(turn.id, turn.answer.controls, text, apply) : undefined}
+                            ? (text, apply, option) => conversation.resolveControls(turn.id, turn.answer.controls, text, apply, option) : undefined}
+                        allowNext={contextEnabled}
+                        preapproved={Boolean(appearanceGrant && turn.id === arrivedId && appearanceGrant.setting === turn.answer?.controls?.setting)}
                         actionRef={turn.id === activeAction ? actionRef : undefined} onCompleteReservation={completeReservation}
                         onReservationBusy={setReservationBusy} />
+                    {canSend && !pendingId && !clearing && turn === lastTurn && turn.answer?.privateData && turn.answer.task
+                        && (contextEnabled || !turn.answer.task.storePublicId)
+                        && <Suspense fallback={<AssistantReservationSkeleton label="작업 준비 중" compact />}>
+                            <AssistantTask task={turn.answer.task} memberId={memberId} revision={sessionRevision}
+                                localAutomation={localAutomation}
+                                review={(task, time) => conversation.reviewWatchedSlot(turn.id, task, time)} onNavigate={closeForLink} />
+                        </Suspense>}
                 </div>)}
+                {localAutomation && <Suspense fallback={null}>
+                    <WatchStatus memberId={memberId} revision={sessionRevision} onNavigate={closeForLink} />
+                </Suspense>}
                 {error && <p role="alert">{error}</p>}
                 {storageWarning && <p role="alert">브라우저 저장소를 사용할 수 없어 새로고침하면 일부 대화가 사라질 수 있어요.</p>}
             </div>
         </div>
         <div className="reserve-messenger-composer-wrap">
-            <ChatComposer value={draft} onChange={conversation.setDraft} onSend={send}
+            <ChatComposer inputRef={inputRef} value={draft} onChange={conversation.setDraft} onSend={send}
                 onRestart={turns.at(-1)?.stopped ? () => submit(conversation.restart) : undefined}
                 onCancel={conversation.cancel} cancelText="답변 중지"
-                sending={Boolean(pendingId)} disabled={!canSend || clearing || reservationBusy} maxLength={MAX_LENGTH}
-                inputLabel="AI 도우미에게 질문" placeholder={canSend ? 'AI에 물어보기' : '지금은 이전 대화만 볼 수 있어요'} sendText="AI로 질문 보내기"
-                modeControl={<FilterMenu value={effort} options={EFFORT_OPTIONS} onChange={conversation.setEffort}
+                sending={Boolean(pendingId)} disabled={!canSend || localUnavailable || clearing || reservationBusy} maxLength={MAX_LENGTH}
+                inputLabel="AI 도우미에게 질문" placeholder={!canSend ? '지금은 이전 대화만 볼 수 있어요' : localUnavailable ? '로컬 모델에 연결할 수 없어요' : 'AI에 물어보기'} sendText="AI로 질문 보내기"
+                modeControl={<FilterMenu value={mode} options={modes} onChange={conversation.setEffort}
                     placement="topRight" className="reserve-chat-effort" disabled={!canSend || clearing || Boolean(pendingId)}
-                    aria-label={`답변 방식, ${EFFORT_OPTIONS.find(option => option.value === effort).label}`} />} />
+                    aria-label={`답변 방식, ${modeLabel}`} />} />
         </div>
     </section>;
 }
 
 LocalAiAssistant.propTypes = {
+    threadId: PropTypes.string,
+    localAutomation: PropTypes.bool,
+    localModel: PropTypes.string,
     onOpenUnread: PropTypes.func,
     onPrepareReply: PropTypes.func,
     headingLevel: PropTypes.oneOf([1, 2]).isRequired,

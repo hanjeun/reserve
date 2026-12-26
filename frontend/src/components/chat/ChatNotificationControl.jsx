@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import { BellOffOutlined, BellOutlined } from '../common/icons';
 import { Button } from '../common';
 import IconTool from '../common/IconTool';
+import AnimatedContent from '../common/AnimatedContent';
 
 const NOTES = {
     denied: '브라우저에서 알림을 차단했어요.',
@@ -16,6 +17,7 @@ export default function ChatNotificationControl({ state, onEnable, onDisable, ic
     const toggleLabel = requesting ? '권한 확인 중' : `${scope} ${state.enabled ? '끄기' : '켜기'}`;
     const icon = state.enabled ? <BellOutlined aria-hidden="true" /> : <BellOffOutlined aria-hidden="true" />;
     const onToggle = state.enabled ? onDisable : onEnable;
+    const note = NOTES[state.status] ?? (state.enabled ? '열어둔 대화의 새 메시지만 알려요.' : '');
     if (iconOnly) return <IconTool label={toggleLabel} icon={icon} onClick={onToggle}
         active={state.enabled} disabled={disabled || unavailable} loading={requesting} unavailableReason={unavailable ? NOTES[state.status] : undefined} />;
     return (
@@ -28,7 +30,7 @@ export default function ChatNotificationControl({ state, onEnable, onDisable, ic
                 disabled={disabled || unavailable || requesting}
                 onClick={onToggle}
             >{toggleLabel}</Button>
-            {NOTES[state.status] ? <p role="status">{NOTES[state.status]}</p> : state.enabled && <p>열어둔 대화의 새 메시지만 알려요.</p>}
+            <AnimatedContent as="p" motionKey={note} ready={Boolean(note)} hidden={!note} role="status">{note}</AnimatedContent>
         </section>
     );
 }

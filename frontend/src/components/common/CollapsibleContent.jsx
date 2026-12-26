@@ -3,6 +3,11 @@ import PropTypes from 'prop-types';
 import useExitAnimation from '../../hooks/useExitAnimation';
 import useReducedMotion from '../../hooks/useReducedMotion';
 
+/**
+ * @param {import('react').HTMLAttributes<HTMLDivElement> & {
+ *   open: boolean, bodyClassName?: string, retainHeight?: boolean, animateOnMount?: boolean, keepMounted?: boolean
+ * }} props
+ */
 export default function CollapsibleContent({ open, id, bodyClassName, retainHeight = false, animateOnMount = true, keepMounted = false, children, ...rest }) {
     const reduced = useReducedMotion();
     const { shouldRender } = useExitAnimation(open, reduced ? 0 : 200, !reduced);

@@ -11,11 +11,6 @@ const ownedStores = [
 
 vi.mock('../../hooks', () => ({ useMyStores: () => ({ stores: ownedStores, loading: false, error: null, refetch: vi.fn(), deleteStore: vi.fn() }) }));
 vi.mock('../../hooks/useDocumentTitle', () => ({ default: vi.fn() }));
-vi.mock('../../components/common/FilterMenu', () => ({
-    default: ({ value, onChange, 'aria-label': label, options }) => <select aria-label={label} value={value} onChange={event => onChange(event.target.value)}>
-        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </select>,
-}));
 vi.mock('../../components/common', async () => {
     const { default: Tooltip } = await import('../../components/common/Tooltip');
     const Card = ({ children, actions }) => <div data-testid="manage-card">{children}<div>{actions}</div></div>;
@@ -43,11 +38,10 @@ vi.mock('../../components/discovery/RegionSheet', () => ({ default: ({ open, ava
 </div> : null }));
 vi.mock('../../components/layout/WorkspaceLayout', () => ({ default: ({ children }) => children }));
 vi.mock('antd', async importOriginal => ({
-    Tooltip: (await importOriginal()).Tooltip,
+    ...(await importOriginal()),
     Alert: () => null,
     Typography: { Title: ({ children }) => <h2>{children}</h2>, Paragraph: ({ children }) => <p>{children}</p>, Text: ({ children }) => <span>{children}</span> },
     Empty: ({ description, children }) => <div>{description}{children}</div>,
-    Modal: () => null,
     Flex: ({ children }) => <div>{children}</div>,
 }));
 
@@ -77,12 +71,18 @@ describe('my stores shared toolbar', () => {
         const user = userEvent.setup();
         renderMyStores('/my-stores?view=list&region=부산&utm_source=yes');
         expect(screen.getAllByRole('article')).toHaveLength(2);
-        await user.selectOptions(screen.getByLabelText('서비스 분야'), 'FOOD');
+        await user.click(screen.getByRole('button', { name: '내 가게 목록 필터' }));
+        await user.click(await screen.findByRole('radio', { name: '맛집 · 카페' }));
+        await user.click(screen.getByRole('radio', { name: '리뷰순' }));
+        expect(routeParams().get('domain')).toBe('all');
+        expect(routeParams().get('sort')).toBe('recent');
+        await user.click(screen.getByRole('button', { name: '적용' }));
         expect(screen.getAllByRole('article')).toHaveLength(1);
         expect(screen.getByText('안산 한식')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /전체 지역/ })).not.toBeInTheDocument();
         expect(screen.queryByRole('dialog', { name: '지역 선택' })).not.toBeInTheDocument();
         expect(routeParams().get('domain')).toBe('FOOD');
+        expect(routeParams().get('sort')).toBe('reviewCount');
         expect(routeParams().get('view')).toBe('list');
         expect(routeParams().get('utm_source')).toBe('yes');
     });

@@ -330,6 +330,7 @@ public class LoginMethodService {
         changed(current);
     }
 
+    @kr.it.reserve.global.scheduling.SharedSweep("login-challenge-cleanup")
     @Scheduled(fixedDelay = 900_000)
     @Transactional
     public void removeExpiredChallenges() { challenges.deleteByExpiresAtBefore(subjects.now()); }

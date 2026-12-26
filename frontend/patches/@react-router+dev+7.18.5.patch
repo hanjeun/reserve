@@ -1,0 +1,8 @@
+diff --git a/node_modules/@react-router/dev/dist/cli/index.js b/node_modules/@react-router/dev/dist/cli/index.js
+--- a/node_modules/@react-router/dev/dist/cli/index.js
++++ b/node_modules/@react-router/dev/dist/cli/index.js
+@@ -162,3 +162,3 @@
+     configFile: false,
+-    envFile: false,
++    envDir: false,
+     plugins: []

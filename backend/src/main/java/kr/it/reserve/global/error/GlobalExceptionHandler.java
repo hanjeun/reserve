@@ -11,6 +11,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.accept.InvalidApiVersionException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -26,7 +27,6 @@ import java.util.Map;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     protected ResponseEntity<ApiResponse<Void>> handleUploadSize(MaxUploadSizeExceededException failure) {
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).cacheControl(CacheControl.noStore())
@@ -37,7 +37,8 @@ public class GlobalExceptionHandler {
     protected ResponseEntity<ApiResponse<Void>> handleResourceLimit(ResourceLimitException failure) {
         return ResponseEntity.status(failure.getStatus())
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(failure.retryAfterSeconds()))
-                .cacheControl(CacheControl.noStore()).body(ApiResponse.error(failure.getMessage()));
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.error(failure.getMessage()));
     }
 
     @ExceptionHandler(kr.it.reserve.global.ratelimit.RedisAuthRateLimiter.Unavailable.class)
@@ -61,6 +62,12 @@ public class GlobalExceptionHandler {
     protected ResponseEntity<ApiResponse<Void>> handleInvalidRequest(Exception e) {
         log.warn("Invalid request: errorType={}", e.getClass().getSimpleName());
         return ResponseEntity.badRequest().body(ApiResponse.error("입력 형식과 필수 항목을 확인해주세요."));
+    }
+
+    @ExceptionHandler(InvalidApiVersionException.class)
+    protected ResponseEntity<ApiResponse<Void>> handleInvalidApiVersion(InvalidApiVersionException ignored) {
+        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.error("지원하지 않는 API 버전이에요."));
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)

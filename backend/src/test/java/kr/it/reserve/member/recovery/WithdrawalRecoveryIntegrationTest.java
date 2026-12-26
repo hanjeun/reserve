@@ -4,10 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import kr.it.reserve.config.jwt.TokenProvider;
+import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.feed.entity.FeedPost;
 import kr.it.reserve.feed.entity.FeedProfile;
 import kr.it.reserve.feed.repository.FeedPostRepository;
 import kr.it.reserve.feed.repository.FeedProfileRepository;
+import kr.it.reserve.global.error.AuthException;
 import kr.it.reserve.member.entity.AuthProvider;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
@@ -23,6 +25,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
@@ -41,6 +45,8 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -121,7 +127,12 @@ class WithdrawalRecoveryIntegrationTest {
         browser.perform(read(ADMIN, applicant)).andExpect(status().isForbidden());
 
         var reviewer = member(email(), Role.ADMIN);
-        browser.perform(read(ADMIN, auth(reviewer, false))).andExpect(status().isForbidden());
+        assertThatThrownBy(() -> auth(reviewer, false)).isInstanceOf(AuthException.class);
+        // 관리자 세션 발급 단계에서 차단되더라도 복구 API 자체의 추가 인증 검사를 유지한다.
+        var weak = UsernamePasswordAuthenticationToken.authenticated(reviewer, null,
+                java.util.List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
+        weak.setDetails(new SecurityUtil.OAuthAuthenticationDetails(null, "PASSWORD"));
+        browser.perform(get(ADMIN).servletPath(ADMIN).with(authentication(weak))).andExpect(status().isForbidden());
         var admin = auth(reviewer, true);
         browser.perform(read(ADMIN, admin)).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].storeSetups").value(1));
         browser.perform(send(ADMIN + "/" + id + "/decision", Map.of("decision", "APPROVE"), admin))

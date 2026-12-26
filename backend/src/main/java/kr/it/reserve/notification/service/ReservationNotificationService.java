@@ -2,6 +2,7 @@ package kr.it.reserve.notification.service;
 
 import kr.it.reserve.config.updates.EntityUpdates;
 import kr.it.reserve.global.error.ReservationException;
+import kr.it.reserve.global.outbox.OutboxSignal;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.notification.entity.ReservationNotification;
 import kr.it.reserve.notification.repository.ReservationNotificationRepository;
@@ -10,6 +11,7 @@ import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.service.ReservationUpdates.NotificationKind;
 import kr.it.reserve.reservation.service.ReservationUpdates.NotificationSink;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -33,6 +35,7 @@ public class ReservationNotificationService implements NotificationSink {
     private final ReservationNotificationRepository notifications;
     private final EntityUpdates updates;
     private final SystemAnnouncementService announcements;
+    private final ApplicationEventPublisher events;
     private Clock clock = Clock.systemUTC();
 
     /** 알림은 업무 트랜잭션에서 대기 상태로 저장되고 전달 후에만 받은편지함에 나타난다. */
@@ -42,12 +45,17 @@ public class ReservationNotificationService implements NotificationSink {
         String eventKey = UUID.randomUUID().toString();
         LocalDateTime now = LocalDateTime.now(clock);
         Member customer = reservation.getMember();
-        notifications.save(ReservationNotification.pending(eventKey, reservation, customer, kind, false, now));
+        savePending(ReservationNotification.pending(eventKey, reservation, customer, kind, false, now));
         Member owner = reservation.getStore().getOwner();
         if (kind != NotificationKind.APPROVED && !reservation.getStore().isPersonalRegistration()
                 && owner != null && !Objects.equals(owner.getId(), customer.getId())) {
-            notifications.save(ReservationNotification.pending(eventKey, reservation, owner, kind, true, now));
+            savePending(ReservationNotification.pending(eventKey, reservation, owner, kind, true, now));
         }
+    }
+
+    private void savePending(ReservationNotification item) {
+        var saved = notifications.save(item);
+        events.publishEvent(new OutboxSignal(OutboxSignal.Kind.NOTIFICATION, saved.getId()));
     }
 
     @Transactional(readOnly = true)

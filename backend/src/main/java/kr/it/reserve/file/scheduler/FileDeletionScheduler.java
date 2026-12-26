@@ -21,6 +21,7 @@ public class FileDeletionScheduler {
     private final FileDeletionTaskRepository taskRepository;
     private final FileDeletionTaskProcessor taskProcessor;
 
+    @kr.it.reserve.global.scheduling.SharedSweep("file-deletion")
     @Scheduled(fixedDelayString = "${file.deletion.fixed-delay-ms:60000}")
     public void deleteQueuedFiles() {
         LocalDateTime now = LocalDateTime.now(Clock.systemDefaultZone());

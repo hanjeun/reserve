@@ -1,6 +1,8 @@
 package kr.it.reserve.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.security.ip.IpLoginProtection;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -43,13 +45,25 @@ class IpProtectionFilterTest {
         verify(protection, never()).blocked(any());
         verify(protection, never()).failed(any());
     }
-    @Test void activeProtectionAndExistingLimitsUseTheSameVerifiedIpInsteadOfUntrustedHeaders() throws Exception {
-        when(protection.enabled()).thenReturn(true);
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void admissionAndExistingLimitsUseTheSameVerifiedIpInsteadOfUntrustedHeaders(boolean enabled) throws Exception {
+        when(protection.enabled()).thenReturn(enabled);
         when(protection.clientAddress(any())).thenReturn("192.0.2.7");
         var request = new MockHttpServletRequest("POST", "/api/auth/login");
         request.addHeader("X-Real-IP", "198.51.100.7");
-        filter.doFilter(request, new MockHttpServletResponse(), (incoming, response) ->
-                assertThat(kr.it.reserve.global.ratelimit.IpExtractor.extract((jakarta.servlet.http.HttpServletRequest) incoming)).isEqualTo("192.0.2.7"));
+        new ClientIpResolutionFilter(protection).doFilter(request, new MockHttpServletResponse(), (incoming, response) -> {
+            assertThat(IpExtractor.extract((HttpServletRequest) incoming)).isEqualTo("192.0.2.7");
+            filter.doFilter(incoming, response, (resolved, reply) ->
+                    assertThat(IpExtractor.extract((HttpServletRequest) resolved)).isEqualTo("192.0.2.7"));
+        });
+        verify(protection, times(1)).clientAddress(request);
+        verify(protection, times(enabled ? 1 : 0)).blocked(any());
+    }
+    @Test void missingVerifiedAddressDoesNotFallBackToClientHeadersOrProxyPeer() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/updates/public/events");
+        request.addHeader("X-Forwarded-For", "203.0.113.9");
+        new ClientIpResolutionFilter(protection).doFilter(request, new MockHttpServletResponse(), (incoming, response) ->
+                assertThat(IpExtractor.extract((HttpServletRequest) incoming)).isEqualTo("unknown"));
     }
     @Test void onlyCredentialRejectionsAndTheirThrottlingCountAsAttackSignals() throws Exception {
         when(protection.enabled()).thenReturn(true);

@@ -160,12 +160,16 @@ it('uses the server count and order, preserves pages across view changes, and re
     await waitFor(() => expect(params().get('view')).toBe('cards'));
     expect(params().get('page')).toBe('2');
 
-    fireEvent.click(screen.getByRole('button', { name: '예약 정렬' }));
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: '방문일 빠른순' }));
-    await waitFor(() => expect(mocks.read.mock.lastCall[0]).toMatchObject({ page: 0, sort: 'visit' }));
-    fireEvent.click(screen.getByRole('button', { name: '예약 상태' }));
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: '승인 대기' }));
-    await waitFor(() => expect(mocks.read.mock.lastCall[0]).toMatchObject({ page: 0, status: 'PENDING' }));
+    mocks.read.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '예약 목록 필터' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '방문일 빠른순' }));
+    fireEvent.click(screen.getByRole('radio', { name: '승인 대기' }));
+    expect(mocks.read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    const selected = { page: 0, sort: 'visit', status: 'PENDING' };
+    await waitFor(() => expect(mocks.read.mock.lastCall[0]).toMatchObject(selected));
+    for (const [query] of mocks.read.mock.calls) expect(query).toMatchObject(selected);
+    expect(params().get('view')).toBe('cards');
     fireEvent.click(pagination.getByText('2', { selector: 'a' }));
     await waitFor(() => expect(mocks.read.mock.lastCall[0].page).toBe(1));
     fireEvent.change(screen.getByPlaceholderText('가게명, 예약번호로 검색'), { target: { value: '예약번호' } });

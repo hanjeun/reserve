@@ -41,7 +41,8 @@ class PublicPromotionSecurityTest {
     @Test
     void onlyThePublicListAndDetailAreAccessibleWithoutAuthentication() throws Exception {
         when(limiter.tryConsume(anyString(), eq(RateLimiter.Policy.PUBLIC_DIRECTORY_READ))).thenReturn(true);
-        when(news.publicList(0, 12, null, null, "ONGOING", null)).thenReturn(Page.empty(PageRequest.of(0, 12)));
+        when(limiter.tryConsume(anyString(), eq(RateLimiter.Policy.PUBLIC_DETAIL_READ))).thenReturn(true);
+        when(news.publicList(0, 12, null, null, "ONGOING", null, null)).thenReturn(Page.empty(PageRequest.of(0, 12)));
         when(news.publicDetail(7L)).thenReturn(PromotionDto.PublicPromotionDetailResponse.builder()
                 .id(7L).storeId(3L).title("가게 안내").content("plain text").build());
 

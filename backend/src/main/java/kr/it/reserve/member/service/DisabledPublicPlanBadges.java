@@ -12,16 +12,18 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 @Component
-@ConditionalOnProperty(name = "reserve.business-plan.enabled", havingValue = "false", matchIfMissing = true)
+@ConditionalOnProperty(name = "reserve.public-badges.enabled", havingValue = "false")
 public class DisabledPublicPlanBadges extends SimpleModule {
     public DisabledPublicPlanBadges() {
-        // 댓글·예약·가게 등 같은 공개 배지를 사용하는 HTTP 응답을 한 경계에서 닫는다.
+        // 전체 공개 중지는 배지 전용 설정으로 명시한 경우에 적용한다.
         setSerializerModifier(new BeanSerializerModifier() {
             @Override
             public List<BeanPropertyWriter> changeProperties(SerializationConfig config, BeanDescription bean,
                                                               List<BeanPropertyWriter> properties) {
-                if (bean.getBeanClass() != MemberPlanService.Plan.class && bean.getBeanClass() != MemberBadges.class
-                        && bean.getBeanClass().getPackageName().startsWith("kr.it.reserve.")) {
+                Class<?> responseType = bean.getBeanClass();
+                // 로그인한 본인의 요금제 응답에는 시험 결제로 활성화된 배지를 표시한다.
+                if (responseType != MemberPlanService.Plan.class && responseType != MemberBadges.class
+                        && responseType.getPackageName().startsWith("kr.it.reserve.")) {
                     properties.removeIf(property -> property.getType().getRawClass() == MemberBadges.class
                             || "verifiedBusiness".equals(property.getName()));
                 }

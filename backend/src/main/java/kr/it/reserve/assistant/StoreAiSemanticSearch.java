@@ -1,7 +1,8 @@
 package kr.it.reserve.assistant;
 
-import kr.it.reserve.chat.dto.ChatIntroResponse.ReplySource;
 import kr.it.reserve.chat.service.StoreReplyMatcher;
+
+import kr.it.reserve.chat.dto.ChatIntroResponse.ReplySource;
 import kr.it.reserve.global.error.ChatException;
 import kr.it.reserve.global.ratelimit.ResourceLimitException;
 import org.slf4j.Logger;
@@ -28,6 +29,8 @@ import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+
+import static kr.it.reserve.assistant.LocalEmbeddingVectors.cosine;
 
 public final class StoreAiSemanticSearch implements StoreReplyMatcher {
     private static final Logger LOG = LoggerFactory.getLogger(StoreAiSemanticSearch.class);
@@ -129,11 +132,13 @@ public final class StoreAiSemanticSearch implements StoreReplyMatcher {
         double best = -1;
         double second = -1;
         int bestIndex = -1;
+        var dense = onDevice() && candidates.size() > 1 ? new double[candidates.size()] : null;
         var questionWords = onDevice() ? words(question) : Set.<String>of();
         for (int i = 0; i < candidates.size(); i++) {
             var heading = current.get(titles.get(i));
             double score = onDevice() ? localScore(queryVector, heading, current.get(evidence.get(i)), questionWords, texts.get(evidence.get(i)))
                     : cosine(queryVector, heading, 0, queryVector.length);
+            if (dense != null) dense[i] = cosine(queryVector, heading, 0, queryVector.length);
             if (score > best) {
                 second = best;
                 best = score;
@@ -145,6 +150,11 @@ public final class StoreAiSemanticSearch implements StoreReplyMatcher {
         double minimumScore = onDevice() ? 0 : MIN_SCORE;
         double minimumLead = onDevice() ? LOCAL_MIN_LEAD : MIN_LEAD;
         if (best < minimumScore || best - second < minimumLead) return null;
+        if (dense != null) {
+            // 선택한 가게의 현재 답변 자료만 사용해요. 검색 순위가 높아도 기존 근거·점수차 검사를 대신하지 않아요.
+            var keywords = new LocalHybridSearch(evidence.stream().map(texts::get).toList());
+            if (!keywords.rank(question, dense).stream().limit(3).toList().contains(bestIndex)) return null;
+        }
         var selected = candidates.get(bestIndex);
         return onDevice() && conflicts(selected, current.get(titles.get(bestIndex)), candidates, titles, current) ? null : selected;
     }
@@ -156,19 +166,12 @@ public final class StoreAiSemanticSearch implements StoreReplyMatcher {
     }
 
     private List<float[]> embedBatches(List<String> inputs) {
-        if (!onDevice() || inputs.size() <= LocalStoreEmbeddingWorker.MAX_BATCH) return embed(inputs);
-        var result = new ArrayList<float[]>(inputs.size());
-        for (int start = 0; start < inputs.size(); start += LocalStoreEmbeddingWorker.MAX_BATCH) {
-            result.addAll(embed(inputs.subList(start, Math.min(inputs.size(), start + LocalStoreEmbeddingWorker.MAX_BATCH))));
-        }
-        return result;
-    }
-
-    private List<float[]> embed(List<String> inputs) {
         try {
+            if (onDevice()) return LocalEmbeddingVectors.embed(embeddings, inputs);
             var result = embeddings.embed(inputs);
             int dimensions = embeddings.dimensions();
-            if (result.size() != inputs.size() || result.stream().anyMatch(vector -> !validVector(vector, dimensions))) {
+            if (result.size() != inputs.size() || result.stream().anyMatch(vector ->
+                    vector == null || vector.length != dimensions || !LocalEmbeddingVectors.hasSignal(vector, 0, dimensions))) {
                 throw new IllegalStateException("Invalid store AI embeddings");
             }
             return result;
@@ -223,36 +226,5 @@ public final class StoreAiSemanticSearch implements StoreReplyMatcher {
 
     private static ChatException unavailable() {
         return new ChatException("AI 답변 검색이 지연되고 있어요. 잠시 후 다시 시도해주세요.", HttpStatus.SERVICE_UNAVAILABLE);
-    }
-
-    private boolean validVector(float[] vector, int dimensions) {
-        if (vector == null || vector.length != dimensions) return false;
-        if (!onDevice()) return hasSignal(vector, 0, dimensions);
-        // 한쪽 모델의 영벡터도 후보 간 점수차와 충돌 판정을 무효화해요.
-        int split = LocalStoreEmbeddingWorker.MODEL_DIMENSIONS;
-        return dimensions == split * 2 && hasSignal(vector, 0, split) && hasSignal(vector, split, dimensions);
-    }
-
-    private static boolean hasSignal(float[] vector, int start, int end) {
-        boolean nonzero = false;
-        for (int i = start; i < end; i++) {
-            if (!Float.isFinite(vector[i])) return false;
-            nonzero |= vector[i] != 0;
-        }
-        return nonzero;
-    }
-
-    private static double cosine(float[] left, float[] right, int start, int end) {
-        double product = 0;
-        double leftSquared = 0;
-        double rightSquared = 0;
-        for (int i = start; i < end; i++) {
-            double a = left[i];
-            double b = right[i];
-            product += a * b;
-            leftSquared += a * a;
-            rightSquared += b * b;
-        }
-        return product / Math.sqrt(leftSquared * rightSquared);
     }
 }

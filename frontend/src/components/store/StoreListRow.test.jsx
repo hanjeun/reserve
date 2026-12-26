@@ -46,6 +46,14 @@ function renderRow(props = {}) {
 describe('StoreListRow', () => {
     beforeEach(() => vi.clearAllMocks());
 
+    it('기본 목록은 사진을 지연 로딩하고 미리 준비하는 목록은 즉시 요청해요', () => {
+        const row = renderRow();
+        expect(row.container.querySelector('.reserve-store-list-row-photo')).toHaveAttribute('loading', 'lazy');
+        row.unmount();
+        const prepared = renderRow({ imageLoading: 'eager' });
+        expect(prepared.container.querySelector('.reserve-store-list-row-photo')).toHaveAttribute('loading', 'eager');
+    });
+
     it('renders an inert advertised preview without a destination, favorite action, or impression', () => {
         const { container } = renderRow({ isAdvertised: true, adId: 41, preview: true });
         expect(container.querySelector('.reserve-store-list-row')).toHaveTextContent('AD');
@@ -55,7 +63,7 @@ describe('StoreListRow', () => {
         expect(adService.recordImpression).not.toHaveBeenCalled();
     });
 
-    it('orders the actual name, description, rating/count and category next to a square thumbnail', () => {
+    it('orders the store information next to a stable frame for the photo', () => {
         const { container } = renderRow();
         const article = screen.getByRole('article');
         const link = screen.getByRole('link', { name: '예약 식당 상세 보기' });
@@ -80,6 +88,7 @@ describe('StoreListRow', () => {
         expect(screen.getByText('4.9')).toBeInTheDocument();
         expect(screen.getByText('(2,576)')).toBeInTheDocument();
         expect(screen.getByText('한식').parentElement).toHaveClass('reserve-store-identity-category');
+        expect(screen.getByText('한식').closest('.reserve-store-identity-text')).toBeInTheDocument();
         expect(screen.getByText('한식').closest('.reserve-store-list-row-meta')).not.toBeNull();
         expect(container.querySelector('.reserve-store-list-row-rating svg').closest('[aria-hidden="true"]')).toBeTruthy();
     });

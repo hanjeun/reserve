@@ -82,7 +82,8 @@ class ReservationRemovalServiceTest {
     void uncertainOrPaidResultsCannotReachRemoval(StaleReadyReconciliationResponse.Outcome value) {
         when(payments.findReadyByReservationId(3L)).thenReturn(List.of(Payment.builder().id(4L).build()));
         when(paymentService.reconcileStaleReadyPayment(4L)).thenReturn(outcome(value));
-        assertThatThrownBy(() -> service.remove(3L, member)).isInstanceOf(ReservationException.class).hasMessageContaining("결제·환불 확인");
+        var text = value == StaleReadyReconciliationResponse.Outcome.RETRY_REQUIRED ? "결제 여부를 확인하지 못해" : "결제·환불 확인";
+        assertThatThrownBy(() -> service.remove(3L, member)).isInstanceOf(ReservationException.class).hasMessageContaining(text);
         verifyNoInteractions(reservationService);
     }
 

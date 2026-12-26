@@ -42,6 +42,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import kr.it.reserve.file.service.UploadTransactions;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -80,6 +82,7 @@ public class MemberService {
     private final PwnedPasswordChecker pwnedPasswordChecker;
     private final MarketingConsentHistoryRepository marketingConsentHistoryRepository;
     private final ApplicationEventPublisher events;
+    private final UploadTransactions uploads;
 
     /**
      * 유출 비밀번호 거부 문구. 회원가입·비밀번호 변경에서 같은 문구를 쓴다.
@@ -229,13 +232,24 @@ public class MemberService {
         return MemberResponse.fromEntity(updated);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public MemberResponse updateProfileImage(Long memberId, MultipartFile image) {
-        log.info("Profile image updated: memberId={}", memberId);
-        Member member = findByIdForUpdate(memberId);
-        String oldImage = member.getProfileImage();
+        var version = uploads.inspect(() -> eligibleForPhoto(findById(memberId)).getAuthVersion());
+        String key = fileStorageService.stageProfileImage(image, FileStoragePaths.userProfile(memberId));
+        if (key == null) throw kr.it.reserve.global.error.FileException.invalid("업로드할 사진을 선택해주세요.");
+        return uploads.write(() -> saveProfileImage(memberId, version, key));
+    }
 
-        String key = fileStorageService.storeFile(image, FileStoragePaths.userProfile(memberId));
+    private Member eligibleForPhoto(Member member) {
+        if (member.isSuspended() || member.isAccountProtected()) throw MemberException.notFound();
+        return member;
+    }
+
+    private MemberResponse saveProfileImage(Long memberId, int version, String key) {
+        Member member = eligibleForPhoto(findByIdForUpdate(memberId));
+        if (member.getAuthVersion() != version) throw MemberException.notFound();
+        String oldImage = member.getProfileImage();
+        uploads.attach(key);
         member.setProfileImage(fileStorageService.getPublicUrl(key));
         member.setProfileImageLocked(true);
         Member updated = memberRepository.save(member);

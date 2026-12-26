@@ -10,6 +10,7 @@ import { Button, FilterToolbar, AdminTableSkeleton, DataState, DataTable, Reserv
 import ListingContent from '../common/ListingContent';
 import AnimatedContent from '../common/AnimatedContent';
 import UnderlinedTextButton from '../common/UnderlinedTextButton';
+import IdentityBadges from '../common/IdentityBadges';
 import ReservationListingToolbar from '../reservation/ReservationListingToolbar';
 import ReservationSummaryCard from '../reservation/ReservationSummaryCard';
 import ReservationDetailModal from '../reservation/ReservationDetailModal';
@@ -92,10 +93,11 @@ const ReservationsAllTab = () => {
     const previousOrder = isPlaceholderData ? data?.previousOrder : undefined;
     const resultsLoading = resLoading || isPlaceholderData && !previousOrder;
     const resultPage = previousOrder?.page ?? page;
+    const motionKey = JSON.stringify([viewMode, resultPage, resSearch.trim(), resStatusFilter]);
     const blockingError = isBlockingListReadError(resError, reservations);
     useListSelectionMotion(resultRef, {
-        // 표에서 페이지도 바뀌면 결과 영역의 전환만 사용한다.
-        view: viewMode === 'list' ? `list:${resultPage}` : viewMode,
+        // 목록 전환과 같은 시점에 정렬 효과가 두 번 재생되지 않게 해요.
+        view: motionKey,
         selection: previousOrder?.sort ?? sortValue, ids: reservations.map(item => item.id),
         ready: !resultsLoading && !blockingError,
     });
@@ -131,14 +133,15 @@ const ReservationsAllTab = () => {
 
     // 검색·상태는 서버 전체 집합에 적용한다. 조건이 바뀌면 페이지를 1로 복귀시킨다.
     const handleSearchChange = search => setQuery({ search, page: '1' });
-    const handleStatusFilterChange = (v) => setQuery({ status: v, page: '1' });
-    const handleSortChange = (v) => setQuery({ sort: v, page: '1' });
 
     const reservationColumns = [
         { title: '가게', dataIndex: 'storeName', key: 'storeName', width: 130,
             render: (name, reservation) => <UnderlinedTextButton aria-label={`${name || '가게'} 예약 상세 보기`}
                 onClick={() => setDetailId(reservation.id)}>{name || '가게'}</UnderlinedTextButton> },
-        { title: '예약자', dataIndex: 'memberName',      key: 'memberName',      width: 100, render: (v, r) => <Text style={{ fontSize: fontSize.sm }}>{r.personalInfoHidden ? '조회 기간 만료' : v}</Text> },
+        { title: '예약자', dataIndex: 'memberName', key: 'memberName', width: 100,
+            render: (v, r) => <Text className="reserve-identity-name" style={{ fontSize: fontSize.sm }}>
+                {r.personalInfoHidden ? '조회 기간 만료' : <>{v}{v && <IdentityBadges badges={r.memberBadges} />}</>}
+            </Text> },
         { title: '날짜',  dataIndex: 'reservationDate', key: 'reservationDate', width: 110, render: v => <Text style={{ fontSize: fontSize.sm }}>{v}</Text> },
         { title: '시간',  dataIndex: 'reservationTime', key: 'reservationTime', width: 80,  render: v => <Text style={{ fontSize: fontSize.sm }}>{formatTime(v)}</Text> },
         { title: '인원',  dataIndex: 'guestCount',      key: 'guestCount',      width: 60,  render: v => <Text style={{ fontSize: fontSize.sm }}>{v}명</Text> },
@@ -148,7 +151,7 @@ const ReservationsAllTab = () => {
                 {RESERVATION_STATUS_LABELS[status] ?? '기타'}
             </Tag>
         ) },
-        { title: '처리', key: 'actions', width: 80, render: (_, r) => <Button variant="ghost-sm-danger" loading={deleteMutation.isPending && deleteMutation.variables === r.id} onClick={() => handleSoftDeleteReservation(r)}><DeleteOutlined /> 삭제</Button> },
+        { title: '처리', key: 'actions', width: 80, render: (_, r) => <Button variant="ghost-sm-danger" icon={<DeleteOutlined />} loading={deleteMutation.isPending && deleteMutation.variables === r.id} onClick={() => handleSoftDeleteReservation(r)}>삭제</Button> },
     ];
 
     // 본문 — 오류 / 스켈레톤 / 카드 / 표 중 하나를 고른다.
@@ -189,9 +192,9 @@ const ReservationsAllTab = () => {
                                 onOpenDetail={() => setDetailId(reservation.id)}
                                 actions={[
                                     <Button key="delete" variant="ghost-sm-danger"
-                                        loading={deleteMutation.isPending && deleteMutation.variables === reservation.id}
+                                        icon={<DeleteOutlined />} loading={deleteMutation.isPending && deleteMutation.variables === reservation.id}
                                         onClick={() => handleSoftDeleteReservation(reservation)}>
-                                        <DeleteOutlined /> 삭제
+                                        삭제
                                     </Button>,
                                 ]}
                             />
@@ -217,10 +220,9 @@ const ReservationsAllTab = () => {
                 view={viewMode}
                 onViewChange={nextView => setQuery({ view: nextView })}
                 status={resStatusFilter}
-                onStatusChange={handleStatusFilterChange}
+                onApply={changes => setQuery({ ...changes, page: '1' })}
                 statusOptions={RESERVATION_STATUS_FILTER_OPTIONS}
                 sort={sortValue}
-                onSortChange={handleSortChange}
                 sortOptions={RESERVATION_SORT_OPTIONS}
                 sortLoading={Boolean(previousOrder)}
                 count={totalElements}
@@ -238,7 +240,7 @@ const ReservationsAllTab = () => {
                 툴바의 진행 상태만 바뀌므로, 읽던 목록과 페이지 위치가 사라지지 않는다. */}
             {resError && !blockingError && <DataState compact state="error" kind="reservation"
                 requestType="refresh" subject="예약 목록" error={resError} onRetry={loadReservations} retrying={isFetching} />}
-            <AnimatedContent motionKey={viewMode} ready={!resultsLoading} keepResultsHeight={totalElements > PAGE_SIZE}>
+            <AnimatedContent motionKey={motionKey} ready={!resultsLoading} keepResultsHeight={totalElements > PAGE_SIZE}>
                 <div ref={resultRef} aria-busy={isFetching}>
                     {viewMode === 'cards' ? <ListingContent>{listContent}</ListingContent> : listContent}
                 </div>

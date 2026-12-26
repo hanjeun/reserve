@@ -197,7 +197,10 @@ ComposerTools.propTypes = {
     fileAction: PropTypes.shape({ id: PropTypes.string.isRequired, label: PropTypes.string.isRequired, disabled: PropTypes.bool }),
 };
 
-/** 고객·사업자·관리자 입력의 IME/길이/도구/전송 규칙을 한 관문에 둔다. */
+/**
+ * 고객·사업자·관리자 입력의 IME/길이/도구/전송 규칙을 한 관문에 둔다.
+ * @param {import('prop-types').InferProps<typeof ChatComposer.propTypes>} props
+ */
 export default function ChatComposer({ value, onChange, onSend, sending = false, disabled = false,
     file, onFileChange, imageEnabled = false, imageLoading = false, onCancel, cancelText, onRestart,
     imageError, imageRetrying = false, onImageRetry,

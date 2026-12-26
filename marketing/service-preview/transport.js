@@ -10,8 +10,9 @@ const pageOf = (all, params) => {
 
 const statisticsDays = { '7d': 7, '30d': 30, '90d': 90 };
 const dailyReservations = [3, 5, 4, 7, 6, 9, 8];
+export const PREVIEW_PRIMARY_STORE = Object.freeze({ id: 81, name: '모던 필라테스 스튜디오', rating: 4.8 });
 
-function previewStatistics(store, range, now) {
+export function previewStatistics(store, range, now) {
     const days = Object.hasOwn(statisticsDays, range) ? statisticsDays[range] : statisticsDays['30d'];
     const reservationTrend = Array.from({ length: days }, (_, index) => ({
         date: previewBookingDate(now, index + 1 - days),
@@ -35,15 +36,15 @@ export function createPreviewTransport({ scene, now = Date.now } = {}) {
     const business = scene === 'business';
     const member = { id: business ? 8 : 41, name: business ? '미리보기 사업자' : '미리보기 회원',
         email: 'preview@example.test', role: business ? 'BUSINESS' : 'USER', termsAgreed: true, emailNotificationEnabled: true, marketingAgreed: false };
-    const store = { id: 81, publicId: PREVIEW_STORE_PUBLIC_ID, name: '모던 필라테스 스튜디오', category: '필라테스', serviceDomain: 'SPORTS', ownerId: 8, status: 'ACTIVE',
+    const store = { ...PREVIEW_PRIMARY_STORE, publicId: PREVIEW_STORE_PUBLIC_ID, category: '필라테스', serviceDomain: 'SPORTS', ownerId: 8, status: 'ACTIVE',
         description: '몸을 움직이는 시간을 함께해요.', address: '서울 종로구 예시길 12', phone: '02-0000-0000',
-        mainImageUrl: '/marketing-images/pilates.jpg', mainImageWidth: 400, mainImageHeight: 267,
+        mainImageUrl: '/marketing-images/pilates.jpg', mainImageWidth: 400, mainImageHeight: 267, squareListImage: true,
         detailImageUrls: ['/marketing-images/pilates.jpg'], bookingType: 'SLOT', reservationEnabled: true, waitingEnabled: true,
         waitingIntakeMode: 'BOTH', waitingTeams: 2, reservationSlotMinutes: 60, openTime: '10:00', closeTime: '16:00',
         breakStartTime: '12:00', breakEndTime: '14:00',
-        rating: 4.8, reviewCount: 0, noShowDeposit: 0, maxCapacityPerSlot: 6, bookingDeadlineHours: 1, maxAdvanceBookingDays: 30,
+        reviewCount: 0, noShowDeposit: 0, maxCapacityPerSlot: 6, bookingDeadlineHours: 1, maxAdvanceBookingDays: 30,
         closedDays: [1], allowDuplicateReservation: false, autoApprovalEnabled: true };
-    const stores = [store, { ...store, id: 82, publicId: '00000000-0000-4000-8000-000000000082', name: '청담 헤어살롱', category: '헤어', serviceDomain: 'BEAUTY_CLINIC', address: '서울 강남구 예시길 24', mainImageUrl: '/marketing-images/hair.jpg', detailImageUrls: ['/marketing-images/hair.jpg'] }];
+    const stores = [store, { ...store, id: 82, publicId: '00000000-0000-4000-8000-000000000082', name: '청담 헤어살롱', category: '헤어', serviceDomain: 'BEAUTY_CLINIC', address: '서울 강남구 예시길 24', mainImageUrl: '/marketing-images/hair.jpg', detailImageUrls: ['/marketing-images/hair.jpg'], squareListImage: false }];
     const ownedStores = business ? stores.filter(item => item.ownerId === member.id) : [];
     const busyDate = firstOpenDay(store, 1);
     // 한 날짜의 마지막 두 자리를 채워 마감과 취소 후 복원을 시연할 수 있게 한다.

@@ -8,7 +8,7 @@ export const rules = {
         },
         create(context) {
             const file = context.filename.replaceAll('\\', '/');
-            if (/\/pages\/legal\/(Terms|Privacy|ContentSources|ReservationConsentNotice)\.jsx$/.test(file)) return {};
+            if (/\/pages\/legal\/((Terms|Privacy|ContentSources)\.jsx|ReservationConsentNotice\.tsx)$/.test(file)) return {};
             const check = (node, text) => {
                 if (typeof text === 'string' && /[가-힣]*(?:니다|니까)(?![가-힣])/.test(text)) {
                     context.report({ node, messageId: 'tone' });

@@ -8,7 +8,9 @@ import kr.it.reserve.feed.entity.*;
 import kr.it.reserve.feed.repository.*;
 import kr.it.reserve.feed.news.StoreNewsAvailability;
 import kr.it.reserve.file.service.FileStorageService;
+import kr.it.reserve.file.service.UploadTransactions;
 import kr.it.reserve.file.util.FileStoragePaths;
+import kr.it.reserve.file.util.ImageThumbnail;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.promotion.StoreNewsPolicy;
 import kr.it.reserve.promotion.entity.Promotion;
@@ -17,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.web.multipart.MultipartFile;
 import java.util.Objects;
 import java.util.concurrent.Semaphore;
@@ -25,6 +28,10 @@ import java.util.function.Supplier;
 
 @Service @RequiredArgsConstructor
 public class FeedMediaService {
+    private static final int NEWS_THUMBNAIL_SIDE = 512;
+    private static final int FEED_THUMBNAIL_SIDE = 768;
+    private static final int THUMBNAIL_BYTES = 512 * 1024;
+    private static final int MIN_ORIGINAL_BYTES = 48 * 1024;
     private final FeedPolicy policy;
     private final StoreNewsAvailability newsAvailability;
     private final FeedImageCipher cipher;
@@ -40,6 +47,7 @@ public class FeedMediaService {
     private final FeedCommentRepository comments;
     private final FeedCommentReportRepository commentReports;
     private final FeedCommentReportImageRepository commentEvidence;
+    private final UploadTransactions uploads;
     private final Semaphore transfer = new Semaphore(1, true);
 
     public FeedDto.Configuration config() {
@@ -51,29 +59,53 @@ public class FeedMediaService {
                 FeedPolicy.MAX_IMAGE_BYTES, FeedPolicy.DELETE_GRACE_DAYS);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public FeedDto.Image upload(Long memberId, MultipartFile file) {
-        policy.requireEnabled(); cipher.requireKey();
-        Member member = feeds.activeWriter(memberId);
-        // 화면 밖에서 직접 업로드하더라도 공개 프로필을 먼저 설정해야 한다.
-        if (feeds.myProfile(memberId) == null) throw FeedException.invalid("먼저 공개 닉네임을 설정해주세요.");
-        return uploadImage(member, file, false);
+        return uploadImage(memberId, file, false);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public FeedDto.Image uploadNews(Long memberId, MultipartFile file) {
-        newsAvailability.requireEnabled(); cipher.requireKey();
-        Member member = feeds.activeWriter(memberId);
-        if (!StoreNewsPolicy.newsWriter(member)) throw new FeedException("사업자 계정에서 혜택 사진을 첨부해주세요.", HttpStatus.FORBIDDEN);
-        return uploadImage(member, file, true);
+        return uploadImage(memberId, file, true);
     }
 
-    private FeedDto.Image uploadImage(Member member, MultipartFile file, boolean newsImage) {
-        return bounded(() -> {
+    private Member imageOwner(Long memberId, boolean newsImage) {
+        if (newsImage) newsAvailability.requireEnabled();
+        else policy.requireEnabled();
+        cipher.requireKey();
+        Member member = feeds.activeWriter(memberId);
+        if (newsImage && !StoreNewsPolicy.newsWriter(member)) {
+            throw new FeedException("사업자 계정에서 혜택 사진을 첨부해주세요.", HttpStatus.FORBIDDEN);
+        }
+        if (!newsImage && feeds.myProfile(memberId) == null) {
+            throw FeedException.invalid("먼저 공개 닉네임을 설정해주세요.");
+        }
+        return member;
+    }
+
+    private record StagedImage(String key, String contentType, int width, int height, int size) {}
+
+    private FeedDto.Image uploadImage(Long memberId, MultipartFile file, boolean newsImage) {
+        int version = uploads.write(() -> imageOwner(memberId, newsImage).getAuthVersion());
+        var staged = bounded(() -> {
             var image = FeedImageNormalizer.inspect(file);
-            String prefix = FileStoragePaths.feedImage(member.getId());
-            String key = storage.storeEncryptedFeedImage(cipher.encrypt(image.bytes(), prefix), prefix);
-            FeedMedia saved = media.saveAndFlush(FeedMedia.create(member, key, image.contentType(), image.width(), image.height(), image.bytes().length, FeedService.now()));
+            String prefix = FileStoragePaths.feedImage(memberId);
+            byte[] original = image.bytes();
+            int thumbnailSide = thumbnailSide(newsImage);
+            byte[] thumbnail = needsThumbnail(image.width(), image.height(), original.length, thumbnailSide)
+                    ? resizeImage(original, thumbnailSide) : original;
+            String key = storage.stageEncryptedFeedImage(cipher.encrypt(original, prefix),
+                    thumbnail == original ? null : cipher.encrypt(thumbnail, thumbnailContext(prefix)), prefix);
+            return new StagedImage(key, image.contentType(), image.width(), image.height(), original.length);
+        });
+        return uploads.write(() -> {
+            Member member = imageOwner(memberId, newsImage);
+            if (member.getAuthVersion() != version || member.isAccountProtected()) {
+                throw new FeedException("다시 로그인해주세요.", HttpStatus.UNAUTHORIZED);
+            }
+            uploads.attach(staged.key());
+            FeedMedia saved = media.saveAndFlush(FeedMedia.create(member, staged.key(), staged.contentType(), staged.width(),
+                    staged.height(), staged.size(), FeedService.now()));
             return newsImage ? new FeedDto.Image(saved.getId(), "/api/store-news/media/" + saved.getId(), saved.getWidth(), saved.getHeight()) : feeds.imageDto(saved);
         });
     }
@@ -81,17 +113,27 @@ public class FeedMediaService {
     /** 읽기 완료까지 회원→게시물 잠금을 유지해 비공개·탈퇴·사진 파기와의 경쟁을 직렬화한다. */
     @Transactional
     public ImageContent read(Long imageId, Long viewerId) {
+        return read(imageId, viewerId, false);
+    }
+
+    @Transactional
+    public ImageContent read(Long imageId, Long viewerId, boolean thumbnail) {
         policy.requireEnabled(); cipher.requireKey();
-        return readImage(imageId, viewerId, false);
+        return readImage(imageId, viewerId, false, thumbnail);
     }
 
     @Transactional
     public ImageContent readNews(Long imageId, Long viewerId) {
-        newsAvailability.requireEnabled(); cipher.requireKey();
-        return readImage(imageId, viewerId, true);
+        return readNews(imageId, viewerId, false);
     }
 
-    private ImageContent readImage(Long imageId, Long viewerId, boolean newsImage) {
+    @Transactional
+    public ImageContent readNews(Long imageId, Long viewerId, boolean thumbnail) {
+        newsAvailability.requireEnabled(); cipher.requireKey();
+        return readImage(imageId, viewerId, true, thumbnail);
+    }
+
+    private ImageContent readImage(Long imageId, Long viewerId, boolean newsImage, boolean thumbnail) {
         Long ownerId = media.ownerId(imageId).orElseThrow(FeedException::missing);
         FeedMedia candidate = media.findById(imageId).orElseThrow(FeedException::missing);
         FeedPost originalPost = candidate.getComment() == null ? candidate.getPost() : candidate.getComment().getPost();
@@ -121,6 +163,7 @@ public class FeedMediaService {
             || !Objects.equals(originalCommentId, image.getComment() == null ? null : image.getComment().getId())) throw FeedException.missing();
         boolean mine = Objects.equals(ownerId, viewerId);
         if (owner == null || owner.isDeleted() || owner.isSuspended() || !owner.isTermsAgreed()) throw FeedException.missing();
+        boolean publicSource;
         if (image.getComment() != null) {
             if (newsImage) throw FeedException.missing();
             var comment = image.getComment();
@@ -128,17 +171,52 @@ public class FeedMediaService {
             comment = comments.findForRead(comment.getId()).orElseThrow(FeedException::missing);
             if (!feeds.isPublic(post) || comment.getState() != FeedComment.State.PUBLISHED || comment.getProfile() == null || comment.getProfile().isHidden()
                 || comment.getParent() != null && comment.getParent().getState() == FeedComment.State.HIDDEN) throw FeedException.missing();
-        } else
-        if (image.getPost() != null) {
+            publicSource = true;
+        } else if (image.getPost() != null) {
             FeedPost post = posts.findForRead(image.getPost().getId()).orElseThrow(FeedException::missing);
             if (newsImage != (post.getNewsPromotion() != null)) throw FeedException.missing();
-            boolean publicSource = newsImage ? StoreNewsPolicy.publicBenefit(post.getNewsPromotion()) : feeds.isPublic(post);
+            publicSource = newsImage ? StoreNewsPolicy.publicBenefit(post.getNewsPromotion()) : feeds.isPublic(post);
             if (post.getState() == FeedPost.State.DELETED || !newsImage && post.getProfile().isHidden()
                     || (!publicSource && !mine)) throw FeedException.missing();
-        } else if (!mine) throw FeedException.missing();
+        } else {
+            if (!mine) throw FeedException.missing();
+            publicSource = false;
+        }
         String prefix = FileStoragePaths.feedImage(ownerId);
-        return bounded(() -> new ImageContent(cipher.decrypt(storage.readEncryptedFeedImage(image.getImageKey(), prefix), prefix), image.getContentType()));
+        int thumbnailSide = thumbnailSide(newsImage);
+        return bounded(() -> {
+            if (!thumbnail || !needsThumbnail(image.getWidth(), image.getHeight(), image.getByteCount(), thumbnailSide)) {
+                return new ImageContent(readOriginal(image, prefix, publicSource), image.getContentType());
+            }
+            String context = thumbnailContext(prefix);
+            byte[] encrypted = storage.readEncryptedFeedThumbnail(image.getImageKey(), prefix,
+                    () -> cipher.encrypt(resizeImage(readOriginal(image, prefix, publicSource), thumbnailSide), context));
+            byte[] bytes = cipher.decrypt(encrypted, context);
+            return new ImageContent(bytes, bytes[0] == (byte) 0x89 ? "image/png" : "image/jpeg");
+        });
     }
+
+    private byte[] readOriginal(FeedMedia image, String prefix, boolean publicSource) {
+        byte[] encrypted = publicSource ? storage.readPublicFeedImage(image.getImageKey(), prefix)
+                : storage.readEncryptedFeedImage(image.getImageKey(), prefix);
+        return cipher.decrypt(encrypted, prefix);
+    }
+
+    private static int thumbnailSide(boolean newsImage) {
+        return newsImage ? NEWS_THUMBNAIL_SIDE : FEED_THUMBNAIL_SIDE;
+    }
+
+    private static boolean needsThumbnail(int width, int height, long byteCount, int side) {
+        return Math.max(width, height) > side && byteCount > MIN_ORIGINAL_BYTES;
+    }
+
+    private static byte[] resizeImage(byte[] original, int side) {
+        byte[] thumbnail = ImageThumbnail.create(original, 1, side);
+        if (thumbnail.length > THUMBNAIL_BYTES) thumbnail = ImageThumbnail.create(original, 1, side == NEWS_THUMBNAIL_SIDE ? 320 : 512);
+        return thumbnail.length < original.length && thumbnail.length <= THUMBNAIL_BYTES ? thumbnail : original;
+    }
+
+    private static String thumbnailContext(String prefix) { return prefix + "/news-thumbnail-v1"; }
 
     @Transactional
     public ImageContent readBenefitApplication(Long adminId, Long newsId, Long imageId) {

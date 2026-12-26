@@ -49,7 +49,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 @DataJpaTest(showSql = false, properties = "spring.datasource.driver-class-name=org.h2.Driver")
-@Import({ReviewInteractions.class, ReviewInteractionSummaries.class, ReviewService.class, ReviewMutationGuard.class})
+@Import({kr.it.reserve.file.service.UploadTransactions.class, ReviewInteractions.class, ReviewInteractionSummaries.class, ReviewService.class, ReviewMutationGuard.class})
 class ReviewInteractionQueryTest {
     @Autowired ReviewRepository reviews;
     @Autowired MemberRepository members;
@@ -60,6 +60,7 @@ class ReviewInteractionQueryTest {
     @Autowired ReservationRepository reservations;
     @MockitoBean FeedService feeds;
     @MockitoBean ReviewPhotos photos;
+    @MockitoBean kr.it.reserve.file.service.FileDeletionOutboxService deletions;
     @MockitoBean ReviewUpdates updates;
 
     @Test

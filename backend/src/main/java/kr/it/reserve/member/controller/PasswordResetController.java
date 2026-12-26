@@ -3,6 +3,8 @@ package kr.it.reserve.member.controller;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.ratelimit.ResourceLimitException;
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.member.service.PasswordResetService;
 import kr.it.reserve.member.dto.PasswordResetRequest;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,12 +29,14 @@ public class PasswordResetController {
     private final PasswordResetService passwordResetService;
     private final RateLimiter rateLimiter;
     private final TaskExecutor resetExecutor;
+    private final ResourceRateLimiter resourceLimits;
 
     public PasswordResetController(PasswordResetService passwordResetService, RateLimiter rateLimiter,
-                                   @Qualifier("passwordResetExecutor") TaskExecutor resetExecutor) {
+                                   @Qualifier("passwordResetExecutor") TaskExecutor resetExecutor, ResourceRateLimiter resourceLimits) {
         this.passwordResetService = passwordResetService;
         this.rateLimiter = rateLimiter;
         this.resetExecutor = resetExecutor;
+        this.resourceLimits = resourceLimits;
     }
 
     /** 코드 발송 */
@@ -42,19 +46,16 @@ public class PasswordResetController {
             HttpServletRequest request) {
 
         String ip = IpExtractor.extract(request);
-        if (!rateLimiter.tryConsume(ip, RateLimiter.Policy.EMAIL_SEND)) {
-            return ResponseEntity.status(429)
-                    .body(ApiResponse.error("요청이 너무 많아요. 잠시 후 다시 시도해주세요."));
+        var ipPolicy = RateLimiter.Policy.EMAIL_SEND;
+        if (!rateLimiter.tryConsume(ip, ipPolicy)) {
+            throw ResourceLimitException.exceeded("이메일 발송", ipPolicy.refillDuration().toMillis());
         }
 
         String email = normalizeEmail(body.get("email"));
         if (email.isEmpty()) {
             return ResponseEntity.badRequest().body(ApiResponse.error("이메일을 입력해주세요."));
         }
-        if (!rateLimiter.tryConsume("password-reset:email:" + email, RateLimiter.Policy.EMAIL_SEND)) {
-            return ResponseEntity.status(429)
-                    .body(ApiResponse.error("요청이 너무 많아요. 잠시 후 다시 시도해주세요."));
-        }
+        resourceLimits.authEmail(ResourceRateLimiter.AuthEmail.PASSWORD_RESET, email);
 
         // 회원 조회와 코드 생성 시간은 공개 응답에 포함하지 않는다.
         try {

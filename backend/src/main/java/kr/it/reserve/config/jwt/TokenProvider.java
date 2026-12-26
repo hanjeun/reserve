@@ -350,7 +350,7 @@ public class TokenProvider {
         LocalDateTime oauthAt = readOAuthAuthenticationAt(claims);
         String method = claims.get(METHOD, String.class);
         if (member.isDeleted() || member.isSuspended() || member.getAuthVersion() != readAuthVersion(claims)
-                || !isLoginSessionCurrent(member, oauthAt, method, current.mfaEnabled())) throw expired();
+                || !isLoginSessionCurrent(member, oauthAt, method)) throw expired();
         RefreshToken session = current.session();
         if (!isSessionLive(member, session, utcNow()) || session.getAuthVersion() != member.getAuthVersion()
                 || !Objects.equals(session.getLoginMethod(), method)
@@ -380,7 +380,7 @@ public class TokenProvider {
                 && isSessionLive(value.member(), value.session(), utcNow())
                 && value.session().getAuthVersion() == value.member().getAuthVersion()
                 && isLoginSessionCurrent(value.member(), value.session().getOauthAuthenticatedAt(),
-                    value.session().getLoginMethod(), value.mfaEnabled());
+                    value.session().getLoginMethod());
     }
 
     public boolean isSessionLive(Member member, RefreshToken session, LocalDateTime now) {
@@ -403,14 +403,11 @@ public class TokenProvider {
         return !isOAuthMember(member) || member.getOauthSecurityRevokedAt() == null
                 || authenticatedAt != null && authenticatedAt.isAfter(member.getOauthSecurityRevokedAt());
     }
-    /** 관리자 필수 인증은 발급과 매 요청에서 검사하고, 수단 변경은 인증 버전과 세션을 폐기해요. */
+    /** 로그인 필수 인증은 발급과 매 요청에서 같은 정책으로 검사해요. */
     public boolean isLoginSessionCurrent(Member member, LocalDateTime at, String method) {
-        return isLoginSessionCurrent(member, at, method, null);
-    }
-    public boolean isLoginSessionCurrent(Member member, LocalDateTime at, String method, Boolean enrolled) {
         if (member.isAccountProtected()) return false;
         if (mfaPolicy != null && !kr.it.reserve.member.mfa.MfaPolicy.strong(method)
-                && (enrolled == null ? mfaPolicy.mandatory(member) : mfaPolicy.mandatory(member, enrolled))) return false;
+                && mfaPolicy.requires(member)) return false;
         return isPrimaryLoginCurrent(member, at, method);
     }
     public boolean isPrimaryLoginCurrent(Member member, LocalDateTime at, String method) {

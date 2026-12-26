@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 @DataJpaTest(showSql = false, properties = "spring.datasource.driver-class-name=org.h2.Driver")
-@Import({ChatService.class, ChatIntroService.class, ChatMessageVisibilityService.class})
+@Import({kr.it.reserve.file.service.UploadTransactions.class, ChatService.class, ChatIntroService.class, ChatMessageVisibilityService.class})
 class StoreAutoReplyIntegrationTest {
     @Autowired ChatService chats;
     @Autowired ChatIntroService replies;

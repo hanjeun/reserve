@@ -44,7 +44,7 @@ StoreListResult.propTypes = {
     onImpression: PropTypes.func.isRequired,
 };
 
-const StoreList = () => {
+const StoreList = ({ rowImageLoading }) => {
     const preview = React.useContext(DiscoveryPreviewContext);
     const {
         stores, totalElements, openingObservedAt,
@@ -94,7 +94,7 @@ const StoreList = () => {
 
     const { user } = useAuthStore();
     const { liveLocation, setLiveLocation } = useLocationStore();
-    const { sortByDistance, locating } = useDistanceSort(user, setLiveLocation, setSearchParams);
+    const { sortByDistance, locating } = useDistanceSort(user, setLiveLocation, setSearchParams, searchParams.domain);
 
     // 우리동네 배지는 저장된 위치를 우선하고 없을 때만 라이브 위치를 사용한다. 거리순 정렬과 구분한다.
     const nearbyUserLocation = React.useMemo(() => {
@@ -125,9 +125,9 @@ const StoreList = () => {
         enabled: !preview,
     });
 
-    const handleSortChange = value => {
-        if (value === 'distance') return sortByDistance();
-        setSearchParams({ sort: value, lat: null, lng: null });
+    const applyFilters = changes => {
+        if (changes.sort === 'distance') return sortByDistance(changes.domain);
+        setSearchParams(changes.sort ? { ...changes, lat: null, lng: null } : changes);
     };
 
     // 결과 영역: 로딩 → 오류 → 빈 목록 → 목록 순으로 하나만 그린다.
@@ -167,7 +167,8 @@ const StoreList = () => {
                 {stores.map(store => (
                     <StoreListResult key={store.id} isAdvertised={adStoreMap.has(store.id)} adId={adStoreMap.get(store.id)}
                         onImpression={recordImpressionOnce}>
-                        <ResultItem store={store} userLocation={nearbyUserLocation} isAdvertised={adStoreMap.has(store.id)} openingObservedAt={openingObservedAt} />
+                        <ResultItem store={store} userLocation={nearbyUserLocation} isAdvertised={adStoreMap.has(store.id)}
+                            imageLoading={view === 'list' ? rowImageLoading : undefined} openingObservedAt={openingObservedAt} />
                     </StoreListResult>
                 ))}
             </div>
@@ -191,9 +192,8 @@ const StoreList = () => {
                 regionOpen={regionOpen}
                 onRegionOpen={() => setRegionOpen(true)}
                 domain={searchParams.domain}
-                onDomainChange={domain => setSearchParams({ domain })}
                 sort={locating ? 'distance' : searchParams.sort}
-                onSortChange={handleSortChange}
+                onApply={applyFilters}
                 sortOptions={SORT_OPTIONS}
                 disabled={initialLoading}
                 initialLoading={initialLoading}
@@ -244,6 +244,8 @@ const StoreList = () => {
         </PageContainer>
     );
 };
+
+StoreList.propTypes = { rowImageLoading: PropTypes.oneOf(['lazy', 'eager']) };
 
 const styles = {
     skeletonWrap: { position: 'relative', overflow: 'hidden' },

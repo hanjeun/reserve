@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import StoreList from './StoreList';
+import { finishModalClose } from '../../test/finishModalClose';
 import storeService from '../../services/storeService';
 import adService from '../../services/adService';
 import { createLoadingPresentation, LoadingPresentationContext } from '../../components/layout/loadingPresentation';
@@ -28,11 +29,6 @@ vi.mock('../../hooks', async () => ({
     useStoreList: (await import('../../hooks/useStoreList')).default,
     useWindowWidth: () => viewport.width,
 }));
-vi.mock('../../components/common/FilterMenu', () => ({
-    default: ({ value, onChange, 'aria-label': label, options, disabled }) => <select aria-label={label} value={value} onChange={event => onChange(event.target.value)} disabled={disabled}>
-        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </select>,
-}));
 vi.mock('../../components/common', async () => ({
     PageContainer: ({ children, className }) => <main className={className}>{children}</main>,
     StoreCardSkeleton: ({ count }) => <div data-testid="card-skeleton">{count}</div>,
@@ -51,7 +47,6 @@ vi.mock('../../components/advertisement/AdBanner', () => ({ default: () => null 
 vi.mock('antd', async (importOriginal) => ({
     ...(await importOriginal()),
     Tooltip: (await importOriginal()).Tooltip,
-    Modal: () => null,
     Typography: { Text: ({ children }) => <span>{children}</span> },
     Empty: ({ description, children }) => <div>{description}{children}</div>,
     Pagination: ({ current, onChange, disabled }) => <>
@@ -74,6 +69,17 @@ const renderList = (url = '/stores', presentation = null) => render(
     </QueryClientProvider>,
 );
 const routeParams = () => new URLSearchParams(screen.getByTestId('route').textContent);
+const filterButton = () => screen.getByRole('button', { name: '가게 목록 필터' });
+async function applyFilters(...choices) {
+    const button = filterButton();
+    button.focus();
+    fireEvent.click(button);
+    for (const name of choices) fireEvent.click(await screen.findByRole('radio', { name }));
+    const dialog = screen.getByRole('dialog', { name: '필터' });
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    await finishModalClose(dialog);
+    await waitFor(() => expect(button).toHaveFocus());
+}
 
 describe('store list view selection with real URL pagination', () => {
     beforeEach(() => {
@@ -95,7 +101,6 @@ describe('store list view selection with real URL pagination', () => {
     });
 
     it('정렬 중 목록과 도구를 유지하고 도착한 순서만 한 번 전환한다', async () => {
-        const user = userEvent.setup();
         let resolveSort;
         const stores = [{ id: 1, name: '첫 가게' }, { id: 2, name: '둘째 가게' }];
         storeService.getStores.mockImplementation(({ sort }) => sort === 'recommended'
@@ -106,9 +111,9 @@ describe('store list view selection with real URL pagination', () => {
         const grid = container.querySelector('.rsv-store-grid');
         const animate = vi.fn(() => ({ cancel: vi.fn() }));
         grid.animate = animate;
-        const sort = screen.getByRole('combobox', { name: '가게 정렬' });
+        const sort = filterButton();
 
-        await user.selectOptions(sort, 'reviewCount');
+        await applyFilters('리뷰순');
         expect(grid).toHaveAttribute('aria-busy', 'true');
         expect(sort).toHaveFocus();
         expect(screen.queryByTestId('card-skeleton')).not.toBeInTheDocument();
@@ -123,14 +128,13 @@ describe('store list view selection with real URL pagination', () => {
     });
 
     it('uses a clicked live position for distance sort while preserving the selected domain', async () => {
-        const user = userEvent.setup();
         const coordinates = { latitude: 12.345678, longitude: 67.891234 };
         locationRequest.mockResolvedValue(coordinates);
         renderList('/stores?domain=FOOD&sort=recommended&page=2');
         await screen.findByTestId('original-card');
         expect(locationRequest).not.toHaveBeenCalled();
 
-        await user.selectOptions(screen.getByRole('combobox', { name: '가게 정렬' }), 'distance');
+        await applyFilters('거리순');
 
         await waitFor(() => expect(routeParams().get('sort')).toBe('distance'));
         expect(locationRequest).toHaveBeenCalledWith({ showError: true });
@@ -152,9 +156,9 @@ describe('store list view selection with real URL pagination', () => {
         home.unmount();
         renderList('/stores');
         await screen.findByTestId('original-card');
-        await user.selectOptions(screen.getByLabelText('가게 정렬'), 'distance');
+        await applyFilters('거리순');
         await waitFor(() => expect(screen.getByTestId('route').textContent).toBe(expected));
-        await user.selectOptions(screen.getByLabelText('가게 정렬'), 'rating');
+        await applyFilters('별점순');
         expect(routeParams().has('lat')).toBe(false);
         expect(routeParams().has('lng')).toBe(false);
         await user.click(screen.getByRole('button', { name: '이전 보기' }));
@@ -168,11 +172,28 @@ describe('store list view selection with real URL pagination', () => {
         locationRequest.mockReturnValue(new Promise(resolve => { finish = resolve; }));
         renderList('/stores?keyword=coffee&domain=FOOD&region=all&utm_source=home');
         await screen.findByTestId('original-card');
-        await user.selectOptions(screen.getByLabelText('가게 정렬'), 'distance');
+        await applyFilters('거리순');
         await user.click(screen.getByRole('button', { name: '목록형 보기로 전환' }));
         await act(async () => finish({ latitude: 37, longitude: 127 }));
         expect(screen.getByTestId('route').textContent).toBe(
             '?view=list&keyword=coffee&region=all&domain=FOOD&sort=distance&lat=37&lng=127&page=1&utm_source=home');
+    });
+
+    it('위치 요청 중 선택한 분야를 유지하고 이후 분야만 바꾸면 같은 좌표를 사용해요', async () => {
+        let finish;
+        locationRequest.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+        renderList('/stores?sort=recommended&page=2');
+        await screen.findByTestId('original-card');
+        await applyFilters('거리순', '맛집 · 카페');
+        expect(routeParams().get('domain')).toBe('all');
+        expect(routeParams().get('page')).toBe('2');
+        await applyFilters('운동 · 웰니스');
+        await act(async () => finish({ latitude: 37, longitude: 127 }));
+        await waitFor(() => expect(routeParams().get('sort')).toBe('distance'));
+        expect(routeParams().get('domain')).toBe('SPORTS');
+        await applyFilters('전체 분야');
+        expect(Object.fromEntries(routeParams())).toMatchObject({ sort: 'distance', domain: 'all', lat: '37', lng: '127', page: '1' });
+        expect(locationRequest).toHaveBeenCalledOnce();
     });
 
     it('keeps a restored address when location permission arrives after browser back', async () => {
@@ -184,7 +205,7 @@ describe('store list view selection with real URL pagination', () => {
         await screen.findByTestId('original-card');
         const first = screen.getByTestId('route').textContent;
         await user.click(screen.getByRole('button', { name: '목록형 보기로 전환' }));
-        await user.selectOptions(screen.getByLabelText('가게 정렬'), 'distance');
+        await applyFilters('거리순', '맛집 · 카페');
         await user.click(screen.getByRole('button', { name: '이전 보기' }));
         await act(async () => finish({ latitude: 35, longitude: 129 }));
         expect(cancelLocation).toHaveBeenCalledOnce();
@@ -194,31 +215,33 @@ describe('store list view selection with real URL pagination', () => {
     });
 
     it('silences the live failure only when a valid saved address can supply distance sort', async () => {
-        const user = userEvent.setup();
         locationState.user = { latitude: 23.456789, longitude: 45.678912 };
         renderList();
         await screen.findByTestId('original-card');
 
-        await user.selectOptions(screen.getByRole('combobox', { name: '가게 정렬' }), 'distance');
+        await applyFilters('거리순', '맛집 · 카페');
 
         await waitFor(() => expect(routeParams().get('sort')).toBe('distance'));
         expect(locationRequest).toHaveBeenCalledWith({ showError: false });
         expect(messageInfo).toHaveBeenCalledExactlyOnceWith('마이페이지에 등록된 위치 기준으로 정렬할게요.');
         expect(routeParams().get('lat')).toBe('23.457');
         expect(routeParams().get('lng')).toBe('45.679');
+        expect(routeParams().get('domain')).toBe('FOOD');
+        expect(storeService.getStores).toHaveBeenCalledTimes(2);
         expect(setLiveLocation).not.toHaveBeenCalled();
     });
 
     it.each([null, { latitude: 120, longitude: 45 }])('keeps the original sort and failure feedback without a usable saved location', async stored => {
-        const user = userEvent.setup();
         locationState.user = stored;
         renderList('/stores?sort=recommended');
         await screen.findByTestId('original-card');
 
-        await user.selectOptions(screen.getByRole('combobox', { name: '가게 정렬' }), 'distance');
+        await applyFilters('거리순', '맛집 · 카페');
 
         expect(locationRequest).toHaveBeenCalledWith({ showError: true });
-        await waitFor(() => expect(screen.getByRole('combobox', { name: '가게 정렬' })).toHaveValue('recommended'));
+        await waitFor(() => expect(filterButton()).toHaveAttribute('aria-description', '서비스 분야 전체 분야, 가게 정렬 추천순'));
+        expect(routeParams().get('domain')).toBe('all');
+        expect(storeService.getStores).toHaveBeenCalledTimes(1);
         expect(routeParams().get('sort')).toBe('recommended');
         expect(messageInfo).not.toHaveBeenCalled();
         expect(setLiveLocation).not.toHaveBeenCalled();
@@ -251,7 +274,7 @@ describe('store list view selection with real URL pagination', () => {
         const user = userEvent.setup();
         renderList('/stores?view=list&page=2&keyword=검색&utm_source=yes');
         await screen.findByTestId('list-row');
-        await user.selectOptions(screen.getByLabelText('가게 정렬'), 'reviewCount');
+        await applyFilters('리뷰순');
         await waitFor(() => expect(screen.getByTestId('list-row')).toHaveTextContent('페이지 1 가게'));
         expect(routeParams().get('view')).toBe('list');
         expect(routeParams().get('page')).toBe('1');

@@ -1,11 +1,8 @@
-import PlanManagement from '../../components/member/PlanManagement';
-import IdentityBadges from '../../components/common/IdentityBadges';
-import useMemberPlan from '../../hooks/useMemberPlan';
 import useMemberWithdrawal from '../../hooks/useMemberWithdrawal';
-import WithdrawalRecoveryDialog from '../../components/member/WithdrawalRecoveryDialog';
+import useMemberPlan from '../../hooks/useMemberPlan';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Typography, Divider, Tabs } from 'antd';
-import { UserOutlined, ShopOutlined, EnvironmentOutlined, IdcardOutlined } from '../../components/common/icons';
+import { UserOutlined, ShopOutlined, EnvironmentOutlined, IdcardOutlined, SettingOutlined } from '../../components/common/icons';
 import { PageContainer, Button, Avatar } from '../../components/common';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import useAnchorScroll from '../legal/useTermsAnchorScroll';
@@ -20,12 +17,18 @@ import { colors, fontSize, breakpoints } from '../../styles/tokens';
 
 import NameTab from '../../components/member/NameTab';
 import LoginSecuritySection from '../../components/member/LoginSecuritySection';
+import WithdrawalRecoveryDialog from '../../components/member/WithdrawalRecoveryDialog';
 import LocationTab from '../../components/member/LocationTab';
 import BusinessTab from '../../components/member/BusinessTab';
 import { NotificationSection, StoreDraftSection, AppearanceSection } from '../../components/member/AccountPreferences';
 import styles from '../../components/member/myPageStyles';
 import PublicProfileSkeleton from '../../components/member/PublicProfileSkeleton';
+import PlanManagement from '../../components/member/PlanManagement';
+import IdentityBadges from '../../components/common/IdentityBadges';
 import AnimatedContent from '../../components/common/AnimatedContent';
+import { GlassPreviewContext } from '../../components/common/glassPreviewContext';
+import GlassPreviewFace from '../../components/common/GlassPreviewFace';
+import useMyPageGlassPreview from '../../components/member/useMyPageGlassPreview';
 import { normalizeProfileSettingsTab } from '../../utils/feed';
 
 const { Text } = Typography;
@@ -35,13 +38,14 @@ const MyPage = () => {
     const checkAuth = useAuthStore(state => state.checkAuth);
     const planSession = useAuthStore(state => state.sessionRevision);
     useDocumentTitle('마이페이지');
-    const plan = useMemberPlan();
-    // 화면 폭에 따라 결제 카드가 다시 마운트돼도 같은 복귀 주문을 중복 조회하지 않아요.
-    const planReturnRef = useRef(null);
     const { handleDeleteAccount, withdrawChecking, recoveryMounted, recoveryOpen, closeRecovery, finishWithdrawal } = useMemberWithdrawal();
     const [params, setParams] = useSearchParams();
     const { hash } = useLocation();
     useAnchorScroll(['plan']);
+    const plan = useMemberPlan();
+    // 화면 폭에 따라 결제 카드가 다시 마운트돼도 같은 복귀 주문을 중복 조회하지 않아요.
+    const planReturnRef = useRef(null);
+    const glass = useMyPageGlassPreview();
 
     // 마이페이지 진입 시 항상 최신 user 정보를 서버에서 재조회 (localStorage 캐시 신뢰하지 않음)
     useEffect(() => { void checkAuth(true); }, [checkAuth]);
@@ -49,22 +53,30 @@ const MyPage = () => {
     const tabItems = [
         {
             key: 'name',
-            label: <span style={styles.tabLabel}><UserOutlined aria-hidden="true" style={{ marginRight: 6 }} />이름</span>,
+            label: <span><UserOutlined aria-hidden="true" style={{ marginRight: 6 }} />이름</span>,
             children: <NameTab user={user} />,
         },
         {
             key: 'profile',
-            label: <span style={styles.tabLabel}><IdcardOutlined aria-hidden="true" style={{ marginRight: 6 }} />프로필</span>,
+            label: <span><IdcardOutlined aria-hidden="true" style={{ marginRight: 6 }} />프로필</span>,
             children: <Suspense fallback={<PublicProfileSkeleton />}><PublicProfileTab /></Suspense>,
         },
         {
             key: 'location',
-            label: <span style={styles.tabLabel}><EnvironmentOutlined aria-hidden="true" style={{ marginRight: 6 }} />위치</span>,
+            label: <span><EnvironmentOutlined aria-hidden="true" style={{ marginRight: 6 }} />위치</span>,
             children: <LocationTab user={user} />,
+        },
+        {
+            key: 'settings',
+            label: <span><SettingOutlined aria-hidden="true" style={{ marginRight: 6 }} />설정</span>,
+            children: <>
+                <NotificationSection user={user} />
+                {hasOwnerAccess(user?.role) && <StoreDraftSection user={user} />}
+            </>,
         },
         ...(!hasAdminAccess(user?.role) ? [{
             key: 'business',
-            label: <span style={styles.tabLabel}><ShopOutlined aria-hidden="true" style={{ marginRight: 6 }} />사업자</span>,
+            label: <span><ShopOutlined aria-hidden="true" style={{ marginRight: 6 }} />사업자</span>,
             children: <BusinessTab user={user} />,
         }] : []),
     ];
@@ -74,6 +86,7 @@ const MyPage = () => {
     const [initialTab] = useState(activeTab);
     const animatedTabs = tabItems.map(item => ({
         ...item,
+        label: glass ? <glass.TabLabel value={item.key} active={activeTab} first={item.key === 'name'}>{item.label}</glass.TabLabel> : item.label,
         children: <AnimatedContent motionKey={activeTab} ready={item.key === activeTab} animateOnMount={item.key !== initialTab}>
             {item.children}
         </AnimatedContent>,
@@ -110,6 +123,7 @@ const MyPage = () => {
         <>
             {/* 프로필 헤더 */}
             <div className="reserve-settings-card" style={styles.profileHeader}>
+                <GlassPreviewFace />
                 <Avatar src={user?.profileImageUrl || user?.profileImage} size={56} />
                 <div>
                     <div className="reserve-account-badged-name" style={{ fontSize: styles.userName.fontSize, lineHeight: styles.userName.lineHeight }}>
@@ -126,47 +140,37 @@ const MyPage = () => {
 
             {/* 정보 수정 탭 */}
             <section className="reserve-settings-card" style={styles.tabsCard} aria-label="내 정보 수정">
+                <GlassPreviewFace />
                 <Text strong style={styles.sectionTitle}>내 정보 수정</Text>
-                <Tabs activeKey={activeTab} onChange={selectTab} items={animatedTabs} className="reserve-pill-tabs reserve-member-edit-tabs" tabBarGutter={8} animated={{ inkBar: true, tabPane: false }} />
+                <Tabs activeKey={activeTab} onChange={selectTab} items={animatedTabs} className="reserve-pill-tabs reserve-member-edit-tabs"
+                    tabBarGutter={8} animated={{ inkBar: true, tabPane: false }} />
             </section>
-            <PlanManagement key={`${user?.id}:${planSession}`} query={plan} planReturnRef={planReturnRef} returnedPaymentId={params.get('paymentId')} />
             {isPC && securitySection}
         </>
     );
 
     const rightColumn = (
         <>
-            {/* 디자인(모양·글꼴) */}
-            <AppearanceSection />
+            <PlanManagement key={`${user?.id}:${planSession}`} query={plan} planReturnRef={planReturnRef} returnedPaymentId={params.get('paymentId')} />
 
             <Divider />
 
-            {/* 알림 설정 + 마케팅 수신 동의 (통합 카드) */}
-            <NotificationSection user={user} />
-
-            {hasOwnerAccess(user?.role) && (
-                <>
-                    <Divider />
-                    <StoreDraftSection user={user} />
-                </>
-            )}
-
+            {/* 디자인(모양·글꼴) */}
+            <AppearanceSection />
         </>
     );
 
-    if (!isPC) {
-        return (
-            <PageContainer size="sm" paddingTop="48px">
-                {leftColumn}
-                <Divider />
-                {rightColumn}
-                <Divider />
-                {securitySection}
-            </PageContainer>
-        );
-    }
-
-    return (
+    // 모바일: 같은 카드들을 세로 1열(size="sm", 420px)로 배치한다.
+    // 프로필 → 내 정보 수정 → 요금제 → 디자인 → 로그인 및 보안·탈퇴.
+    const page = !isPC ? (
+        <PageContainer size="sm" paddingTop="48px">
+            {leftColumn}
+            <Divider />
+            {rightColumn}
+            <Divider />
+            {securitySection}
+        </PageContainer>
+    ) : (
         <PageContainer size="lg" paddingTop="48px">
             <div style={styles.pcGrid}>
                 <div style={styles.pcLeft}>{leftColumn}</div>
@@ -174,6 +178,7 @@ const MyPage = () => {
             </div>
         </PageContainer>
     );
+    return import.meta.env.VITE_RESERVE_GLASS_PREVIEW ? <GlassPreviewContext value={glass}>{page}</GlassPreviewContext> : page;
 };
 
 export default MyPage;

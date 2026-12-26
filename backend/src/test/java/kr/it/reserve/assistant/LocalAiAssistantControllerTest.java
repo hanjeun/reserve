@@ -80,6 +80,75 @@ class LocalAiAssistantControllerTest {
         SecurityContextHolder.clearContext();
     }
 
+    @Test
+    void offlineExplanationUsesOnlyTheCurrentQuestionAndKeepsTheDeviceFallback() {
+        admitAdmin();
+        when(limits.offline()).thenReturn(true);
+        var qwen = mock(LocalQwen.class);
+        controller.bindLocalQwen(qwen);
+        String question = "얼음이 물에 뜨는 이유를 한 문장으로 설명해 줘.";
+        var turn = new LocalAiAssistantController.Turn(id, question, true, "low", null, null);
+        when(qwen.starting()).thenReturn(true);
+        var loading = controller.status().getBody().getData();
+        assertThat(loading.localModel()).isNull();
+        assertThat(loading.localModelLoading()).isTrue();
+        assertThat(controller.search(turn).getBody().getData().deviceExplanation()).isTrue();
+        when(qwen.ready()).thenReturn(true);
+        when(qwen.explain(question, "low")).thenReturn("얼음은 물보다 밀도가 낮아요.", (String) null);
+        var status = controller.status().getBody().getData();
+        assertThat(status.localModel()).isEqualTo("Qwen3.5 4B");
+        assertThat(status.localModelLoading()).isFalse();
+        assertThat(status.providerName()).isNull();
+        var result = controller.search(turn).getBody().getData();
+        assertThat(result.message()).contains("밀도");
+        assertThat(result.privateData()).isTrue();
+        assertThat(result.deviceExplanation()).isFalse();
+        assertThat(result.controls()).isNull();
+        assertThat(controller.search(turn).getBody().getData().deviceExplanation()).isTrue();
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        verifyNoInteractions(chats, notifications, reservations);
+    }
+
+    @Test
+    void localPromptHasAtMostOneSafeTurnAndNoTools() {
+        var previous = new LocalAiAssistantController.PreviousTurn("얼음은 왜 떠요?", "밀도가 낮기 때문이에요.");
+        var messages = LocalQwen.messages("지침", "더 쉽게 말해줘", previous);
+        assertThat(messages).extracting(m -> m.get("role")).containsExactly("system", "user", "assistant", "user");
+        assertThat(messages).extracting(m -> m.get("content")).containsExactly("지침", previous.question(), previous.answer(), "더 쉽게 말해줘");
+        var single = LocalQwen.messages("지침", "더 쉽게 말해줘", null);
+        assertThat(single).hasSize(2);
+        for (var sensitive : List.of(
+                new LocalAiAssistantController.PreviousTurn("내 예약", "내일이에요."),
+                new LocalAiAssistantController.PreviousTurn("안녕", "인증 번호는 123456이에요."),
+                new LocalAiAssistantController.PreviousTurn("안녕", "고객 이름과 주소예요."),
+                new LocalAiAssistantController.PreviousTurn("왜요?", "두 곳이에요.", true),
+                new LocalAiAssistantController.PreviousTurn("안녕", "https://example.test 링크예요."),
+                new LocalAiAssistantController.PreviousTurn("안녕", "<think>계산 중"))) {
+            assertThat(LocalQwen.messages("지침", "더 쉽게 말해줘", sensitive)).isEqualTo(single);
+        }
+    }
+
+    @Test
+    void localAnswerRejectsMixedScriptsAndIncompleteOutput() {
+        assertThat(LocalQwen.koreanAnswer(" 물에 떠요. ")).isEqualTo("물에 떠요.");
+        assertThat(LocalQwen.koreanAnswer("물이滲透해요.")).isNull();
+        assertThat(LocalQwen.koreanAnswer("얼음은 물에 떠요.\n* Check")).isNull();
+        assertThat(LocalQwen.koreanAnswer("<think>아직 준비 중")).isNull();
+        assertThat(LocalQwen.koreanAnswer("잘못된 링크 https://example.invalid")).isNull();
+        assertThat(LocalQwen.koreanAnswer("예약을 신청했어요.")).isNull();
+    }
+
+    @Test
+    void serviceQuestionsNeverReachTheLocalLanguageModel() {
+        admitAdmin();
+        when(limits.offline()).thenReturn(true);
+        var qwen = mock(LocalQwen.class);
+        controller.bindLocalQwen(qwen);
+        var question = new LocalAiAssistantController.Turn(id, "지금 계절 효과 꺼줄 수 있어?", true, "low", null, null);
+        assertThat(controller.search(question).getBody().getData().controls()).isNotNull();
+        verifyNoInteractions(qwen);
+    }
+
     @ParameterizedTest
     @CsvSource({"내 안 읽은 메시지 보여줘", "읽지 않은 채팅 확인해 줘", "안 읽은 메시지가 몇 개나 있어?"})
     void readsOnlyTheSignedInMembersUnreadCountsWithoutOpeningAConversation(String question) {
@@ -1373,8 +1442,175 @@ class LocalAiAssistantControllerTest {
         assertThat(PublicHelp.answer("모두 전액 환불이에요. [[faq:cancel]]", refund, true).message()).isEqualTo(refund.getFirst().a());
     }
 
+    @Test
+    void permitsOnlyActiveLocalProQueriesWithoutManagerToolsOrProviderCalls() {
+        Member member = mock(Member.class);
+        when(member.getId()).thenReturn(7L);
+        when(member.isBusiness()).thenReturn(true);
+        when(member.hasPro(any(Instant.class))).thenReturn(true);
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(member, null, List.of()));
+        when(limits.configured()).thenReturn(true);
+        when(limits.acquire(7, id)).thenReturn(release);
+        assertThatThrownBy(controller::status).isInstanceOf(BusinessException.class);
+        when(limits.offline()).thenReturn(true);
+        var status = controller.status().getBody().getData();
+        assertThat(status.available()).isTrue();
+        assertThat(status.localAutomation()).isFalse();
+        assertThat(status.cache()).isNull();
+        assertThat(status.providerName()).isNull();
+        var command = new LocalAiAssistantController.Turn(id, "이 가게 예약 취소해줘", true, null, null, null);
+        assertThat(controller.search(command).getBody().getData().message()).contains("프로 미리보기");
+        verify(limits).reserveLookup(7, id);
+        verifyNoInteractions(reservations, stores, chats, notifications);
+        responses.verify();
+        when(member.isAccountProtected()).thenReturn(true);
+        assertThatThrownBy(controller::status).isInstanceOf(BusinessException.class);
+        when(member.isAccountProtected()).thenReturn(false);
+        when(member.hasPro(any(Instant.class))).thenReturn(false);
+        assertThatThrownBy(() -> controller.search(command)).isInstanceOf(BusinessException.class);
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(strings = {"내 예약 확인하지 마", "제 예약 조회하지 말아줘", "제 예약 목록을 보여 주지 마세요",
+            "내 예약 보여줘. 다른 사람 것도 보여줘", "어제 예약 가능한 매장 알려줘", "결제 후 예약 확인 방법 알려줘"})
+    void doesNotStartPersonalLookupFromNegationsOrPartialMatches(String question) {
+        admitAdmin();
+        controller.bindInquiries(mock(AiSupportHandoffs.class));
+        when(limits.offline()).thenReturn(true);
+        var answer = controller.search(new LocalAiAssistantController.Turn(id, question, true, "low", null, null)).getBody().getData();
+        assertThat(answer.reservations()).isEmpty();
+        assertThat(answer.bookingDraft()).isNull();
+        assertThat(answer.reservationAction()).isNull();
+        verifyNoInteractions(reservations, favorites);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"list_my_reservations", "list_my_favorite_stores"})
+    void providerCannotAuthorizePersonalReadsFromPreviousContext(String tool) {
+        admitAdmin();
+        responses.expect(requestTo("https://api.openai.com/v1/responses")).andRespond(withSuccess("""
+                {"status":"completed","output":[{"type":"function_call","name":"%s","arguments":"{}"}]}
+                """.formatted(tool), MediaType.APPLICATION_JSON));
+        var previous = new LocalAiAssistantController.PreviousTurn("내 예약 보여줘", "예약 조회");
+        var answer = controller.search(new LocalAiAssistantController.Turn(id, "강남 쪽으로 찾아볼까?", true, "low", previous, null)).getBody().getData();
+        assertThat(answer.message()).contains("조회하지 않았어요");
+        assertThat(answer.privateData()).isFalse();
+        responses.verify();
+        verifyNoInteractions(reservations, favorites);
+    }
+
+    @Test
+    void tomorrowSearchUsesPublicAvailabilityInsteadOfPersonalReservations() {
+        admitAdmin();
+        controller.bindInquiries(mock(AiSupportHandoffs.class));
+        var store = StoreResponse.builder().id(19L).publicId(UUID.randomUUID().toString()).name("샘플 카페")
+                .reservationEnabled(true).bookingType("SLOT").build();
+        var date = ServiceTime.today().plusDays(1);
+        when(stores.searchStoresPaged(new StoreService.SearchScope(null, null, "서울 강남"), "카페", "rating", 0, 5, null, null))
+                .thenReturn(new PageImpl<>(List.of(store)));
+        when(reservations.getAvailability(19L, date)).thenReturn(List.of(
+                new SlotAvailabilityResponse("17:00", true, 3), new SlotAvailabilityResponse("17:30", true, 2)));
+        var question = "서울 강남에서 내일 오후 5시 반 두 명 예약 가능한 카페 알려줘";
+        var result = controller.search(new LocalAiAssistantController.Turn(id, question, true, "low", null, null)).getBody().getData();
+        assertThat(result.privateData()).isFalse();
+        assertThat(result.stores()).singleElement().satisfies(row -> assertThat(row.availability().times()).containsExactly("17:30"));
+        assertThat(result.searchContext().guests()).isEqualTo(2);
+        assertThat(result.bookingDraft()).isNull();
+        verify(reservations).getAvailability(19L, date);
+        org.mockito.Mockito.verifyNoMoreInteractions(reservations);
+        responses.verify();
+    }
+
+    @Test
+    void publicStoreFollowupsRecheckTheDisplayedIdsAndHonorClosureDates() {
+        admitAdmin();
+        when(limits.offline()).thenReturn(true);
+        var paid = UUID.randomUUID();
+        var free = UUID.randomUUID();
+        var tomorrow = ServiceTime.today().plusDays(1).toString();
+        var first = StoreResponse.builder().publicId(paid.toString()).name("가게").noShowDeposit(7000).build();
+        var second = StoreResponse.builder().publicId(free.toString()).name("가게").noShowDeposit(0).openTime(LocalTime.NOON)
+                .closeTime(LocalTime.of(20, 0)).closedDays(List.of(2)).closedDates(List.of(tomorrow)).build();
+        when(stores.getStoreByPublicId(paid)).thenReturn(first);
+        when(stores.getStoreByPublicId(free)).thenReturn(second);
+        var previous = new LocalAiAssistantController.PreviousTurn("서울 카페 찾아줘", "가게 · " + paid + "\n가게 · " + free);
+        var context = new LocalAiSearchContext(null, "카페", "서울", null, null, null);
+        java.util.function.Function<String, LocalAiAssistantController.TurnResult> ask = q -> controller.search(
+                new LocalAiAssistantController.Turn(id, q, true, "low", previous, null, context)).getBody().getData();
+        assertThat(ask.apply("두 번째는 몇 시까지 해?").message()).contains("20:00");
+        assertThat(ask.apply("두 번째 가게 내일 영업시간 알려줘").message()).contains("휴무일").doesNotContain("20:00");
+        assertThat(ask.apply("두 번째 휴무일?").message()).contains("화요일", tomorrow);
+        var result = ask.apply("그중에서 예약금 없는 곳만 보여줘");
+        assertThat(result.stores()).extracting(LocalAiAssistantController.StoreMatch::publicId).containsExactly(free.toString());
+        assertThat(result.searchContext().storePublicId()).isEqualTo(free.toString());
+        assertThat(ask.apply("세 번째 휴무일?").stores()).isEmpty();
+        verify(stores).getStoreByPublicId(paid);
+        verify(stores, org.mockito.Mockito.times(4)).getStoreByPublicId(free);
+        org.mockito.Mockito.verifyNoMoreInteractions(stores);
+        verifyNoInteractions(reservations, favorites);
+    }
+
     private LocalAiAssistantController.Turn turn(boolean consent) {
         return new LocalAiAssistantController.Turn(id, "성수 근처 카페 찾아줘", consent, null, null, null);
+    }
+
+    @Test
+    void visitDateFiltersOnlyTheMembersRecentReservations() {
+        admitAdmin();
+        controller.bindInquiries(mock(AiSupportHandoffs.class));
+        var member = (Member) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        var tomorrow = ServiceTime.today().plusDays(1);
+        var first = ReservationResponse.builder().storeName("첫 가게").reservationDate(tomorrow)
+                .reservationTime(LocalTime.NOON).status("CONFIRMED").build();
+        var second = ReservationResponse.builder().storeName("다른 가게").reservationDate(tomorrow.plusDays(1))
+                .reservationTime(LocalTime.NOON).status("CONFIRMED").build();
+        when(reservations.getMyReservations(member, 0, 5, null, null, "recent")).thenReturn(new PageImpl<>(List.of(first, second)));
+        var result = controller.search(new LocalAiAssistantController.Turn(id, "내일 예약한 거 보여줄래?", true, "low", null, null))
+                .getBody().getData();
+        assertThat(result.privateData()).isTrue();
+        assertThat(result.reservations()).extracting(LocalAiAssistantController.ReservationSummary::storeName).containsExactly("첫 가게");
+        responses.verify();
+        verifyNoInteractions(stores, favorites);
+    }
+
+    @Test
+    void availabilityForAnOrdinalUsesTheDisplayedStoreNotTheTopSearchHit() {
+        admitAdmin();
+        var first = UUID.randomUUID();
+        var date = ServiceTime.today().plusDays(2);
+        var previous = new LocalAiAssistantController.PreviousTurn("공방 찾아줘", "첫 가게 · " + first + "\n다른 가게 · " + UUID.randomUUID());
+        var prior = new LocalAiSearchContext(null, "공방", null, null, null, null);
+        when(stores.getStoreByPublicId(first)).thenReturn(StoreResponse.builder().id(21L).name("첫 가게")
+                .publicId(first.toString()).reservationEnabled(true).bookingType("SLOT").build());
+        when(reservations.getAvailability(21L, date)).thenReturn(List.of(new SlotAvailabilityResponse("11:00", true, 3)));
+        var result = controller.search(new LocalAiAssistantController.Turn(id, "첫 번째 가게 모레 3명 빈자리?", true, "low", previous, null, prior))
+                .getBody().getData();
+        assertThat(result.stores()).extracting(LocalAiAssistantController.StoreMatch::publicId).containsExactly(first.toString());
+        assertThat(result.searchContext().guests()).isEqualTo(3);
+        assertThat(result.bookingDraft()).isNull();
+        verify(stores).getStoreByPublicId(first);
+        verify(reservations).getAvailability(21L, date);
+        org.mockito.Mockito.verifyNoMoreInteractions(stores, reservations);
+        responses.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"내일 5시 두 명 예약 가능한 카페 찾아줘", "모레 0명 빈자리?", "예약 가능한 가게 있어?",
+            "첫 번째 가게 모레 빈자리?", "두 번째 휴무일?", "그중에 예약금 없는 가게만 알려줘"})
+    void ambiguousQueriesAndDuplicateRowsDoNotBroadenTheLookup(String question) {
+        admitAdmin();
+        var same = UUID.randomUUID();
+        var previous = new LocalAiAssistantController.PreviousTurn("공방 찾아줘", "첫 가게 · " + same + "\n다른 가게 · " + same);
+        var prior = new LocalAiSearchContext(null, "공방", null, null, null, null);
+        var result = controller.search(new LocalAiAssistantController.Turn(id, question, true, "low", previous, null, prior))
+                .getBody().getData();
+        assertThat(result.needsCondition()).isTrue();
+        assertThat(result.stores()).isEmpty();
+        assertThat(result.bookingDraft()).isNull();
+        assertThat(result.reservationAction()).isNull();
+        verifyNoInteractions(stores, reservations, favorites);
+        responses.verify();
     }
 
     private void admitAdmin() {

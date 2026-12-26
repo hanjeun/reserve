@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Link } from 'react-router-dom';
 import App from './App';
@@ -161,6 +162,28 @@ describe('app route table fallbacks', () => {
         expect(document.title).toBe(title + ' | RESERVE');
         expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'index, follow');
         expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute('href', 'https://reserve.it.kr' + path);
+    });
+
+    it('keeps the pre-rendered article and links through session recovery before the live guide takes over', async () => {
+        let finishAuth;
+        const restoring = new Promise(resolve => { finishAuth = resolve; });
+        authState.initializeAuth = () => restoring;
+        window.history.replaceState(null, '', '/guide/user/?source=landing#waiting');
+        const container = document.createElement('div');
+        container.id = 'root';
+        container.innerHTML = '<main data-prerendered-guide="/guide/user"><div><h1>사용자 이용안내</h1><p>미리 만든 공개 본문</p></div></main>';
+        const article = container.querySelector('main > div');
+        document.body.append(container);
+        render(<StrictMode><App /></StrictMode>, { container });
+        expect(screen.getByText('미리 만든 공개 본문').parentElement).toBe(article);
+        expect(container.querySelector('.reserve-route-skeleton')).toBeNull();
+        expect(screen.getByRole('link', { name: '문의하기' })).toHaveAttribute('href', '/?inquiry=open');
+        await act(async () => finishAuth());
+        await screen.findByRole('navigation', { name: '이용안내' });
+        expect(screen.queryByText('미리 만든 공개 본문')).toBeNull();
+        expect(container.querySelectorAll('footer')).toHaveLength(1);
+        expect(container.querySelectorAll('h1')).toHaveLength(1);
+        expect(window.location.search + window.location.hash).toBe('?source=landing#waiting');
     });
 
     it('keeps the legacy guide public and preserves its query and fragment on redirect', async () => {

@@ -23,7 +23,7 @@ export function IndustryQuestion({ change }) {
         change({ serviceDomain, category });
     };
     return <>
-        <Form.Item label="서비스 분야" name="serviceDomain" rules={onboardingFieldRules('serviceDomain', values)}>
+        <Form.Item htmlFor={null} label="서비스 분야" name="serviceDomain" rules={onboardingFieldRules('serviceDomain', values)}>
             <ServiceDomainPicker selectedValue={values.category === selectedLabel ? values.serviceDomain : null} onChange={selectIndustry} />
         </Form.Item>
         <Form.Item label="업종" name="category" rules={onboardingFieldRules('category', values)}

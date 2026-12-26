@@ -124,8 +124,12 @@ public class Inquiry {
     }
 
     public String replySubject() {
+        return replySubject(title, isInboundEmail());
+    }
+
+    public static String replySubject(String title, boolean inboundEmail) {
         String subject = title.replaceAll("\\R", " ");
-        if (!isInboundEmail()) return "[RESERVE 문의 답변] " + subject;
+        if (!inboundEmail) return "[RESERVE 문의 답변] " + subject;
         return subject.regionMatches(true, 0, "Re:", 0, 3) ? subject : "Re: " + subject;
     }
 

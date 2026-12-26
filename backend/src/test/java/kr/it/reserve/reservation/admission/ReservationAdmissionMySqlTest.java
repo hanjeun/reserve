@@ -1,5 +1,6 @@
 package kr.it.reserve.reservation.admission;
 
+import kr.it.reserve.testsupport.IsolatedMySql;
 import jakarta.persistence.EntityManagerFactory;
 import kr.it.reserve.global.error.ReservationException;
 import kr.it.reserve.reservation.dto.ReservationCreateRequest;
@@ -43,7 +44,7 @@ class ReservationAdmissionMySqlTest extends ReservationAdmissionPersistenceTest 
         properties.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
     }
     @Test void additiveDdlPreservesBookingRowsAndValidates() {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.");
         var before = jdbc.queryForList("SELECT store_id, store_name FROM store ORDER BY store_id");
         jdbc.execute("DROP TABLE reservation_request");
         jdbc.execute((ConnectionCallback<Void>) connection -> {
@@ -84,7 +85,7 @@ class ReservationAdmissionMySqlTest extends ReservationAdmissionPersistenceTest 
                 Integer.class, store.getId(), date, LocalTime.NOON)).isEqualTo(1);
     }
 
-    private ReservationCreateRequest bookingAt(LocalTime time) {
+    ReservationCreateRequest bookingAt(LocalTime time) {
         var request = new ReservationCreateRequest(store.getId(), date, time, 1, null, false);
         request.setRequestId(UUID.randomUUID().toString());
         return request;

@@ -1,5 +1,7 @@
 package kr.it.reserve.search;
 
+import kr.it.reserve.chat.search.ChatSearchReader;
+
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Tuple;
@@ -7,7 +9,6 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.From;
 import jakarta.persistence.criteria.Predicate;
-import kr.it.reserve.chat.search.ChatSearchReader;
 import kr.it.reserve.reservation.search.ReservationSearchReader;
 import kr.it.reserve.waiting.search.WaitingSearchReader;
 import kr.it.reserve.feed.entity.FeedPost;
@@ -90,7 +91,7 @@ public class SearchQueries {
         return new SearchResponse.Item(row.id(), "STORE", SearchQuery.text(row.name(), 100),
                 SearchQuery.text(row.category(), 50) + " · " + SearchQuery.text(row.address(), 100),
                 StorePublicAddress.path(row.publicId()), row.publicId(),
-                StorePublicImage.thumbnail(row.mainImageUrl(), row.id(), imageEnvironment),
+                StorePublicImage.thumbnail(row.mainImageUrl(), row.id(), row.publicId(), imageEnvironment),
                 row.verifiedBusiness() ? true : null, row.squareListImage());
     }
 
@@ -105,7 +106,8 @@ public class SearchQueries {
         query.where(cb.and(StoreNewsPolicy.publicSpecification(null, null, true).toPredicate(root, query, cb),
                 cb.isNotNull(root.get("publicId")),
                 cb.or(cb.like(cb.lower(root.get("title")), keyword, '!'),
-                        cb.like(cb.lower(root.get("content")), keyword, '!'), cb.like(cb.lower(root.get("tags")), keyword, '!'))));
+                        cb.like(cb.lower(root.get("content")), keyword, '!'), cb.like(cb.lower(root.get("tags")), keyword, '!'),
+                        cb.like(cb.lower(root.get("store").get("name")), keyword, '!'))));
         query.orderBy(cb.asc(cb.<Integer>selectCase().when(cb.equal(cb.lower(root.get("title")), input.exact()), 0)
                 .when(cb.like(cb.lower(root.get("title")), input.prefix(), '!'), 1).otherwise(2)),
                 cb.desc(root.get("createdAt")), cb.desc(root.get("id")));

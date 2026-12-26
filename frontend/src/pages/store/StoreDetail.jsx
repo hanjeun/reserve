@@ -15,7 +15,7 @@ import StoreInfoSection from '../../components/store/StoreInfoSection';
 import { ReviewList } from '../../components/review';
 import { useStoreData, useMessage, usePayment, useWindowWidth, useStoreDetailActions } from '../../hooks';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
-import usePaymentIncompleteNotice from '../../hooks/usePaymentIncompleteNotice.jsx';
+import usePaymentIncompleteNotice from '../../hooks/usePaymentIncompleteNotice';
 import { rememberImageHints, forgetImageHint } from '../../utils/imageHintCache';
 import { storeGalleryImages } from '../../utils/storeImages';
 import { httpStatusOf } from '../../utils/listErrorMessage';
@@ -305,6 +305,8 @@ const StoreDetail = ({ onReservationSuccess } = {}) => {
         editingReservation,
         editLoadError,
         bookingSectionRef,
+        bookingDraft,
+        consumeBookingDraft,
         editRetrying,
         retryEditLoad,
     } = useStoreDetailActions({ id, store, isLoggedIn, user, form, pay, message, reservationDate, reservationTime, onReservationSuccess });
@@ -334,7 +336,7 @@ const StoreDetail = ({ onReservationSuccess } = {}) => {
     const panelProps = {
         store, form, onFinish, paying: paying || reservationSubmitting, reservationEntry, isEditMode, editingReservation,
         openingObservedAt: dataUpdatedAt,
-        editLoadError, editRetrying, onRetryEditLoad: retryEditLoad, bookingSectionRef,
+        editLoadError, editRetrying, onRetryEditLoad: retryEditLoad, bookingSectionRef, bookingDraft, consumeBookingDraft,
     };
     const reviewProps = {
         storeId: Number(id),

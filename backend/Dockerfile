@@ -18,7 +18,7 @@ ARG JAR_FILE=build/libs/*.jar
 COPY ${JAR_FILE} app.jar
 COPY --chown=appuser:appgroup tools/VerifyReleaseCompatibility.java /opt/reserve/compat/VerifyReleaseCompatibility.java
 RUN javac -d /opt/reserve/compat /opt/reserve/compat/VerifyReleaseCompatibility.java && \
-    java -Xmx96m -cp /opt/reserve/compat VerifyReleaseCompatibility /app.jar
+    java -Xmx96m -cp /opt/reserve/compat VerifyReleaseCompatibility /app.jar --login-mfa
 LABEL reserve.compat-loader="nested-jar-v1"
 # 호환 표시에 필요한 클래스와 스키마가 JAR에 포함됐는지 검사한다.
 RUN for REQUIRED_CLASS in \

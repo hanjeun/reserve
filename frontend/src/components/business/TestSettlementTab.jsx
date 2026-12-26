@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Typography } from 'antd';
+import dayjs from 'dayjs';
 import Button from '../common/Button';
 import DataTable from '../common/DataTable';
 import AnimatedContent from '../common/AnimatedContent';
 import DataState from '../common/DataState';
 import FilterToolbar from '../common/FilterToolbar';
-import FormInput from '../common/FormInput';
 import StatCard from '../common/StatCard';
+import UnderlinedTextButton from '../common/UnderlinedTextButton';
+import TestSettlementAccount from './TestSettlementAccount';
 import { CheckCircleOutlined, ClockCircleOutlined, DownloadOutlined, RollbackOutlined, WalletOutlined } from '../common/icons';
 import AdminTableSkeleton from '../common/AdminTableSkeleton';
 import useMyStores from '../../hooks/useMyStores';
@@ -22,6 +24,11 @@ import { downloadCsvBlob } from '../../utils/csv';
 
 const money = value => Number(value).toLocaleString('ko-KR') + '원';
 const MONTH_FORMAT = /^[1-9]\d{3}-(0[1-9]|1[0-2])$/;
+const MONTHS_SHOWN = 24;
+const monthOption = value => {
+    const [year, month] = value.split('-');
+    return { value, label: `${year}년 ${Number(month)}월` };
+};
 const seoulMonth = () => {
     const parts = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
     return `${parts.find(part => part.type === 'year').value}-${parts.find(part => part.type === 'month').value}`;
@@ -51,9 +58,14 @@ export default function TestSettlementTab() {
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     const [params, setParams] = useSearchParams();
     const [currentMonth] = useState(seoulMonth);
+    const [recentMonths] = useState(() => {
+        const start = dayjs(`${currentMonth}-01`);
+        return Array.from({ length: MONTHS_SHOWN }, (_, index) => monthOption(start.subtract(index, 'month').format('YYYY-MM')));
+    });
     const requestedMonth = params.get('settlementMonth');
     const month = MONTH_FORMAT.test(requestedMonth) ? requestedMonth : currentMonth;
-    const [monthDraft, setMonthDraft] = useState(null);
+    const months = recentMonths.some(option => option.value === month) ? recentMonths
+        : month > currentMonth ? [monthOption(month), ...recentMonths] : [...recentMonths, monthOption(month)];
     const requested = Number(params.get('settlementStore'));
     const storeId = stores.find(value => value.id === requested)?.id ?? stores[0]?.id;
     const requestedPage = Number(params.get('settlementPage') || '1');
@@ -78,6 +90,13 @@ export default function TestSettlementTab() {
     });
     const unavailable = availability.data?.enabled === false;
     const enabled = availability.data?.enabled === true && Boolean(storeId) && !storesError;
+    const accountVerificationEnabled = enabled && availability.data?.accountVerificationEnabled === true;
+    const accountKey = ['test-settlement-account', revision, storeId];
+    const accountQuery = useQuery({ queryKey: accountKey,
+        queryFn: ({ signal }) => api.get(`/api/business/settlements/${storeId}/account`, { signal }),
+        enabled: accountVerificationEnabled, retry: false, staleTime: 30_000 });
+    const account = accountQuery.data?.account;
+    const accountReady = !accountVerificationEnabled || accountQuery.isSuccess && Boolean(account?.verificationId);
     const summary = useQuery({
         queryKey: ['test-settlement', revision, storeId, month, 'monthly'],
         queryFn: ({ signal }) => api.get('/api/business/settlements/monthly', { params: { storeId, month }, signal }),
@@ -117,11 +136,12 @@ export default function TestSettlementTab() {
         mutationFn: async operation => {
             if (!owns(operation) || active.current?.revision === operation.revision) throw new DOMException('정산 요청을 취소했어요.', 'AbortError');
             active.current = operation;
-            const key = `${operation.revision}:${operation.storeId}:${operation.paymentId}`;
+            const key = `${operation.revision}:${operation.storeId}:${operation.paymentId}:${operation.accountVerificationId ?? ''}`;
             try {
                 if (!requests.current.has(key)) requests.current.set(key, crypto.randomUUID());
                 const result = await api.post(`/api/business/settlements/${operation.storeId}/simulate`,
-                    { paymentId: operation.paymentId, requestId: requests.current.get(key) });
+                    { paymentId: operation.paymentId, requestId: requests.current.get(key),
+                        ...(operation.accountVerificationId ? { accountVerificationId: operation.accountVerificationId } : null) });
                 requests.current.delete(key);
                 return result;
             } finally { if (active.current === operation) active.current = null; }
@@ -132,15 +152,17 @@ export default function TestSettlementTab() {
             if (operation.storeId === storeId) message.success('TEST 가상 정산을 기록했어요.');
         },
         onError: (error, operation) => {
+            if (owns(operation) && error.status === 409 && operation.accountVerificationId)
+                void queryClient.invalidateQueries({ queryKey: ['test-settlement-account', operation.revision, operation.storeId] });
             if (owns(operation) && operation.storeId === storeId && !['AbortError', 'CanceledError'].includes(error.name)
                 && !error.isStaleSession && !error.isSessionExpired) message.error(error.message || '가상 정산을 확인하지 못했어요.');
         },
     });
     const requestSimulation = row => {
-        const operation = { memberId, revision, storeId, paymentId: row.paymentId };
-        if (!owns(operation) || simulate.isPending || !canSimulate(row)) return;
+        const operation = { memberId, revision, storeId, paymentId: row.paymentId, accountVerificationId: account?.verificationId };
+        if (!owns(operation) || simulate.isPending || !canSimulate(row) || !accountReady) return;
         confirm({ title: 'TEST 가상 정산을 기록할까요?',
-            content: `예약 ${row.reservationCode}의 ${money(row.balance)}을 모의 지급으로 기록해요.\n수수료는 0원이며 실제 계좌로 송금하지 않아요.`,
+            content: `예약 ${row.reservationCode}의 ${money(row.balance)}을 모의 지급으로 기록해요.\n${account ? `정산 계좌는 ${account.bankName} ${account.maskedNumber}예요.\n` : ''}수수료는 0원이며 실제 계좌로 송금하지 않아요.`,
             okText: '모의 지급', cancelText: '닫기',
             onOk: () => owns(operation) ? simulate.mutateAsync(operation).catch(() => undefined) : undefined });
     };
@@ -159,21 +181,15 @@ export default function TestSettlementTab() {
     const reload = () => {
         if (storesError) return refetchStores();
         if (!enabled) return availability.refetch();
-        return Promise.all([summary.refetch(), query.refetch()]);
+        return Promise.all([summary.refetch(), query.refetch(), ...(accountVerificationEnabled ? [accountQuery.refetch()] : [])]);
     };
-    const changeMonth = value => {
-        if (!MONTH_FORMAT.test(value)) {
-            setMonthDraft({ month, value });
-            return;
-        }
-        setMonthDraft(null);
-        if (value !== month) setParams(previous => {
-            const next = new URLSearchParams(previous);
-            next.set('settlementMonth', value);
-            next.delete('settlementPage');
-            return next;
-        });
-    };
+    const applyFilters = changes => setParams(previous => {
+        const next = new URLSearchParams(previous);
+        if (changes.settlementStore != null) next.set('settlementStore', String(changes.settlementStore));
+        if (changes.settlementMonth != null) next.set('settlementMonth', changes.settlementMonth);
+        next.delete('settlementPage');
+        return next;
+    });
     const changePage = next => setParams(previous => { const nextParams = new URLSearchParams(previous); nextParams.set('settlementPage', String(next + 1)); return nextParams; });
     const columns = [
         { title: '예약', dataIndex: 'reservationCode', width: 170, render: (code, row) => <div>
@@ -192,18 +208,18 @@ export default function TestSettlementTab() {
         { title: '상태', dataIndex: 'state', width: 180, render: (state, row) => STATES[state]
             || (state != null ? '정산 상태 확인 필요' : row.held ? '확인 중' : row.balance < 0 ? STATES.ADJUSTMENT_REQUIRED : row.balance === 0 ? '정산할 잔액 없음' : STATES.READY) },
         { title: '가상 정산', key: 'action', width: 130, render: (_, row) => !canSimulate(row) ? '—' :
-            <Button size="sm" disabled={simulate.isPending} onClick={() => requestSimulation(row)}>모의 지급</Button> },
+            <Button size="sm" disabled={simulate.isPending || !accountReady} onClick={() => requestSimulation(row)}>모의 지급</Button> },
     ];
-    return <section aria-label="가상 정산 내역">
-        <FilterToolbar selects={[{ value: storeId, options: stores.map(value => ({ value: value.id, label: value.name })),
-            ariaLabel: '정산 가게 선택', loading: storesLoading, onChange: value => setParams(previous => {
-                const next = new URLSearchParams(previous); next.set('settlementStore', String(value)); next.delete('settlementPage'); return next;
-            }) }]}
-            extra={enabled && <FormInput type="month" aria-label="예약 월" title="예약 월" placeholder="YYYY-MM"
-                min="1000-01" max="9999-12" value={monthDraft?.month === month ? monthDraft.value : month}
-                onChange={event => changeMonth(event.target.value)} onBlur={() => setMonthDraft(null)}
-                style={{ width: 156, maxWidth: '100%', height: 44 }} />}
-            onReload={reload} loading={availability.isFetching || summary.isFetching || query.isFetching} />
+    return <section className="reserve-test-settlement" aria-label="가상 정산 내역">
+        <FilterToolbar filterLabel="정산 내역 필터" onApply={applyFilters} selects={[
+            { key: 'settlementStore', value: storeId, options: stores.map(value => ({ value: value.id, label: value.name })),
+                ariaLabel: '정산 가게 선택', loading: storesLoading },
+            ...(enabled ? [{ key: 'settlementMonth', value: month, defaultValue: currentMonth, options: months, ariaLabel: '예약 월' }] : []),
+        ]}
+            initialLoading={storesLoading || availability.isPending}
+            onReload={reload} loading={availability.isFetching || summary.isFetching || query.isFetching || accountQuery.isFetching} />
+        {accountVerificationEnabled && <TestSettlementAccount key={`${revision}:${storeId}`} storeId={storeId} query={accountQuery}
+            onVerified={verified => queryClient.setQueryData(accountKey, { account: verified })} />}
         {error ? <DataState state="error" title="정산 내역을 불러오지 못했어요." error={error} onRetry={reload} compact /> :
             unavailable ? <DataState state="empty" kind="payment" title="TEST 가상 정산이 꺼져 있어요." /> :
             storesLoading || availability.isPending ? <AdminTableSkeleton /> :
@@ -218,9 +234,11 @@ export default function TestSettlementTab() {
                                 <Typography.Text type="secondary">
                                     예약 월 기준{summary.data?.adjustmentAmount > 0 && ` · 조정 필요액 ${money(summary.data.adjustmentAmount)}`}
                                 </Typography.Text>
-                                <Button variant="outline" size="sm" icon={<DownloadOutlined />} loading={download.isPending}
+                                <UnderlinedTextButton loading={download.isPending}
                                     disabled={!summary.data?.reportCount || summary.isFetching}
-                                    onClick={() => download.mutate({ memberId, revision, storeId, month })}>TEST CSV 다운로드</Button>
+                                    onClick={() => download.mutate({ memberId, revision, storeId, month })}>
+                                    <DownloadOutlined aria-hidden="true" /> TEST CSV 다운로드
+                                </UnderlinedTextButton>
                             </div>
                         </section>
                         <AnimatedContent motionKey={`${storeId}:${month}:${page}`} ready={!query.isPending && !query.isPlaceholderData}

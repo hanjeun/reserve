@@ -12,7 +12,11 @@ import { canManageStoreNews } from '../../utils/storeNews';
 
 const StoreNewsComposer = lazy(() => import('./StoreNewsComposer'));
 
-export default function StoreNewsEditor({ open, newsId, initialStoreId, onClose, onSaved }) {
+/**
+ * @param {{ open: boolean, newsId?: number, initialStoreId?: number, onClose: () => void,
+ *   onSaved: (news: unknown) => void, guard?: object }} props
+ */
+export default function StoreNewsEditor({ open, newsId, initialStoreId, onClose, onSaved, guard }) {
     const user = useAuthStore(state => state.user);
     // 닫힘 애니메이션에는 이전 항목을 유지하고, 새로 열 때만 편집 스냅샷을 준비한다.
     const [selection, setSelection] = useState({ open, id: newsId, news: null, session: 0 });
@@ -42,10 +46,10 @@ export default function StoreNewsEditor({ open, newsId, initialStoreId, onClose,
     } else if (config.isPending || stores.isPending || open && id && !ready) body = <EditorLoading news />;
     else if (!owned.length) body = <DataState state="empty" kind="store" title="소식을 게시할 운영 중인 내 가게가 없어요." />;
     else body = <StoreNewsComposer key={current.session} open={open} news={id ? current.news : undefined} initialStoreId={initialStoreId}
-        stores={owned} config={config.data} onClose={onClose} onSaved={onSaved} />;
+        stores={owned} config={config.data} onClose={onClose} onSaved={onSaved} guard={guard} />;
     return <EditorDialog open={open} title="가게 소식 작성" width={680} onClose={onClose} rootClassName="reserve-feed-modal reserve-store-news-modal">
         <Suspense fallback={<EditorLoading news />}>{body}</Suspense>
     </EditorDialog>;
 }
 StoreNewsEditor.propTypes = { open: PropTypes.bool.isRequired, newsId: PropTypes.number, initialStoreId: PropTypes.number,
-    onClose: PropTypes.func.isRequired, onSaved: PropTypes.func.isRequired };
+    onClose: PropTypes.func.isRequired, onSaved: PropTypes.func.isRequired, guard: PropTypes.object };

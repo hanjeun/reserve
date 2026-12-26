@@ -1,4 +1,5 @@
 import { createHeroPlayback, placeHeroHandoff } from './heroBridge';
+import { isMarketingPreviewEditing, marketingViewportHeight, MARKETING_PREVIEW_EDITS } from './viewport';
 
 const clamp = value => Math.max(0, Math.min(1, value));
 const ease = (from, to, value) => { const t = clamp((value - from) / (to - from)); return t * t * (3 - 2 * t); };
@@ -19,9 +20,10 @@ export function installMarketingScenes(document, motion, onProgress = () => {}) 
     let frame;
     const update = () => {
         frame = undefined;
+        if (isMarketingPreviewEditing(document)) return;
         const now = view.performance.now();
         const header = document.querySelector('.marketing-header')?.getBoundingClientRect().height ?? 64;
-        const viewportHeight = view.visualViewport?.scale === 1 ? view.visualViewport.height : view.innerHeight;
+        const viewportHeight = marketingViewportHeight(document);
         const available = Math.max(1, viewportHeight - header);
         let current, centerMatch, heroTarget, closest = Infinity;
         for (const scene of scenes) {
@@ -37,7 +39,6 @@ export function installMarketingScenes(document, motion, onProgress = () => {}) 
             }
             const bounds = scene.getBoundingClientRect();
             const progress = motion.matches ? 0.5 : Math.max(0, Math.min(1, (available - (bounds.top - header)) / (available + bounds.height)));
-            scene.style.setProperty('--scene-progress', progress.toFixed(4));
             const distance = Math.abs(bounds.top + bounds.height / 2 - header - available / 2);
             if (distance < closest) { closest = distance; current = scene; }
             if (bounds.top <= header + available / 2 && bounds.bottom > header + available / 2) centerMatch = scene;
@@ -106,11 +107,13 @@ export function installMarketingScenes(document, motion, onProgress = () => {}) 
         const footer = document.querySelector('footer')?.getBoundingClientRect();
         const footerActive = Boolean(footer && footer.top <= header + available / 2);
         for (const rail of navigation) {
-            rail.toggleAttribute('data-footer-active', footerActive);
-            for (const item of rail.querySelectorAll('[data-scroll-target], [data-scene-mark]')) {
-                const active = (item.dataset.scrollTarget || item.dataset.sceneMark) === current?.id;
+            const overFooter = footer && footer.top < view.innerHeight && rail.getBoundingClientRect().bottom > footer.top;
+            rail.toggleAttribute('data-footer-active', footerActive || Boolean(overFooter));
+            for (const item of rail.querySelectorAll('button[data-scroll-target]')) {
+                const active = item.dataset.scrollTarget === current?.id;
                 item.toggleAttribute('data-current', active);
-                if (item.tagName === 'BUTTON') { if (active) item.setAttribute('aria-current', 'step'); else item.removeAttribute('aria-current'); }
+                if (active) item.setAttribute('aria-current', 'step');
+                else item.removeAttribute('aria-current');
             }
         }
     };
@@ -123,7 +126,9 @@ export function installMarketingScenes(document, motion, onProgress = () => {}) 
     });
     view.addEventListener('scroll', schedule, { passive: true });
     view.addEventListener('resize', schedule);
+    view.visualViewport?.addEventListener('resize', schedule);
     document.addEventListener('reserve:service-preview-ready', schedule);
+    document.addEventListener(MARKETING_PREVIEW_EDITS, schedule);
     document.addEventListener('visibilitychange', schedule);
     motion.addEventListener('change', schedule);
     schedule();
@@ -131,7 +136,9 @@ export function installMarketingScenes(document, motion, onProgress = () => {}) 
         if (frame != null) view.cancelAnimationFrame(frame);
         view.removeEventListener('scroll', schedule);
         view.removeEventListener('resize', schedule);
+        view.visualViewport?.removeEventListener('resize', schedule);
         document.removeEventListener('reserve:service-preview-ready', schedule);
+        document.removeEventListener(MARKETING_PREVIEW_EDITS, schedule);
         document.removeEventListener('visibilitychange', schedule);
         motion.removeEventListener('change', schedule);
         players.forEach(player => player.dispose());

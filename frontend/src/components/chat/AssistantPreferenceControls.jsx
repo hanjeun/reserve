@@ -19,7 +19,7 @@ const labels = {
     preview: toggleLabels,
 };
 
-export default function AssistantPreferenceControls({ controls, prompt, resolve }) {
+export default function AssistantPreferenceControls({ controls, prompt, resolve, allowNext, preapproved }) {
     const { theme, setTheme, surface, setSurface } = useTheme();
     const [season, setSeason] = useSeasonEffectPreference();
     const { color, setColor } = useChatPreferences();
@@ -46,6 +46,14 @@ export default function AssistantPreferenceControls({ controls, prompt, resolve 
         season: { label: '계절 효과', current: season ? 'on' : 'off', apply: next => setSeason(next === 'on') },
         ...chatFields,
     };
+    const field = Object.hasOwn(fields, setting) ? fields[setting] : null;
+    const allowed = field && typeof value === 'string' && Object.hasOwn(labels[setting], value);
+    useEffect(() => {
+        if (preapproved && !expired && allowed && kind === 'change' && setting !== 'preview' && field.current !== value) {
+            resolve?.(`${field.label} · ${labels[setting][value]}로 변경했어요. 한 번 허용한 설정을 적용했어요.`,
+                () => field.apply(value), 'use');
+        }
+    }, [allowed, expired, field, kind, preapproved, resolve, setting, value]);
     if (kind === 'read') {
         return <ul className="reserve-messenger-ai-reservations">
             {Object.entries(fields).filter(([key]) => setting === 'all' || setting === key
@@ -67,7 +75,11 @@ export default function AssistantPreferenceControls({ controls, prompt, resolve 
             <Button size="sm" variant="primary" onClick={() => resolve(`설정을 변경했어요. ${label} · ${target}`, () => apply(value))}>적용하기</Button>
             <Button size="sm" variant="ghost-sm" onClick={() => resolve('설정을 그대로 뒀어요.')}>취소</Button>
         </div>
+        {allowNext && setting !== 'preview' && <Button size="sm" variant="ghost-sm"
+            onClick={() => resolve(`${label} · ${target} 설정을 적용했어요. 10분 안에 같은 항목을 한 번 더 바꿀 수 있어요.`,
+                () => apply(value), 'allow-next')}>적용하고 10분간 같은 항목 한 번 더 허용</Button>}
     </div>;
 }
 
-AssistantPreferenceControls.propTypes = { controls: PropTypes.object.isRequired, prompt: PropTypes.string.isRequired, resolve: PropTypes.func };
+AssistantPreferenceControls.propTypes = { controls: PropTypes.object.isRequired, prompt: PropTypes.string.isRequired,
+    resolve: PropTypes.func, allowNext: PropTypes.bool, preapproved: PropTypes.bool };

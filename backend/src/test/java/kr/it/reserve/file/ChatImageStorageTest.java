@@ -1,5 +1,6 @@
 package kr.it.reserve.file;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import kr.it.reserve.file.service.FileStorageService;
 import kr.it.reserve.global.error.FileException;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,8 @@ class ChatImageStorageTest {
 
     @Test void companionIsPrivateAndDeletedWithTheOriginal() {
         var storage = storage();
+        var meters = new SimpleMeterRegistry();
+        ReflectionTestUtils.invokeMethod(storage, "bindMetrics", meters);
         String prefix = "users/1/chat/10";
         String key = storage.storeEncryptedChatImage(new byte[90], new byte[32], prefix);
         String previewKey = key.replace(".with-thumb.bin", ".thumb.bin");
@@ -37,6 +40,16 @@ class ChatImageStorageTest {
         assertThat(storage.readEncryptedChatThumbnail(key, prefix, () -> { throw new AssertionError(); })).hasSize(32);
         verify(s3).getObject(argThat((GetObjectRequest request) -> request.key().equals(previewKey)));
         verify(s3, never()).getObject(argThat((GetObjectRequest request) -> request.key().equals(key)));
+        assertThat(meters.get("reserve.storage.s3.requests").tags("operation", "put", "variant", "original").counter().count())
+                .isEqualTo(1);
+        assertThat(meters.get("reserve.storage.s3.requests").tags("operation", "put", "variant", "thumbnail").counter().count())
+                .isEqualTo(1);
+        assertThat(meters.get("reserve.storage.s3.bytes").tags("operation", "put", "variant", "original").summary().totalAmount())
+                .isEqualTo(90);
+        assertThat(meters.get("reserve.storage.s3.bytes").tags("operation", "put", "variant", "thumbnail").summary().totalAmount())
+                .isEqualTo(32);
+        assertThat(meters.get("reserve.storage.s3.bytes").tags("operation", "get", "variant", "all").summary().totalAmount())
+                .isEqualTo(32);
 
         storage.deleteFileRequired(key);
         order.verify(s3).deleteObject(argThat((DeleteObjectRequest request) -> request.key().equals(previewKey)));
@@ -59,6 +72,7 @@ class ChatImageStorageTest {
         verify(s3).putObject(argThat((PutObjectRequest request) -> key.equals(request.key())
                 && "no-store".equals(request.cacheControl()) && "application/octet-stream".equals(request.contentType())), any(RequestBody.class));
         clearInvocations(s3);
+        assertThat(storage.readEncryptedChatDocument(key, prefix)).hasSize(33);
         assertThatThrownBy(() -> storage.readEncryptedChatDocument(key, "users/1/chat/11/documents")).isInstanceOf(FileException.class);
         assertThatThrownBy(() -> storage.readEncryptedChatDocument(key, "users/1/chat/10")).isInstanceOf(FileException.class);
         verifyNoInteractions(s3);
@@ -66,6 +80,23 @@ class ChatImageStorageTest {
         verify(s3).deleteObject(argThat((DeleteObjectRequest request) -> request.key().equals(key)));
         verifyNoMoreInteractions(s3);
     }
+
+    @Test void anExistingDocumentOnlyReadsStorageOnceUntilItsCacheIsInvalidated() {
+        var storage = storage();
+        String prefix = "users/1/chat/10/documents";
+        String key = "local/" + prefix + "/file.bin";
+        byte[] ciphertext = new byte[83 * 1024 + 28];
+        when(s3.getObject(any(GetObjectRequest.class))).thenAnswer(invocation -> new ResponseInputStream<>(
+                GetObjectResponse.builder().contentLength((long) ciphertext.length).build(), new ByteArrayInputStream(ciphertext)));
+        assertThat(storage.readEncryptedChatDocument(key, prefix)).isEqualTo(ciphertext);
+        assertThat(storage.readEncryptedChatDocument(key, prefix)).isEqualTo(ciphertext);
+        verify(s3, times(1)).getObject(any(GetObjectRequest.class));
+
+        storage.deleteFileRequired(key);
+        storage.readEncryptedChatDocument(key, prefix);
+        verify(s3, times(2)).getObject(any(GetObjectRequest.class));
+    }
+
     @Test void encryptedObjectsUseScopedKeysAndNeverPublicCacheMetadata() {
         var storage = storage();
         String key = storage.storeEncryptedChatImage(new byte[32], "users/1/chat/10");

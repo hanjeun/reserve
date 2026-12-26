@@ -15,6 +15,7 @@ public class OAuthUnlinkOperationsMonitorScheduler {
 
     private final OAuthUnlinkTaskRepository taskRepository;
 
+    @kr.it.reserve.global.scheduling.SharedSweep("oauth-operations-monitor")
     @Scheduled(fixedDelay = 15 * 60 * 1000)
     public void reportUnresolvedTasks() {
         long unresolved = taskRepository.countByStatusIn(EnumSet.of(

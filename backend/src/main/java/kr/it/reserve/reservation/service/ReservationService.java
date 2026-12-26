@@ -84,6 +84,8 @@ public class ReservationService {
     @PersistenceContext
     private EntityManager reservationEntityManager;
     @Autowired(required = false)
+    private ReservationSlotGuard slotGuard;
+    @Autowired(required = false)
     private ReservationUpdates updates;
 
     /** Undo 허용 시간(분). 토스트가 떠 있는 몇 초보다 넉넉하되, 실수 정정 범위를 넘지 않는 값. */
@@ -135,10 +137,7 @@ public class ReservationService {
             return ReservationResponse.fromEntity(prior);
         }
 
-        // 비관적 락으로 조회 — 이 store row에 대한 동시 예약 요청을 트랜잭션 종료까지 순차화해서
-        // 아래 잔여 인원 체크(check) → 저장(act) 사이의 레이스 컨디션(오버부킹)을 막는다.
-        Store store = storeRepository.findByIdForUpdate(request.getStoreId())
-                .orElseThrow(() -> new ReservationException(STORE_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
+        Store store = lockBookingPolicy(request.getStoreId());
 
         if (store.isDeleted()) {
             throw new ReservationException(STORE_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND);
@@ -153,6 +152,11 @@ public class ReservationService {
         }
 
         noShowRestrictions.requireNewReservationAllowed(freshMember.getId(), store.getId(), ServiceTime.now());
+
+        // 빈자리 조회 후 예약금이 변경될 수 있어 가게 잠금 안에서 다시 확인해요.
+        if (Boolean.TRUE.equals(request.getZeroDepositOnly()) && !Integer.valueOf(0).equals(store.getNoShowDeposit())) {
+            throw new ReservationException("예약금 0원 조건을 확인할 수 없어 신청하지 않았어요.", HttpStatus.CONFLICT);
+        }
 
         // 나중 결제 허용 검증: allowLatePayment=false + 예약금 있으면 즉시 결제 필수
         boolean hasDeposit = store.getNoShowDeposit() != null && store.getNoShowDeposit() > 0;
@@ -293,14 +297,25 @@ public class ReservationService {
         validateActiveReservationCapacity(store, member, date, time, guestCount, excludeReservationId);
     }
 
-    /** 생성·수정·미래 완료 복귀가 같은 중복/정원 정책을 사용한다. 호출자는 가게 행을 잠근다. */
+    private Store lockBookingPolicy(Long storeId) {
+        // 가게 정책 변경과 구 버전의 배타 잠금은 대기하고 서로 다른 시각의 신청은 함께 처리해요.
+        var store = (slotGuard == null ? storeRepository.findByIdForUpdate(storeId)
+                : storeRepository.findByIdForBooking(storeId))
+                .orElseThrow(() -> new ReservationException(STORE_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
+        if (slotGuard != null) reservationEntityManager.refresh(store, LockModeType.PESSIMISTIC_READ);
+        return store;
+    }
+
+    /** 생성·수정·미래 완료 복귀는 같은 회원 잠금과 정원 검사를 거쳐요. */
     private void validateActiveReservationCapacity(Store store, Member member,
             LocalDate date, LocalTime time, Integer guestCount, Long excludeReservationId) {
         if (guestCount == null || guestCount < 1) {
             throw new ReservationException("예약 인원은 최소 1명 이상이어야 해요.", HttpStatus.BAD_REQUEST);
         }
 
-        // 중복 예약 방지: 가게 정책에 따라 같은 날짜 활성 예약 여부 확인 (수정 시 자기 자신은 제외)
+        if (slotGuard != null) slotGuard.lock(store.getId(), date, time);
+
+        // 날짜 전체에 걸친 같은 회원의 중복은 먼저 획득한 회원 잠금으로 막아요.
         if (!Boolean.TRUE.equals(store.getAllowDuplicateReservation())) {
             boolean isDuplicate = (excludeReservationId == null)
                     ? reservationRepository.existsActiveReservationByMemberAndStoreAndDate(
@@ -439,14 +454,8 @@ public class ReservationService {
         Reservation reservation = findByIdForUpdateOrThrow(id);
         ReservationAccess.editable(reservation, member);
 
-        // 슬롯 재검증을 위해 가게를 비관적 락으로 조회 (생성과 동일하게 오버부킹 레이스 차단)
-        Store store = storeRepository.findByIdForUpdate(reservation.getStore().getId())
-                .orElseThrow(() -> new ReservationException(STORE_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
-
-        // 운영 중단된 가게로는 예약을 옮길 수 없음
-        if (store.getOwner() != null && store.getOwner().isSuspended()) {
-            throw new ReservationException("현재 운영이 중단된 가게예요. 예약을 변경할 수 없어요.", HttpStatus.BAD_REQUEST);
-        }
+        Store store = lockBookingPolicy(reservation.getStore().getId());
+        ReservationAccess.editableStore(store);
 
         // 요청에 담긴 값만 반영, 나머지는 기존값 유지 (status는 무시)
         LocalDate newDate = request.getReservationDate() != null ? request.getReservationDate() : reservation.getReservationDate();
@@ -490,13 +499,11 @@ public class ReservationService {
      * 예약 취소 (사용자용)
      */
     @Transactional
-    public void cancelReservation(Long id, Member member) {
+    public boolean cancelReservation(Long id, Member member) {
         Reservation reservation = paymentService.lockReservationPayments(id);
         validateOwnership(reservation, member);
 
-        if (reservation.getStatus() == Reservation.ReservationStatus.CANCELLED) {
-            throw new ReservationException("이미 취소된 예약이에요.", HttpStatus.BAD_REQUEST);
-        }
+        if (reservation.getStatus() == Reservation.ReservationStatus.CANCELLED) return false;
 
         if (ReservationRemovalPolicy.personalUseEnded(reservation)
                 || reservation.getStatus() == Reservation.ReservationStatus.COMPLETED
@@ -512,6 +519,7 @@ public class ReservationService {
         if (Boolean.TRUE.equals(reservation.getDepositPaid())) {
             refundDispatch.afterCommit(paymentService.prepareRefundByReservationCancel(id));
         }
+        return true;
     }
 
     /**
@@ -724,10 +732,8 @@ public class ReservationService {
     private void requireCapacityForUpcomingRestore(Reservation reservation) {
         if (!LocalDateTime.of(reservation.getReservationDate(), reservation.getReservationTime()).isBefore(ServiceTime.now())) {
             // 금융 잠금의 ID 조회가 만든 이전 RR snapshot을 재사용하지 않도록 이 TX는 READ_COMMITTED다.
-            Store store = storeRepository.findByIdForUpdate(reservation.getStore().getId())
-                    .orElseThrow(() -> new ReservationException(STORE_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
-            // 소유자 검사에서 이미 읽은 가게도 잠금 획득 뒤 최신 상태로 다시 읽는다.
-            reservationEntityManager.refresh(store, LockModeType.PESSIMISTIC_WRITE);
+            Store store = lockBookingPolicy(reservation.getStore().getId());
+            if (slotGuard == null) reservationEntityManager.refresh(store, LockModeType.PESSIMISTIC_WRITE);
             if (store.isDeleted() || reservation.getMember().isDeleted()) {
                 throw new ReservationException("종료된 가게나 탈퇴한 회원의 미래 예약은 복구할 수 없어요.", HttpStatus.CONFLICT);
             }

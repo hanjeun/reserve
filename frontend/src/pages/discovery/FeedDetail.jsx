@@ -19,6 +19,7 @@ import { discoveryTabDestination } from '../../utils/discoveryNavigation';
 import { httpStatusOf, isMissingRequestError } from '../../utils/listErrorMessage';
 import { refetchFailedReads } from '../../hooks/liveUpdateQueries';
 import { normalizePublicId } from '../../utils/publicAddress';
+import { draftPath } from '../drafts/draftWorkspace';
 
 const FeedReportModal = lazy(() => import('../../components/feed/FeedReportModal'));
 
@@ -79,7 +80,8 @@ export default function FeedDetail() {
         {enabled && !unavailable && !blockingFailure && post.data?.state === 'PUBLISHED' && <FeedComments key={postId} postId={postId} postPublicId={publicId} />}
         {composerMounted && enabled && !unavailable && post.data && config.data && <FeedEditor open={editing}
             post={post.data} config={config.data} onClose={() => setEditing(false)} onSaved={(saved, draft) => {
-                setEditing(false); if (draft) navigate('/feed?view=drafts');
+                setEditing(false);
+                if (draft) navigate(draftPath('posts'));
             }} />}
         <Suspense fallback={<FeedModalLoading kind="report" open={Boolean(reportId)} onClose={() => setReportId(null)} />}>
             {reportMounted && <FeedReportModal postId={reportId} onClose={() => setReportId(null)} />}

@@ -18,11 +18,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import kr.it.reserve.store.util.StorePublicAddress;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 
-/** 사진 순서·업로드·정리는 호출 서비스의 트랜잭션 안에서 처리한다. */
+/** 사진 전송은 잠금 밖에서 끝내고 순서와 교체·회수는 가게 저장과 함께 커밋해요. */
 @Slf4j(topic = "kr.it.reserve.store.service.StoreService")
 final class StoreImages {
     private final FileStorageService fileStorageService;
@@ -37,34 +39,72 @@ final class StoreImages {
         imageUploadExecutor = executor;
     }
 
-    void create(Store savedStore, StoreCreateRequest request, Long memberId) {
-        Long storeId = savedStore.getId();
-        // 2단계: storeId 확보 후 이미지 업로드 → getPublicUrl로 CloudFront URL 변환
-        if (request.getMainImage() != null && !request.getMainImage().isEmpty()) {
-            String key = fileStorageService.storeFile(
-                    request.getMainImage(), FileStoragePaths.storeThumbnail(memberId, storeId));
-            savedStore.setMainImageUrl(fileStorageService.getPublicUrl(key));
-            int[] dim = fileStorageService.readImageDimensions(request.getMainImage());
-            if (dim != null) {
-                savedStore.setMainImageWidth(dim[0]);
-                savedStore.setMainImageHeight(dim[1]);
+    record Staged(Uploaded main, List<Uploaded> details) {
+        static final Staged EMPTY = new Staged(null, List.of());
+    }
+
+    private record Uploaded(String key, String url, ImageDimension dim) {}
+
+    static boolean hasFiles(MultipartFile main, List<MultipartFile> details) {
+        return main != null && !main.isEmpty()
+                || details != null && details.stream().anyMatch(file -> file != null && !file.isEmpty());
+    }
+
+    Staged forCreation(Long memberId, UUID publicId, StoreCreateRequest request) {
+        return stage(request.getMainImage(), request.getDetailImages(),
+                FileStoragePaths.newStoreImage(memberId, publicId, true), FileStoragePaths.newStoreImage(memberId, publicId, false));
+    }
+
+    Staged forEdit(Long memberId, Long storeId, StoreUpdateRequest request) {
+        return stage(request.getMainImage(), request.getDetailImages(),
+                FileStoragePaths.storeThumbnail(memberId, storeId), FileStoragePaths.storeImage(memberId, storeId));
+    }
+
+    private Uploaded upload(MultipartFile image, String prefix) {
+        String key = fileStorageService.stageStoreImage(image, prefix);
+        return new Uploaded(key, fileStorageService.getPublicUrl(key), readImageDimension(image));
+    }
+
+    private Staged stage(MultipartFile main, List<MultipartFile> details, String mainPrefix, String detailPrefix) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Store uploads require a detached transaction");
+        }
+        var cover = main == null || main.isEmpty() ? null : upload(main, mainPrefix);
+        if (details == null || details.isEmpty()) return new Staged(cover, List.of());
+        var futures = new ArrayList<CompletableFuture<Uploaded>>();
+        try {
+            for (var image : details) {
+                if (image == null || image.isEmpty()) continue;
+                futures.add(CompletableFuture.supplyAsync(() -> upload(image, detailPrefix), imageUploadExecutor));
             }
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
+            return new Staged(cover, futures.stream().map(CompletableFuture::join).toList());
+        } catch (RuntimeException error) {
+            // 실행기 포화 시 이미 시작한 작업도 요청 파일이 닫히기 전에 끝내요. 미연결 키는 아웃박스가 회수해요.
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).handle((ok, failure) -> null).join();
+            if (error instanceof CompletionException && error.getCause() instanceof RuntimeException cause) throw cause;
+            throw error;
         }
+    }
 
-        List<String> detailImageUrls = new ArrayList<>();
-        List<ImageDimension> detailImageDims = new ArrayList<>();
-        if (request.getDetailImages() != null && !request.getDetailImages().isEmpty()) {
-            for (UploadedDetailImage r : uploadDetailImagesParallel(request.getDetailImages(), memberId, storeId)) {
-                detailImageUrls.add(r.url());
-                detailImageDims.add(r.dim());
-            }
+    private void attach(Staged staged) {
+        if (staged.main() != null) fileDeletionOutboxService.attachUpload(staged.main().key());
+        staged.details().forEach(item -> fileDeletionOutboxService.attachUpload(item.key()));
+    }
+
+    void create(Store savedStore, Staged staged) {
+        attach(staged);
+        if (staged.main() != null) setCover(savedStore, staged.main());
+        if (!staged.details().isEmpty()) {
+            savedStore.setDetailImageList(staged.details().stream().map(Uploaded::url).toList());
+            savedStore.setDetailImagesMeta(toDetailImagesMetaJson(staged.details().stream().map(Uploaded::dim).toList()));
         }
+    }
 
-        if (!detailImageUrls.isEmpty()) {
-            savedStore.setDetailImageList(detailImageUrls);
-            savedStore.setDetailImagesMeta(toDetailImagesMetaJson(detailImageDims));
-        }
-
+    private void setCover(Store store, Uploaded cover) {
+        store.setMainImageUrl(cover.url());
+        store.setMainImageWidth(cover.dim().width());
+        store.setMainImageHeight(cover.dim().height());
     }
 
     private record ImageDimension(Integer width, Integer height) {}
@@ -94,49 +134,22 @@ final class StoreImages {
         return dim != null ? new ImageDimension(dim[0], dim[1]) : new ImageDimension(null, null);
     }
 
-    // 상세 이미지 하나 업로드 결과(key + URL + 원본 크기) — key는 바깥 트랜잭션의 rollback cleanup 등록용
-    private record UploadedDetailImage(String key, String url, ImageDimension dim) {}
-
-    /** 입력 순서로 병렬 업로드 결과를 모아 이미지와 메타데이터 순서를 맞춘다. 실패 예외는 호출 트랜잭션으로 전파한다. */
-    private List<UploadedDetailImage> uploadDetailImagesParallel(List<MultipartFile> files, Long memberId, Long storeId) {
-        List<CompletableFuture<UploadedDetailImage>> futures = files.stream()
-                .filter(f -> f != null && !f.isEmpty())
-                .map(f -> CompletableFuture.supplyAsync(() -> {
-                    String key = fileStorageService.storeFile(f, FileStoragePaths.storeImage(memberId, storeId));
-                    String url = fileStorageService.getPublicUrl(key);
-                    return new UploadedDetailImage(key, url, readImageDimension(f));
-                }, imageUploadExecutor))
-                .toList();
-        try {
-            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
-            List<UploadedDetailImage> results = futures.stream().map(CompletableFuture::join).toList();
-            // worker 스레드에는 Spring 트랜잭션 문맥이 없으므로 join 뒤 바깥 트랜잭션에 등록한다.
-            results.forEach(result -> fileStorageService.registerRollbackCleanup(result.key()));
-            return results;
-        } catch (CompletionException e) {
-            // allOf가 끝난 시점에는 모든 업로드가 끝났으므로, 부분 성공한 객체도 즉시 정리한다.
-            futures.stream()
-                    .filter(future -> !future.isCompletedExceptionally() && !future.isCancelled())
-                    .map(CompletableFuture::join)
-                    .forEach(result -> fileStorageService.deleteFile(result.key()));
-            if (e.getCause() instanceof RuntimeException re) throw re;
-            throw e;
-        }
+    void validate(Store store, StoreUpdateRequest request) {
+        validateExistingStoreImageReferences(store, request);
+        resolveDetailImageOrder(request);
     }
 
-    void updateStoreImages(Store store, StoreUpdateRequest request) {
-        Long memberId = store.getOwner().getId();
-        Long storeId = store.getId();
-        String mainImagePrefix = FileStoragePaths.storeThumbnail(memberId, storeId);
-        String detailImagePrefix = FileStoragePaths.storeImage(memberId, storeId);
-
-        // 새 파일을 S3에 올리기 전에 기존 URL 참조를 전부 검증한다. 검증을 뒤로 미루면
-        // 잘못된 요청을 409로 거절하면서도 S3에는 새 객체가 남는 부분 성공이 생긴다.
+    void updateStoreImages(Store store, StoreUpdateRequest request, Staged staged) {
         validateExistingStoreImageReferences(store, request);
-        // 순서 정보도 업로드 전에 푼다 — 잘못된 순서를 거절하면서 새 파일만 S3 에 남기지 않게.
         List<DetailImageSlot> detailOrder = resolveDetailImageOrder(request);
-
-        updateMainImage(store, request, mainImagePrefix);
+        attach(staged);
+        if (staged.main() != null) {
+            String old = store.getMainImageUrl();
+            setCover(store, staged.main());
+            deletePhoto(store, old, true);
+        } else if (request.getExistingMainImageUrl() != null) {
+            store.setMainImageUrl(request.getExistingMainImageUrl());
+        }
 
         // 상세 이미지: 이전 URL → 이전 크기 매핑을 미리 구성해둔다(순서가 바뀌어도 URL 기준으로 찾음)
         List<String> oldUrls = store.getDetailImageList();
@@ -148,8 +161,7 @@ final class StoreImages {
 
         List<String> keptUrls = request.getExistingDetailImageUrls() != null
                 ? request.getExistingDetailImageUrls() : List.of();
-        List<UploadedDetailImage> uploaded = request.getDetailImages() != null
-                ? uploadDetailImagesParallel(request.getDetailImages(), memberId, storeId) : List.of();
+        List<Uploaded> uploaded = staged.details();
 
         List<String> finalDetailImages = new ArrayList<>();
         List<ImageDimension> finalDetailDims = new ArrayList<>();
@@ -160,8 +172,7 @@ final class StoreImages {
         if (currentDetailImages != null) {
             for (String existingUrl : currentDetailImages) {
                 if (!finalDetailImages.contains(existingUrl)) {
-                    enqueueManagedFileDeletion(
-                            existingUrl, detailImagePrefix, "STORE_DETAIL_IMAGE", storeId);
+                    deletePhoto(store, existingUrl, false);
                 }
             }
         }
@@ -169,27 +180,22 @@ final class StoreImages {
         store.setDetailImagesMeta(toDetailImagesMetaJson(finalDetailDims));
     }
 
-    private void updateMainImage(Store store, StoreUpdateRequest request, String mainImagePrefix) {
-        if (request.getMainImage() != null && !request.getMainImage().isEmpty()) {
-            String oldMainImage = store.getMainImageUrl();
-            String key = fileStorageService.storeFile(
-                    request.getMainImage(), mainImagePrefix);
-            store.setMainImageUrl(fileStorageService.getPublicUrl(key));
-            int[] dim = fileStorageService.readImageDimensions(request.getMainImage());
-            store.setMainImageWidth(dim != null ? dim[0] : null);
-            store.setMainImageHeight(dim != null ? dim[1] : null);
-            enqueueManagedFileDeletion(
-                    oldMainImage, mainImagePrefix, "STORE_MAIN_IMAGE", store.getId());
-        } else if (request.getExistingMainImageUrl() != null) {
-            store.setMainImageUrl(request.getExistingMainImageUrl());
-            // 기존 이미지를 그대로 유지하는 경우에는 width/height도 이미 저장된 값 그대로 유지된다(건드리지 않음)
+    void deletePhoto(Store store, String target, boolean cover) {
+        if (target == null || target.isBlank() || store.getOwner() == null || store.getOwner().getId() == null) return;
+        Long ownerId = store.getOwner().getId();
+        String numerical = cover ? FileStoragePaths.storeThumbnail(ownerId, store.getId())
+                : FileStoragePaths.storeImage(ownerId, store.getId());
+        String expected = numerical;
+        if (StorePublicAddress.path(store.getPublicId()) != null && target.contains("/stores/" + store.getPublicId() + "/")) {
+            expected = FileStoragePaths.newStoreImage(ownerId, UUID.fromString(store.getPublicId()), cover);
         }
+        enqueueManagedFileDeletion(target, expected, cover ? "STORE_MAIN_IMAGE" : "STORE_DETAIL_IMAGE", store.getId());
     }
 
     private void appendDetailImagesInOrder(
             List<DetailImageSlot> detailOrder,
             List<String> keptUrls,
-            List<UploadedDetailImage> uploaded,
+            List<Uploaded> uploaded,
             Map<String, ImageDimension> urlToDim,
             List<String> finalDetailImages,
             List<ImageDimension> finalDetailDims) {
@@ -199,7 +205,7 @@ final class StoreImages {
                 finalDetailImages.add(url);
                 finalDetailDims.add(urlToDim.getOrDefault(url, new ImageDimension(null, null)));
             }
-            for (UploadedDetailImage r : uploaded) {
+            for (Uploaded r : uploaded) {
                 finalDetailImages.add(r.url());
                 finalDetailDims.add(r.dim());
             }
@@ -210,7 +216,7 @@ final class StoreImages {
                     finalDetailImages.add(url);
                     finalDetailDims.add(urlToDim.getOrDefault(url, new ImageDimension(null, null)));
                 } else {
-                    UploadedDetailImage r = uploaded.get(slot.index());
+                    Uploaded r = uploaded.get(slot.index());
                     finalDetailImages.add(r.url());
                     finalDetailDims.add(r.dim());
                 }

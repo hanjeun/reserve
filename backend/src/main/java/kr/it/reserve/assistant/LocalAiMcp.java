@@ -11,6 +11,7 @@ import kr.it.reserve.chat.service.ChatService;
 import kr.it.reserve.notification.service.ReservationNotificationService;
 import kr.it.reserve.favorite.service.FavoriteService;
 import kr.it.reserve.global.common.PublicId;
+import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.global.error.StoreException;
 import kr.it.reserve.member.dto.MemberBadges;
 import kr.it.reserve.member.entity.Member;
@@ -120,6 +121,18 @@ final class LocalAiMcp implements AutoCloseable {
                         (Member) context.get("member"), chats, notifications)))
                 .toolCall(storeTool, (context, request) -> {
                     String keyword = text(request.arguments(), "keyword"), region = text(request.arguments(), "region");
+                    if (OfflineLookup.WITHOUT_DEPOSIT.equals(keyword)) {
+                        var candidates = context.get("focus") instanceof LocalAiStoreQuestions.VisibleStores visible
+                                ? refreshPublicStores(visible.ids(), (Work) context.get("work"))
+                                : stores.findPublicWithoutDeposit(region.isEmpty() ? null : region, LIMIT);
+                        var matches = candidates.stream()
+                                .filter(store -> store.getNoShowDeposit() == null || store.getNoShowDeposit() == 0)
+                                .map(StoreMatch::from).toList();
+                        String message = matches.isEmpty() ? "예약금이 없는 가게를 찾지 못했어요."
+                                : matches.size() == 1 ? "예약금이 없는 가게예요. “내일 두 명”처럼 방문일과 인원을 알려주세요."
+                                : "예약금이 없는 가게예요. “첫 번째 가게 내일 2명”처럼 말씀하시면 빈자리를 확인할게요.";
+                        return result(new TurnResult(false, matches, List.of(), message));
+                    }
                     if (keyword.isEmpty() && region.isEmpty()) return result(TurnResult.note("어떤 가게나 지역을 찾고 계세요?"));
                     var scope = new StoreService.SearchScope(null, null, region.isEmpty() ? null : region);
                     var found = stores.searchStoresPaged(scope, keyword.isEmpty() ? null : keyword, "rating", 0, LIMIT, null, null);
@@ -129,6 +142,10 @@ final class LocalAiMcp implements AutoCloseable {
                 })
                 .toolCall(postTool, (context, request) -> result(findPosts(posts, text(request.arguments(), "keyword"), text(request.arguments(), "scope"))))
                 .toolCall(detailsTool, (context, request) -> result(withPublicStore(stores, context, text(request.arguments(), "store"), store -> {
+                    if (context.get("focus") instanceof LocalAiStoreQuestions.Hours hours) {
+                        return new TurnResult(false, List.of(StoreMatch.from(store)), List.of(),
+                                store.getName() + "\n" + hours.answer(store, ServiceTime.today()));
+                    }
                     String publicId = PublicId.path("", store.getPublicId());
                     return publicId != null && store.getWaitingTeams() == null && acceptsWaiting(store)
                             ? withPublicStore(stores, context, publicId, LocalAiMcp::describeStore) : describeStore(store);
@@ -186,6 +203,11 @@ final class LocalAiMcp implements AutoCloseable {
 
     TurnResult call(Member member, String currentStore, LocalAiSearchContext prior, String name, Map<String, Object> arguments,
             Consumer<String> report, Runnable check) {
+        return callWithFocus(member, currentStore, prior, name, arguments, report, check, null);
+    }
+
+    TurnResult callWithFocus(Member member, String currentStore, LocalAiSearchContext prior, String name, Map<String, Object> arguments,
+            Consumer<String> report, Runnable check, LocalAiStoreQuestions.Focus focus) {
         if (catalog.stream().noneMatch(tool -> tool.name().equals(name))) throw aiUnavailable();
         var work = new Work(report, check);
         var scope = new LinkedHashMap<String, Object>();
@@ -193,6 +215,7 @@ final class LocalAiMcp implements AutoCloseable {
         scope.put("work", work);
         if (currentStore != null) scope.put("currentStore", currentStore);
         if (prior != null) scope.put("prior", prior);
+        if (focus != null) scope.put("focus", focus);
         if (AVAILABILITY.equals(name)) {
             // 이전 호출 형식이 보낸 시간 하한만으로도 같은 조회를 수행한다.
             arguments = new LinkedHashMap<>(arguments);
@@ -213,6 +236,19 @@ final class LocalAiMcp implements AutoCloseable {
         if (result.path("isError").asBoolean() || !result.path("structuredContent").isObject()) throw aiUnavailable();
         var turn = mapper.convertValue(result.get("structuredContent"), TurnResult.class);
         return turn.withSearchContext(LocalAiSearchContext.afterTool(prior, name, arguments, turn));
+    }
+
+    private List<StoreResponse> refreshPublicStores(List<String> ids, Work work) {
+        var matches = new ArrayList<StoreResponse>(LIMIT);
+        for (String id : ids) {
+            work.start(STORES);
+            try {
+                matches.add(stores.getStoreByPublicId(UUID.fromString(id)));
+            } catch (StoreException missing) {
+                if (missing.getStatus() != HttpStatus.NOT_FOUND) throw missing;
+            }
+        }
+        return matches;
     }
 
     static final class Work {
@@ -311,6 +347,9 @@ final class LocalAiMcp implements AutoCloseable {
         var exact = exactNames(stores, storeKey);
         if (exact.size() == 1) return found.apply(exact.getFirst());
         if (!exact.isEmpty()) return chooseStore(exact);
+        if (context.get("focus") instanceof LocalAiStoreQuestions.Hours) {
+            return TurnResult.note("가게 이름을 정확히 알려주세요.");
+        }
         var matches = stores.searchStoresPaged(storeKey, "rating", 0, LIMIT, null, null);
         if (matches.isEmpty()) return TurnResult.note("해당 이름의 가게를 찾지 못했어요. 가게 이름을 다시 알려주세요.");
         if (matches.getTotalElements() > 1) return chooseStore(matches.getContent());

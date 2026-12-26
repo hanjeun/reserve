@@ -1,5 +1,6 @@
 package kr.it.reserve.config;
 
+import kr.it.reserve.testsupport.IsolatedMySql;
 import jakarta.persistence.EntityManagerFactory;
 import kr.it.reserve.config.jwt.TokenProvider;
 import kr.it.reserve.config.jwt.repository.RefreshTokenRepository;
@@ -47,7 +48,7 @@ class JwtSessionMySqlTest extends RefreshRotationPersistenceTest {
     }
 
     @Test void additiveSessionSqlPreservesMembersAndPassesHibernateValidation() {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.45");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.45");
         var before = jdbc.queryForList("SELECT member_id, member_name, email, role, auth_version FROM member ORDER BY member_id");
         jdbc.execute("DROP TABLE login_session");
         jdbc.execute((ConnectionCallback<Void>) connection -> {

@@ -95,6 +95,25 @@ it('예약 현황은 집계만 표시하고 공간 관리에서 수정 화면으
     expect(screen.getByText('/store/77/edit')).toBeInTheDocument();
 });
 
+it('예약 현황 필터를 적용하면 날짜와 새로고침을 유지하고 같은 시간대만 다시 정렬해요', async () => {
+    mount();
+    const table = within(await screen.findByRole('table', {}, { timeout: 6000 }));
+    const times = () => table.getAllByText(/^\d{2}:\d{2}$/).map(cell => cell.textContent);
+    const date = screen.getByRole('button', { name: '예약 날짜 2026.12.12' });
+    const refresh = screen.getByRole('button', { name: '예약 현황 새로고침' });
+    fireEvent.click(screen.getByRole('button', { name: '예약 현황 필터' }));
+    const sort = within(await screen.findByRole('radiogroup', { name: '예약 현황 정렬' }));
+    expect(sort.getAllByRole('radio')).toHaveLength(5);
+    expect(sort.getByRole('radio', { name: '시간순' })).toBeChecked();
+    fireEvent.click(sort.getByRole('radio', { name: '인원 많은 순' }));
+    expect(times()).toEqual(['09:00', '10:00', '11:00']);
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    await waitFor(() => expect(times()).toEqual(['10:00', '09:00', '11:00']));
+    expect(screen.getByRole('button', { name: '예약 날짜 2026.12.12' })).toBe(date);
+    expect(screen.getByRole('button', { name: '예약 현황 새로고침' })).toBe(refresh);
+    expect(loadSlots).toHaveBeenCalledTimes(1);
+});
+
 it('날짜를 바꾸면 이전 날짜 수치를 감추고 탭을 오가도 날짜와 필터를 유지해요', async () => {
     let finish;
     loadSlots.mockResolvedValueOnce(slots).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

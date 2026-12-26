@@ -26,7 +26,7 @@ const validDay = value => (value && dayjs.isDayjs(value) && value.isValid() ? va
 const dayKey = value => validDay(value)?.format('YYYY-MM-DD') ?? null;
 const sameDay = (left, right) => Boolean(left && right && left.isSame(right, 'day'));
 
-const dateText = value => dayKey(value) ?? '';
+const dateText = (value, mode) => (mode === 'month' ? validDay(value)?.format('YYYY-MM') : dayKey(value)) ?? '';
 const parseTypedDate = text => {
     const trimmed = text.trim();
     const separated = /^(\d{4})([-./])(\d{2})\2(\d{2})$/.exec(trimmed);
@@ -41,12 +41,24 @@ const parseTypedDate = text => {
     return parsed.isValid() && parsed.year() === year && parsed.month() === month - 1 && parsed.date() === date ? parsed : null;
 };
 
+const parseTypedMonth = text => {
+    const parts = /^(\d{4})(?:\s*년\s*(\d{1,2})\s*월|-(\d{1,2})|(\d{2}))$/.exec(text.trim());
+    if (!parts) return null;
+    const year = Number(parts[1]);
+    const month = Number(parts[2] ?? parts[3] ?? parts[4]);
+    if (year < 1 || month < 1 || month > 12) return null;
+    return dayjs('2000-01-01').year(year).month(month - 1);
+};
+
 const typedDateState = (mode, texts, composing, disabledDate) => {
-    const dates = texts.map((text, part) => composing.has(part) ? null : parseTypedDate(text));
+    const monthOnly = mode === 'month';
+    const parse = monthOnly ? parseTypedMonth : parseTypedDate;
+    const dates = texts.map((text, part) => composing.has(part) ? null : parse(text));
     const errors = texts.map((text, part) => {
         if (!text.trim() || composing.has(part)) return null;
-        if (!dates[part]) return '올바른 날짜를 끝까지 입력해주세요. 예: 2026-10-08 또는 20261008';
-        if (disabledDate?.(dates[part])) return '선택할 수 없는 날짜예요.';
+        if (!dates[part]) return monthOnly ? '월을 2026-10 같은 형식으로 입력해주세요.'
+            : '올바른 날짜를 끝까지 입력해주세요. 예: 2026-10-08 또는 20261008';
+        if (disabledDate?.(dates[part])) return monthOnly ? '선택할 수 없는 월이에요.' : '선택할 수 없는 날짜예요.';
         return null;
     });
     const accepted = dates.map((date, part) => errors[part] ? null : date);
@@ -58,7 +70,7 @@ const typedDateState = (mode, texts, composing, disabledDate) => {
 };
 
 const pickerInputTexts = (mode, value) => mode === 'range'
-    ? [dateText(value?.[0]), dateText(value?.[1])] : [mode === 'single' ? dateText(value) : ''];
+    ? [dateText(value?.[0]), dateText(value?.[1])] : [mode === 'multiple' ? '' : dateText(value, mode)];
 
 const initialMonthFor = (mode, value) => {
     if (mode === 'range') return validDay(value?.[0]) ?? validDay(value?.[1]) ?? dayjs();
@@ -122,6 +134,11 @@ const buildMonthCells = month => {
     return cells;
 };
 
+const buildYearCells = month => Array.from({ length: 12 }, (_, index) => {
+    const date = month.month(index);
+    return { date, key: dayKey(date) };
+});
+
 const toggleDate = (current, date) => {
     const exists = current.some(item => sameDay(item, date));
     if (exists) return current.filter(item => !sameDay(item, date));
@@ -159,13 +176,13 @@ const cellPresentation = ({ cell, mode, disabledDate, selectedKeys, draftRange, 
     const end = draftRange[1];
     const isInsideRange = mode === 'range' && start && end
         && date.isAfter(start, 'day') && date.isBefore(end, 'day');
-    const isToday = date.isSame(dayjs(), 'day');
+    const isToday = mode !== 'month' && date.isSame(dayjs(), 'day');
     const classNames = ['rsv-tap-btn', 'reserve-cal-cell', 'reserve-form-cal-cell'];
     if (isSelected) classNames.push('is-selected');
     if (isInsideRange) classNames.push('is-range');
     if (isToday && !isDisabled) classNames.push('is-today');
-    const isPublicHoliday = holidays.has(cell.key);
-    if (date.day() === 0 || isPublicHoliday) classNames.push('is-holiday');
+    const isPublicHoliday = mode !== 'month' && holidays.has(cell.key);
+    if (mode !== 'month' && (date.day() === 0 || isPublicHoliday)) classNames.push('is-holiday');
 
     let stateLabel = isPublicHoliday ? ' 공휴일' : '';
     if (isDisabled) stateLabel += ' 선택 불가';
@@ -212,7 +229,7 @@ TriggerLabel.propTypes = {
 };
 
 function DateTextInput({ label, text, date, active, onSelect, onType, onNormalize,
-    onCompositionStart, onCompositionEnd, onEnter, composing, error, fieldInvalid, describedBy, disabled }) {
+    onCompositionStart, onCompositionEnd, onEnter, composing, error, fieldInvalid, describedBy, disabled, placeholder = 'YYYY-MM-DD' }) {
     const inputId = useId();
     return (
         <div className={`reserve-form-cal-part reserve-date-input${active ? ' is-active' : ''}`}
@@ -224,7 +241,7 @@ function DateTextInput({ label, text, date, active, onSelect, onType, onNormaliz
             <input id={inputId} type="text" inputMode="numeric" autoComplete="off" spellCheck={false}
                 className="reserve-date-part-value" aria-label={`${label} 직접 입력`} disabled={disabled}
                 aria-invalid={error ? true : fieldInvalid} aria-describedby={describedBy}
-                placeholder="YYYY-MM-DD" value={text}
+                placeholder={placeholder} value={text}
                 onFocus={event => { onSelect?.(); event.currentTarget.select(); }}
                 onChange={onType} onBlur={onNormalize}
                 onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}
@@ -246,7 +263,7 @@ DateTextInput.propTypes = {
     onCompositionStart: PropTypes.func.isRequired, onCompositionEnd: PropTypes.func.isRequired,
     onEnter: PropTypes.func.isRequired, composing: PropTypes.bool,
     error: PropTypes.string, fieldInvalid: PropTypes.oneOfType([PropTypes.bool, PropTypes.string]),
-    describedBy: PropTypes.string, disabled: PropTypes.bool,
+    describedBy: PropTypes.string, disabled: PropTypes.bool, placeholder: PropTypes.string,
 };
 
 const FormDatePickerField = ({
@@ -264,16 +281,21 @@ const FormDatePickerField = ({
     className = '',
     allowEmpty = [false, false],
     highlightHolidays = false,
+    minYear = 1,
     'aria-label': ariaLabel,
     'aria-describedby': describedBy,
     'aria-invalid': ariaInvalid,
 }) => {
     const { status } = Form.Item.useStatus();
+    const monthOnly = mode === 'month';
+    const singleValue = mode === 'single' || monthOnly;
+    const yearAllowed = year => year >= minYear && year <= 9999;
+    const dateUnavailable = date => (monthOnly && !yearAllowed(date.year())) || Boolean(disabledDate?.(date));
     const [open, setOpen] = useState(false);
     const [month, setMonth] = useState(() => initialMonthFor(mode, value).startOf('month'));
     // 공휴일은 서버에서 조회하며 응답 전·오류 시에는 일요일만 표시한다.
     // 공휴일 조회는 호출부가 명시적으로 켠 경우에만 수행한다.
-    const holidays = useHolidayDates(month.format('YYYY-MM'), open && highlightHolidays);
+    const holidays = useHolidayDates(month.format('YYYY-MM'), open && highlightHolidays && !monthOnly);
     const [draftSingle, setDraftSingle] = useState(() => validDay(value));
     const [draftMultiple, setDraftMultiple] = useState(() => validDays(value));
     const draftMultipleRef = useRef(draftMultiple);
@@ -285,7 +307,7 @@ const FormDatePickerField = ({
     const [composingParts, setComposingParts] = useState([false, false]);
     const hintId = useId();
     const touchRef = useRef(null);
-    const inputState = typedDateState(mode, typedDates, new Set([0, 1].filter(part => composingParts[part])), disabledDate);
+    const inputState = typedDateState(mode, typedDates, new Set([0, 1].filter(part => composingParts[part])), dateUnavailable);
     const hasInputError = inputState.errors.some(Boolean) || composingParts.some(Boolean);
     const rangeLabels = Array.isArray(placeholder) ? placeholder : ['시작일', '종료일'];
 
@@ -304,7 +326,7 @@ const FormDatePickerField = ({
         setDraftMultiple(dates);
     };
     const updateTypedDraft = (texts, part) => {
-        const next = typedDateState(mode, texts, composingRef.current, disabledDate);
+        const next = typedDateState(mode, texts, composingRef.current, dateUnavailable);
         if (mode === 'range') setDraftRange(next.dates);
         else setDraftSingle(next.dates[0]);
         if (next.dates[part]) setMonth(next.dates[part].startOf('month'));
@@ -327,9 +349,9 @@ const FormDatePickerField = ({
         typeDate(part, text);
     };
     const normalizeDateText = part => {
-        const next = typedDateState(mode, typedDatesRef.current, composingRef.current, disabledDate);
+        const next = typedDateState(mode, typedDatesRef.current, composingRef.current, dateUnavailable);
         if (!next.dates[part]) return;
-        setInputTexts(typedDatesRef.current.map((text, index) => index === part ? dateText(next.dates[part]) : text));
+        setInputTexts(typedDatesRef.current.map((text, index) => index === part ? dateText(next.dates[part], mode) : text));
     };
     const selectRangePart = part => {
         setRangePart(part);
@@ -363,14 +385,14 @@ const FormDatePickerField = ({
         onBlur?.();
     };
 
-    const isDateDisabled = date => Boolean(disabledDate?.(date)) || (
+    const isDateDisabled = date => dateUnavailable(date) || (
         mode === 'range' && rangePart === 1 && Boolean(draftRange[0])
         && date.isBefore(draftRange[0], 'day')
     );
 
     const pickDate = date => {
         if (disabled || isDateDisabled(date)) return;
-        if (mode === 'single') {
+        if (singleValue) {
             setDraftSingle(date);
             onChange?.(date);
             closePicker();
@@ -378,7 +400,7 @@ const FormDatePickerField = ({
         }
 
         if (mode === 'multiple') {
-            const candidate = typedDateState(mode, typedDatesRef.current, composingRef.current, disabledDate).dates[0];
+            const candidate = typedDateState(mode, typedDatesRef.current, composingRef.current, dateUnavailable).dates[0];
             setMultipleDates(toggleDate(addDate(draftMultipleRef.current, candidate), date));
             setDraftSingle(null);
             setInputTexts(['']);
@@ -403,7 +425,7 @@ const FormDatePickerField = ({
 
     const commitDraft = () => {
         if (disabled || !open || composingRef.current.size) return;
-        const next = typedDateState(mode, typedDatesRef.current, composingRef.current, disabledDate);
+        const next = typedDateState(mode, typedDatesRef.current, composingRef.current, dateUnavailable);
         if (next.errors.some(Boolean)) return;
         if (mode === 'range') {
             if (!canCommitRange(next.dates, allowEmpty)) return;
@@ -418,7 +440,7 @@ const FormDatePickerField = ({
 
     const addTypedDate = () => {
         if (disabled || composingRef.current.size) return;
-        const next = typedDateState(mode, typedDatesRef.current, composingRef.current, disabledDate);
+        const next = typedDateState(mode, typedDatesRef.current, composingRef.current, dateUnavailable);
         if (next.errors[0] || !next.dates[0]) return;
         setMultipleDates(addDate(draftMultipleRef.current, next.dates[0]));
         setDraftSingle(null);
@@ -427,10 +449,11 @@ const FormDatePickerField = ({
 
     const rangeCanCommit = mode !== 'range' || canCommitRange(draftRange, allowEmpty);
 
-    const cells = buildMonthCells(month);
+    const cells = monthOnly ? buildYearCells(month) : buildMonthCells(month);
 
     const goMonth = delta => setMonth(current => current.add(delta, 'month'));
-    const goYear = delta => setMonth(current => current.add(delta, 'year'));
+    const goYear = delta => setMonth(current => !monthOnly || yearAllowed(current.year() + delta)
+        ? current.add(delta, 'year') : current);
     const onTouchStart = event => {
         const touch = event.changedTouches[0];
         touchRef.current = { x: touch.clientX, y: touch.clientY };
@@ -441,7 +464,8 @@ const FormDatePickerField = ({
         if (!start) return;
         const delta = swipeMonthDelta(start, event.changedTouches[0]);
         if (delta === 0) return;
-        goMonth(delta);
+        if (monthOnly) goYear(delta);
+        else goMonth(delta);
     };
 
     const renderCell = (cell, index) => {
@@ -459,7 +483,7 @@ const FormDatePickerField = ({
                 className={cellClassName}
                 disabled={isDisabled}
                 aria-pressed={isSelected}
-                aria-label={`${date.format('M월 D일')}${stateLabel}`}
+                aria-label={`${date.format(monthOnly ? 'YYYY년 M월' : 'M월 D일')}${stateLabel}`}
                 onClick={() => pickDate(date)}
                 style={{
                     ...styles.cell,
@@ -467,7 +491,7 @@ const FormDatePickerField = ({
                     animationDelay: `${index * 8}ms`,
                 }}
             >
-                {date.date()}
+                {monthOnly ? date.format('M월') : date.date()}
             </button>
         );
     };
@@ -475,7 +499,7 @@ const FormDatePickerField = ({
     const hasValue = hasPickerValue(mode, value);
 
     const label = triggerLabel(mode, value, placeholder, format);
-    const dialogLabel = mode === 'range' ? '날짜 범위 선택' : '날짜 선택';
+    const dialogLabel = monthOnly ? '월 선택' : mode === 'range' ? '날짜 범위 선택' : '날짜 선택';
     const isError = status === 'error';
     const fieldInvalid = ariaInvalid ?? (isError || undefined);
     const iconColor = resolveIconColor(disabled, isError, hasValue);
@@ -491,7 +515,8 @@ const FormDatePickerField = ({
         onCompositionStart={() => startComposition(part)}
         onCompositionEnd={event => finishComposition(part, event.currentTarget.value)}
         onEnter={mode === 'multiple' ? addTypedDate : commitDraft} composing={composingParts[part]}
-        error={inputState.errors[part]} fieldInvalid={fieldInvalid} describedBy={inputDescribedBy} />;
+        error={inputState.errors[part]} fieldInvalid={fieldInvalid} describedBy={inputDescribedBy}
+        placeholder={monthOnly ? 'YYYY-MM' : undefined} />;
 
     return (
         <>
@@ -539,47 +564,50 @@ const FormDatePickerField = ({
                     aria-label="선택할 날짜 종류">
                     {[0, 1].map(part => renderDateInput(part, rangeLabels[part], () => selectRangePart(part)))}
                 </fieldset> : <div style={{ marginBottom: 14 }}>
-                    {renderDateInput(0, mode === 'multiple' ? '추가할 날짜' : '날짜')}
+                    {renderDateInput(0, monthOnly ? '월' : mode === 'multiple' ? '추가할 날짜' : '날짜')}
                 </div>}
 
                 <div style={styles.header}>
                     <div style={styles.navGroup}>
-                        <Tooltip title="이전 해"><button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goYear(-1)} aria-label="이전 해">
+                        <Tooltip title="이전 해"><button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goYear(-1)}
+                            aria-label="이전 해" disabled={monthOnly && !yearAllowed(month.year() - 1)}>
                             <DoubleLeftOutlined style={{ fontSize: 11 }} />
                         </button></Tooltip>
-                        <button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goMonth(-1)} aria-label="이전 달">
+                        {!monthOnly && <button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goMonth(-1)} aria-label="이전 달">
                             <LeftOutlined style={{ fontSize: 12 }} />
-                        </button>
+                        </button>}
                     </div>
-                    <span style={styles.monthLabel}>{month.format('YYYY년 M월')}</span>
+                    <span style={styles.monthLabel}>{month.format(monthOnly ? 'YYYY년' : 'YYYY년 M월')}</span>
                     <div style={styles.navGroup}>
-                        <button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goMonth(1)} aria-label="다음 달">
+                        {!monthOnly && <button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goMonth(1)} aria-label="다음 달">
                             <RightOutlined style={{ fontSize: 12 }} />
-                        </button>
-                        <Tooltip title="다음 해"><button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goYear(1)} aria-label="다음 해">
+                        </button>}
+                        <Tooltip title="다음 해"><button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goYear(1)}
+                            aria-label="다음 해" disabled={monthOnly && !yearAllowed(month.year() + 1)}>
                             <DoubleRightOutlined style={{ fontSize: 11 }} />
                         </button></Tooltip>
                     </div>
                 </div>
 
-                <div style={styles.grid}>
+                {!monthOnly && <div style={styles.grid}>
                     {WEEKDAYS.map((weekday, index) => (
                         <span key={weekday} style={{ ...styles.weekday, ...(index === 0 ? styles.sunday : null) }}>
                             {weekday}
                         </span>
                     ))}
-                </div>
-                <div style={styles.grid} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+                </div>}
+                <div style={monthOnly ? styles.monthGrid : styles.grid} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
                     {cells.map((cell, index) => renderCell(cell, index))}
                 </div>
 
                 <p id={hintId} className="reserve-date-input-hint" style={inputState.errors.some(Boolean) ? { color: colors.error.main } : undefined}>
-                    {inputState.errors.find(Boolean) || '2026-10-08 또는 20261008처럼 입력하거나 달력에서 골라주세요.'}
+                    {inputState.errors.find(Boolean) || (monthOnly ? '2026-10처럼 입력하거나 월을 골라주세요.'
+                        : '2026-10-08 또는 20261008처럼 입력하거나 달력에서 골라주세요.')}
                 </p>
-                <div style={{ ...styles.footer, ...(mode === 'single' ? { justifyContent: 'flex-end' } : null) }}>
-                    {mode !== 'single' && <Button variant="ghost-sm" size="sm" onClick={clearValue} disabled={disabled}>전체 해제</Button>}
+                <div style={{ ...styles.footer, ...(singleValue ? { justifyContent: 'flex-end' } : null) }}>
+                    {!singleValue && <Button variant="ghost-sm" size="sm" onClick={clearValue} disabled={disabled}>전체 해제</Button>}
                     <ModalActions onCancel={closePicker} onConfirm={commitDraft}
-                        disabled={disabled || hasInputError || !rangeCanCommit || (mode === 'single' && !draftSingle)} confirmText="선택 완료" />
+                        disabled={disabled || hasInputError || !rangeCanCommit || (singleValue && !draftSingle)} confirmText="선택 완료" />
                 </div>
             </Modal>
         </>
@@ -592,6 +620,7 @@ const FormDatePicker = ({ multiple = false, ...props }) => (
     <FormDatePickerBase {...props} mode={multiple ? 'multiple' : 'single'} />
 );
 FormDatePicker.RangePicker = props => <FormDatePickerBase {...props} mode="range" />;
+FormDatePicker.MonthPicker = props => <FormDatePickerBase format="YYYY년 M월" placeholder="월 선택" {...props} mode="month" />;
 
 const sharedPropTypes = {
     value: PropTypes.oneOfType([PropTypes.object, PropTypes.array]),
@@ -617,30 +646,32 @@ FormDatePicker.RangePicker.propTypes = {
     ...sharedPropTypes,
     allowEmpty: PropTypes.arrayOf(PropTypes.bool),
 };
+FormDatePicker.MonthPicker.propTypes = { ...sharedPropTypes, minYear: PropTypes.number };
 
 const styles = {
     trigger: {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
         width: '100%', height: field.height, paddingInline: field.paddingInline, boxSizing: 'border-box',
-        border: 'none', borderRadius: field.radius, background: field.bg,
+        border: field.border, borderRadius: field.radius, background: field.bg,
         cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
         transition: `all ${transitions.fast} ${transitions.easing}`,
     },
-    triggerDisabled: { background: colors.gray[100], cursor: 'not-allowed', opacity: 0.7 },
+    triggerDisabled: { background: field.bgDisabled, cursor: 'not-allowed', opacity: 0.7 },
     triggerError: { boxShadow: field.errorRing },
     rangeTrigger: {
         display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
         alignItems: 'center', gap: 10, minWidth: 0, flex: 1,
         fontVariantNumeric: 'tabular-nums',
     },
-    value: { minWidth: 0, color: colors.text.primary, fontSize: fontSize.lg, fontWeight: fontWeight.regular },
-    placeholder: { minWidth: 0, color: field.placeholderColor, fontSize: fontSize.lg, fontWeight: fontWeight.regular },
+    value: { minWidth: 0, color: colors.text.primary, fontSize: `var(--reserve-cal-label-size, ${fontSize.lg})`, fontWeight: fontWeight.regular },
+    placeholder: { minWidth: 0, color: field.placeholderColor, fontSize: `var(--reserve-cal-label-size, ${fontSize.lg})`, fontWeight: fontWeight.regular },
     arrow: { color: colors.text.placeholder, textAlign: 'center' },
     rangeChoice: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 },
     header: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
     navGroup: { display: 'flex', gap: 2 },
     monthLabel: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.text.primary },
     grid: { display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2 },
+    monthGrid: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 2 },
     weekday: { textAlign: 'center', padding: '4px 0 6px', fontSize: fontSize.xs, color: colors.text.tertiary, fontWeight: fontWeight.medium },
     sunday: { color: colors.error.main },
     cell: {

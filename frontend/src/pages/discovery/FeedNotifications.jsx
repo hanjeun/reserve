@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Avatar, DataState, FilterMenu, PageContainer, PageTitle } from '../../components/common';
+import { Avatar, DataState, PageContainer, PageTitle } from '../../components/common';
+import ListFilter from '../../components/common/ListFilter';
 import IconTool from '../../components/common/IconTool';
 import Pagination from '../../components/common/Pagination';
 import { FeedNotificationsPageSkeleton } from '../../components/feed/FeedSkeleton';
@@ -80,14 +81,15 @@ export default function FeedNotifications() {
             </li>)}
         </ul>;
     };
-    if (!config.data && config.isPending || enabled && !list.data && list.isPending) return <FeedNotificationsPageSkeleton view={view} />;
+    if (!config.data && config.isPending || enabled && !list.data && list.isPending) return <FeedNotificationsPageSkeleton />;
     return <PageContainer ref={listRef} size="md" className="reserve-feed-page reserve-feed-notifications-page" style={{ maxWidth: 640 }}>
         <PageTitle level={1}>피드 알림</PageTitle>
         <div className="reserve-feed-notification-tools"><div className="reserve-feed-notification-back"><IconTool kind="navigation" label="이전 화면으로 돌아가기" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={goBack} /></div>
             <IconTool label="모두 읽음" icon={<CheckOutlined aria-hidden="true" />} loading={mark.isPending} disabled={!enabled || unavailable} onClick={() => mark.mutate({ session: currentSession().epoch })} />
-            <FilterMenu appearance="plain" value={view} options={FEED_NOTIFICATION_VIEWS} aria-label="알림 보기" onChange={value => setParams(previous => {
-                const next = new URLSearchParams(previous); next.set('view', value); next.set('page', '1'); return next;
-            })} /></div>
+            <ListFilter label="피드 알림 필터" selects={[{ key: 'view', ariaLabel: '알림 보기', value: view, options: FEED_NOTIFICATION_VIEWS,
+                onChange: value => setParams(previous => {
+                    const next = new URLSearchParams(previous); next.set('view', value); next.set('page', '1'); return next;
+                }) }]} /></div>
         {!unavailable && backgroundFailure && <DataState compact state="error" title="알림을 갱신하지 못했어요." error={backgroundFailure.error} onRetry={retryReads} retrying={retrying} />}
         <AnimatedContent motionKey={`${view}:${page}`} ready={!config.isPending && (!enabled || !list.isPending && !list.isPlaceholderData)}>{content()}</AnimatedContent>
         {enabled && !unavailable && !blockingError && list.data && feedTotal(list.data) > 20 && <Pagination current={page} total={feedTotal(list.data)} pageSize={20} showSizeChanger={false}

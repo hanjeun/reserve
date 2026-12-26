@@ -22,6 +22,8 @@ final class LocalAiFailure extends BusinessException {
         PROVIDER_RATE(SERVICE_UNAVAILABLE, "AI 공급사의 요청 속도 제한에 걸렸어요. 잠시 후 다시 시도해주세요."),
         PROVIDER_CREDITS(SERVICE_UNAVAILABLE, "AI 공급사의 API 크레딧이 소진됐어요."),
         PROVIDER_QUOTA(SERVICE_UNAVAILABLE, "AI 공급사의 사용량이나 결제 한도에 걸렸어요."),
+        CREDIT_FIVE_HOURS(TOO_MANY_REQUESTS, "최근 5시간의 AI 크레딧 한도에 도달했어요."),
+        CREDIT_WEEK(TOO_MANY_REQUESTS, "최근 7일의 AI 크레딧 한도에 도달했어요."),
         CREDIT_PAUSED(SERVICE_UNAVAILABLE, "공급사의 크레딧 또는 사용 한도로 AI 요청이 중단돼 있어요."),
         CREDIT_WINDOW_CLOSED(SERVICE_UNAVAILABLE, "확인된 무료 사용 기간이 끝났어요."),
         CREDIT_GRANT_LIMIT(TOO_MANY_REQUESTS, "이번 무료 사용 기간의 AI 요청 한도에 도달했어요."),
@@ -44,7 +46,11 @@ final class LocalAiFailure extends BusinessException {
     }
 
     LocalAiFailure(Reason reason, long retryAfterSeconds) {
-        super(reason.message + (retryAfterSeconds > 0 ? " " + waitText(retryAfterSeconds) + " 뒤에 다시 보낼 수 있어요." : ""), reason.status);
+        this(reason, retryAfterSeconds, reason.message);
+    }
+
+    LocalAiFailure(Reason reason, long retryAfterSeconds, String message) {
+        super(message + (retryAfterSeconds > 0 ? " " + waitText(retryAfterSeconds) + " 뒤에 다시 보낼 수 있어요." : ""), reason.status);
         this.reason = reason;
         this.retryAfterSeconds = retryAfterSeconds;
     }

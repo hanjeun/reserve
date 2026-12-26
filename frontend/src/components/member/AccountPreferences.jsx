@@ -1,9 +1,13 @@
 import { useState } from 'react';
-import { Typography, Switch } from 'antd';
+import GlassPreviewFace from '../common/GlassPreviewFace';
+import PropTypes from 'prop-types';
+import { Typography } from 'antd';
+import Switch from '../common/PreferenceSwitch';
 import { DesktopOutlined, SunOutlined, MoonOutlined } from '../../components/common/icons';
 import { SegmentedControl, FormSelect } from '../../components/common';
+import { useGlassPreview } from '../common/glassPreviewContext';
 import useSeasonEffectPreference from '../common/seasonal-preview/useSeasonEffectPreference';
-import useTheme, { FONT_OPTIONS, ACCENT_OPTIONS } from '../../hooks/useTheme';
+import useTheme, { ACCENT_OPTIONS } from '../../hooks/useTheme';
 import useStoreDraftPreferences, { showStoreDraftAutoSaveNotice } from '../../hooks/useStoreDraftPreferences';
 import { useMessage } from '../../hooks';
 import { memberService } from '../../services';
@@ -14,6 +18,13 @@ import { colors, fontSize } from '../../styles/tokens';
 import styles from './myPageStyles';
 
 const { Text } = Typography;
+const FONT_OPTIONS = [
+    { value: 'pretendard', label: '프리텐다드' },
+    { value: 'system', label: '시스템 기본' },
+    { value: 'suite', label: 'SUITE' },
+    { value: 'serif', label: '명조' },
+];
+const ACCENT_LABELS = { blue: '블루', violet: '바이올렛', teal: '틸', rose: '로즈', amber: '앰버' };
 
 const toggleResult = checked => checked ? '켰어요.' : '껐어요.';
 const preferenceNoticeKey = setting => `account-preference:${setting}`;
@@ -23,11 +34,9 @@ const NotificationSection = ({ user }) => {
     const { message } = useMessage();
     const sessionRevision = useAuthStore(state => state.sessionRevision);
 
-    // 예약 알림 ──
     const notiEnabled = typeof user?.emailNotificationEnabled === 'boolean' ? user.emailNotificationEnabled : true;
     const [notiLoading, setNotiLoading] = useState(false);
 
-    // 마케팅 수신 ──
     const marketingAgreed = user?.marketingAgreed ?? false;
     const [marketingLoading, setMarketingLoading] = useState(false);
 
@@ -59,16 +68,14 @@ const NotificationSection = ({ user }) => {
         setMarketingLoading, checked ? '이메일 마케팅 수신에 동의했어요.' : '이메일 마케팅 수신 동의를 철회했어요.');
 
     return (
-        <div className="reserve-settings-card" style={styles.notificationSection}>
-            <Text strong style={styles.sectionTitle}>알림 설정</Text>
-
+        <div role="group" aria-label="알림 설정">
             {/* 예약 알림 */}
             <div style={styles.notifRow}>
                 <div>
                     <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>예약 알림 메일</Text>
                     <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>예약 승인/거절 시 이메일로 알림 받기</Text>
                 </div>
-                <Switch className="reserve-preference-switch" size="small" aria-label="예약 알림 메일" checked={notiEnabled} loading={notiLoading} onChange={handleNotiToggle} />
+                <Switch size="small" aria-label="예약 알림 메일" checked={notiEnabled} loading={notiLoading} onChange={handleNotiToggle} />
             </div>
 
             {/* 구분선 */}
@@ -80,7 +87,7 @@ const NotificationSection = ({ user }) => {
                     <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>이메일 마케팅 수신</Text>
                     <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>프로모션·신기능 안내 메일 받기 (선택 동의)</Text>
                 </div>
-                <Switch className="reserve-preference-switch" size="small" aria-label="이메일 마케팅 수신" checked={marketingAgreed} loading={marketingLoading} onChange={handleMarketingToggle} />
+                <Switch size="small" aria-label="이메일 마케팅 수신" checked={marketingAgreed} loading={marketingLoading} onChange={handleMarketingToggle} />
             </div>
         </div>
     );
@@ -93,25 +100,25 @@ const StoreDraftSection = ({ user }) => {
         if (setAutoSaveEnabled(checked)) showStoreDraftAutoSaveNotice(message, checked);
     };
     return (
-        <div className="reserve-settings-card" style={styles.notificationSection}>
-            <Text strong style={styles.sectionTitle}>가게 작성 설정</Text>
-            <div style={styles.notifRow}>
-                <div>
-                    <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>자동 임시저장</Text>
-                </div>
-                <Switch className="reserve-preference-switch" size="small" aria-label="가게 자동 임시저장" checked={autoSaveEnabled} onChange={handleToggle} />
-            </div>
+        <div style={{ ...styles.notifRow, borderTop: `1px solid ${colors.border.light}`, marginTop: 4 }}>
+            <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary }}>가게 자동 임시저장</Text>
+            <Switch instant size="small" aria-label="가게 자동 임시저장" checked={autoSaveEnabled} onChange={handleToggle} />
         </div>
     );
 };
 
-function AppearanceSelect({ label, ...props }) {
-    return <div>
-        <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block', marginBottom: 8 }}>{label}</Text>
-        <FormSelect {...props} aria-label={label} popupMatchSelectWidth={false} />
-    </div>;
+function AppearanceSelect({ label, onChange, ...props }) {
+    const GlassSelect = useGlassPreview()?.Select;
+    const title = <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block', marginBottom: 8 }}>{label}</Text>;
+    if (import.meta.env.VITE_RESERVE_GLASS_PREVIEW && GlassSelect) {
+        return <GlassSelect {...props} label={title} onValueChange={onChange} tempo="quick"
+            className="reserve-glass-beta-control reserve-glass-beta-select" />;
+    }
+    return <div>{title}<FormSelect {...props} aria-label={label} onChange={onChange} /></div>;
 }
+AppearanceSelect.propTypes = { label: PropTypes.string.isRequired, onChange: PropTypes.func.isRequired };
 
+// 디자인 설정
 /*
  * 모양·글꼴 설정은 기기별로 저장하며 공통 선택 도구를 사용한다.
  */
@@ -127,6 +134,7 @@ const AppearanceSection = () => {
 
     return (
         <div className="reserve-appearance-section" style={styles.notificationSection}>
+            <GlassPreviewFace />
             <Text strong style={styles.sectionTitle}>디자인</Text>
 
             <div style={styles.designChoice}>
@@ -144,14 +152,14 @@ const AppearanceSection = () => {
                 />
             </div>
 
-            <div style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
+            <div className="reserve-appearance-divider" style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
 
             <div style={styles.designChoice}>
                 <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary }}>표면 스타일</Text>
                 <SegmentedControl block={false} value={surface} onChange={setSurface} aria-label="표면 스타일"
                     options={[{ value: 'standard', label: '기본' }, { value: 'glass', label: '리퀴드 글래스' }]} />
             </div>
-            <div style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
+            <div className="reserve-appearance-divider" style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
 
             <div style={styles.designGrid}>
                 <AppearanceSelect
@@ -160,7 +168,7 @@ const AppearanceSection = () => {
                     onChange={setFont}
                     options={FONT_OPTIONS.map(o => ({
                         value: o.value,
-                        label: <span style={{ fontFamily: o.stack }}>{o.label}</span>,
+                        label: <span style={{ fontFamily: `var(--reserve-font-${o.value})` }}>{o.label}</span>,
                     }))}
                 />
                 <AppearanceSelect
@@ -175,14 +183,14 @@ const AppearanceSection = () => {
                                     width: 12, height: 12, borderRadius: '50%', flexShrink: 0,
                                     background: (resolvedTheme === 'dark' ? o.darkMode : o.light).main,
                                 }} />
-                                {o.label}
+                                {ACCENT_LABELS[o.value]}
                             </span>
                         ),
                     }))}
                 />
             </div>
 
-            <div style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
+            <div className="reserve-appearance-divider" style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
 
             <div style={styles.designChoice}>
                 <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary }}>모달 등장 효과</Text>
@@ -190,14 +198,14 @@ const AppearanceSection = () => {
                     options={[{ value: 'fade', label: '서서히' }, { value: 'scale', label: '커지기' }]} />
             </div>
 
-            <div style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
+            <div className="reserve-appearance-divider" style={{ borderTop: `1px solid ${colors.border.light}`, margin: '4px 0' }} />
 
             <div style={styles.notifRow}>
                 <div>
                     <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>계절 효과</Text>
                     <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>이 브라우저의 홈 화면에 적용돼요</Text>
                 </div>
-                <Switch className="reserve-preference-switch" size="small" aria-label="계절 효과" checked={seasonEffectEnabled} onChange={handleSeasonEffectToggle} />
+                <Switch instant size="small" aria-label="계절 효과" checked={seasonEffectEnabled} onChange={handleSeasonEffectToggle} />
             </div>
         </div>
     );

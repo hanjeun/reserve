@@ -1,4 +1,4 @@
-import { heights } from '../../frontend/src/styles/tokens/spacing.js';
+import { heights } from '../../frontend/src/styles/tokens/spacing.ts';
 
 export const LINES = [
     { before: '버튼 ', blue: '클릭 한 번', after: '으로' },
@@ -27,7 +27,7 @@ function paint(node, line, value) {
     node.querySelector('[data-typing-after]').textContent = value.slice(end);
 }
 
-export function installMarketingTyping(document, motion, hangul) {
+export function installMarketingTyping(document, motion, hangul, onHeroPause) {
     const view = document.defaultView;
     const frames = (text, erase = false) => {
         const letters = hangul.disassemble(text);
@@ -60,11 +60,14 @@ export function installMarketingTyping(document, motion, hangul) {
             };
             step();
         };
-        const typeHero = () => sequence(nodes[0], LINES[lineIndex], frames(fullText(LINES[lineIndex])), TYPE_SPEED,
-            () => { timer = view.setTimeout(eraseHero, 1800); });
+        const typeHero = () => sequence(nodes[0], LINES[lineIndex], frames(fullText(LINES[lineIndex])), TYPE_SPEED, () => {
+            timer = view.setTimeout(eraseHero, 1800);
+            onHeroPause?.('typed');
+        });
         const eraseHero = () => sequence(nodes[0], LINES[lineIndex], frames(fullText(LINES[lineIndex]), true), 40, () => {
             lineIndex = (lineIndex + 1) % LINES.length;
             timer = view.setTimeout(typeHero, 160);
+            onHeroPause?.('erased');
         });
         const typeSection = index => {
             if (index >= lines.length) { heading.dataset.typingState = 'complete'; return; }

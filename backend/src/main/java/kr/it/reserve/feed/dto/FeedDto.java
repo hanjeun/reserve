@@ -20,7 +20,14 @@ public final class FeedDto {
                           @JsonInclude(JsonInclude.Include.NON_NULL) ActivityVisibility activityVisibility,
                           @JsonInclude(JsonInclude.Include.NON_NULL) ActivityAccess activityAccess,
                           @JsonInclude(JsonInclude.Include.NON_NULL) Boolean acceptsDirectMessages,
-                          @JsonInclude(JsonInclude.Include.NON_NULL) Boolean canMessage) implements PublicReviewAuthor {
+                          @JsonInclude(JsonInclude.Include.NON_NULL) Boolean canMessage,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) String editVersion) implements PublicReviewAuthor {
+        public Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar, AvatarSource source,
+                       Visibility visibility, Boolean activityAvailable, Boolean mine, MemberBadges badges,
+                       ActivityVisibility activityVisibility, ActivityAccess activityAccess, Boolean acceptsDirectMessages, Boolean canMessage) {
+            this(publicId, nickname, bio, avatarUrl, useAccountAvatar, source, visibility, activityAvailable, mine, badges,
+                    activityVisibility, activityAccess, acceptsDirectMessages, canMessage, null);
+        }
         public Profile(String publicId, String nickname, String bio, String avatarUrl, boolean useAccountAvatar, AvatarSource source,
                        Visibility visibility, Boolean activityAvailable, Boolean mine, MemberBadges badges,
                        ActivityVisibility activityVisibility, ActivityAccess activityAccess) {
@@ -43,13 +50,18 @@ public final class FeedDto {
         }
         public Profile withBadges(MemberBadges visible) {
             return new Profile(publicId, nickname, bio, avatarUrl, useAccountAvatar, avatarSource,
-                    visibility, activityAvailable, mine, visible, activityVisibility, activityAccess, acceptsDirectMessages, canMessage);
+                    visibility, activityAvailable, mine, visible, activityVisibility, activityAccess, acceptsDirectMessages, canMessage, editVersion);
         }
     }
     public record ProfileRequest(@NotBlank @Size(max = 30) String nickname, @Size(max = 160) String bio,
                                  Boolean useAccountAvatar, AvatarSource avatarSource,
                                  Visibility visibility, Boolean resetPhoto, ActivityVisibility activityVisibility,
-                                 Boolean acceptsDirectMessages) {
+                                 Boolean acceptsDirectMessages, @Size(max = 64) String expectedVersion) {
+        public ProfileRequest(String nickname, String bio, Boolean useAccountAvatar, AvatarSource source,
+                              Visibility visibility, Boolean resetPhoto, ActivityVisibility activityVisibility,
+                              Boolean acceptsDirectMessages) {
+            this(nickname, bio, useAccountAvatar, source, visibility, resetPhoto, activityVisibility, acceptsDirectMessages, null);
+        }
         public ProfileRequest(String nickname, String bio, Boolean useAccountAvatar, AvatarSource source,
                               Visibility visibility, Boolean resetPhoto, ActivityVisibility activityVisibility) {
             this(nickname, bio, useAccountAvatar, source, visibility, resetPhoto, activityVisibility, null);

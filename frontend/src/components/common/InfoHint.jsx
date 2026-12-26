@@ -7,6 +7,7 @@ import useInputModality from '../../hooks/useInputModality';
 import useReducedMotion from '../../hooks/useReducedMotion';
 
 /* 상태 설명을 눌러 고정할 수 있으며 실행 도구의 툴팁과 구분한다. */
+/** @param {{ label: string, children: import('react').ReactNode, onOpenChange?: (visible: boolean) => void }} props */
 export default function InfoHint({ label, children, onOpenChange }) {
     const descriptionId = useId();
     const scope = useContext(TooltipScopeContext);

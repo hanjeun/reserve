@@ -2,6 +2,7 @@ package kr.it.reserve.email.controller;
 
 import kr.it.reserve.email.service.EmailVerificationService;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -22,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class EmailResponseContractTest {
     private final EmailVerificationService verification = mock(EmailVerificationService.class);
     private final RateLimiter limiter = mock(RateLimiter.class);
-    private final EmailApiController controller = new EmailApiController(verification, limiter);
+    private final EmailApiController controller = new EmailApiController(verification, limiter, mock(ResourceRateLimiter.class));
     private final MockHttpServletRequest request = new MockHttpServletRequest();
     private final Instant expiresAt = Instant.parse("2026-10-08T12:05:00Z");
 

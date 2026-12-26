@@ -6,7 +6,7 @@ import { feedMediaUrl } from '../../utils/feed';
 export default function CommentAttachments({ images, busy, onRemove, onReorder }) {
     const { handlePreview, previewNode } = useImagePreview();
     const files = images.map((image, index) => ({ uid: image.uid, name: `댓글 사진 ${index + 1}`,
-        status: 'done', url: feedMediaUrl(image.url), thumbUrl: feedMediaUrl(image.url), originFileObj: image.file }));
+        status: 'done', url: feedMediaUrl(image.url), thumbUrl: feedMediaUrl(image.url, 'thumbnail'), originFileObj: image.file }));
     if (!files.length) return null;
     return <>
         <SortableImageUpload listType="picture-card" fileList={files} openFileDialogOnClick={false} disabled={busy}

@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import process from 'node:process';
+import { canonicalApiPath } from '../src/api/apiVersion.js';
 
 const account = { id: 41, name: 'UI 검사 회원', email: 'ui-check@example.test', role: 'BUSINESS', termsAgreed: true, profileImageUrl: 'https://reserve-image.test/profile.svg' };
 const store = {
@@ -25,7 +27,7 @@ async function mockUiApi(page, initialRead = {}) {
     }));
     // 조회와 쓰기 요청을 모두 가로채 실제 계정·즐겨찾기·입장 상태를 변경하지 않는다.
     await page.route('**/api/**', async route => {
-        const path = new URL(route.request().url()).pathname;
+        const path = canonicalApiPath(new URL(route.request().url()).pathname);
         if (!path.startsWith('/api/')) return route.continue();
         if (route.request().method() !== 'GET') {
             requests.writes += 1;
@@ -59,8 +61,17 @@ async function theme(page, mode, colorScheme = 'light') {
     }, mode);
 }
 
-test('리퀴드 글래스는 입력과 버튼의 크기와 카드 표면을 유지하고 기본 스타일로 돌아와요', async ({ page }) => {
+test('리퀴드 글래스는 입력과 버튼의 크기와 카드 표면을 유지하고 기본 스타일로 돌아와요', { tag: '@release-smoke' }, async ({ page }) => {
     const { requests } = await mockUiApi(page);
+    const preview = process.env.RESERVE_E2E_DIST !== 'true';
+    const controls = Promise.withResolvers();
+    // 개발용 렌더러가 준비되기 전의 공통 메뉴와 준비된 뒤의 메뉴를 차례로 검증한다.
+    if (preview) {
+        await page.route('**/src/components/member/myPageGlassControls.jsx*', async route => {
+            await controls.promise;
+            await route.continue();
+        });
+    }
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/my-page');
     const mode = page.getByRole('radiogroup', { name: '표면 스타일' });
@@ -109,6 +120,19 @@ test('리퀴드 글래스는 입력과 버튼의 크기와 카드 표면을 유�
     await expect(page.locator('.reserve-appearance-section .ant-select').last()).toHaveCSS('background-image', /gradient/);
     await page.keyboard.press('Escape');
     await expect(choices).toHaveCount(0);
+    await expect(accent).toBeFocused();
+    if (preview) {
+        controls.resolve();
+        await accent.blur();
+        await expect(accent).toHaveAttribute('data-glass-host');
+        await accent.click();
+        const popup = page.locator('[data-glass-popup]:visible');
+        await expect(popup.getByRole('option')).toHaveCount(5);
+        await expect(accent).toHaveAttribute('aria-expanded', 'true');
+        await page.keyboard.press('Escape');
+        await expect(popup).toHaveCount(0);
+        await expect(accent).toBeFocused();
+    }
     await mode.getByRole('radio', { name: '기본', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-surface', 'standard');
     await expect.poll(async () => [await card.evaluate(style), await input.evaluate(style), await save.evaluate(style)]).toEqual(original);
@@ -214,6 +238,28 @@ test('favorites switch layouts without refetching and retain cached rows and vie
     expect(await row.evaluate((current, original) => current === original, retainedRow)).toBe(true);
     await expect(page.getByRole('button', { name: '사진형 보기로 전환' })).toBeEnabled();
     expect(mock.requests.writes).toBe(0);
+});
+
+test('프로필 전체 좋아요의 두 제목과 빈 목록은 찜 탭 여백을 유지해요', async ({ page }) => {
+    const { requests } = await mockUiApi(page);
+    await page.route('**/api/feed/interactions/config', route => ok(route, { enabled: true, newsEnabled: true }));
+    await page.route('**/api/feed/me/likes**', route => ok(route, emptyPage));
+    await page.route('**/api/favorites/my', route => ok(route, []));
+    await page.goto('/profile?tab=favorites&kind=all&view=cards');
+    const favorites = page.getByRole('region', { name: '찜', exact: true });
+    await expect(favorites.getByText('아직 즐겨찾기한 가게가 없어요.', { exact: true })).toBeVisible();
+    await expect(favorites.getByText('좋아요한 내용이 없어요.', { exact: true })).toBeVisible();
+    const tabs = await page.locator('.reserve-profile-tabs').boundingBox();
+    const headings = favorites.getByRole('heading', { level: 2 });
+    await expect(headings).toHaveText(['가게', '게시물 · 가게 소식 · 댓글']);
+    const emptyStates = favorites.locator('.reserve-data-state--compact');
+    await expect(emptyStates).toHaveCount(2);
+    for (const target of [favorites.locator('.reserve-filter-toolbar'), ...await headings.all(), ...await emptyStates.all()]) {
+        const box = await target.boundingBox();
+        expect(box.x).toBeCloseTo(tabs.x, 0);
+        expect(box.width).toBeCloseTo(tabs.width, 0);
+    }
+    expect(requests.writes).toBe(0);
 });
 
 test('an empty favorites cache shows only the refresh error and can recover without changing the view', async ({ page }, testInfo) => {

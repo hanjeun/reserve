@@ -8,6 +8,9 @@ import kr.it.reserve.advertisement.entity.Advertisement;
 import kr.it.reserve.advertisement.entity.BannerMotionPreset;
 import kr.it.reserve.advertisement.repository.AdvertisementRepository;
 import kr.it.reserve.file.service.FileStorageService;
+import kr.it.reserve.file.service.FileDeletionOutboxService;
+import kr.it.reserve.file.service.UploadTransactions;
+import org.mockito.Spy;
 import kr.it.reserve.global.error.AdvertisementException;
 import kr.it.reserve.global.error.StoreException;
 import kr.it.reserve.global.common.ServiceTime;
@@ -45,6 +48,9 @@ class AdvertisementBoundaryTest {
     @Mock private FileStorageService fileStorageService;
     @Mock private AdPaymentLedgerService adPaymentLedgerService;
     @Mock private PortoneService portoneService;
+    private final FileDeletionOutboxService staged = mock(FileDeletionOutboxService.class);
+    @Spy private UploadTransactions uploads = new UploadTransactions(staged);
+    @Mock private FileDeletionOutboxService deletion;
     @InjectMocks private AdvertisementService service;
 
     @ParameterizedTest
@@ -133,7 +139,7 @@ class AdvertisementBoundaryTest {
         when(storeRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(store));
         when(repository.findFirstByStoreIdAndAdTypeAndStatusInAndStartDateGreaterThanEqual(
                 eq(11L), eq(AdType.BANNER), anyList(), any())).thenReturn(Optional.empty());
-        when(fileStorageService.storeFile(eq(image), anyString())).thenReturn("ads/banner.webp");
+        when(fileStorageService.stageBanner(image, owner.getId(), 11L)).thenReturn("ads/banner.webp");
         when(fileStorageService.getPublicUrl("ads/banner.webp")).thenReturn("https://example.test/banner.webp");
         when(repository.save(any(Advertisement.class))).thenAnswer(invocation -> {
             Advertisement saved = invocation.getArgument(0);
@@ -160,6 +166,8 @@ class AdvertisementBoundaryTest {
         assertEquals("직접 쓴 내용", adCaptor.getValue().getDescription());
         assertEquals(10_000, adCaptor.getValue().getAmount());
         assertEquals(10_000, response.getAmount());
+        verify(staged).attachUpload("ads/banner.webp");
+        verify(adPaymentLedgerService).registerNew(adCaptor.getValue());
     }
 
     @Test
@@ -180,6 +188,27 @@ class AdvertisementBoundaryTest {
         assertEquals("바뀐 제목", response.getTitle());
         assertEquals("바뀐 내용", response.getDescription());
         assertEquals(AdStatus.ACTIVE.name(), response.getStatus());
+    }
+
+    @Test
+    void staleBannerCannotOverwriteAReplacementOrQueueItForDeletion() {
+        var owner = Member.builder().id(7L).role(Role.BUSINESS).build();
+        var store = Store.builder().id(11L).owner(owner).status(StoreStatus.ACTIVE).build();
+        var banner = Advertisement.builder().id(13L).store(store).adType(AdType.BANNER).status(AdStatus.ACTIVE).build();
+        banner.setImageUrlList(List.of("first.png"));
+        when(adPaymentLedgerService.lockAdvertisement(13L)).thenReturn(banner);
+        var image = mock(MultipartFile.class);
+        when(fileStorageService.stageBanner(image, 7L, 11L)).thenAnswer(call -> {
+            banner.setImageUrlList(List.of("other.png"));
+            return "late.png";
+        });
+        var request = new AdUpdateRequest();
+        request.setImages(List.of(image));
+
+        var error = assertThrows(AdvertisementException.class, () -> service.updateAd(13L, request, owner));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, error.getStatus());
+        assertEquals(List.of("other.png"), banner.getImageUrlList());
+        verifyNoInteractions(staged, deletion, portoneService);
     }
 
     private Advertisement ad(long id, Store store) {

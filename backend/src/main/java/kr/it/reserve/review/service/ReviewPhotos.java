@@ -10,6 +10,8 @@ import kr.it.reserve.review.entity.ReviewPhoto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
@@ -38,13 +40,9 @@ public class ReviewPhotos {
     private final FileDeletionOutboxService deletions;
     private final Semaphore transfers = new Semaphore(2, true);
 
-    void update(Review review, List<Long> removedIds, List<MultipartFile> files) {
-        update(review, removedIds, files, null);
-    }
+    record Staged(String key, Long ownerId, String contentType, int width, int height) {}
 
-    void update(Review review, List<Long> removedIds, List<MultipartFile> files, List<String> order) {
-        if (files.isEmpty() && removedIds.isEmpty() && order == null) return;
-        var existing = review.getPhotos();
+    private static List<ReviewPhoto> keptPhotos(List<ReviewPhoto> existing, List<Long> removedIds, int additions) {
         if (removedIds.size() > MAX_PHOTOS) {
             throw new ReviewException("사진 목록이 변경됐어요. 다시 불러와주세요.", HttpStatus.CONFLICT);
         }
@@ -53,9 +51,14 @@ public class ReviewPhotos {
                 || !existing.stream().map(ReviewPhoto::getId).toList().containsAll(ids)) {
             throw new ReviewException("사진 목록이 변경됐어요. 다시 불러와주세요.", HttpStatus.CONFLICT);
         }
-        if (existing.size() - ids.size() + files.size() > MAX_PHOTOS) {
+        if (existing.size() - ids.size() + additions > MAX_PHOTOS) {
             throw new ReviewException("리뷰에는 사진을 최대 5장 첨부할 수 있어요.", HttpStatus.BAD_REQUEST);
         }
+        return existing.stream().filter(photo -> !ids.contains(photo.getId())).toList();
+    }
+
+    void validate(List<ReviewPhoto> existing, List<Long> removedIds, List<MultipartFile> files, List<String> order) {
+        var kept = keptPhotos(existing, removedIds, files.size());
         if (files.stream().mapToLong(MultipartFile::getSize).sum() > MAX_UPLOAD_BYTES) {
             throw new ReviewException("첨부 사진을 합계 7MB 이하로 선택해주세요.", HttpStatus.PAYLOAD_TOO_LARGE);
         }
@@ -63,28 +66,39 @@ public class ReviewPhotos {
             throw new ReviewException("리뷰 사진은 JPG 또는 PNG로 첨부해주세요.", HttpStatus.UNSUPPORTED_MEDIA_TYPE);
         }
 
-        var kept = existing.stream().filter(photo -> !ids.contains(photo.getId())).toList();
-        var positions = photoPositions(kept, files.size(), order);
+        photoPositions(kept, files.size(), order);
         if (!files.isEmpty()) requireKey();
-        if (!ids.isEmpty()) {
-            var removed = existing.stream().filter(photo -> ids.contains(photo.getId())).toList();
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    List<Staged> stage(Long ownerId, List<MultipartFile> files) {
+        String prefix = FileStoragePaths.reviewImage(ownerId);
+        return files.stream().map(file -> transfer(() -> {
+            var image = codec.inspect(file);
+            byte[] small = codec.encrypt(makeThumbnail(image.bytes(), THUMBNAIL_SIDE), thumbnailContext(prefix));
+            String key = storage.stageEncryptedReviewImage(codec.encrypt(image.bytes(), prefix), small, prefix);
+            return new Staged(key, ownerId, image.contentType(), image.width(), image.height());
+        })).toList();
+    }
+
+    void apply(Review review, List<Long> removedIds, List<Staged> staged, List<String> order) {
+        if (staged.isEmpty() && removedIds.isEmpty() && order == null) return;
+        var existing = review.getPhotos();
+        var kept = keptPhotos(existing, removedIds, staged.size());
+        var positions = photoPositions(kept, staged.size(), order);
+        if (!removedIds.isEmpty()) {
+            var removed = existing.stream().filter(photo -> removedIds.contains(photo.getId())).toList();
             enqueueDeletion(removed, review.getId());
             existing.removeAll(removed);
         }
         for (ReviewPhoto photo : kept) photo.moveTo(positions.get("e" + photo.getId()));
-        if (!files.isEmpty()) {
-            String prefix = FileStoragePaths.reviewImage(review.getMember().getId());
-            for (int index = 0; index < files.size(); index++) {
-                MultipartFile file = files.get(index);
-                ReviewPhoto photo = transfer(() -> {
-                    var image = codec.inspect(file);
-                    byte[] small = codec.encrypt(makeThumbnail(image.bytes(), THUMBNAIL_SIDE), thumbnailContext(prefix));
-                    String key = storage.storeEncryptedReviewImage(codec.encrypt(image.bytes(), prefix), small, prefix);
-                    return new ReviewPhoto(review, key, image.contentType(), image.width(), image.height());
-                });
-                photo.moveTo(positions.get("n" + index));
-                existing.add(photo);
-            }
+        for (int index = 0; index < staged.size(); index++) {
+            var item = staged.get(index);
+            if (!item.ownerId().equals(review.getMember().getId())) throw new IllegalStateException("Review photo owner changed");
+            deletions.attachUpload(item.key());
+            ReviewPhoto photo = new ReviewPhoto(review, item.key(), item.contentType(), item.width(), item.height());
+            photo.moveTo(positions.get("n" + index));
+            existing.add(photo);
         }
         existing.sort(Comparator.comparingInt(ReviewPhoto::getDisplayOrder));
     }

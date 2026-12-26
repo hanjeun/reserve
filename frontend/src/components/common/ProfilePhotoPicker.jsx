@@ -2,10 +2,8 @@ import { useRef } from 'react';
 import PropTypes from 'prop-types';
 import Avatar from './Avatar';
 import useMessage from '../../hooks/useMessage';
-import { IMAGE_ACCEPT, imageFileError } from '../../utils/imageUploadPolicy';
+import { IMAGE_ACCEPT, imageFileError, PROFILE_IMAGE_MAX_BYTES } from '../../utils/imageUploadPolicy';
 import { animation, colors, fontSize } from '../../styles/tokens';
-
-const PROFILE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
 /* 계정과 피드의 프로필 사진 도구 모양을 공유한다. */
 export default function ProfilePhotoPicker({ src, disabled = false, onSelect, label = '프로필 사진 변경', animate = false }) {

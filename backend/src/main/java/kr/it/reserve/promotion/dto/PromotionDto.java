@@ -1,5 +1,7 @@
 package kr.it.reserve.promotion.dto;
 
+import kr.it.reserve.member.dto.MemberBadges;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -32,6 +34,7 @@ public class PromotionDto {
         private Long storeId;
         private String storePublicId;
         private String storeName;
+        private boolean verifiedBusiness;
         private String storeAddress;
         private String storeCategory;
         private String mainImageUrl;
@@ -61,6 +64,7 @@ public class PromotionDto {
                     .storeId(promotion.getStore().getId())
                     .storePublicId(promotion.getStore().getPublicId())
                     .storeName(promotion.getStore().getName())
+                    .verifiedBusiness(MemberBadges.hasVisibleBusinessVerification(promotion.getStore().getOwner()))
                     .storeAddress(promotion.getStore().getAddress())
                     .storeCategory(promotion.getStore().getCategory())
                     .mainImageUrl(promotion.getStore().getMainImageUrl())
@@ -100,6 +104,7 @@ public class PromotionDto {
         private Long storeId;
         private String storePublicId;
         private String storeName;
+        private boolean verifiedBusiness;
         private String storeAddress;
         private String storeCategory;
         private String mainImageUrl;
@@ -129,6 +134,7 @@ public class PromotionDto {
                     .storeId(promotion.getStore().getId())
                     .storePublicId(promotion.getStore().getPublicId())
                     .storeName(promotion.getStore().getName())
+                    .verifiedBusiness(MemberBadges.hasVisibleBusinessVerification(promotion.getStore().getOwner()))
                     .storeAddress(promotion.getStore().getAddress())
                     .storeCategory(promotion.getStore().getCategory())
                     .mainImageUrl(promotion.getStore().getMainImageUrl())

@@ -51,7 +51,7 @@ beforeEach(() => {
     state.profile = { data: { nickname: '기존 이름', bio: '', avatarSource: 'ACCOUNT' }, refetch: vi.fn() };
     state.save.mockReset().mockResolvedValue({});
     vi.stubGlobal('URL', class extends URL {
-        static createObjectURL() { return 'blob:selected-avatar'; }
+        static createObjectURL() { return `blob:${window.location.origin}/selected-avatar`; }
         static revokeObjectURL() {}
     });
 });
@@ -83,7 +83,7 @@ describe('public profile background read preservation', () => {
         rerender(view());
         expect(screen.getByLabelText('공개 닉네임')).toHaveValue('작성 중 이름');
         expect(screen.getByLabelText('소개')).toHaveValue('작성 중 소개');
-        expect(screen.getByAltText('선택한 사진')).toHaveAttribute('src', 'blob:selected-avatar');
+        expect(screen.getByAltText('선택한 사진')).toHaveAttribute('src', `blob:${window.location.origin}/selected-avatar`);
         fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
         expect(state.profile.refetch).toHaveBeenCalledOnce();
     });
@@ -95,6 +95,19 @@ describe('public profile background read preservation', () => {
         state.profile = { ...state.profile, isError: true, error: { status: 502 } };
         rerender(view());
         expect(screen.getByLabelText('공개 닉네임')).toHaveValue('첫 닉네임');
+    });
+
+    it('keeps the original version while the profile updates behind an edited form', async () => {
+        const initial = 'a'.repeat(64);
+        state.profile.data = { ...state.profile.data, editVersion: initial };
+        const { rerender } = render(view());
+        fireEvent.change(screen.getByLabelText('공개 닉네임'), { target: { value: '작성 중 이름' } });
+        state.profile.data = { ...state.profile.data, editVersion: 'b'.repeat(64), nickname: '서버 변경' };
+        rerender(view());
+        fireEvent.click(screen.getByRole('button', { name: '저장', exact: true }));
+        await waitFor(() => expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            nickname: '작성 중 이름', expectedVersion: initial,
+        })));
     });
 
     it('submits the photo and selected visibility from the same form', async () => {

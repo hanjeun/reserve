@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
-import usePaymentIncompleteNotice from './usePaymentIncompleteNotice.jsx';
+import usePaymentIncompleteNotice from './usePaymentIncompleteNotice';
 import { advanceSession } from '../api/sessionScope';
 
 const fixture = vi.hoisted(() => ({ memberId: 7, info: vi.fn() }));

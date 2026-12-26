@@ -53,6 +53,7 @@ public class WaitingRetentionService {
 
     public record CustomerPolicy(Instant noticePublishedAt, boolean intakeReady, int finishedRecordRetentionDays) {}
 
+    @kr.it.reserve.global.scheduling.SharedSweep("waiting-retention")
     @Scheduled(fixedDelayString = "${waiting.retention.fixed-delay-ms:300000}", initialDelay = 30_000)
     @Transactional
     public void cleanFinishedEntries() {

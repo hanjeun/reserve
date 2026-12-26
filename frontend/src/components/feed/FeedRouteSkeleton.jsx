@@ -21,7 +21,7 @@ export default function FeedRouteSkeleton({ pathname, search = '' }) {
     const params = new URLSearchParams(search);
     const profileTab = pathname === '/my-favorites' ? 'favorites' : params.get('tab');
     const view = FEED_DIRECTORY_VIEWS.some(item => item.value === params.get('view')) ? params.get('view') : 'all';
-    if (pathname === '/feed/notifications') return <FeedNotificationsPageSkeleton view={params.get('view') === 'unread' ? 'unread' : 'all'} enabled={interactions?.notificationsEnabled !== false} />;
+    if (pathname === '/feed/notifications') return <FeedNotificationsPageSkeleton enabled={interactions?.notificationsEnabled !== false} />;
     return (
         <FeedPageSkeleton
             kind={detail ? 'feed-detail' : profile ? 'feed-author' : 'feed'}
@@ -34,6 +34,7 @@ export default function FeedRouteSkeleton({ pathname, search = '' }) {
             ownProfile={ownProfile}
             profileTab={profileTab === 'favorites' && !ownProfile ? undefined : profileTab ?? undefined}
             profileList={(profileTab === 'favorites' ? resolveViewMode(pathname, params, 'cards') : params.get('view')) === 'list'}
+            profileFilter={profileTab === 'favorites' ? Boolean(interactions?.enabled || interactions?.newsEnabled) : Boolean(normalizePublicId(params.get('store')))}
             view={view}
             region={feedRegion(params.get('region')) || ''}
         />

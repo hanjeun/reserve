@@ -28,11 +28,14 @@ public class MfaController {
     public record Manage(@Size(max = 64) String password) {
         @Override public String toString() { return "Manage[redacted]"; }
     }
-    public record Code(@NotBlank @Size(max = 6) String code) {
+    public record LoginPolicy(@NotNull Boolean required) { }
+    public record Code(@NotBlank @Size(max = 6) String code, Boolean loginRequired) {
+        public Code(String code) { this(code, null); }
         @Override public String toString() { return "Code[redacted]"; }
     }
     public record Options(boolean registration) { }
-    public record Registration(@NotBlank @Size(max = 65_536) String credential, @Size(max = 80) String name) {
+    public record Registration(@NotBlank @Size(max = 65_536) String credential, @Size(max = 80) String name, Boolean loginRequired) {
+        public Registration(String credential, String name) { this(credential, name, null); }
         @Override public String toString() { return "Registration[redacted]"; }
     }
     public record Proof(@NotBlank @Pattern(regexp = "TOTP|PASSKEY|BACKUP|EMAIL") String kind, @NotBlank @Size(max = 65_536) String proof) {
@@ -92,7 +95,7 @@ public class MfaController {
     @PostMapping("/api/auth/mfa/totp/confirm")
     public ApiResponse<Recovery> confirmTotp(HttpServletRequest request, HttpServletResponse response, @AuthenticationPrincipal Member member, @Valid @RequestBody Code body) {
         limit(request, member, true);
-        var result = mfa.confirmTotp(ticket(request), member, SecurityUtil.getSessionId(), body.code());
+        var result = mfa.confirmTotp(ticket(request), member, SecurityUtil.getSessionId(), body.code(), body.loginRequired());
         renewCookies(response, result.session());
         return ok(new Recovery(result.codes()));
     }
@@ -104,7 +107,7 @@ public class MfaController {
     @PostMapping("/api/auth/mfa/passkey/confirm")
     public ApiResponse<Recovery> confirmPasskey(HttpServletRequest request, HttpServletResponse response, @AuthenticationPrincipal Member member, @Valid @RequestBody Registration body) {
         limit(request, member, true);
-        var result = mfa.confirmPasskey(ticket(request), member, SecurityUtil.getSessionId(), body.credential(), body.name());
+        var result = mfa.confirmPasskey(ticket(request), member, SecurityUtil.getSessionId(), body.credential(), body.name(), body.loginRequired());
         renewCookies(response, result.session());
         return ok(new Recovery(result.codes()));
     }
@@ -196,6 +199,15 @@ public class MfaController {
     public ApiResponse<MfaService.Settings> rename(HttpServletRequest request, @AuthenticationPrincipal Member member, @Valid @RequestBody Rename body) {
         limit(request, member, false);
         return ok(mfa.rename(ticket(request), member, SecurityUtil.getSessionId(), body.id(), body.name()));
+    }
+    @PostMapping("/api/member/mfa/login-policy")
+    public ApiResponse<CredentialRemoval> loginPolicy(HttpServletRequest request, HttpServletResponse response, @AuthenticationPrincipal Member member,
+            @Valid @RequestBody LoginPolicy body) {
+        limit(request, member, false);
+        var result = mfa.changeLoginPolicy(ticket(request), member, SecurityUtil.getSessionId(), body.required());
+        renewCookies(response, result.session());
+        cookies.deleteCookie(response, "mfa_ticket");
+        return ok(new CredentialRemoval(result.session() != null));
     }
     @PostMapping("/api/auth/mfa/disable")
     public ApiResponse<CredentialRemoval> disable(HttpServletRequest request, HttpServletResponse response, @AuthenticationPrincipal Member member,

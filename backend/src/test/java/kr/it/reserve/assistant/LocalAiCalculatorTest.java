@@ -12,6 +12,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class LocalAiCalculatorTest {
     @Test
+    void clockQuestionsReturnTheLocalTimeAndDayRollover() {
+        assertThat(LocalAiCalculator.clockOffset("내일 오후 5시 반에 시작해서 90분 뒤에 끝나면 몇 시지?").message()).isEqualTo("19:00예요.");
+        assertThat(LocalAiCalculator.clockOffset("23:40부터 1시간 반 뒤는 몇 시야?").message()).isEqualTo("다음 날 01:10예요.");
+        assertThat(LocalAiCalculator.clockOffset("00:20에서 30분 전이면 몇 시야?").message()).isEqualTo("전날 23:50예요.");
+        assertThat(LocalAiCalculator.clockOffset("오전 12시 15분부터 2시간 10분 뒤면 몇 시야?").message()).isEqualTo("02:25예요.");
+        assertThat(LocalAiCalculator.clockOffset("5시 30분부터 90분 후는 몇 시일까요?").message()).contains("오전", "오후");
+        assertThat(LocalAiCalculator.clockOffset("내일 12시부터 90분 예약해 줘")).isNull();
+        assertThat(LocalAiCalculator.clockOffset("90분은 몇 시간이야?")).isNull();
+    }
+
+    @Test
     void addsOnlyTheSelectedSharesAndRejectsDuplicatePositions() {
         var recipe = new HashMap<String, Object>(Map.of("kind", "shares", "total", "85000",
                 "weights", List.of("2", "5", "3"), "select", "sum", "positions", List.of(1, 3)));

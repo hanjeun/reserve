@@ -10,13 +10,13 @@ import { adminKeys } from '../../hooks/queryKeys';
 import useAuthStore from '../../store/useAuthStore';
 import serviceReportService from '../../services/serviceReportService';
 import { FEED_REPORT_REASONS } from '../../utils/feed';
-import { CHAT_REPORT_REASON_LABELS, REPORT_REASON_LABELS, REPORT_TYPE_LABELS, reportStateLabel } from '../report/serviceReportLabels';
+import { CHAT_REPORT_REASON_LABELS, REPORT_REASON_LABELS, REPORT_TYPE_LABELS, REPORT_QUEUE_TYPES, reportStateLabel } from '../report/serviceReportLabels';
+import ReportQueueSkeleton from './ReportQueueSkeleton';
 import ReportCaseDialog from './ReportCaseDialog';
 import { reviewPage } from './managementReviewQuery';
 
 const ChatReportsPanel = lazy(() => import('./ChatReportsPanel'));
 const FeedReportsPanel = lazy(() => import('./FeedReportsPanel'));
-const TYPES = [{ value: 'ALL', label: '전체' }, ...['REVIEW', 'RESERVATION', 'CHAT', 'FEED'].map(value => ({ value, label: REPORT_TYPE_LABELS[value] }))];
 const STATUSES = [{ value: 'ALL', label: '전체 상태' }, ...['OPEN', 'REVIEWING', 'APPEALED', 'RESOLVED', 'DISMISSED', 'REJECTED']
     .map(value => ({ value, label: reportStateLabel(value) }))];
 const reasonLabel = (value, row) => {
@@ -33,7 +33,7 @@ export default function ReportQueuePanel() {
     const [focus, setFocus] = useState(null);
     const [selected, setSelected] = useState(null);
     const [detailOpen, setDetailOpen] = useState(false);
-    const type = TYPES.find(item => item.value === params.get('queueType'))?.value ?? 'ALL';
+    const type = REPORT_QUEUE_TYPES.find(item => item.value === params.get('queueType'))?.value ?? 'ALL';
     const status = STATUSES.find(item => item.value === params.get('queueStatus'))?.value ?? 'ALL';
     const page = reviewPage(params.get('queuePage'));
     const legacy = type === 'CHAT' || type === 'FEED';
@@ -86,20 +86,21 @@ export default function ReportQueuePanel() {
     const blocking = isBlockingListReadError(query.error, query.data?.content);
     const target = focus?.session === session ? focus : null;
     return <section aria-label="신고 관리">
-        <div style={{ marginBottom: 20 }}><SegmentedControl aria-label="신고 유형" block={false} value={type} options={TYPES}
+        <div style={{ marginBottom: 20 }}><SegmentedControl aria-label="신고 유형" block={false} value={type} options={REPORT_QUEUE_TYPES}
             onChange={value => { setFocus(null); switchType(value); }} /></div>
-        {legacy ? <Suspense fallback={<AdminTableSkeleton />}>
+        {legacy ? <Suspense fallback={<ReportQueueSkeleton params={params} bodyOnly />}>
             {type === 'CHAT' ? <ChatReportsPanel initialContextId={target?.reportType === 'CHAT' ? target.id : null} />
                 : <FeedReportsPanel initialReportId={target?.reportType === 'FEED' ? target.id : null}
                     initialCommentId={target?.reportType === 'FEED_COMMENT' ? target.id : null} />}
         </Suspense> : <>
-            <FilterToolbar count={query.data && !blocking ? total : null} selects={[{ value: status, options: STATUSES,
-                fitContent: true, ariaLabel: '신고 상태', onChange: value => update({ queueStatus: value, queuePage: null }) }]}
+            <FilterToolbar filterLabel="신고 목록 필터" count={query.data && !blocking ? total : null}
+                selects={[{ key: 'queueStatus', value: status, options: STATUSES,
+                    ariaLabel: '신고 상태', onChange: value => update({ queueStatus: value, queuePage: null }) }]}
                 onReload={query.refetch} loading={query.isFetching} initialLoading={query.isLoading} />
             <ListingContent notice={query.error && !blocking && <DataState state="error" error={query.error} compact
                 title="최신 신고를 확인하지 못했어요." onRetry={query.refetch} retrying={query.isFetching} />}>
                 {blocking ? <DataState state="error" error={query.error} title="신고를 불러오지 못했어요." onRetry={query.refetch} />
-                    : <PagedDataTable columns={columns} dataSource={query.data?.content ?? []} rowKey={row => `${row.reportType}:${row.id}`}
+                    : <PagedDataTable motionKey={`${type}:${status}`} columns={columns} dataSource={query.data?.content ?? []} rowKey={row => `${row.reportType}:${row.id}`}
                         placeholder={query.isPending || query.isPlaceholderData ? <AdminTableSkeleton cols={columns.map(column => column.width)} /> : null}
                         locale={{ emptyText: '조건에 맞는 신고가 없어요.' }} pagination={{ current: page, total, pageSize: DEFAULT_PAGE_SIZE,
                             hideOnSinglePage: true, onChange: value => update({ queuePage: String(value) }) }} />}

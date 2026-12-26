@@ -366,6 +366,18 @@ describe('reservation admission scope and recovery', () => {
         expect(admissionService.cancel).not.toHaveBeenCalled();
     });
 
+    it('does not treat an array containing a ticket as a verified admission', async () => {
+        admissionService.join.mockResolvedValue(status('ADMITTED', { ticket: [TICKET] }));
+        const view = renderAdmission();
+        const { decision } = await start(view);
+        expect(view.result.current.modalProps.error).toMatchObject({ admissionProtocolError: true });
+        expect(view.result.current.modalProps.canContinue).toBe(false);
+        expect(metadata().attempts['sale-1'].ticket).toBeNull();
+        act(() => view.result.current.modalProps.onContinue());
+        act(() => view.result.current.modalProps.onClose());
+        await expect(decision).resolves.toBe(false);
+    });
+
     it('fails closed on corrupt recovery metadata instead of overwriting it with a new request', async () => {
         sessionStorage.setItem(KEY, '{broken');
         const view = renderAdmission();

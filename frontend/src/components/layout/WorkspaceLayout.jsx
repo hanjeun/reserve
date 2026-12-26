@@ -12,7 +12,7 @@ import { breakpoints, heights, zIndex } from '../../styles/tokens';
 import { WorkspaceMenuContext } from './workspaceMenu';
 
 const { Sider, Content } = Layout;
-const CONTENT_TOP = Number.parseInt(heights.header, 10) + 24;
+const SIDEBAR_TOP = Number.parseInt(heights.header, 10) + 24;
 const SIDEBAR_MAX_SHIFT = 20;
 const SIDEBAR_SETTLE_TIME = 65;
 const SIDEBAR_SCROLL_NOISE = 4;
@@ -32,6 +32,7 @@ export default function WorkspaceLayout({ title, groups, activeKey, hrefFor, onS
     const headingRef = useRef(null);
     const siderRef = useRef(null);
     const sidebarRef = useRef(null);
+    const headingScroll = useRef(null);
     const focusAfterClose = useRef(false);
     const drawerFocusTarget = useRef('menu');
     const previousOpen = useRef(false);
@@ -56,21 +57,52 @@ export default function WorkspaceLayout({ title, groups, activeKey, hrefFor, onS
             buttonId: `${id}-toggle`, controlsId: mobile ? (menuOpen ? `${id}-drawer` : undefined) : `${id}-side`, toggle: toggleMenu });
     }, [publish, id, pathname, title, mobile, menuOpen, sidebarOpen, loading, toggleMenu]);
     useLayoutEffect(() => () => { clear?.(id); }, [clear, id]);
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (loading || mobile || !sidebarOpen || reducedMotion) return;
         const sider = siderRef.current;
         const viewport = sidebarRef.current;
         let scroll = window.scrollY;
         let target = sider.getBoundingClientRect().top + scroll;
+        let pageHeight = document.documentElement.scrollHeight;
         let shift = 0;
         let previousTime;
         let frame;
 
+        const settle = () => {
+            cancelAnimationFrame(frame);
+            previousTime = frame = undefined;
+            shift = 0;
+            viewport.style.removeProperty('--workspace-sider-translate');
+        };
+        const resync = () => {
+            settle();
+            scroll = window.scrollY;
+            target = sider.getBoundingClientRect().top + scroll;
+            pageHeight = document.documentElement.scrollHeight;
+        };
+        const finishNavigation = () => {
+            if (headingScroll.current == null) return;
+            headingScroll.current = null;
+            resync();
+        };
+
         // sticky 위치를 기준으로, 스크롤이 이동시킨 거리만 짧게 따라잡는다.
         const followScroll = time => {
+            if (document.documentElement.dataset.reserveModalOpen === 'true') {
+                settle();
+                return;
+            }
             if (previousTime != null) shift *= Math.exp((previousTime - time) / SIDEBAR_SETTLE_TIME);
             const nextScroll = window.scrollY;
             if (nextScroll !== scroll) {
+                // 메뉴 이동·목록 높이 변경·모달 잠금 복원은 사용자가 문서를 스크롤한 동작과 구분해요.
+                const goal = headingScroll.current;
+                const followingHeading = goal != null && Math.abs(nextScroll - goal) < Math.abs(scroll - goal);
+                if (!followingHeading || Math.abs(nextScroll - goal) < 1) headingScroll.current = null;
+                if (followingHeading || pageHeight !== document.documentElement.scrollHeight) {
+                    resync();
+                    return;
+                }
                 const nextTarget = sider.getBoundingClientRect().top + nextScroll;
                 const distance = target - nextTarget;
                 if (Math.abs(distance) > SIDEBAR_SCROLL_NOISE) {
@@ -80,9 +112,7 @@ export default function WorkspaceLayout({ title, groups, activeKey, hrefFor, onS
                 scroll = nextScroll;
             }
             if (Math.abs(shift) < 0.5) {
-                shift = 0;
-                previousTime = frame = undefined;
-                viewport.style.removeProperty('--workspace-sider-translate');
+                settle();
                 return;
             }
             viewport.style.setProperty('--workspace-sider-translate', `0 ${shift.toFixed(2)}px`);
@@ -91,10 +121,14 @@ export default function WorkspaceLayout({ title, groups, activeKey, hrefFor, onS
         };
         const onScroll = () => { frame ??= requestAnimationFrame(followScroll); };
         window.addEventListener('scroll', onScroll, { passive: true });
+        document.addEventListener('scrollend', finishNavigation);
+        document.addEventListener('reserve:modal-unlocked', resync);
         return () => {
             window.removeEventListener('scroll', onScroll);
-            cancelAnimationFrame(frame);
-            viewport.style.removeProperty('--workspace-sider-translate');
+            document.removeEventListener('scrollend', finishNavigation);
+            document.removeEventListener('reserve:modal-unlocked', resync);
+            headingScroll.current = null;
+            settle();
         };
     }, [activeKey, loading, mobile, reducedMotion, sidebarOpen]);
     useEffect(() => {
@@ -105,16 +139,18 @@ export default function WorkspaceLayout({ title, groups, activeKey, hrefFor, onS
         const range = viewport.getBoundingClientRect();
         const item = selected.getBoundingClientRect();
         const offset = item.top < range.top ? item.top - range.top : Math.max(0, item.bottom - range.bottom);
-        if (offset) viewport.scrollBy({ top: offset, behavior: reducedMotion ? 'instant' : 'smooth' });
+        if (Math.abs(offset) >= 1) viewport.scrollBy({ top: offset, behavior: reducedMotion ? 'instant' : 'smooth' });
     }, [activeKey, loading, mobile, reducedMotion, sidebarOpen]);
     const focusContent = useCallback(() => {
         const headingElement = headingRef.current?.querySelector('.reserve-page-title');
         if (!focusAfterClose.current || !headingElement || document.documentElement.dataset.reserveModalOpen === 'true') return;
         focusAfterClose.current = false;
         headingElement.focus({ preventScroll: true });
-        const top = headingElement.getBoundingClientRect().top + window.scrollY - CONTENT_TOP;
-        window.scrollTo({ top: Math.max(0, top), behavior: reducedMotion ? 'instant' : 'smooth' });
-    }, [reducedMotion]);
+        // 섹션을 바꿀 때도 첫 진입 위치를 유지해요. 고정 메뉴의 여백은 제목 위치와 달라요.
+        if (window.scrollY < 1) return;
+        headingScroll.current = !mobile && !reducedMotion && sidebarOpen ? 0 : null;
+        window.scrollTo({ top: 0, behavior: reducedMotion ? 'instant' : 'smooth' });
+    }, [mobile, reducedMotion, sidebarOpen]);
 
     // 같은 기능의 필터 업데이트는 위치를 유지하고 기능 이동만 작업 영역으로 돌아온다.
     useEffect(() => {
@@ -156,7 +192,7 @@ export default function WorkspaceLayout({ title, groups, activeKey, hrefFor, onS
         </section>)}
     </nav>;
 
-    return <PageContainer size="xl" paddingTop="32px" className="reserve-workspace" style={{ '--workspace-sticky-top': `${CONTENT_TOP}px` }}>
+    return <PageContainer size="xl" paddingTop="32px" className="reserve-workspace" style={{ '--workspace-sticky-top': `${SIDEBAR_TOP}px` }}>
         <header ref={headingRef} className="reserve-workspace-heading">
             <PageTitle level={1} tabIndex={loading ? undefined : -1} loading={loading} style={{ margin: 0 }}>
                 <span className="reserve-workspace-heading-label">{Icon && <span className="reserve-workspace-heading-icon" aria-hidden="true"><Icon /></span>}<span>{heading}</span></span>

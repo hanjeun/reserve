@@ -5,12 +5,12 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.chat.dto.ChatIntroRequest;
 import kr.it.reserve.chat.dto.ChatIntroRequest.Item;
 import kr.it.reserve.chat.dto.ChatIntroResponse;
 import kr.it.reserve.chat.dto.StoreAiKnowledge;
 import kr.it.reserve.chat.service.ChatIntroService;
-import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.member.entity.Member;
@@ -96,7 +96,7 @@ public class ChatIntroController {
     public record StoreAiSave(@NotBlank @Pattern(regexp = "[0-9a-f]{64}") String revision,
                               @NotNull @Size(max = StoreAiKnowledge.MAX_ITEMS) List<@NotNull @Valid Item> items) { }
 
-    @PreAuthorize("hasRole('BUSINESS') and @memberPlanService.enabled()")
+    @PreAuthorize("hasRole('BUSINESS') and @memberPlanService.canPreviewStoreFaq(principal)")
     @PutMapping("/stores/{storeId}/ai-auto-reply")
     public ResponseEntity<ApiResponse<StoreAiKnowledge>> updateStoreAutoReply(@PathVariable Long storeId,
             @Valid @RequestBody AutoReply request) {

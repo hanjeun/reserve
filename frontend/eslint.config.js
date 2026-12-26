@@ -7,7 +7,7 @@ import tseslint from 'typescript-eslint'
 import { rules as reserveRules } from './scripts/eslint-reserve-rules.mjs'
 
 export default defineConfig([
-  globalIgnores(['dist', 'src/vendor/**/*.{ts,tsx}']),
+  globalIgnores(['dist', 'guides/dist/**', '.react-router/**', 'src/vendor/**/*.{ts,tsx}']),
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
     plugins: { reserve: { rules: reserveRules } },

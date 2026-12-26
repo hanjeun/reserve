@@ -32,6 +32,9 @@ describe('chat intro editor', () => {
         const page = renderEditor({ kind: 'support', onUploadAvatar });
         fireEvent.change(screen.getByLabelText('고객지원 사진 파일'), { target: { files: [new File(['photo'], 'photo.png', { type: 'image/png' })] } });
         await waitFor(() => expect(onUploadAvatar).toHaveBeenCalledTimes(1));
+        const progress = screen.getByRole('status', { name: '사진을 올리고 있어요.' });
+        expect(progress.closest('.reserve-photo-upload-caption').querySelector('svg.reserve-arc-spinner')).toBeInTheDocument();
+        expect(screen.getByLabelText('고객지원 사진 파일')).toBeDisabled();
         page.unmount(); await act(async () => fail(new Error('offline')));
         expect(notices.error).not.toHaveBeenCalled();
     });

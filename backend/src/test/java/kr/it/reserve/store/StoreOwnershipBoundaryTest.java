@@ -45,6 +45,7 @@ class StoreOwnershipBoundaryTest {
     @Mock FavoriteRepository favorites;
     @Mock PromotionRepository promotions;
     @Mock ApplicationEventPublisher events;
+    @org.mockito.Spy private kr.it.reserve.file.service.UploadTransactions uploads = new kr.it.reserve.file.service.UploadTransactions(null);
     @InjectMocks StoreService service;
 
     @ParameterizedTest
@@ -62,7 +63,7 @@ class StoreOwnershipBoundaryTest {
     private void assertDenied(Operation operation, Member owner) {
         var actor = Member.builder().id(9L).role(Role.BUSINESS).build();
         var store = Store.builder().id(31L).owner(owner).name("원래 가게").autoApprovalEnabled(false).build();
-        if (operation == Operation.UPDATE || operation == Operation.CLOSE) {
+        if (operation == Operation.UPDATE || operation == Operation.AUTO_APPROVAL || operation == Operation.CLOSE) {
             when(stores.findByIdForUpdate(31L)).thenReturn(Optional.of(store));
         } else {
             when(stores.findById(31L)).thenReturn(Optional.of(store));
@@ -75,7 +76,7 @@ class StoreOwnershipBoundaryTest {
         assertThat(store.getName()).isEqualTo("원래 가게");
         assertThat(store.getAutoApprovalEnabled()).isFalse();
         assertThat(store.isDeleted()).isFalse();
-        if (operation == Operation.UPDATE || operation == Operation.CLOSE) verify(stores).findByIdForUpdate(31L);
+        if (operation == Operation.UPDATE || operation == Operation.AUTO_APPROVAL || operation == Operation.CLOSE) verify(stores).findByIdForUpdate(31L);
         else verify(stores).findById(31L);
         verifyNoMoreInteractions(stores);
         verifyNoInteractions(reservations, lifecycle, files, deletions, favorites, promotions, events);

@@ -44,7 +44,7 @@ public final class VerifyReleaseCompatibility {
         try {
             if (args.length == 0) throw new IllegalArgumentException("Missing release JAR");
             List<String> contracts = List.of(args).subList(1, args.length);
-            if (!List.of("--business-plan", "--profile-controls", "--plan-badges-v2").containsAll(contracts)
+            if (!List.of("--business-plan", "--profile-controls", "--plan-badges-v2", "--login-mfa").containsAll(contracts)
                     || contracts.stream().distinct().count() != contracts.size()) throw new IllegalArgumentException("Invalid contract");
             Path release = Path.of(args[0]).toRealPath();
             if (!Files.isRegularFile(release) || Files.size(release) > MAX_BYTES) throw new IOException("Invalid JAR");
@@ -69,6 +69,10 @@ public final class VerifyReleaseCompatibility {
                     boundary = "plan-badges-v2";
                     verifier.enumValue("member.entity.PublicBadgePreference", "BOTH");
                     verifier.enumValue("member.entity.PublicBadgePreference", "ADMINISTRATOR");
+                }
+                if (contracts.contains("--login-mfa")) {
+                    boundary = "login-mfa";
+                    verifier.loginMfa();
                 }
                 if (contracts.contains("--profile-controls")) {
                     boundary = "profile-controls";
@@ -264,7 +268,9 @@ public final class VerifyReleaseCompatibility {
         dependencies.put(mutations.getClass().getName(), mutations);
         dependencies.put(ROOT + "review.service.ReviewPhotos", construct(type("review.service.ReviewPhotos"), Map.of()));
         dependencies.put(ROOT + "review.service.ReviewAuthorReader", proxy(type("review.service.ReviewAuthorReader"), (method, values) -> Map.of()));
-        Object service = construct(type("review.service.ReviewService"), dependencies);
+        Class<?> serviceType = type("review.service.ReviewService");
+        bindUploads(serviceType, dependencies);
+        Object service = construct(serviceType, dependencies);
         Object request = model("review.dto.ReviewCreateRequest", "reservationId", 33L, "rating", 5,
                 "title", "Example", "content", "Example review", "authorAlias", "Anonymous visitor");
         Method create = service.getClass().getMethod("createReview", request.getClass(), member.getClass(), List.class);
@@ -279,10 +285,27 @@ public final class VerifyReleaseCompatibility {
         expectStatus(() -> mutations.getClass().getMethod("consumeVisit", reservation.getClass()).invoke(mutations, reservation), "global.error.ReviewException", 409);
     }
 
+    // 구버전은 서비스 메서드에, 업로드 분리 이후에는 저장 콜백에 트랜잭션을 둔다.
+    private Class<?> bindUploads(Class<?> serviceType, Map<String, Object> dependencies) throws Exception {
+        for (Constructor<?> constructor : serviceType.getConstructors()) {
+            for (Class<?> parameter : constructor.getParameterTypes()) {
+                if (parameter.getName().equals(ROOT + "file.service.UploadTransactions")) {
+                    Class<?> uploads = type("file.service.UploadTransactions");
+                    dependencies.put(uploads.getName(), construct(uploads, Map.of()));
+                    return uploads;
+                }
+            }
+        }
+        return null;
+    }
+
     private void businessPlan() throws Exception {
         Object owner = member(41L);
         set(owner, "role", enumValue("member.entity.Role", "BUSINESS"));
         set(owner, "publicBadgesVisible", true);
+        Class<?> storeType = type("store.service.StoreService");
+        Map<String, Object> registration = new LinkedHashMap<>();
+        Class<?> uploads = bindUploads(storeType, registration);
         var retained = new AtomicLong(4);
         var locked = new AtomicBoolean();
         Class<?> members = type("member.repository.MemberRepository");
@@ -292,6 +315,10 @@ public final class VerifyReleaseCompatibility {
         Object plans = construct(type("member.service.MemberPlanService"), Map.of(
                 members.getName(), proxy(members, (method, args) -> {
                     check(method.getName().equals("findActiveByIdForUpdate") && args[0].equals(41L));
+                    if (uploads != null && (retained.get() == 5 || retained.get() == 20)) {
+                        check(StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE).walk(frames -> frames.anyMatch(
+                                frame -> frame.getDeclaringClass() == uploads && frame.getMethodName().equals("writeCommitted"))));
+                    }
                     locked.set(true);
                     return Optional.of(owner);
                 }),
@@ -305,10 +332,12 @@ public final class VerifyReleaseCompatibility {
         String transactional = "org.springframework.transaction.annotation.Transactional";
         check("MANDATORY".equals(String.valueOf(call(annotation(register, transactional), "propagation"))));
         check(register.invoke(plans, 41L) == owner);
-        Object storeService = construct(type("store.service.StoreService"), Map.of(plans.getClass().getName(), plans));
+        registration.put(plans.getClass().getName(), plans);
+        Object storeService = construct(storeType, registration);
         Object request = model("store.dto.StoreCreateRequest", "name", "Example store");
         Method create = storeService.getClass().getMethod("createStore", request.getClass(), owner.getClass());
-        check("READ_COMMITTED".equals(String.valueOf(call(annotation(create, transactional), "isolation"))));
+        Method write = uploads == null ? create : uploads.getMethod("writeCommitted", java.util.function.Supplier.class);
+        check("READ_COMMITTED".equals(String.valueOf(call(annotation(write, transactional), "isolation"))));
         retained.set(5);
         expectStatus(() -> create.invoke(storeService, request, owner), "global.error.BusinessException", 409);
         var now = Instant.now();
@@ -401,6 +430,15 @@ public final class VerifyReleaseCompatibility {
         permit.invoke(feeds, 51L, 52L);
         set(profile, "acceptsDirectMessages", false);
         expectStatus(() -> permit.invoke(feeds, 51L, 52L), "feed.FeedException", 403);
+    }
+
+    private void loginMfa() throws Exception {
+        Object member = member(23L);
+        Object policy = construct(type("member.mfa.MfaPolicy"), Map.of());
+        Method requires = policy.getClass().getMethod("requires", type("member.entity.Member"));
+        check(Boolean.FALSE.equals(requires.invoke(policy, member)));
+        set(member, "loginMfaRequired", true);
+        check(Boolean.TRUE.equals(requires.invoke(policy, member)));
     }
 
     private Object member(long id) throws Exception {

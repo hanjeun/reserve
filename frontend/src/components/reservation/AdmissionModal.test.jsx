@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import AdmissionModal from './AdmissionModal';
 import ResponsiveModal from '../common/ResponsiveModal';
@@ -7,6 +7,22 @@ vi.mock('../common/ResponsiveModal', () => ({ default: vi.fn(({ open, title, onC
     ? <section role="dialog" aria-label={title}>{closable !== false && <button type="button" aria-label="창 닫기" onClick={onCancel} />}{children}{footer}</section> : null) }));
 
 describe('reservation admission decisions', () => {
+    it('defers a pending check but displays a confirmed ticket immediately', () => {
+        vi.useFakeTimers();
+        try {
+            const view = render(<AdmissionModal open busy />);
+            act(() => vi.advanceTimersByTime(1499));
+            expect(screen.queryByRole('dialog')).toBeNull();
+            view.rerender(<AdmissionModal open hasTicket status={{ state: 'WAITING', position: 4 }} />);
+            expect(screen.getByText('번째').parentElement).toHaveAttribute('data-rank', '4');
+            view.rerender(<AdmissionModal />);
+            act(() => vi.advanceTimersByTime(1500));
+            expect(screen.queryByRole('dialog')).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('is safe before the hook has supplied modal props', () => {
         render(<AdmissionModal />);
         expect(screen.queryByRole('dialog')).toBeNull();

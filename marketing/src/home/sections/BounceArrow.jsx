@@ -1,4 +1,4 @@
-import { colors } from '../../../../frontend/src/styles/tokens/index.js';
+import { colors } from '../../../../frontend/src/styles/tokens/index.ts';
 
 /* 섹션 이동과 헤더 높이 보정은 공통 탐색 처리에 맡긴다. */
 

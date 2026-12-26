@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo
 import PropTypes from 'prop-types';
 import { Badge } from 'antd';
 import { CloseOutlined } from '../common/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { chatService } from '../../services';
 import { chatKeys } from '../../hooks/queryKeys';
@@ -15,6 +15,7 @@ import MessengerLauncherVisual from './MessengerLauncherVisual';
 import { chatListQueryPolicy, shouldAutoRefreshChatMetadata } from './chatListQueryPolicy';
 import { chatUnreadCounts } from './chatUnread';
 import MessengerPanelSkeleton from './MessengerPanelSkeleton';
+import localAiStatusQuery from './localAiStatusQuery';
 import Tooltip from '../common/Tooltip';
 import { LoadingPresentationContext, createLoadingPresentation } from '../layout/loadingPresentation';
 
@@ -74,6 +75,11 @@ const MessengerShell = ({ launcherImageSrc = null, coverImageSrc }) => {
     const selection = useMessengerStore((state) => state.selection);
     const activeThread = useMessengerStore((state) => state.activeThread);
     const settledSession = useAuthStore(state => state.isLoggedIn && !state.authRestoring && !state.isLoggingOut && state.user?.termsAgreed !== false);
+    const queryClient = useQueryClient();
+    const aiMemberId = settledSession && user?.role === 'ADMIN' ? user.id : null;
+    useEffect(() => {
+        if (aiMemberId != null) void queryClient.prefetchQuery(localAiStatusQuery(aiMemberId, sessionRevision));
+    }, [aiMemberId, queryClient, sessionRevision]);
     const identity = messengerIdentityOf({ user, sessionRevision });
     const isMobile = width < breakpoints.tablet;
     const isMessagesPage = /^\/messages\/?$/.test(pathname);

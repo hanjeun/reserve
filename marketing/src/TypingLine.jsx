@@ -1,4 +1,4 @@
-import { colors } from '../../frontend/src/styles/tokens/index.js';
+import { colors } from '../../frontend/src/styles/tokens/index.ts';
 import { fullText } from './typing';
 
 export default function TypingLine({ line, reserveSpace = false }) {

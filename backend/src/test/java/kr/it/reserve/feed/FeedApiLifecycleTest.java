@@ -41,6 +41,18 @@ class FeedApiLifecycleTest {
     @Autowired FeedCommentRepository comments;
     @Autowired FeedCommentRetentionService commentRetention;
 
+    @Test void deletesOnlyThePublishedRevisionThatWasReviewed() throws Exception {
+        Member owner = actor(Role.USER);
+        var created = success(owner, post("/api/feed/posts"), postBody("확인한 글", false, 0));
+        var path = "/api/feed/posts/" + created.path("id").asLong();
+        var reviewed = created.path("revision").asLong();
+        var updated = success(owner, put(path), postBody("수정된 글", false, reviewed));
+        mvc.perform(as(owner, delete(path).param("expectedRevision", String.valueOf(reviewed)))).andExpect(status().isConflict());
+        mvc.perform(as(owner, get(path))).andExpect(status().isOk()).andExpect(jsonPath("$.data.content").value("수정된 글"));
+        success(owner, delete(path).param("expectedRevision", updated.path("revision").asText()), null);
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+    }
+
     @Test void aDraftSurvivesRepeatedReadsAndEditingAndStaysPrivate() throws Exception {
         Member owner = actor(Role.USER), other = actor(Role.USER);
         var created = success(owner, post("/api/feed/posts"), postBody("첫 초안", true, 0));

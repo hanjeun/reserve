@@ -4,6 +4,15 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest';
 import ReservationEntryNotice from './ReservationEntryNotice';
 
+it('keeps a manually dismissed admission notice closed', async () => {
+    render(<ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp message={{ maxCount: 3 }}><ReservationEntryNotice expiresAt={Date.now() + 180000} /></AntApp>
+    </ConfigProvider>);
+    expect(await screen.findByRole('timer')).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '알림 닫기' })));
+    expect(screen.queryByRole('timer')).toBeNull();
+});
+
 it('survives the real App maxCount overflow once and stops restoring after the form leaves admission', async () => {
     let messageApi;
     const expiresAt = Date.now() + 180000;

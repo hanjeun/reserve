@@ -203,6 +203,7 @@ const PaymentOperationsTab = () => {
         }
         return (
             <PagedDataTable
+                motionKey={`${queue}:${olderThanDays}`}
                 placeholder={loading && <AdminTableSkeleton rows={6}
                     cols={columns.map(column => column.width ?? null)} headers={columns.map(column => column.title)}
                     actionBtns={queue === 'issues' ? 0 : 1} />}
@@ -233,11 +234,14 @@ const PaymentOperationsTab = () => {
             <p className="reserve-payment-operations-notice">{descriptions[queue]}</p>
 
             <FilterToolbar
+                filterLabel="결제 대기 필터"
                 selects={queue === 'ready' ? [{
+                    key: 'olderThanDays',
+                    ariaLabel: '결제 대기 기간',
+                    defaultValue: 7,
                     value: olderThanDays,
                     onChange: handleAgeChange,
                     options: AGE_OPTIONS,
-                    fitContent: true,
                 }] : []}
                 count={total}
                 onReload={activeQuery.refetch}

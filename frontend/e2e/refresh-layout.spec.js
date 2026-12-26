@@ -65,8 +65,9 @@ test('cold refresh preserves toolbar geometry across authentication, route and d
         await capture(page, `${name}-ready`, info);
         if (name === 'feed') {
             expect(await page.evaluate(() => window.reviewMotions)).toHaveLength(0);
-            await page.getByRole('button', { name: '피드 보기' }).click();
-            await page.getByText('인기순', { exact: true }).click();
+            await page.getByRole('button', { name: '피드 필터', exact: true }).click();
+            await page.getByRole('radiogroup', { name: '피드 보기' }).getByRole('radio', { name: '인기순', exact: true }).click();
+            await page.getByRole('button', { name: '적용', exact: true }).click();
             await expect.poll(() => requests.some(request => request.pathname === '/api/feed/posts' && request.searchParams.get('sort') === 'popular')).toBe(true);
             await expect.poll(() => page.evaluate(() => window.reviewMotions.length)).toBe(1);
         }

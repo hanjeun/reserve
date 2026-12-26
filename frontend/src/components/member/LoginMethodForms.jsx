@@ -97,11 +97,12 @@ export function LoginMethodPasswordSetup({ email, busy, onSend, onSubmit, onCanc
             const errorFields = [...failure.errorFields].sort((left, right) => SETUP_FIELDS.indexOf(left.name[0]) - SETUP_FIELDS.indexOf(right.name[0]));
             reportLoginMethodFormError({ ...failure, errorFields }, form, message);
         }}>
-        <LoginSecurityPanelHeading onClose={onCancel} disabled={busy || sending}><Typography.Text strong>이메일 로그인 설정</Typography.Text></LoginSecurityPanelHeading>
+        <LoginSecurityPanelHeading><Typography.Text strong>이메일 로그인 설정</Typography.Text></LoginSecurityPanelHeading>
         <Form.Item name="email" label="로그인 이메일" rules={VALIDATION_RULES.email}
             extra="인증한 이메일을 계정의 연락 이메일로도 사용해요.">
             <FormInput.WithButton type="email" autoComplete="email" disabled={busy} maxLength={254}
-                buttonText={challenge ? '재발송' : '코드발송'} buttonAriaLabel={challenge ? '인증 코드 다시 받기' : '인증 코드 받기'}
+                buttonText={challenge ? '재발송' : '코드발송'} buttonWidthLabel="코드발송"
+                buttonAriaLabel={challenge ? '인증 코드 다시 받기' : '인증 코드 받기'}
                 buttonLoading={sending} buttonDisabled={busy} onButtonClick={send} />
         </Form.Item>
         {(challenge || renderCode) && <div className="reserve-login-security-code" inert={!challenge ? true : undefined}
@@ -123,7 +124,7 @@ export function LoginMethodPasswordSetup({ email, busy, onSend, onSubmit, onCanc
             <FormInput type="password" autoComplete="new-password" maxLength={64} disabled={busy} />
         </Form.Item>
         <p>인증 코드는 5분간 유효해요. 설정 후 다시 로그인해주세요.</p>
-        <LoginMethodFormActions submitLabel="이메일 로그인 설정" submitText="설정" busy={busy}
+        <LoginMethodFormActions submitLabel="이메일 로그인 설정" submitText="설정" busy={busy} onCancel={onCancel} cancelDisabled={sending}
             unavailableReason={challenge ? '' : '먼저 이메일 인증 코드를 받아주세요.'} />
     </Form>;
 }

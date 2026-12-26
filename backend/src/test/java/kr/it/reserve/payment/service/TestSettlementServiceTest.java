@@ -66,7 +66,7 @@ class TestSettlementServiceTest {
         var entityManager = mock(EntityManager.class);
         CurrentLockedStateTestSupport.managedEntities(entityManager);
         service = new TestSettlementService(payments, payouts, issues, refunds, mock(ReservationRepository.class), noShows,
-                mock(MemberRepository.class), stores, pg, transactions, entityManager);
+                mock(MemberRepository.class), stores, pg, transactions, entityManager, mock(TestSettlementAccountService.class));
         ReflectionTestUtils.setField(service, "enabled", true);
     }
 

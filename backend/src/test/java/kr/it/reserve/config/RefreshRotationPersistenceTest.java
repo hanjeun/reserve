@@ -79,12 +79,17 @@ class RefreshRotationPersistenceTest {
     }
 
     @Test void authenticationUsesOneStatementAndImmediatelyObservesDeviceRevocation() {
-        var issued = tokenProvider.issueSession(member, null);
+        var weak = tokenProvider.issueSession(member, null);
+        var issued = tokenProvider.issueVerifiedSession(member, null, "PASSWORD_MFA");
         jdbcTemplate.update("UPDATE member SET role = 'ADMIN' WHERE member_id = ?", member.getId());
         var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         boolean previouslyEnabled = statistics.isStatisticsEnabled();
         statistics.setStatisticsEnabled(true);
         try {
+            long beforeRejection = statistics.getPrepareStatementCount();
+            assertThatThrownBy(() -> tokenProvider.verifyAuthentication(weak.accessToken())).isInstanceOf(AuthException.class);
+            assertThat(statistics.getPrepareStatementCount() - beforeRejection).isEqualTo(1);
+
             long before = statistics.getPrepareStatementCount();
             var verified = tokenProvider.verifyAuthentication(issued.accessToken());
             assertThat(verified.member().getId()).isEqualTo(member.getId());

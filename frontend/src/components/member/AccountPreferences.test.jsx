@@ -89,6 +89,21 @@ it('디자인 설정은 항목명으로 조작하고 계절 효과의 적용 범
     expect(screen.getByText('이 브라우저의 홈 화면에 적용돼요')).toBeInTheDocument();
 });
 
+it('표면 스타일은 이 브라우저에 저장하고 기본 스타일로 되돌릴 수 있어요', () => {
+    render(<AppearanceSection />);
+    const standard = screen.getByRole('radio', { name: '기본' });
+    const glass = screen.getByRole('radio', { name: '리퀴드 글래스' });
+    expect(standard).toBeChecked();
+    fireEvent.click(glass);
+    expect(glass).toBeChecked();
+    expect(document.documentElement.dataset.surface).toBe('glass');
+    expect(localStorage.getItem('reserve:surface')).toBe('glass');
+    fireEvent.click(standard);
+    expect(standard).toBeChecked();
+    expect(document.documentElement.dataset.surface).toBe('standard');
+    expect(fixture.memberService.updateMember).not.toHaveBeenCalled();
+});
+
 it('changes the dialog opening effect immediately and stores it only in the browser', () => {
     render(<AppearanceSection />);
     const fade = screen.getByRole('radio', { name: '서서히' });
@@ -103,21 +118,6 @@ it('changes the dialog opening effect immediately and stores it only in the brow
     fireEvent.click(fade);
     expect(fade).toBeChecked();
     expect(document.documentElement.dataset.modalMotion).toBe('fade');
-    expect(fixture.memberService.updateMember).not.toHaveBeenCalled();
-});
-
-it('표면 스타일은 이 브라우저에 저장하고 기본 스타일로 되돌릴 수 있어요', () => {
-    render(<AppearanceSection />);
-    const standard = screen.getByRole('radio', { name: '기본' });
-    const glass = screen.getByRole('radio', { name: '리퀴드 글래스' });
-    expect(standard).toBeChecked();
-    fireEvent.click(glass);
-    expect(glass).toBeChecked();
-    expect(document.documentElement.dataset.surface).toBe('glass');
-    expect(localStorage.getItem('reserve:surface')).toBe('glass');
-    fireEvent.click(standard);
-    expect(standard).toBeChecked();
-    expect(document.documentElement.dataset.surface).toBe('standard');
     expect(fixture.memberService.updateMember).not.toHaveBeenCalled();
 });
 

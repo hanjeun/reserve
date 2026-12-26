@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Locale;
 import java.util.Objects;
 
 /** 소식 공개 조건과 페이지 total의 조건을 함께 적용한다. 기간 표시는 UTC 원문을 기준으로 한다. */
@@ -66,13 +67,17 @@ public final class StoreNewsPolicy {
         };
     }
     public static Specification<Promotion> publicSpecification(Long storeId, Promotion.NewsType type, boolean ongoing) {
-        return visibilitySpecification(storeId, type, ongoing);
+        return publicSpecification(storeId, type, ongoing, "");
+    }
+    public static Specification<Promotion> publicSpecification(Long storeId, Promotion.NewsType type, boolean ongoing, String term) {
+        return visibilitySpecification(storeId, type, ongoing, term);
     }
     public static Specification<Promotion> publicDetailSpecification(Long id) {
-        return visibilitySpecification(null, null, false).and((root, query, cb) -> cb.equal(root.get("id"), id));
+        return publicSpecification(null, null, false).and((root, query, cb) -> cb.equal(root.get("id"), id));
     }
-    private static Specification<Promotion> visibilitySpecification(Long storeId, Promotion.NewsType type, boolean ongoing) {
+    private static Specification<Promotion> visibilitySpecification(Long storeId, Promotion.NewsType type, boolean ongoing, String term) {
         LocalDateTime utc = now(); LocalDateTime sanctions = LocalDateTime.now(Clock.systemDefaultZone());
+        String pattern = "%" + term.toLowerCase(Locale.ROOT).replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
         return (root, query, cb) -> {
             var store = root.join("store"); var owner = store.join("owner"); var member = root.join("member");
             var post = root.join("newsPost", JoinType.LEFT);
@@ -89,6 +94,9 @@ public final class StoreNewsPolicy {
                     cb.or(cb.isNull(post.get("id")), cb.equal(post.get("state").as(String.class), "PUBLISHED")));
             if (storeId != null) predicate = cb.and(predicate, cb.equal(store.get("id"), storeId));
             if (type != null) predicate = cb.and(predicate, cb.equal(root.get("newsType"), type));
+            if (!term.isBlank()) predicate = cb.and(predicate, cb.or(
+                    cb.like(cb.lower(root.get("title")), pattern, '!'), cb.like(cb.lower(root.get("content")), pattern, '!'),
+                    cb.like(cb.lower(store.get("name")), pattern, '!')));
             if (ongoing) predicate = cb.and(predicate,
                     cb.or(cb.isNull(root.get("startsAt")), cb.lessThanOrEqualTo(root.get("startsAt"), utc)),
                     cb.or(cb.isNull(root.get("endsAt")), cb.greaterThan(root.get("endsAt"), utc)));

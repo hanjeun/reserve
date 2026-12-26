@@ -17,6 +17,7 @@ public class OAuthUnlinkScheduler {
     private final OAuthUnlinkTaskRepository taskRepository;
     private final OAuthUnlinkTaskProcessor taskProcessor;
 
+    @kr.it.reserve.global.scheduling.SharedSweep("oauth-unlink")
     @Scheduled(fixedDelayString = "${oauth.unlink.fixed-delay-ms:60000}")
     public void processQueuedUnlinks() {
         LocalDateTime now = LocalDateTime.now(Clock.systemDefaultZone());

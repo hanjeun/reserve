@@ -241,7 +241,7 @@ describe('review read states', () => {
         auth.user = { id: 7 };
         auth.isLoggedIn = true;
         reviewService.getReviewsByStore.mockResolvedValue([
-            { id: 14, mine: true, rating: 5, title: '지울 리뷰' },
+            { id: 14, mine: true, rating: 5, title: '지울 리뷰', editVersion: 'd'.repeat(64) },
             { id: 15, mine: false, rating: 4, title: '남길 리뷰' },
         ]);
         reviewService.deleteReview.mockResolvedValue(null);
@@ -252,6 +252,7 @@ describe('review read states', () => {
         fireEvent.click(await screen.findByRole('menuitem', { name: '리뷰 삭제' }));
         expect(confirm.mock.lastCall[0].content).toContain('같은 예약에는 리뷰를 다시 쓸 수 없어요.');
         await confirm.mock.lastCall[0].onOk();
+        expect(reviewService.deleteReview).toHaveBeenCalledExactlyOnceWith(14, 'd'.repeat(64));
         await waitFor(() => expect(screen.queryByText('지울 리뷰')).toBeNull());
         expect(container.querySelector('.reserve-review-removal')).toHaveAttribute('aria-hidden', 'true');
         expect(other).toBeInTheDocument();
@@ -269,10 +270,18 @@ describe('review read states', () => {
         fireEvent.change(screen.getByPlaceholderText('서비스, 분위기 등 솔직한 경험을 공유해주세요 (10자 이상)'),
             { target: { value: '  편안하고 친절한 서비스였습니다.  ' } });
         fireEvent.click(screen.getAllByRole('radio')[4]);
-        fireEvent.click(screen.getByRole('button', { name: /리뷰 등록$/ }));
+        const submit = within(editor).getByRole('button', { name: '리뷰 등록' });
+        fireEvent.click(submit);
         await waitFor(() => expect(reviewService.createReview).toHaveBeenCalledWith({
             reservationId: 91, rating: 5, title: '방문 후기', content: '편안하고 친절한 서비스였습니다.', authorAlias: '익명',
         }));
+        await waitFor(() => expect(submit).toHaveAttribute('aria-busy', 'true'));
+        expect(submit).toHaveAccessibleName('리뷰 등록');
+        expect(submit).toBeDisabled();
+        expect(submit.querySelector(':scope > .reserve-btn__loading-label')).toHaveTextContent('리뷰 등록');
+        expect(submit.querySelector(':scope > .reserve-btn__center-spinner svg.reserve-arc-spinner')).toBeInTheDocument();
+        fireEvent.click(submit);
+        expect(reviewService.createReview).toHaveBeenCalledTimes(1);
         const key = reviewKeys.byStore(12);
         act(() => client.setQueryData(key, {
             pages: [{ content: [], next: null }, { content: [{ ...created, memberName: '이전 이름', authorAlias: null }], next: null }],
@@ -447,7 +456,7 @@ describe('review read states', () => {
         auth.isLoggedIn = true;
         const publicId = '11111111-1111-4111-8111-111111111111';
         const profile = { visibility: 'PUBLIC', nickname: '내 공개 프로필', avatarUrl: 'https://example.invalid/account.png' };
-        const entry = { id: 12, mine: true, rating: 5, title: '방문 후기', content: '친절하게 설명해주셨어요.' };
+        const entry = { id: 12, mine: true, rating: 5, title: '방문 후기', content: '친절하게 설명해주셨어요.', editVersion: 'c'.repeat(64) };
         const linked = { ...entry, memberName: profile.nickname, authorAlias: null, authorPublicId: publicId, authorAvatarUrl: profile.avatarUrl };
         const oldAlias = { ...entry, memberName: '기존 별칭', authorAlias: '기존 별칭' };
         reviewService.getReviewsByStore.mockResolvedValue([useAccount ? oldAlias : linked]);
@@ -465,7 +474,8 @@ describe('review read states', () => {
         expect(reviewService.updateReview).not.toHaveBeenCalled();
         fireEvent.click(within(editor).getByRole('button', { name: '저장' }));
         await waitFor(() => expect(reviewService.updateReview).toHaveBeenCalledExactlyOnceWith(12,
-            { rating: 5, title: entry.title, content: entry.content, authorAlias: useAccount ? '' : '익명' }, [], []));
+            { rating: 5, title: entry.title, content: entry.content, authorAlias: useAccount ? '' : '익명',
+                expectedVersion: entry.editVersion }, [], []));
         const saved = await screen.findByRole('article');
         if (useAccount) expect(within(saved).getByRole('link', { name: profile.nickname })).toHaveAttribute('href', '/profile/' + publicId);
         else {
@@ -542,6 +552,7 @@ describe('review read states', () => {
             expect(screen.queryByRole('menuitem', { name: '사진 선택' })).not.toBeInTheDocument();
             fireEvent.keyDown(emoji, { key: 'Escape' });
             const input = within(card).getByRole('textbox', { name: '리뷰 댓글 작성' });
+            expect(input).toHaveAttribute('rows', '1');
             expect(input).toHaveAttribute('maxlength', '500');
             fireEvent.change(input, { target: { value: ' 댓글을 남겼어요. ' } });
             fireEvent.click(within(card).getByRole('button', { name: '댓글 남기기' }));

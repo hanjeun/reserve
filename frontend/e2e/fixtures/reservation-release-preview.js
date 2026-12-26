@@ -19,6 +19,9 @@ export const store = { id: 81, publicId: STORE_PUBLIC_ID, name: '서촌 도예�
 const pageOf = content => ({ content, page: { number: 0, totalElements: content.length, totalPages: content.length ? 1 : 0 } });
 const ok = (route, data) => route.fulfill({ json: { success: true, data } });
 const failure = (route, status, message) => route.fulfill({ status, json: { success: false, message } });
+const reservationOf = payload => ({ ...payload, id: 901, status: 'PENDING', storeId: store.id, storePublicId: STORE_PUBLIC_ID,
+    storeName: store.name, storeMainImageUrl: store.mainImageUrl, memberId: account.id,
+    paymentStatus: 'NONE', depositAmount: 0, depositPaid: false, noShowDeposit: 0 });
 const chatPng = readFileSync(new URL('../../public/og-image.png', import.meta.url));
 const svg = (avatar, second) => avatar
     ? '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#e1e9ee"/><circle cx="120" cy="91" r="40" fill="#647e8b"/><path d="M43 234c0-74 154-74 154 0" fill="#647e8b"/></svg>'
@@ -120,6 +123,9 @@ export async function installReleasePreview(page, { port = '4173', theme = 'ligh
             entry: { id: 701, storeId: store.id, entryNumber: 17, status: 'WAITING', partySize: 2,
                 displayName: account.name, businessDate: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' }),
                 createdAt: new Date(Date.now() - 600000).toISOString() } }]));
+        if (pathname === '/api/reservations/notices/' + store.id) return ok(route, {
+            enabled: true, version: 'local', hash: 'preview-conditions', details: { recipient: store.name, depositAmount: 0 },
+        });
         if (pathname === '/api/reservations/calendar') {
             const month = url.searchParams.get('month');
             return ok(route, Array.from({ length: 31 }, (_, index) => ({ date: `${month}-${String(index + 1).padStart(2, '0')}`,
@@ -156,15 +162,16 @@ export async function installReleasePreview(page, { port = '4173', theme = 'ligh
         if (pathname === '/api/reservations/requests/result' && method === 'POST') {
             const payload = request.postDataJSON();
             const previous = state.reservations.find(value => value.requestId === payload.requestId);
-            return ok(route, previous ? { id: 901, status: 'PENDING', storeId: store.id, storePublicId: STORE_PUBLIC_ID, storeName: store.name,
-                ...previous, paymentStatus: 'NONE', noShowDeposit: 0 } : null);
+            return ok(route, previous ? { outcome: 'RESERVED', reservation: reservationOf(previous) }
+                : { outcome: 'NOT_SUBMITTED', reservation: null });
         }
         if (pathname === '/api/reservations' && method === 'POST') {
             if (state.admissionState !== 'ADMITTED') return failure(route, 409, '입장 상태를 확인한 뒤 예약해주세요.');
-            state.reservations.push(request.postDataJSON());
-            return ok(route, { id: 901, status: 'PENDING', storeId: store.id, storePublicId: STORE_PUBLIC_ID, storeName: store.name,
-                ...request.postDataJSON(), paymentStatus: 'NONE', noShowDeposit: 0 });
+            const payload = request.postDataJSON();
+            state.reservations.push(payload);
+            return ok(route, reservationOf(payload));
         }
+        if (pathname === '/api/reservations/my/page') return ok(route, pageOf(state.reservations.map(reservationOf)));
         if (/^\/api\/reservations\/my\/store\/\d+\/completed$/.test(pathname)) return ok(route, null);
         if (pathname.startsWith('/api/reservations') || pathname.startsWith('/api/reviews/')) return ok(route, pageOf([]));
         if (pathname === '/api/chat/unread' || pathname === '/api/chat/my/unread') return ok(route, 0);

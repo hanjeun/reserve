@@ -2,7 +2,8 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Form} from 'antd';
 import Pagination from '../common/Pagination';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, DataState, FilterMenu, FormModal, FormTextArea, RefreshButton } from '../common';
+import { Button, Card, DataState, FormModal, FormTextArea, RefreshButton } from '../common';
+import ListFilter from '../common/ListFilter';
 import { ModalActionGroup } from '../common/ModalActions';
 import { AuditOutlined } from '../common/icons';
 import { BenefitDetailContent } from '../store-news/StoreNewsPresentation';
@@ -173,18 +174,20 @@ export default function BenefitApplicationsPanel() {
         </div>;
     };
     const canReview = news?.benefitState === 'PENDING' && news?.state === 'PUBLISHED' && !conflict && !changedRevision && !detail.isFetching && !detail.isError;
-    if (config.isPending || enabled && list.isPending) return <BenefitApplicationsSkeleton state={state} view={view} />;
+    if (config.isPending || enabled && list.isPending) return <BenefitApplicationsSkeleton view={view} />;
     return <section ref={listRef} className="reserve-benefit-applications" aria-label="혜택 신청 심사">
         <ManagementListToolbar leading={<div className="reserve-benefit-application-tools">
             <StoreListViewToggle view={view} onChange={value => setQuery({ view: value })} disabled={busy} cardsLabel="카드형 보기로 전환" />
             <span className="reserve-management-count">{blockingError ? '목록 확인 필요' : `${total.toLocaleString('ko-KR')}건`}</span>
         </div>}
-            trailing={<FilterMenu appearance="plain" value={state} options={BENEFIT_STATE_OPTIONS}
-                aria-label="혜택 승인 상태" onChange={value => setQuery({ benefitState: value, benefitPage: '1' })} />}
+            trailing={<ListFilter label="혜택 신청 필터" selects={[{
+                key: 'benefitState', value: state, options: BENEFIT_STATE_OPTIONS, ariaLabel: '혜택 승인 상태',
+                onChange: value => setQuery({ benefitState: value, benefitPage: '1' }),
+            }]} />}
             refresh={<RefreshButton onReload={reload} loading={list.isFetching || selection.open && detail.isFetching}
                 disabled={!enabled || busy} label={mobile ? '' : '새로고침'} aria-label="혜택 신청 새로고침" />} />
         {list.isRefetchError && !blockingError && <DataState compact state="error" title="목록을 갱신하지 못했어요. 현재 내용은 유지했어요." error={list.error} onRetry={list.refetch} retrying={list.isFetching} />}
-        <AnimatedContent motionKey={view} ready={!list.isPending && !list.isPlaceholderData}>{renderList()}</AnimatedContent>
+        <AnimatedContent motionKey={`${state}:${page}:${view}`} ready={!list.isPending && !list.isPlaceholderData}>{renderList()}</AnimatedContent>
         {!blockingError && list.data && total > PAGE_SIZE && <Pagination current={page} total={total} pageSize={PAGE_SIZE} showSizeChanger={false}
             disabled={busy} onChange={setPage} />}
         <FormModal open={selection.open} title="혜택 신청 검토" width={680} rootClassName="reserve-feed-modal reserve-store-news-modal"
@@ -194,7 +197,7 @@ export default function BenefitApplicationsPanel() {
                 <Button variant="outline" size="sm" onClick={() => decide(false)} disabled={!canReview || busy}>반려</Button>
                 <Button size="sm" onClick={() => decide(true)} loading={review.isPending} disabled={!canReview || !photosReady || busy}>승인</Button></ModalActionGroup>}>
             {unavailable ? <DataState state="empty" kind="news" title="삭제되거나 철회된 소식이에요." />
-                : !news && detail.isPending || !news && detail.isFetching ? <BenefitDetailSkeleton role="status" aria-label="혜택 신청 내용을 불러오는 중" aria-busy="true" />
+                : !news && detail.isPending || !news && detail.isFetching ? <BenefitDetailSkeleton preview role="status" aria-label="혜택 신청 내용을 불러오는 중" aria-busy="true" />
                 : !news && detail.isError ? <DataState state="error" title="신청 내용을 불러오지 못했어요." error={detail.error} onRetry={reload} retrying={detail.isFetching} />
                     : detail.isError && isReadAccessDenied(detail.error) ? <DataState state="error" title="신청 내용을 더 이상 볼 수 없어요." error={detail.error} onRetry={reload} retrying={detail.isFetching} /> : news && <>
                         <div ref={previewRef} onLoadCapture={event => recordPhoto(event.target)} onErrorCapture={event => recordPhoto(event.target, true)}>

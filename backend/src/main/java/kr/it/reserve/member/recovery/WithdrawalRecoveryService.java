@@ -182,6 +182,7 @@ public class WithdrawalRecoveryService {
         return new RequestStatus(id.toString(), next, row.request().requestedAt(), at.toInstant(ZoneOffset.UTC), row.request().expiresAt());
     }
 
+    @kr.it.reserve.global.scheduling.SharedSweep("withdrawal-retention")
     @Scheduled(fixedDelayString = "${reserve.withdrawal-recovery.purge-interval-ms:60000}")
     public void purgeExpired() {
         if (!retentionEnabled && !enabled) return;

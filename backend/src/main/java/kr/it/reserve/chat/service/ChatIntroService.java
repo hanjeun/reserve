@@ -22,6 +22,7 @@ import kr.it.reserve.store.repository.StoreRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -284,7 +285,7 @@ public class ChatIntroService {
     public ChatIntroResponse.ReplySource confirmSemanticReply(Member owner, Long storeId, StoreAiKnowledge.Preview preview, ReplySource match) {
         if (match == null || !preview.candidates().contains(match)
                 || !supportsSemantic(preview.question(), match)) return null;
-        // 검색 중에 바뀐 자료의 이전 답변을 노출하지 않는다.
+        // 외부 조회 중에 지우거나 새로 저장한 자료는 이전 검색 결과로 돌려주지 않는다.
         var current = getStoreAiKnowledge(owner, storeId);
         return preview.knowledge().revision().equals(current.revision()) ? match : null;
     }
@@ -375,7 +376,7 @@ public class ChatIntroService {
     }
 
     /** 고객지원 채팅 사진 올리기 — 저장은 따로(PUT)다. 이미지 검사는 storeFile 이 한다. */
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public String uploadSupportAvatar(Member admin, MultipartFile image) {
         if (admin == null || !admin.isAdmin()) {
             throw new ChatException("관리자만 고객지원 사진을 바꿀 수 있어요.", HttpStatus.FORBIDDEN);

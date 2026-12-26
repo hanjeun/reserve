@@ -32,7 +32,7 @@ beforeEach(() => {
     fixture.upload.mockResolvedValue({});
     fixture.checkAuth.mockResolvedValue({});
     vi.stubGlobal('URL', class extends URL {
-        static createObjectURL() { return 'blob:selected-photo'; }
+        static createObjectURL() { return `blob:${window.location.origin}/selected-photo`; }
         static revokeObjectURL() {}
     });
 });
@@ -169,7 +169,7 @@ it('reports a current failure and permits retry without losing the selected phot
     fireEvent.click(screen.getByRole('button', { name: '사진 선택' }));
     fireEvent.click(await screen.findByRole('button', { name: '저장', exact: true }));
     await waitFor(() => expect(fixture.message.error).toHaveBeenCalled());
-    expect(screen.getByLabelText('사진 미리보기')).toHaveTextContent('blob:selected-photo');
+    expect(screen.getByLabelText('사진 미리보기')).toHaveTextContent(`blob:${window.location.origin}/selected-photo`);
     fireEvent.click(screen.getByRole('button', { name: '저장', exact: true }));
     await waitFor(() => expect(fixture.upload).toHaveBeenCalledTimes(2));
     expect(fixture.checkAuth).toHaveBeenCalledTimes(1);

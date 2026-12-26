@@ -30,7 +30,12 @@ export const imageFileError = (file: ImageFile | null | undefined, maxBytes = MA
 export const profilePhotoPreviewUrl = (file: File) => {
     if (imageFileError(file, PROFILE_IMAGE_MAX_BYTES)) return undefined;
     const image = file.slice(0, file.size, file.type);
-    return URL.createObjectURL(image);
+    const source = URL.createObjectURL(image);
+    const id = source.slice(source.lastIndexOf('/') + 1);
+    const preview = `blob:${window.location.origin}/${encodeURIComponent(id)}`;
+    if (id && preview === source) return preview;
+    URL.revokeObjectURL(source);
+    return undefined;
 };
 
 export const uploadListBytes = (fileList: readonly UploadItem[] = []) => fileList.reduce(

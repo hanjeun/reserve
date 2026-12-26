@@ -51,7 +51,7 @@ beforeEach(() => {
     state.profile = { data: { nickname: '기존 이름', bio: '', avatarSource: 'ACCOUNT' }, refetch: vi.fn() };
     state.save.mockReset().mockResolvedValue({});
     vi.stubGlobal('URL', class extends URL {
-        static createObjectURL() { return 'blob:selected-avatar'; }
+        static createObjectURL() { return `blob:${window.location.origin}/selected-avatar`; }
         static revokeObjectURL() {}
     });
 });
@@ -83,7 +83,7 @@ describe('public profile background read preservation', () => {
         rerender(view());
         expect(screen.getByLabelText('공개 닉네임')).toHaveValue('작성 중 이름');
         expect(screen.getByLabelText('소개')).toHaveValue('작성 중 소개');
-        expect(screen.getByAltText('선택한 사진')).toHaveAttribute('src', 'blob:selected-avatar');
+        expect(screen.getByAltText('선택한 사진')).toHaveAttribute('src', `blob:${window.location.origin}/selected-avatar`);
         fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
         expect(state.profile.refetch).toHaveBeenCalledOnce();
     });

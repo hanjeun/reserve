@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import process from 'node:process';
+import { canonicalApiPath } from '../src/api/apiVersion.js';
 
 const account = { id: 41, name: 'UI 검사 회원', email: 'ui-check@example.test', role: 'BUSINESS', termsAgreed: true, profileImageUrl: 'https://reserve-image.test/profile.svg' };
 const store = {
@@ -26,7 +27,7 @@ async function mockUiApi(page, initialRead = {}) {
     }));
     // 조회와 쓰기 요청을 모두 가로채 실제 계정·즐겨찾기·입장 상태를 변경하지 않는다.
     await page.route('**/api/**', async route => {
-        const path = new URL(route.request().url()).pathname;
+        const path = canonicalApiPath(new URL(route.request().url()).pathname);
         if (!path.startsWith('/api/')) return route.continue();
         if (route.request().method() !== 'GET') {
             requests.writes += 1;

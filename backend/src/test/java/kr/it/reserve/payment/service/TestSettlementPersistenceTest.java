@@ -87,6 +87,10 @@ class TestSettlementPersistenceTest {
             return new Fixture(owner, store.getId(), payment.getId());
         });
 
+        assertThat(accounts.account(fixture.store(), fixture.owner())).isNull();
+        var other = new TransactionTemplate(transactions).execute(status -> member("other", Role.BUSINESS));
+        assertThatThrownBy(() -> accounts.account(fixture.store(), other))
+                .isInstanceOf(PaymentException.class).hasMessageContaining("본인 가게");
         String requestId = UUID.randomUUID().toString();
         assertThatThrownBy(() -> settlements.simulate(fixture.store(), fixture.payment(), requestId, fixture.owner()))
                 .isInstanceOf(PaymentException.class).hasMessageContaining("인증을 먼저");
@@ -142,6 +146,10 @@ class TestSettlementPersistenceTest {
         assertThat(settlements.monthly(fixture.store(), fixture.owner(), month)).isEqualTo(
                 new TestSettlementService.MonthlySummary(month.toString(), 10_000, 0, 0, 10_000, 0, 1));
         assertThat(settlements.monthlyCsv(fixture.store(), fixture.owner(), month)).contains(",SETTLED\r\n");
+        new TransactionTemplate(transactions).executeWithoutResult(status ->
+                entityManager.find(Member.class, fixture.owner().getId()).rotateAuthVersion());
+        assertThatThrownBy(() -> accounts.account(fixture.store(), fixture.owner()))
+                .isInstanceOf(PaymentException.class).hasMessageContaining("본인 가게");
     }
 
     private Member member(String id, Role role) {

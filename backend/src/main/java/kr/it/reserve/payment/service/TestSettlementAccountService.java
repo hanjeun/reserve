@@ -59,7 +59,10 @@ public class TestSettlementAccountService {
     public Account account(long storeId, Member actor) {
         requireEnabled();
         checkOwner(storeId, actor);
-        return findVerified(storeId, actor.getId(), false).map(Verified::view).orElse(null);
+        var current = members.findByIdAndDeletedAtIsNull(actor.getId())
+                .filter(member -> permitted(member) && member.getAuthVersion() == actor.getAuthVersion())
+                .orElseThrow(TestSettlementAccountService::forbidden);
+        return findVerified(storeId, current.getId(), false).map(Verified::view).orElse(null);
     }
 
     @Transactional

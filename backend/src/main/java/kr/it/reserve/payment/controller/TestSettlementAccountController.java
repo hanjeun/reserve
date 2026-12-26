@@ -15,7 +15,6 @@ import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.payment.service.TestSettlementAccountService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -42,29 +41,31 @@ public class TestSettlementAccountController {
     @ModelAttribute void privateResponse(HttpServletResponse response) { response.setHeader("Cache-Control", "no-store"); }
 
     @GetMapping
-    public ApiResponse<Current> get(@PathVariable @Positive long storeId, @AuthenticationPrincipal Member actor) {
-        limit(actor, RateLimiter.Policy.TEST_SETTLEMENT_READ);
+    public ApiResponse<Current> get(@PathVariable @Positive long storeId) {
+        Member actor = limitedMember(RateLimiter.Policy.TEST_SETTLEMENT_READ);
         return ApiResponse.success(new Current(accounts.account(storeId, actor)), "TEST 정산 계좌를 확인했어요.");
     }
 
     @PostMapping("/challenge")
     public ApiResponse<TestSettlementAccountService.Challenge> start(@PathVariable @Positive long storeId,
-            @AuthenticationPrincipal Member actor, @Valid @RequestBody Create body) {
-        limit(actor, RateLimiter.Policy.TEST_SETTLEMENT_ACCOUNT_START);
+            @Valid @RequestBody Create body) {
+        Member actor = limitedMember(RateLimiter.Policy.TEST_SETTLEMENT_ACCOUNT_START);
         return ApiResponse.success(accounts.start(storeId, actor, SecurityUtil.getSessionId(), body.bank(), body.accountNumber(), body.holder()),
                 "TEST 입금 내역을 만들었어요.");
     }
 
     @PostMapping("/verify")
     public ApiResponse<TestSettlementAccountService.Account> verify(@PathVariable @Positive long storeId,
-            @AuthenticationPrincipal Member actor, @Valid @RequestBody Verify body) {
-        limit(actor, RateLimiter.Policy.TEST_SETTLEMENT_ACCOUNT_VERIFY);
+            @Valid @RequestBody Verify body) {
+        Member actor = limitedMember(RateLimiter.Policy.TEST_SETTLEMENT_ACCOUNT_VERIFY);
         return ApiResponse.success(accounts.verify(storeId, actor, SecurityUtil.getSessionId(), body.challengeId(), body.code()),
                 "TEST 정산 계좌를 인증했어요.");
     }
 
-    private void limit(Member member, RateLimiter.Policy policy) {
+    private Member limitedMember(RateLimiter.Policy policy) {
+        Member member = SecurityUtil.getCurrentMember();
         if (!limiter.tryConsume("member:" + member.getId(), policy))
             throw ResourceLimitException.exceeded("TEST 정산 계좌", policy.refillDuration().toMillis());
+        return member;
     }
 }

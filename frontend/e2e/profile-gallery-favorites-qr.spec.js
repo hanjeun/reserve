@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import process from 'node:process';
 
 const account = { id: 41, name: 'UI 검사 회원', email: 'ui-check@example.test', role: 'BUSINESS', termsAgreed: true, profileImageUrl: 'https://reserve-image.test/profile.svg' };
 const store = {
@@ -59,8 +60,17 @@ async function theme(page, mode, colorScheme = 'light') {
     }, mode);
 }
 
-test('리퀴드 글래스는 입력과 버튼의 크기와 카드 표면을 유지하고 기본 스타일로 돌아와요', async ({ page }) => {
+test('리퀴드 글래스는 입력과 버튼의 크기와 카드 표면을 유지하고 기본 스타일로 돌아와요', { tag: '@release-smoke' }, async ({ page }) => {
     const { requests } = await mockUiApi(page);
+    const preview = process.env.RESERVE_E2E_DIST !== 'true';
+    const controls = Promise.withResolvers();
+    // 개발용 렌더러가 준비되기 전의 공통 메뉴와 준비된 뒤의 메뉴를 차례로 검증한다.
+    if (preview) {
+        await page.route('**/src/components/member/myPageGlassControls.jsx*', async route => {
+            await controls.promise;
+            await route.continue();
+        });
+    }
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/my-page');
     const mode = page.getByRole('radiogroup', { name: '표면 스타일' });
@@ -109,6 +119,19 @@ test('리퀴드 글래스는 입력과 버튼의 크기와 카드 표면을 유�
     await expect(page.locator('.reserve-appearance-section .ant-select').last()).toHaveCSS('background-image', /gradient/);
     await page.keyboard.press('Escape');
     await expect(choices).toHaveCount(0);
+    await expect(accent).toBeFocused();
+    if (preview) {
+        controls.resolve();
+        await accent.blur();
+        await expect(accent).toHaveAttribute('data-glass-host');
+        await accent.click();
+        const popup = page.locator('[data-glass-popup]:visible');
+        await expect(popup.getByRole('option')).toHaveCount(5);
+        await expect(accent).toHaveAttribute('aria-expanded', 'true');
+        await page.keyboard.press('Escape');
+        await expect(popup).toHaveCount(0);
+        await expect(accent).toBeFocused();
+    }
     await mode.getByRole('radio', { name: '기본', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-surface', 'standard');
     await expect.poll(async () => [await card.evaluate(style), await input.evaluate(style), await save.evaluate(style)]).toEqual(original);

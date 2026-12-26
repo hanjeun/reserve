@@ -16,6 +16,7 @@ import useAuthStore from '../../store/useAuthStore';
 import PublicProfileSkeleton from './PublicProfileSkeleton';
 import { readFeedCommentForProfile } from '../../utils/feedCommentProfileNavigation';
 import ProfilePhotoPicker from '../common/ProfilePhotoPicker';
+import { profilePhotoPreviewUrl } from '../../utils/imageUploadPolicy';
 import ProfilePhotoResetButton from '../common/ProfilePhotoResetButton';
 import IconTool from '../common/IconTool';
 import { ArrowLeftOutlined, SyncOutlined, UserOutlined } from '../common/icons';
@@ -95,7 +96,10 @@ export function PublicProfileEditor({ profile, guard, onSaved, onNavigate }) {
                 disabled={save.isPending} to={publicPath} onClick={onNavigate} />}</>} style={{ marginBottom: 16 }}>
             <div className="reserve-profile-picker">
                 <ProfilePhotoPicker src={preview} disabled={save.isPending} animate={!reducedMotion && Boolean(pendingPhoto)}
-                    onSelect={file => setPendingPhoto({ file, url: URL.createObjectURL(file) })} />
+                    onSelect={file => {
+                        const url = profilePhotoPreviewUrl(file);
+                        if (url) setPendingPhoto({ file, url });
+                    }} />
                 {pendingPhoto
                     ? <ProfilePhotoResetButton disabled={save.isPending} onClick={() => setPendingPhoto(null)}>사진 변경 취소</ProfilePhotoResetButton>
                     : savedImage && <ProfilePhotoResetButton disabled={save.isPending} onClick={() => setPendingPhoto('reset')} />}

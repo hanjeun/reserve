@@ -4,6 +4,16 @@ import { normalizeListQueryParams } from '../listQueryParams';
 const clean = (pathname, search) => normalizeListQueryParams(pathname, new URLSearchParams(search)).toString();
 
 describe('list URL conventions', () => {
+    it('화면에 등록한 필터와 유입 정보만 순서대로 유지해요', () => {
+        const source = 'utm_source=one&constructor=1&keyword=first&unknown=x&__proto__=2'
+            + '&period=ALL&keyword=second&toString=3&utm_source=two';
+        const result = normalizeListQueryParams('/benefits', new URLSearchParams(source));
+        expect(result.toString()).toBe(clean('/benefits', 'keyword=first&period=ALL') + '&utm_source=one&utm_source=two');
+        expect(result.getAll('keyword')).toEqual(['first']);
+        expect(result.has('constructor')).toBe(false);
+        expect(result.has('__proto__')).toBe(false);
+    });
+
     it('내 공간의 예약 현황은 실제 날짜와 허용된 메뉴만 유지해요', () => {
         const valid = clean('/my-stores', 'tab=reservations&date=2028-02-29&view=list&slotSort=seats');
         expect(valid).toContain('tab=reservations&date=2028-02-29&view=list&slotSort=seats');

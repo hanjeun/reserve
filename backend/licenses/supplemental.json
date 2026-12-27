@@ -968,32 +968,32 @@
         "spring-ai-2.0.3-license"
       ]
     },
-    "io.opentelemetry:opentelemetry-api:1.62.0": {
-      "jarSha256": "d58143928c049233653e6bf1282ff8a767ebdd5e6a82b3f336158c30e40b431d",
+    "io.opentelemetry:opentelemetry-api:1.67.0": {
+      "jarSha256": "538d1dff2f9a37aecbc0ef98fd17273a3affb058e734e6763a3a07a38a5fdc59",
       "documents": [
         "apache-2.0"
       ]
     },
-    "io.opentelemetry:opentelemetry-common:1.62.0": {
-      "jarSha256": "d6310bebde67d65c1519696728d8604005315ed08ab14071956fc0826fd71815",
+    "io.opentelemetry:opentelemetry-common:1.67.0": {
+      "jarSha256": "da97bdb395418e16ecdcbe7ad3497f45b9e767ceda4ae7e86133e7a757ac377f",
       "documents": [
         "apache-2.0"
       ]
     },
-    "io.opentelemetry:opentelemetry-context:1.62.0": {
-      "jarSha256": "8ec86c3609222b9b6307bf40154c1f1c288d1f18ada0155409e7797adbdbe517",
+    "io.opentelemetry:opentelemetry-context:1.67.0": {
+      "jarSha256": "40fb813fb5e27ec2691daa29c81b572b5b1541ef9b41e62490c3ee3e6407c55e",
       "documents": [
         "apache-2.0"
       ]
     },
-    "io.opentelemetry:opentelemetry-sdk-common:1.62.0": {
-      "jarSha256": "bf9d13df9a50e49a5db664ba8ebfad79f73f03219d2ac6f6709d432f6896eba0",
+    "io.opentelemetry:opentelemetry-sdk-common:1.67.0": {
+      "jarSha256": "628a4c00db9561ff4c608a650d5e7fd66a1e153ccdf1ba3cdc5ac0b7c6518fea",
       "documents": [
         "apache-2.0"
       ]
     },
-    "io.opentelemetry:opentelemetry-sdk-trace:1.62.0": {
-      "jarSha256": "fb6c0953b229a6da1db813135ae11a621bf9da56b7356c1e93049ed4b088c232",
+    "io.opentelemetry:opentelemetry-sdk-trace:1.67.0": {
+      "jarSha256": "14d9615c8a5dcf471dcbb74902b771dcfa8656b755ac38dce904042289ccd198",
       "documents": [
         "apache-2.0"
       ]

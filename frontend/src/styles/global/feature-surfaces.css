@@ -2174,9 +2174,10 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
 /* 가운데 줄은 번호를 줄이고 날짜는 타이머 아래의 빈 폭까지 써요. */
 @container reservation-row (max-width: 375px) {
     .reserve-reservation-row-main {
-        --reserve-store-list-image-size: clamp(40px, 100cqi - 232px, 56px);
+        /* 글꼴에 따라 날짜가 넓어져도 시간과 세 실행 버튼 사이에 여유를 둬요. */
+        --reserve-store-list-image-size: clamp(36px, 100cqi - 238px, 56px);
         --reserve-store-list-column-gap: 6px;
-        --reserve-reservation-meta-space: 134px;
+        --reserve-reservation-meta-space: 149px;
     }
     .reserve-reservation-row--priced .reserve-reservation-row-side { min-width: 80px; max-width: none; }
     .reserve-reservation-row-meta { position: relative; width: max-content; }
@@ -2198,14 +2199,14 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
         text-wrap: balance;
     }
 }
-@container reservation-row (max-width: 304px) {
+@container reservation-row (max-width: 310px) {
     .reserve-reservation-row-meta {
         --reserve-reservation-meta-gap: 2px;
         letter-spacing: -0.02em;
     }
 }
-@container reservation-row (max-width: 295px) {
-    .reserve-reservation-row-main { --reserve-reservation-meta-space: 124px; }
+@container reservation-row (max-width: 301px) {
+    .reserve-reservation-row-main { --reserve-reservation-meta-space: 132px; }
     .reserve-reservation-row-meta { --reserve-reservation-meta-font: 12px; }
 }
 .reserve-reservation-row-detail-content > span { transition: transform 0.12s ease, opacity 0.12s ease; }

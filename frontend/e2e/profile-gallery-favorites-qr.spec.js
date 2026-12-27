@@ -100,6 +100,39 @@ test('내 프로필은 조회 중과 호버에도 다섯 탭을 유지하고 선
     expect(requests.writes).toBe(0);
 });
 
+test('내 정보 수정은 아이콘과 글자를 나란히 두고 좁은 화면에서 더보기로 다른 탭을 열어요', async ({ page }, testInfo) => {
+    const { requests } = await mockUiApi(page);
+    await theme(page, 'light');
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/my-page');
+    const card = page.getByRole('region', { name: '내 정보 수정' });
+    const more = card.getByRole('button', { name: '편집 탭 더보기' });
+    const active = card.getByRole('tab', { selected: true });
+    await expect(active).toHaveText('이름');
+    await expect(more).toBeVisible();
+    await expect(card.locator('.reserve-member-edit-label svg')).toHaveCount(5);
+    await expect(active.locator('.reserve-member-edit-label')).toHaveCSS('flex-direction', 'row');
+    if (testInfo.project.use.hasTouch) await more.tap();
+    else await more.hover();
+    const business = page.getByRole('option', { name: '사업자', exact: true });
+    await expect(business.locator('svg')).toBeVisible();
+    await expect(business).toBeInViewport({ ratio: 0.99 });
+    // 팝업으로 자동 스크롤하지 않고 화면에 보이는 항목의 중앙을 눌러요.
+    const { x, y, width, height } = await business.boundingBox();
+    if (testInfo.project.use.hasTouch) await page.touchscreen.tap(x + width / 2, y + height / 2);
+    else await page.mouse.click(x + width / 2, y + height / 2);
+    await expect(page).toHaveURL(/\/my-page\?tab=business/);
+    await expect(card.getByRole('tabpanel')).toContainText('파트너 사장님으로 활동 중이에요');
+    await expect(active).toHaveText('사업자');
+    await expect(active).toBeInViewport({ ratio: 0.99 });
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('.ant-tabs-dropdown:visible')).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(more).toBeHidden();
+    await expect(active).toHaveText('사업자');
+    expect(requests.writes).toBe(0);
+});
+
 test('리퀴드 글래스는 입력과 버튼의 크기와 카드 표면을 유지하고 기본 스타일로 돌아와요', { tag: '@release-smoke' }, async ({ page }) => {
     const { requests } = await mockUiApi(page);
     const preview = process.env.RESERVE_E2E_DIST !== 'true';

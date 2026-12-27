@@ -97,45 +97,20 @@
     display: inline-flex;
     vertical-align: middle;
     align-items: center;
-    flex-direction: var(--reserve-edit-direction, row);
-    gap: var(--reserve-edit-gap, 6px);
-    font-size: var(--reserve-edit-font, inherit);
+    gap: 6px;
+    white-space: nowrap;
 }
 .reserve-member-edit-tabs .reserve-route-panel-tab .reserve-skeleton-text {
-    padding-inline-start: var(--reserve-edit-icon-space, calc(1em + 6px));
+    padding-inline-start: calc(1em + 6px);
 }
-/* 관리자에게는 사업자 탭이 없어 네 개가 들어갈 때까지 가로 배치를 유지해요. */
+/* 아이콘과 글자는 한 줄로 유지하고 넘친 항목은 탭 더보기로 열어요. */
 @container member-edit (max-width: 440px) {
     .reserve-member-edit-tabs .ant-tabs-nav-list,
     .reserve-member-edit-tabs .reserve-route-panel-tabs-list { --reserve-panel-tab-padding: 9px 6px; }
 }
-@container member-edit (max-width: 356px) {
-    .reserve-member-edit-tabs .ant-tabs-nav-list:has(> .ant-tabs-tab:nth-child(5)),
-    .reserve-member-edit-tabs .reserve-route-panel-tabs-list:has(> .reserve-route-panel-tab:nth-child(5)) {
-        --reserve-panel-tab-padding: 2px clamp(0px, 10cqi - 24px, 10px);
-        --reserve-edit-direction: column;
-        --reserve-edit-gap: 0px;
-        --reserve-edit-icon-space: 0px;
-        --reserve-edit-font: 13px;
-    }
-}
-@container member-edit (max-width: 274px) {
+@container member-edit (max-width: 254px) {
     .reserve-member-edit-tabs .ant-tabs-nav-list,
-    .reserve-member-edit-tabs .reserve-route-panel-tabs-list {
-        --reserve-panel-tab-padding: 2px 3px;
-        --reserve-edit-direction: column;
-        --reserve-edit-gap: 0px;
-        --reserve-edit-icon-space: 0px;
-        --reserve-edit-font: 13px;
-    }
-    .reserve-member-edit-tabs .ant-tabs-nav-list:not(:has(> .ant-tabs-tab:nth-child(5))) .ant-tabs-tab,
-    .reserve-member-edit-tabs .reserve-route-panel-tabs-list:not(:has(> .reserve-route-panel-tab:nth-child(5))) .reserve-route-panel-tab {
-        min-width: max(44px, 25cqi - 6px);
-    }
-    .reserve-member-edit-tabs.ant-tabs > .ant-tabs-nav:has(.ant-tabs-tab:nth-child(5)),
-    .reserve-member-edit-tabs .reserve-route-panel-tabs-list:has(> .reserve-route-panel-tab:nth-child(5)) {
-        margin-inline: clamp(-18px, 50cqi - 127px, 0px);
-    }
+    .reserve-member-edit-tabs .reserve-route-panel-tabs-list { --reserve-panel-tab-padding: 9px 4px; }
 }
 .reserve-pill-tabs .ant-tabs-tab .ant-tabs-tab-btn {
     /* 글래스 렌즈 준비 중에는 탭 안팎의 여백이 한 프레임에 바뀌어야 해요. */

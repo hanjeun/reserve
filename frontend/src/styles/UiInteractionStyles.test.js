@@ -129,18 +129,19 @@ describe('scoped UI interaction styles', () => {
         expect(declarations(findRule(parse('icons.css'), '.anticon.reserve-ui-icon.anticon-spin > svg', '(prefers-reduced-motion: reduce)')).animation).toBe('none');
     });
 
-    it('좁은 화면에서도 내 정보 수정 탭의 아이콘과 골격의 자리를 유지해요', () => {
+    it('좁은 화면에서도 내 정보 수정의 아이콘과 글자를 한 줄로 유지하고 골격에 같은 자리를 둬요', () => {
         const css = parse('navigation-and-media.css');
         const spacing = [];
         css.walkRules(rule => {
-            if (!rule.selector.includes('.reserve-member-edit-tabs')) return;
+            if (!rule.selector.includes('.reserve-member-edit-')) return;
             const style = declarations(rule);
             if (rule.selector.includes('.anticon')) expect(style.display).not.toBe('none');
+            if (rule.selector.includes('.reserve-member-edit-label')) expect(style['flex-direction'] ?? 'row').toBe('row');
             if (rule.selector.includes('.reserve-skeleton-text')) spacing.push(style['padding-inline-start']);
         });
-        expect(spacing).toEqual(['var(--reserve-edit-icon-space, calc(1em + 6px))']);
+        expect(spacing).toEqual(['calc(1em + 6px)']);
         expect(declarations(findRule(css, '.reserve-member-edit-label'))).toMatchObject({
-            display: 'inline-flex', 'flex-direction': 'var(--reserve-edit-direction, row)', gap: 'var(--reserve-edit-gap, 6px)',
+            display: 'inline-flex', 'white-space': 'nowrap', gap: '6px',
         });
     });
 

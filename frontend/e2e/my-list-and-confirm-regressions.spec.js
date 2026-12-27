@@ -151,7 +151,7 @@ test('결제 타이머와 최대 예약금이 있어도 날짜와 실행 버튼�
     const time = row.getByText(pending.reservationTime, { exact: true });
     await expect(title).toHaveText(pending.storeName);
     await expect(reference).toHaveCSS('text-overflow', 'ellipsis');
-    for (const width of [320, 343, 344, 359, 360, 375, 390, 423, 424, 575]) {
+    for (const width of [320, 325, 326, 333, 334, 342, 343, 344, 359, 360, 375, 390, 423, 424, 575]) {
         await page.setViewportSize({ width, height: 720 });
         await expect(row.locator('.reserve-reservation-actions')).toHaveCSS('column-gap', '8px');
         await expect(actions.locator('.anticon:visible')).toHaveCount(0);
@@ -174,7 +174,7 @@ test('결제 타이머와 최대 예약금이 있어도 날짜와 실행 버튼�
         expect(name.y + name.height).toBeLessThanOrEqual(code.y);
         expect(code.y + code.height).toBeLessThanOrEqual(day.y);
         expect(code.x + code.width).toBeLessThan(timer.x);
-        expect(pay.x - clock.x - clock.width).toBeGreaterThanOrEqual(6);
+        expect(pay.x - clock.x - clock.width, `${width}px에서 시간과 첫 실행 버튼 사이 간격`).toBeGreaterThanOrEqual(6);
         expect(await time.evaluate(el => {
             const rect = el.getBoundingClientRect();
             return !!document.elementFromPoint(rect.right - 1, rect.y + rect.height / 2)?.closest('.reserve-reservation-row-detail');

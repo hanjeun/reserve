@@ -2,10 +2,11 @@ import useMemberWithdrawal from '../../hooks/useMemberWithdrawal';
 import useMemberPlan from '../../hooks/useMemberPlan';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Typography, Divider, Tabs } from 'antd';
-import { UserOutlined, ShopOutlined, EnvironmentOutlined, IdcardOutlined, SettingOutlined } from '../../components/common/icons';
+import { UserOutlined, ShopOutlined, EnvironmentOutlined, IdcardOutlined, SettingOutlined, MoreOutlined } from '../../components/common/icons';
 import { PageContainer, Button, Avatar } from '../../components/common';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import useAnchorScroll from '../legal/useTermsAnchorScroll';
+import useInputModality from '../../hooks/useInputModality';
 import useWideCard from '../../hooks/useWideCard';
 
 import useDocumentTitle from '../../hooks/useDocumentTitle';
@@ -46,6 +47,8 @@ const MyPage = () => {
     // 화면 폭에 따라 결제 카드가 다시 마운트돼도 같은 복귀 주문을 중복 조회하지 않아요.
     const planReturnRef = useRef(null);
     const glass = useMyPageGlassPreview();
+    // 터치 뒤에 전달되는 호버가 닫힌 더보기를 다시 열지 않게 해요.
+    const touch = useInputModality() === 'touch' || globalThis.matchMedia?.('(pointer: coarse)').matches;
 
     // 마이페이지 진입 시 항상 최신 user 정보를 서버에서 재조회 (localStorage 캐시 신뢰하지 않음)
     useEffect(() => { void checkAuth(true); }, [checkAuth]);
@@ -143,6 +146,7 @@ const MyPage = () => {
                 <GlassPreviewFace />
                 <Text strong style={styles.sectionTitle}>내 정보 수정</Text>
                 <Tabs activeKey={activeTab} onChange={selectTab} items={animatedTabs} className="reserve-pill-tabs reserve-member-edit-tabs"
+                    more={{ icon: <MoreOutlined aria-label="편집 탭 더보기" />, trigger: touch ? 'click' : 'hover' }}
                     tabBarGutter={8} animated={{ inkBar: true, tabPane: false }} />
             </section>
             {isPC && securitySection}

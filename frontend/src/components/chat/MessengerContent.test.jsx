@@ -1273,13 +1273,17 @@ describe('MessengerContent', () => {
         console.info(`Chat profile: prepend 50 to 450 messages, ${profileMessages.mock.calls.length} list updates, ${total.toFixed(1)} ms total`);
     }, 20_000);
 
-    it('slides the notification row out and restores it with the same bell control', async () => {
+    it('알림 대화를 숨기면 빗금 달력을 표시하고 같은 버튼으로 복원해요', async () => {
         useMessengerStore.getState().showConversations();
         const { container } = renderMessenger({ surface: 'panel' });
         const notificationRow = /^RESERVE 알림\s*예약 상태, 일정과 공지/;
         expect(screen.getByRole('button', { name: notificationRow })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: '알림 대화 숨기기' }));
+        const calendar = screen.getByRole('button', { name: '알림 대화 숨기기' });
+        expect(calendar.querySelector('.anticon-calendar svg')).toBeInTheDocument();
+        fireEvent.click(calendar);
         const shortcut = screen.getByRole('button', { name: '알림 대화 표시하기' });
+        expect(shortcut).toBe(calendar);
+        expect(shortcut.querySelector('.anticon-calendar-off svg')).toBeInTheDocument();
         const rowMotion = document.getElementById(shortcut.getAttribute('aria-controls'));
         expect(rowMotion).toHaveAttribute('data-closing', 'true');
         expect(rowMotion).toHaveAttribute('inert');
@@ -1290,6 +1294,7 @@ describe('MessengerContent', () => {
         await waitFor(() => expect(rowMotion).toHaveAttribute('hidden'));
         fireEvent.click(shortcut);
         expect(screen.getByRole('button', { name: '알림 대화 숨기기' })).toBe(shortcut);
+        expect(shortcut.querySelector('.anticon-calendar svg')).toBeInTheDocument();
         expect(rowMotion).not.toHaveAttribute('data-enter-motion');
         expect(chatService.getReservationNotifications).not.toHaveBeenCalled();
         const restoredRow = screen.getByRole('button', { name: notificationRow });

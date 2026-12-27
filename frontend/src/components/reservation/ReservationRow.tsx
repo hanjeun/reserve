@@ -10,7 +10,7 @@ import { filterReservationActions, reservationActionNotice } from './reservation
 import { formatCurrency, formatTime, getThumbnailUrl } from '../../utils';
 import { storeCoverUrl } from '../../utils/storeImages';
 import { colors, fontSize, fontWeight } from '../../styles/tokens';
-import { useWindowWidth } from '../../hooks';
+import useWideCard from '../../hooks/useWideCard';
 import LoadingImage from '../common/LoadingImage';
 import FittedTitle from '../common/FittedTitle';
 import IdentityBadges from '../common/IdentityBadges';
@@ -55,7 +55,7 @@ export function ReservationRowLayout({
                                 {isWide && <NumberOutlined style={styles.metaIcon} />}
                                 <span style={styles.ellipsis}>{reference}</span>
                             </span>
-                            <span style={styles.metaLine}>{metadata}</span>
+                            <span className="reserve-reservation-row-meta" style={styles.metaLine}>{metadata}</span>
                         </span>
                     </span>
                 </button>
@@ -71,7 +71,7 @@ export function ReservationRowLayout({
 }
 
 const ReservationRow = ({ reservation, onOpenDetail, renderActions, extraNote, showMemberInfo = false }: Props) => {
-    const isWide = useWindowWidth() >= 576;
+    const isWide = useWideCard();
     const {
         storeName, storeMainImageUrl, depositAmount, depositPaid, status, specialRequest,
         reservationCode, reservationDate, reservationTime, memberName, guestCount,
@@ -127,8 +127,8 @@ const styles = {
 
     // 말줄임은 flex 컨테이너가 아닌 내부 블록 요소에 적용한다.
 
-    metaLine: { minHeight: 16, minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 4,
-                fontSize: fontSize.sm, lineHeight: 1, color: colors.text.secondary, overflow: 'hidden' },
+    metaLine: { minHeight: 16, minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 'var(--reserve-reservation-meta-gap, 4px)',
+                fontSize: `var(--reserve-reservation-meta-font, ${fontSize.sm})`, lineHeight: 1, color: colors.text.secondary, overflow: 'hidden' },
     metaIcon: { fontSize: 12, color: colors.text.tertiary, flexShrink: 0 },
     dot:      { color: colors.text.tertiary, fontSize: fontSize.xs, flexShrink: 0 },
     // 폭이 모자라면 이 요소가 줄어들며 …이 붙는다(날짜·예약번호·예약자명)

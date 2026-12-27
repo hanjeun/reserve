@@ -10,8 +10,8 @@ import { adminKeys } from '../../hooks/queryKeys';
 import { invalidateAdminData, invalidateReservationData } from '../../hooks/invalidateAfterWrite';
 import api from '../../api/axios';
 import { API_ENDPOINTS } from '../../constants';
-import { breakpoints, fontSize } from '../../styles/tokens';
-import { useWindowWidth } from '../../hooks/useWindowWidth';
+import { fontSize } from '../../styles/tokens';
+import useWideCard from '../../hooks/useWideCard';
 
 const PAGE_SIZE = 20;
 
@@ -46,7 +46,7 @@ const pageTotal = (data) => data?.page?.totalElements ?? data?.totalElements ?? 
 const shortDateTime = (value) => value ? value.replace('T', ' ').substring(0, 16) : '-';
 
 const PaymentOperationsTab = () => {
-    const narrow = useWindowWidth() < breakpoints.card;
+    const narrow = !useWideCard();
     const { message, confirm } = useMessage();
     const queryClient = useQueryClient();
     const [queue, setQueue] = useState('ready');
@@ -224,8 +224,8 @@ const PaymentOperationsTab = () => {
     return (
         <div>
             <div style={{ maxWidth: 560, marginBottom: 16 }}>
-                {narrow ? <SegmentedGrid columns={2} gap={8} options={QUEUES} value={queue} onChange={handleQueueChange} />
-                    : <SegmentedControl options={QUEUES} value={queue} onChange={handleQueueChange} />}
+                {narrow ? <SegmentedGrid aria-label="결제 운영 항목" columns={2} gap={8} options={QUEUES} value={queue} onChange={handleQueueChange} />
+                    : <SegmentedControl aria-label="결제 운영 항목" options={QUEUES} value={queue} onChange={handleQueueChange} />}
             </div>
 
             {queue === 'receipts' && <PaymentReceiptLookup />}

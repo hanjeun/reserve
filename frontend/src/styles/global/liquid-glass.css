@@ -194,16 +194,25 @@
         box-shadow: none !important;
     }
     :where(html[data-surface="glass"]) .reserve-segmented > .reserve-segmented-btn:focus-visible { outline-offset: -3px; }
+    /* 예약 시간은 필터와 달리 칩마다 바탕을 그려요. */
+    :where(html[data-surface="glass"]) .rsv-time-pill {
+        background-color: var(--reserve-glass-track) !important;
+    }
+    :where(html[data-surface="glass"]) .rsv-time-pill:not(:disabled),
     :where(html[data-surface="glass"]) .reserve-segmented-btn:not(:disabled),
     :where(html[data-surface="glass"]) .reserve-pill-tabs .ant-tabs-tab:not(.ant-tabs-tab-disabled) .ant-tabs-tab-btn {
         color: var(--reserve-glass-choice-label, var(--c-text-secondary)) !important;
     }
+    :where(html[data-surface="glass"]) .rsv-time-pill.rsv-selected,
     :where(html[data-surface="glass"]) :is(.reserve-segmented-btn--active, .reserve-pill-tabs .ant-tabs-tab-active, .reserve-route-panel-tab.is-active) {
         --reserve-glass-choice-label: var(--c-text-primary);
         background: var(--reserve-glass-lens), var(--reserve-glass-choice-face) !important;
+    }
+    :where(html[data-surface="glass"]) :is(.reserve-segmented-btn--active, .reserve-pill-tabs .ant-tabs-tab-active, .reserve-route-panel-tab.is-active) {
         box-shadow: var(--reserve-glass-choice-shadow) !important;
     }
     @media (hover: hover) and (pointer: fine) {
+        :where(html[data-surface="glass"]) .rsv-time-pill:not(:disabled):hover,
         :where(html[data-surface="glass"]) :is(.reserve-segmented-btn:not(:disabled), .reserve-pill-tabs .ant-tabs-tab:not(.ant-tabs-tab-disabled)):hover {
             --reserve-glass-choice-label: var(--c-text-primary);
         }

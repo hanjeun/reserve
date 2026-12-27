@@ -1,6 +1,7 @@
 import PropTypes from 'prop-types';
 import Bone from '../common/Bone';
 import SkeletonText from '../common/SkeletonText';
+import { useSegmentedClassName } from '../common/segmentedStyle';
 import FilterToolbarSkeleton from '../common/FilterToolbarSkeleton';
 import AdminTableSkeletonTable from '../common/AdminTableSkeletonTable';
 import StatCard from '../common/StatCard';
@@ -16,8 +17,8 @@ import ReportQueueSkeleton from '../admin/ReportQueueSkeleton';
 import FilteredTableSkeleton from '../common/FilteredTableSkeleton';
 import IconToolSkeleton from '../common/IconToolSkeleton';
 import { ListingToolbarSkeleton, SegmentedControlSkeleton } from './routeSkeletonParts';
-import { breakpoints, colors, radius } from '../../styles/tokens';
-import { useWindowWidth } from '../../hooks/useWindowWidth';
+import { colors, radius } from '../../styles/tokens';
+import useWideCard from '../../hooks/useWideCard';
 import { AD_PRICE_SUMMARY } from '../../constants';
 import {
     BUSINESS_VERIFICATION_SKELETON_COLS,
@@ -123,7 +124,8 @@ export function AdsRouteSkeleton() {
 }
 
 function PaymentOperationsRouteSkeleton() {
-    const narrow = useWindowWidth() < breakpoints.card;
+    const narrow = !useWideCard();
+    const gridClass = useSegmentedClassName('reserve-segmented--grid');
     const options = [
         { value: 'ready', label: '오래된 READY' }, { value: 'issues', label: '수동 대사' },
         { value: 'webhooks', label: '웹훅 inbox' }, { value: 'ads', label: '광고 결제' },
@@ -131,7 +133,7 @@ function PaymentOperationsRouteSkeleton() {
     ];
     return <div>
         <div style={{ maxWidth: 560, marginBottom: 16 }}>{narrow
-            ? <div className="reserve-segmented" aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, width: '100%' }}>
+            ? <div className={gridClass} aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, width: '100%' }}>
                 {options.map(option => <span key={option.value} className={'reserve-segmented-btn reserve-segmented-btn--wrap' + (option.value === 'ready' ? ' reserve-segmented-btn--active' : '')}>
                     <SkeletonText>{option.label}</SkeletonText></span>)}
             </div> : <SegmentedControlSkeleton block value="ready" options={options} />}</div>

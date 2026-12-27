@@ -65,17 +65,18 @@ const HeaderAccountMenu = () => {
         }
     };
 
+    const openAccountPage = to => navigate(to, { state: { reserveRouteMotion: 'account' } });
     const getMenuItems = () => {
         if (user?.termsAgreed === false) {
             return [
                 {
                     key: 'terms-notice',
-                    icon: <ExclamationCircleOutlined style={{ color: colors.warning?.main || '#faad14' }} />,
+                    icon: <ExclamationCircleOutlined aria-hidden="true" style={{ color: colors.warning?.main || '#faad14' }} />,
                     label: '서비스 이용 동의 필요',
-                    onClick: () => navigate('/signup/social'),
+                    onClick: () => openAccountPage('/signup/social'),
                 },
                 { type: 'divider' },
-                { key: 'logout', icon: <LogoutOutlined />, label: isLoggingOut ? '로그아웃 중…' : '로그아웃', danger: true, disabled: isLoggingOut, onClick: handleLogout },
+                { key: 'logout', icon: <LogoutOutlined aria-hidden="true" />, label: isLoggingOut ? '로그아웃 중…' : '로그아웃', danger: true, disabled: isLoggingOut, onClick: handleLogout },
             ];
         }
 
@@ -94,38 +95,38 @@ const HeaderAccountMenu = () => {
                     </div>
                 ),
                 disabled: false,
-                onClick: () => navigate('/my-page'),
+                onClick: () => openAccountPage('/my-page'),
             },
             { type: 'divider' },
-            { key: 'my-reservations', icon: <CalendarOutlined />, label: '내 예약 확인', onClick: () => navigate('/my-reservations') },
-            { key: 'profile', icon: <UserOutlined />, label: '프로필', onClick: () => navigate('/profile') },
-            { key: 'drafts', icon: <FolderOutlined />, label: '임시보관함', onClick: () => navigate(draftPath('all')) },
+            { key: 'my-reservations', icon: <CalendarOutlined aria-hidden="true" />, label: '내 예약 확인', onClick: () => openAccountPage('/my-reservations') },
+            { key: 'profile', icon: <UserOutlined aria-hidden="true" />, label: '프로필', onClick: () => openAccountPage('/profile') },
+            { key: 'drafts', icon: <FolderOutlined aria-hidden="true" />, label: '임시보관함', onClick: () => openAccountPage(draftPath('all')) },
         ];
 
         const isAdmin = user?.role === 'ADMIN';
         const canManageStores = hasOwnerAccess(user?.role);
         if (isAdmin || canManageStores || user?.role === 'USER') items.push({ type: 'divider' });
         if (isAdmin) {
-            items.push({ key: 'admin', icon: <SettingOutlined />, label: '관리자 패널', onClick: () => navigate('/admin') });
+            items.push({ key: 'admin', icon: <SettingOutlined aria-hidden="true" />, label: '관리자 패널', onClick: () => openAccountPage('/admin') });
         }
 
         if (canManageStores) {
             items.push(
-                { key: 'business', icon: <ScheduleOutlined />, label: '사업자 패널', onClick: () => navigate('/business') },
+                { key: 'business', icon: <ScheduleOutlined aria-hidden="true" />, label: '사업자 패널', onClick: () => openAccountPage('/business') },
                 { type: 'divider' },
-                { key: 'my-stores', icon: <ShopOutlined />, label: '내 가게', onClick: () => navigate('/my-stores') },
-                { key: 'store-register', icon: <PlusOutlined />, label: '새 가게 등록', onClick: () => navigate('/store/register') },
+                { key: 'my-stores', icon: <ShopOutlined aria-hidden="true" />, label: '내 가게', onClick: () => openAccountPage('/my-stores') },
+                { key: 'store-register', icon: <PlusOutlined aria-hidden="true" />, label: '새 가게 등록', onClick: () => openAccountPage('/store/register') },
             );
         } else if (user?.role === 'USER') {
             items.push(
-                { key: 'my-stores', icon: <ShopOutlined />, label: '내 공간 관리', onClick: () => navigate('/my-stores') },
-                { key: 'store-register', icon: <PlusOutlined />, label: '무료 공간 등록', onClick: () => navigate('/store/register') },
+                { key: 'my-stores', icon: <ShopOutlined aria-hidden="true" />, label: '내 공간 관리', onClick: () => openAccountPage('/my-stores') },
+                { key: 'store-register', icon: <PlusOutlined aria-hidden="true" />, label: '무료 공간 등록', onClick: () => openAccountPage('/store/register') },
             );
         }
 
         items.push(
             { type: 'divider' },
-            { key: 'logout', icon: <LogoutOutlined />, label: isLoggingOut ? '로그아웃 중…' : '로그아웃', danger: true, disabled: isLoggingOut, onClick: handleLogout },
+            { key: 'logout', icon: <LogoutOutlined aria-hidden="true" />, label: isLoggingOut ? '로그아웃 중…' : '로그아웃', danger: true, disabled: isLoggingOut, onClick: handleLogout },
         );
         return items;
     };
@@ -147,6 +148,7 @@ const HeaderAccountMenu = () => {
                 style={styles.trigger}
                 aria-label="내 계정 메뉴 열기"
                 aria-haspopup="menu"
+                aria-expanded={open}
             >
                 <Avatar src={user?.profileImageUrl || user?.profileImage} size={36} iconSize={fontSize['4xl']} />
             </button></Tooltip>

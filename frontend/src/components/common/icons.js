@@ -2,7 +2,7 @@ import { createElement, forwardRef } from 'react';
 import PropTypes from 'prop-types';
 import SvgIcon from './SvgIcon';
 import {
-    GridGlyph, ArrowLeftGlyph, ArrowRightGlyph, AuditGlyph, ChartGlyph, BellGlyph, BellOffGlyph, CalendarGlyph, CameraGlyph,
+    GridGlyph, ArrowLeftGlyph, ArrowRightGlyph, AuditGlyph, ChartGlyph, BellGlyph, BellOffGlyph, CalendarGlyph, CalendarOffGlyph, CameraGlyph,
     CheckCircleGlyph, CheckCircleFilledGlyph, CheckGlyph, ClockGlyph, CloseCircleFilledGlyph, CloseGlyph, ServerGlyph,
     CommentGlyph, CopyGlyph, CardGlyph, HeadsetGlyph, DeleteGlyph, DesktopGlyph, DollarGlyph, DoubleLeftGlyph,
     DoubleRightGlyph, DownloadGlyph, DownGlyph, EditGlyph, PinGlyph, WarningCircleGlyph, WarningCircleFilledGlyph,
@@ -45,6 +45,7 @@ export const BellOutlined = /*#__PURE__*/createIcon('BellOutlined', BellGlyph);
 export const BellOffOutlined = /*#__PURE__*/createIcon('BellOffOutlined', BellOffGlyph);
 export const FolderOutlined = /*#__PURE__*/createIcon('FolderOutlined', FolderGlyph);
 export const CalendarOutlined = /*#__PURE__*/createIcon('CalendarOutlined', CalendarGlyph);
+export const CalendarOffOutlined = /*#__PURE__*/createIcon('CalendarOffOutlined', CalendarOffGlyph);
 export const CameraOutlined = /*#__PURE__*/createIcon('CameraOutlined', CameraGlyph);
 export const CheckCircleFilled = /*#__PURE__*/createIcon('CheckCircleFilled', CheckCircleFilledGlyph);
 export const CheckCircleOutlined = /*#__PURE__*/createIcon('CheckCircleOutlined', CheckCircleGlyph);

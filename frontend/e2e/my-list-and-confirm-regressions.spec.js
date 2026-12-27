@@ -119,6 +119,93 @@ test('owned stores hide only the region control; reservations reuse view, status
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
 
+test('결제 타이머와 최대 예약금이 있어도 날짜와 실행 버튼을 한 줄에 표시해요', async ({ page, isMobile }) => {
+    if (isMobile) await page.addInitScript(() => localStorage.setItem('reserve:font', 'suite'));
+    const pending = { ...reservations[0], storeName: '가게 이름이 긴 테스트 매장 본점', reservationCode: 'R-20280828-WWWW', reservationDate: '2028-08-28',
+        reservationTime: '08:08', depositAmount: 100000, paymentDeadline: new Date(Date.now() + 600000).toISOString() };
+    await page.route('**/api/reservations/my/page**', route => route.fulfill({
+        json: { success: true, data: { content: [pending], page: { number: 0, size: 15, totalElements: 1, totalPages: 1 } } },
+    }));
+    await page.goto('/');
+    const account = page.getByRole('button', { name: '내 계정 메뉴 열기' });
+    await account.click();
+    await expect(account).toHaveAttribute('aria-expanded', 'true');
+    const entry = page.getByRole('menuitem', { name: '내 예약 확인', exact: true });
+    await expect(entry.locator('.anticon-calendar svg')).toBeVisible();
+    const [response] = await Promise.all([
+        page.waitForResponse(result => result.request().method() === 'GET' && new URL(result.url()).pathname === '/api/reservations/my/page'),
+        entry.click(),
+    ]);
+    expect(response.status()).toBe(200);
+    await expect(page).toHaveURL(/\/my-reservations(?:\?|$)/);
+    await expect(account).toHaveAttribute('aria-expanded', 'false');
+    const row = page.locator('.reserve-reservation-row');
+    await expect(row.getByRole('timer')).toBeVisible();
+    await expect(row.getByText('100,000원')).toBeVisible();
+    const actions = row.locator('.reserve-reservation-actions > button');
+    await expect(actions).toHaveText(['결제하기', '변경', '취소']);
+    const image = row.locator('.reserve-reservation-row-image');
+    const title = row.locator('.reserve-fitted-title');
+    const reference = row.getByText(pending.reservationCode, { exact: true });
+    const date = row.getByText(pending.reservationDate, { exact: true });
+    const time = row.getByText(pending.reservationTime, { exact: true });
+    await expect(title).toHaveText(pending.storeName);
+    await expect(reference).toHaveCSS('text-overflow', 'ellipsis');
+    for (const width of [320, 343, 344, 359, 360, 375, 390, 423, 424, 575]) {
+        await page.setViewportSize({ width, height: 720 });
+        await expect(row.locator('.reserve-reservation-actions')).toHaveCSS('column-gap', '8px');
+        await expect(actions.locator('.anticon:visible')).toHaveCount(0);
+        await page.evaluate(async () => { await document.fonts.ready; });
+        await expect(reference).toBeVisible();
+        if (width === 320 || width === 575) {
+            expect(await reference.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(width === 320);
+        }
+        for (const part of [date, time]) {
+            await expect(part).toBeVisible();
+            expect(await part.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        }
+        const boxes = await Promise.all([image, title, reference, row.getByRole('timer'), date, time, ...await actions.all()].map(element => element.boundingBox()));
+        const [photo, name, code, timer, day, clock, pay, edit, cancel] = boxes;
+        expect(photo.x + photo.width).toBeLessThan(name.x);
+        expect(photo.y + photo.height / 2).toBeGreaterThan(name.y + name.height);
+        expect(photo.y + photo.height / 2).toBeLessThan(day.y);
+        expect(name.x).toBeCloseTo(code.x, 1);
+        expect(code.x).toBeCloseTo(day.x, 1);
+        expect(name.y + name.height).toBeLessThanOrEqual(code.y);
+        expect(code.y + code.height).toBeLessThanOrEqual(day.y);
+        expect(code.x + code.width).toBeLessThan(timer.x);
+        expect(pay.x - clock.x - clock.width).toBeGreaterThanOrEqual(6);
+        expect(await time.evaluate(el => {
+            const rect = el.getBoundingClientRect();
+            return !!document.elementFromPoint(rect.right - 1, rect.y + rect.height / 2)?.closest('.reserve-reservation-row-detail');
+        })).toBe(true);
+        for (const box of [clock, pay, edit, cancel]) {
+            expect(Math.abs(box.y + box.height / 2 - day.y - day.height / 2)).toBeLessThan(1);
+        }
+        expect(edit.x - pay.x - pay.width).toBeCloseTo(8, 1);
+        expect(cancel.x - edit.x - edit.width).toBeCloseTo(8, 1);
+    }
+    await page.setViewportSize({ width: 576, height: 720 });
+    await expect(row.locator('.reserve-reservation-actions')).toHaveCSS('column-gap', '14px');
+    await expect(actions.locator('.anticon').first()).toBeVisible();
+    await expect(actions.nth(1)).toHaveAccessibleName('변경');
+    await expect(actions.nth(2)).toHaveAccessibleName('취소');
+    await page.setViewportSize({ width: 320, height: 720 });
+    await actions.first().focus();
+    await page.keyboard.press('Shift+Tab');
+    const main = row.locator('.reserve-reservation-row-main');
+    const trigger = row.locator('.reserve-reservation-row-detail');
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveCSS('outline-style', 'none');
+    await expect(main).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Tab');
+    await expect(actions.first()).toBeFocused();
+    await expect(main).toHaveCSS('outline-style', 'none');
+    await time.click();
+    const detail = page.getByRole('dialog', { name: '예약 상세' });
+    await expect(detail.getByText(pending.reservationCode, { exact: true })).toBeVisible();
+});
+
 test('a selected list presentation survives a return to the same reservation page', async ({ page }) => {
     await page.goto('/my-reservations');
     await expect(page.getByRole('heading', { name: '내 예약 확인' })).toBeVisible();

@@ -35,10 +35,11 @@ it('요청 중에는 다른 인증 수단을 해제하지 않아요', () => {
     expect(remove).not.toHaveBeenCalled();
 });
 
-it('관리자의 마지막 인증 수단은 해제 동작을 실행하지 않아요', () => {
+it('관리자의 마지막 인증 수단은 해제 동작을 실행하지 않아요', async () => {
     render(view({ lastRequired: true }));
     const tool = screen.getByRole('button', { name: 'PC · Chrome 해제' });
     expect(tool).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(tool);
+    expect(await screen.findByRole('alert')).toHaveTextContent('관리자의 마지막 인증 수단은 유지해야 해요.');
     expect(remove).not.toHaveBeenCalled();
 });

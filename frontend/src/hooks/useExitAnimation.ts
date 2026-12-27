@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type RefObject } from 'react';
 
 /*
  * 닫힘 전환 동안 렌더링을 유지한다. 호출부는 isClosing으로 닫힘 애니메이션을 선택한다.
  */
-const useExitAnimation = (open: boolean, exitDuration = 200, waitForPaint = false) => {
+const useExitAnimation = (open: boolean, exitDuration = 200, waitForPaint = false, exitRef?: RefObject<HTMLElement | null>) => {
     const [shouldRender, setShouldRender] = useState(open);
     const [isClosing, setIsClosing] = useState(false);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -31,12 +31,18 @@ const useExitAnimation = (open: boolean, exitDuration = 200, waitForPaint = fals
         /* eslint-enable react-hooks/set-state-in-effect */
         let firstFrame: number | undefined;
         let secondFrame: number | undefined;
+        let animation: Animation | undefined;
+        const finish = () => {
+            if (timerRef.current) clearTimeout(timerRef.current);
+            renderedRef.current = false;
+            setShouldRender(false);
+            setIsClosing(false);
+        };
         const startTimer = () => {
-            timerRef.current = setTimeout(() => {
-                renderedRef.current = false;
-                setShouldRender(false);
-                setIsClosing(false);
-            }, exitDuration);
+            // 느린 프레임에서는 타이머가 화면보다 앞설 수 있어요. 전용 슬롯은 실제 종료를 기다려요.
+            animation = exitRef?.current?.getAnimations?.().find(item => item.playState === 'running');
+            animation?.addEventListener('finish', finish, { once: true });
+            timerRef.current = setTimeout(finish, animation ? exitDuration * 2 : exitDuration);
         };
         // 바쁜 프레임에서도 퇴장 스타일을 먼저 그린 뒤 유지 시간을 계산한다.
         if (waitForPaint && typeof window.requestAnimationFrame === 'function') {
@@ -45,11 +51,12 @@ const useExitAnimation = (open: boolean, exitDuration = 200, waitForPaint = fals
             });
         } else startTimer();
         return () => {
+            animation?.removeEventListener('finish', finish);
             if (timerRef.current) clearTimeout(timerRef.current);
             if (firstFrame !== undefined) window.cancelAnimationFrame(firstFrame);
             if (secondFrame !== undefined) window.cancelAnimationFrame(secondFrame);
         };
-    }, [open, exitDuration, waitForPaint]);
+    }, [open, exitDuration, waitForPaint, exitRef]);
 
     return { shouldRender, isClosing };
 };

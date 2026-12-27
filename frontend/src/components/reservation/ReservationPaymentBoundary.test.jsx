@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ReservationRow from './ReservationRow';
 import ReservationSummaryCard from './ReservationSummaryCard';
-vi.mock('../../hooks', () => ({ useWindowWidth: () => 1024 }));
+
 const pending = { id: 71, storeName: '합성 가게', status: 'PENDING', depositAmount: 10000, depositPaid: false,
     allowLatePayment: false, paymentDeadline: '2026-10-27T03:00:01Z', guestCount: 1, reservationDate: '2026-10-28', reservationTime: '17:00:00' };
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-27T03:00:00Z')); });
@@ -80,6 +80,22 @@ for (const [name, Component] of [['목록', ReservationRow], ['카드', Reservat
         expect(screen.queryByRole('timer')).toBeNull();
     });
 }
+
+it('목록 폭이 575px 경계를 넘으면 날짜 아이콘과 실행 버튼 표시를 바로 맞춰요', () => {
+    const renderActions = vi.fn(() => null);
+    const { container } = render(<ReservationRow reservation={pending} onOpenDetail={() => {}} renderActions={renderActions} />);
+    const icons = () => container.querySelectorAll('.reserve-reservation-row-copy > :last-child svg');
+    try {
+        for (const width of [576, 575, 320, 576]) {
+            vi.stubGlobal('innerWidth', width);
+            fireEvent(window, new Event('resize'));
+            expect(renderActions).toHaveBeenLastCalledWith(width >= 576);
+            expect(icons()).toHaveLength(width >= 576 ? 2 : 0);
+        }
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
 
 it.each([false, true])('목록 오른쪽은 버튼이 없어도 상세를 열지 않고 실제 버튼과 상세 진입은 유지해요 (%s)', withActions => {
     const open = vi.fn(); const cancel = vi.fn();

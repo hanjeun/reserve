@@ -85,7 +85,7 @@ const createReservationActions = ({ res, paying, payingReservationId, onPay, onE
             actions.push(
                 <Button key="edit" variant="ghost-sm-primary"
                     onClick={(e) => { e.stopPropagation(); onEdit(res); }}>
-                    <EditOutlined /> 변경
+                    <EditOutlined aria-hidden="true" /> 변경
                 </Button>,
             );
         }
@@ -93,14 +93,14 @@ const createReservationActions = ({ res, paying, payingReservationId, onPay, onE
             actions.push(
                 <Button key="qr" variant="ghost-sm-primary"
                     onClick={(e) => { e.stopPropagation(); onQr(res); }}>
-                    <QrcodeOutlined /> QR
+                    <QrcodeOutlined aria-hidden="true" /> QR
                 </Button>,
             );
         }
         actions.push(
             <Button key="cancel" variant="ghost-sm-danger"
                 onClick={(e) => { e.stopPropagation(); onCancel(res); }}>
-                <CloseOutlined /> 취소
+                <CloseOutlined aria-hidden="true" /> 취소
             </Button>,
         );
     }

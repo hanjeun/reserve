@@ -32,6 +32,63 @@ test('home messages opens the desktop panel in place and keeps the mobile route'
     }
 });
 
+test('모바일 메시지는 첫 골격부터 본문까지 한 번 열리고 다음 진입에도 모션을 유지해요', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '모바일 메시지 전용 화면이에요.');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.addInitScript(() => {
+        window.__reserveMessageEntry = [];
+        for (const type of ['animationstart', 'animationcancel', 'animationend']) {
+            document.addEventListener(type, event => {
+                if (event.animationName === 'reserve-messages-route-in') {
+                    window.__reserveMessageEntry.push([type, event.target.tagName]);
+                }
+            });
+        }
+    });
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/src/pages/member/MessagesPage.jsx*', async route => {
+        await gate;
+        await route.continue();
+    });
+    const entries = () => page.evaluate(() => window.__reserveMessageEntry);
+    const open = page.getByRole('link', { name: '메시지', exact: true });
+    const close = page.getByRole('button', { name: '메시지 닫기', exact: true });
+    const cycle = [['animationstart', 'MAIN'], ['animationend', 'MAIN']];
+    await page.goto('/');
+    try {
+        await open.tap();
+        await expect(page.locator('.reserve-route-skeleton--messages .reserve-messages-route')).toBeVisible();
+        await expect.poll(entries).toContainEqual(cycle[0]);
+    } finally {
+        release();
+    }
+    await expect(close).toBeVisible();
+    await expect.poll(entries).toEqual(cycle);
+    await close.tap();
+    await open.tap();
+    await expect(close).toBeVisible();
+    await expect.poll(entries).toEqual([...cycle, ...cycle]);
+    const conversations = page.getByRole('navigation', { name: '메신저 화면' });
+    await conversations.getByRole('button', { name: '대화', exact: true }).tap();
+    const hide = page.getByRole('button', { name: '알림 대화 숨기기' });
+    const show = page.getByRole('button', { name: '알림 대화 표시하기' });
+    await expect(hide.locator('.anticon-calendar svg')).toBeVisible();
+    await hide.tap();
+    await expect(show.locator('.anticon-calendar-off svg')).toBeVisible();
+    await show.tap();
+    await expect(hide.locator('.anticon-calendar svg')).toBeVisible();
+    await close.tap();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open.tap();
+    await expect(close).toBeVisible();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(page.locator('main.ant-layout-content')).toHaveCSS('animation-name', 'none');
+    await close.tap();
+    await expect(open).toBeVisible();
+    expect(await entries()).toEqual([...cycle, ...cycle]);
+});
+
 test('guide links share footer neutral, hover, keyboard focus, and current states', async ({ page }) => {
     await page.goto('/guide/user');
     const nav = page.getByRole('navigation', { name: '이용안내' });
@@ -115,6 +172,24 @@ test('choice-only chat and profile settings retain focus without editable keyboa
     }
 });
 
+// 도착한 화면만 확인하면 골격이 교체될 때 한 프레임만 달라지는 색을 놓칠 수 있어요.
+function watchWordmark(page) {
+    return page.evaluateHandle(() => {
+        const colors = new Set();
+        let frame;
+        const sample = () => {
+            const wordmark = document.querySelector('.reserve-header-logo-wordmark');
+            colors.add(wordmark ? getComputedStyle(wordmark).color : null);
+            frame = requestAnimationFrame(sample);
+        };
+        sample();
+        return () => {
+            cancelAnimationFrame(frame);
+            return [...colors];
+        };
+    });
+}
+
 for (const destination of ['search', 'my-page']) {
     test(`a delayed ${destination} chunk uses its own static skeleton before the page commits`, async ({ page, isMobile }, testInfo) => {
         let requested = false;
@@ -126,8 +201,35 @@ for (const destination of ['search', 'my-page']) {
             await gate;
             await route.continue();
         });
+        if (destination === 'my-page') {
+            await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: isMobile ? 'light' : 'dark' });
+            await page.addInitScript(() => {
+                window.__reserveBackEntry = [];
+                window.__reservePageEntries = [];
+                for (const type of ['animationstart', 'animationcancel', 'animationend']) {
+                    document.addEventListener(type, event => {
+                        if (event.animationName === 'reserve-header-back-enter' && event.target.matches('.reserve-header-back-slot')) {
+                            window.__reserveBackEntry.push(type);
+                        }
+                        if (type === 'animationstart' && event.target.matches('.ant-layout-content')
+                            && event.animationName.startsWith('reserve-discovery-page-from-')) {
+                            const animation = event.target.getAnimations().find(item => item.animationName === event.animationName);
+                            const first = animation.effect.getKeyframes()[0];
+                            const matrix = new DOMMatrixReadOnly(first.transform);
+                            window.__reservePageEntries.push([matrix.m41, matrix.m42, Number(matrix.a.toFixed(4)), animation.effect.getTiming().duration]);
+                        }
+                    });
+                }
+            });
+        }
         await page.goto('/');
         await expect(page.locator('.reserve-discovery-home')).toBeVisible();
+        const logo = page.getByRole('link', { name: 'RESERVE 홈' });
+        const brandColor = await logo.evaluate(link => getComputedStyle(link).color);
+        const wordmark = destination === 'my-page' ? await watchWordmark(page) : null;
+        const backEntry = () => page.evaluate(() => window.__reserveBackEntry);
+        const pageEntries = () => page.evaluate(() => window.__reservePageEntries);
+        const entrance = distance => isMobile ? [0, distance, 0.99, 180] : [distance, 0, 0.99, 180];
         try {
             // 지연시킨 모듈을 기다리지 않고 렌더된 링크로 이동한다.
             if (destination === 'search') {
@@ -149,6 +251,8 @@ for (const destination of ['search', 'my-page']) {
             } else {
                 await expect(skeleton.locator('.reserve-my-page-skeleton-card')).toHaveCount(5);
                 await expect(skeleton.locator('.reserve-my-page-skeleton-grid')).toHaveCSS('flex-direction', isMobile ? 'column' : 'row');
+                await expect.poll(backEntry).toEqual(['animationstart', 'animationend']);
+                await expect.poll(pageEntries).toEqual([entrance(16)]);
             }
             const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
             expect(overflow).toBe(false);
@@ -165,6 +269,16 @@ for (const destination of ['search', 'my-page']) {
             await expect(field).toHaveValue('카페');
         } else {
             await expect(page.getByText('내 정보 수정', { exact: true })).toBeVisible();
+            expect(await backEntry()).toEqual(['animationstart', 'animationend']);
+            await page.getByRole('button', { name: '이전 화면으로 돌아가기' }).click();
+            await expect(page.locator('.reserve-discovery-home')).toBeVisible();
+            await expect(page.locator('.reserve-header-back-slot')).toHaveCount(0);
+            await expect.poll(pageEntries).toEqual([entrance(16), entrance(-16)]);
+            if (isMobile) await expect(logo).toHaveCSS('opacity', '1');
+            await logo.hover();
+            await expect(logo).toHaveCSS('color', brandColor);
+            await expect(logo.locator('.reserve-header-logo-wordmark')).toHaveCSS('color', brandColor);
+            expect(await wordmark.evaluate(stop => stop())).toEqual([brandColor]);
         }
     });
 }

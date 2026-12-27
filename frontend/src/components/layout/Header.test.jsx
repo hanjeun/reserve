@@ -58,6 +58,13 @@ const renderHeader = (path = '/') => render(
     </MemoryRouter>,
 );
 
+function finishBackEntry(slot) {
+    const type = 'AnimationEvent' in window ? 'animationend' : 'webkitAnimationEnd';
+    const event = new Event(type, { bubbles: true });
+    Object.defineProperty(event, 'animationName', { value: 'reserve-header-back-enter' });
+    fireEvent(slot, event);
+}
+
 it.each([['/', '홈'], ['/stores', '탐색'], ['/benefits', '혜택'], ['/waiting', '웨이팅'], ['/feed', '피드']])('선택한 %s 탭을 다시 누르면 목록 조건을 유지하고 위로 이동해요', (path, label) => {
     const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     const motion = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false });
@@ -109,11 +116,39 @@ describe('shared wordmark and result search header', () => {
         const arrow = screen.getByRole('button', { name: '이전 화면으로 돌아가기' });
         const slot = arrow.closest('.reserve-header-back-slot');
         expect(slot).toHaveClass('reserve-header-control-slot--entering');
+        act(() => initial.markSkeletonShown());
+        expect(slot).toHaveClass('reserve-header-control-slot--entering');
+        finishBackEntry(slot);
+        expect(slot).not.toHaveClass('reserve-header-control-slot--entering');
         view.rerender(layout(placeholder));
         expect(slot).not.toHaveClass('reserve-header-control-slot--entering');
         view.rerender(layout(createLoadingPresentation('photo-ready')));
         expect(screen.getByRole('button', { name: '이전 화면으로 돌아가기' })).toBe(arrow);
         expect(slot).not.toHaveClass('reserve-header-control-slot--entering');
+    });
+
+    it('본문 골격이 먼저 표시되거나 접히는 중 다시 열려도 새로 보이는 뒤로가기만 펼쳐요', () => {
+        reducedMotionState.value = false;
+        const presentation = createLoadingPresentation('detail', { previousPathname: '/' });
+        presentation.markSkeletonShown();
+        render(<MemoryRouter initialEntries={['/']}>
+            <LoadingPresentationContext.Provider value={presentation}><Header /></LoadingPresentationContext.Provider>
+            <RouteCommitProbe />
+        </MemoryRouter>);
+        const open = screen.getByRole('button', { name: '다른 화면 이동' });
+        fireEvent.click(open);
+        const back = screen.getByRole('button', { name: '이전 화면으로 돌아가기' });
+        const slot = back.closest('.reserve-header-back-slot');
+        expect(slot).toHaveClass('reserve-header-control-slot--entering');
+        finishBackEntry(slot);
+        fireEvent.click(screen.getByRole('button', { name: '이동 완료' }));
+        expect(slot).toHaveClass('reserve-header-control-slot--leaving');
+        fireEvent.click(open);
+        expect(screen.getByRole('button', { name: '이전 화면으로 돌아가기' })).toBe(back);
+        expect(back).toBeEnabled();
+        expect(slot).not.toHaveAttribute('inert');
+        expect(slot).not.toHaveAttribute('aria-hidden');
+        expect(slot).toHaveClass('reserve-header-control-slot--entering');
     });
 
     it('uses one full wordmark and named icon links for guests', () => {

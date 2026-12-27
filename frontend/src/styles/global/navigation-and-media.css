@@ -1,4 +1,4 @@
-/* 노출된 선택 칩과 패널 탭은 같은 테두리로 선택 상태를 표시한다. */
+/* 선택 칩과 패널 탭은 같은 높이와 모서리를 사용해요. */
 .reserve-segmented-btn,
 .rsv-time-pill,
 .reserve-pill-tabs .ant-tabs-tab,
@@ -18,18 +18,44 @@
     transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
 }
 .reserve-segmented-btn--active,
-.rsv-time-pill.rsv-selected,
 .reserve-pill-tabs .ant-tabs-tab-active,
 .reserve-route-panel-tab.is-active {
     border-color: var(--c-text-primary);
 }
+/* 필터와 같은 선택 칩은 테두리를 고정하고 배경으로 구분해요. */
+.reserve-list-filter-group .reserve-segmented-btn--wrap,
+.reserve-segmented--filled > .reserve-segmented-btn,
+.rsv-time-pill {
+    border-color: transparent;
+    background-color: var(--c-gray-100);
+}
+.reserve-list-filter-group .reserve-segmented-btn--active,
+.reserve-segmented--filled > .reserve-segmented-btn--active,
+.rsv-time-pill.rsv-selected {
+    background-color: var(--c-gray-700);
+    color: var(--c-bg-paper);
+}
 @media (hover: hover) and (pointer: fine) {
     .reserve-segmented-btn:hover:not(:disabled),
-    .rsv-time-pill:hover:not(:disabled),
     .reserve-pill-tabs .ant-tabs-tab:hover:not(.ant-tabs-tab-disabled),
     .reserve-search-keywords button:hover:not(:disabled) {
         background-color: var(--c-hover-surface);
     }
+    .reserve-list-filter-group .reserve-segmented-btn--wrap:hover:not(:disabled),
+    .reserve-segmented--filled > .reserve-segmented-btn:hover:not(:disabled),
+    .rsv-time-pill:hover:not(:disabled) {
+        background-color: var(--c-gray-200);
+    }
+    .reserve-list-filter-group .reserve-segmented-btn--active:hover:not(:disabled),
+    .reserve-segmented--filled > .reserve-segmented-btn--active:hover:not(:disabled),
+    .rsv-time-pill.rsv-selected:hover:not(:disabled) {
+        background-color: var(--c-gray-800);
+    }
+}
+@media (forced-colors: active) {
+    .reserve-list-filter-group .reserve-segmented-btn--active,
+    .reserve-segmented--filled > .reserve-segmented-btn--active,
+    .rsv-time-pill.rsv-selected { border-color: ButtonText; }
 }
 .reserve-search-keywords button:active:not(:disabled) {
     background-color: var(--c-gray-200);
@@ -55,8 +81,6 @@
 @media (max-width: 359px) {
     .reserve-pill-tabs.reserve-member-edit-tabs .ant-tabs-tab,
     .reserve-member-edit-tabs .reserve-route-panel-tab { padding-inline: 6px !important; }
-    .reserve-member-edit-tabs .ant-tabs-tab .anticon { display: none; }
-    .reserve-member-edit-tabs .reserve-route-panel-tab .reserve-skeleton-text { padding-inline-start: 0; }
 }
 .reserve-pill-tabs .ant-tabs-tab .ant-tabs-tab-btn {
     /* 글래스 렌즈 준비 중에는 탭 안팎의 여백이 한 프레임에 바뀌어야 해요. */

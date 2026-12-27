@@ -171,12 +171,43 @@ test('authentication: protected route returns to its destination after login', a
     await expect(page.getByRole('button', { name: '내 계정 메뉴 열기' })).toBeVisible();
 });
 
+async function switchChoice(page, current, next, endpoint) {
+    const selected = page.getByRole('radio', { name: current, exact: true });
+    const target = page.getByRole('radio', { name: next, exact: true });
+    await expect(selected).toHaveAttribute('aria-checked', 'true');
+    await expect(target).toHaveAttribute('aria-checked', 'false');
+    await page.mouse.move(1, 1);
+    const transparent = 'rgba(0, 0, 0, 0)';
+    const background = button => button.evaluate(element => getComputedStyle(element).backgroundColor);
+    const [dark, light] = await Promise.all([background(selected), background(target)]);
+    expect(dark).not.toBe(light);
+    for (const button of [selected, target]) {
+        await expect(button).toHaveCSS('border-color', transparent);
+        await expect(button).not.toHaveCSS('background-color', transparent);
+    }
+    const [result] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname.startsWith(endpoint)),
+        target.click(),
+    ]);
+    expect(result.status()).toBe(200);
+    expect((await result.json()).success).toBe(true);
+    await page.mouse.move(1, 1);
+    await expect(selected).toHaveAttribute('aria-checked', 'false');
+    await expect(target).toHaveAttribute('aria-checked', 'true');
+    await expect(selected).toHaveCSS('background-color', light);
+    await expect(target).toHaveCSS('background-color', dark);
+    await expect(selected).toHaveCSS('border-color', transparent);
+    await expect(target).toHaveCSS('border-color', transparent);
+}
+
 test('reservation: authenticated user can open the empty reservation list', async ({ page }) => {
     await mockApi(page, user);
     await page.goto('/my-reservations');
 
     await expect(page.getByRole('heading', { name: '내 예약 확인' })).toBeVisible();
     await expect(page.getByText('예약 내역이 없어요.')).toBeVisible();
+    await switchChoice(page, '예약', '웨이팅', '/api/waiting/my');
+    await expect(page.getByText('대기 중인 웨이팅이 없어요.')).toBeVisible();
 });
 
 test('payment: server record confirms a reservation payment', async ({ page }) => {
@@ -206,9 +237,58 @@ test('admin: admin role can open server-paginated verification and payment opera
     await paymentLink.focus();
     await paymentLink.press('Enter');
     await expect(page.getByRole('heading', { name: '결제 운영', level: 1 })).toBeVisible();
-    if (testInfo.project.name !== 'mobile-chromium') await expect(paymentLink).toHaveAttribute('aria-current', 'page');
+    if (testInfo.project.name === 'mobile-chromium') {
+        await expect(page.getByRole('button', { name: '관리자 패널 메뉴 열기' })).toHaveAttribute('aria-expanded', 'false');
+        const closingMenus = page.locator('.reserve-workspace-drawer nav');
+        expect(await closingMenus.evaluateAll(items => items.every(item => item.closest('[inert]')))).toBe(true);
+    } else await expect(paymentLink).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('radio', { name: '오래된 READY' })).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByText('처리할 항목이 없어요.')).toBeVisible();
+    await switchChoice(page, '오래된 READY', '수동 대사', '/api/admin/payment-operations/issues');
+    await expect(page.getByText(/자동으로 처리 결과를 확정하지 못한 건이에요/)).toBeVisible();
+    const queues = page.getByRole('radiogroup', { name: '결제 운영 항목' });
+    for (const width of [576, 575, 320, 1024]) {
+        await page.setViewportSize({ width, height: 720 });
+        await expect(queues).toHaveCSS('display', width < 576 ? 'grid' : 'flex');
+        await expect(queues.getByRole('radio')).toHaveCount(5);
+        await expect(queues.getByRole('radio', { name: '수동 대사' })).toHaveAttribute('aria-checked', 'true');
+        await expect(queues.getByRole('radio', { name: '영수증 조회' })).toBeInViewport({ ratio: 0.99 });
+    }
+});
+
+test('관리자 신고 유형 다섯 개가 잘리지 않고 마지막 피드·소식까지 전환돼요', async ({ page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 320, height: 720 });
+    await mockApi(page, admin);
+    await page.route('**/api/feed/config', route => ok(route, { enabled: true }));
+    await page.goto('/admin?tab=reports');
+    const group = page.getByRole('radiogroup', { name: '신고 유형' });
+    const buttons = group.getByRole('radio');
+    await expect(buttons).toHaveCount(5);
+    await expect(page.getByText('조건에 맞는 신고가 없어요.')).toBeVisible();
+    const fits = () => group.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        return document.documentElement.scrollWidth <= document.documentElement.clientWidth
+            && Array.from(element.querySelectorAll('button')).every(button => {
+                const box = button.getBoundingClientRect();
+                return box.width >= 44 && box.height >= 44 && box.left >= bounds.left - 1
+                    && box.right <= bounds.right + 1 && button.scrollWidth <= button.clientWidth + 1;
+            });
+    });
+    await expect.poll(fits).toBe(true);
+    await switchChoice(page, '전체', '피드·소식', '/api/admin/feed/reports');
+    await expect(page.getByText('접수된 피드·가게 소식 신고가 없어요.')).toBeVisible();
+    await expect.poll(fits).toBe(true);
+});
+
+test('사업자 패널에서 노쇼 예약과 인원을 전환하면 선택 색과 내역이 함께 바뀌어요', async ({ page, isMobile }) => {
+    await mockApi(page, business);
+    await page.goto('/business');
+    if (isMobile) await page.getByRole('button', { name: '사업자 파트너 패널 메뉴 열기' }).click();
+    const menu = page.getByRole('navigation', { name: '사업자 파트너 패널 메뉴', exact: true });
+    await menu.getByRole('link', { name: '노쇼 관리', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '노쇼 관리', level: 1 })).toBeVisible();
+    await switchChoice(page, '노쇼 예약', '노쇼 인원', '/api/reservations/store/no-show-members');
+    await expect(page.getByText('조건에 맞는 노쇼 인원이 없어요.')).toBeVisible();
 });
 
 test('QR: business user sees attendance semantics before enabling the camera', async ({ page }, testInfo) => {

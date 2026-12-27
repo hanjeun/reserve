@@ -40,10 +40,11 @@ it('preserves pagination and its focus while replacing the result with a placeho
 it('같은 페이지에서 조건을 적용하면 결과를 받은 뒤 한 번만 전환해요', () => {
     const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
     const animate = vi.fn(() => ({ cancel: vi.fn() }));
+    const onChange = vi.fn();
     Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
     try {
         const table = (motionKey, pending) => <PagedDataTable motionKey={motionKey} rowKey="id" columns={columns}
-            dataSource={firstRows} pagination={{ current: 1, total: 4, pageSize: 2 }}
+            dataSource={firstRows} pagination={{ current: 1, total: 4, pageSize: 2, onChange }}
             placeholder={pending && <p>불러오는 중</p>} />;
         const { rerender, container } = render(table('ALL', false));
         const pager = container.querySelector('.ant-pagination');
@@ -55,6 +56,7 @@ it('같은 페이지에서 조건을 적용하면 결과를 받은 뒤 한 번�
         rerender(table('OPEN', false));
         expect(animate).toHaveBeenCalledTimes(1);
         expect(container.querySelector('.ant-pagination')).toBe(pager);
+        expect(onChange).not.toHaveBeenCalled();
     } finally {
         if (original) Object.defineProperty(HTMLElement.prototype, 'animate', original);
         else delete HTMLElement.prototype.animate;

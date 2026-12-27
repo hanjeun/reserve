@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import LoadingStatus from '../common/LoadingStatus';
+import { FilledChoicesContext, usesFilledChoices } from '../common/segmentedStyle';
 import { PendingMailbox } from '../admin/MailboxSkeleton';
 import PropTypes from 'prop-types';
 import { useLocation } from 'react-router-dom';
@@ -26,9 +27,11 @@ export function RouteSkeletonPreview({ pathname, search = '' }) {
     return (
         <LoadingStatus as="section" className={`reserve-route-skeleton reserve-route-skeleton--${kind}`} aria-label="화면을 불러오는 중" aria-busy="true">
             <div aria-hidden="true" inert>
-                {Skeleton
-                    ? <Skeleton kind={kind} pathname={normalizedPath} search={location.search} />
-                    : pendingContent(kind, location.search)}
+                <FilledChoicesContext.Provider value={usesFilledChoices(normalizedPath)}>
+                    {Skeleton
+                        ? <Skeleton kind={kind} pathname={normalizedPath} search={location.search} />
+                        : pendingContent(kind, location.search)}
+                </FilledChoicesContext.Provider>
             </div>
         </LoadingStatus>
     );

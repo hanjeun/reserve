@@ -87,34 +87,17 @@
     justify-content: center;
     max-width: 100%;
     padding: 9px 17px;
-    border-color: transparent;
-    background-color: var(--c-gray-100);
     font-size: 14px;
     font-weight: 500;
     white-space: normal;
     word-break: keep-all;
     overflow-wrap: anywhere;
 }
-.reserve-list-filter-group .reserve-segmented-btn--active {
-    background-color: var(--c-gray-700);
-    color: var(--c-bg-paper);
-}
 .reserve-list-filter-group .reserve-segmented-btn--wrap:focus-visible {
     outline-color: currentColor;
 }
-@media (hover: hover) and (pointer: fine) {
-    .reserve-list-filter-group .reserve-segmented-btn--wrap:hover:not(:disabled) {
-        background-color: var(--c-gray-200);
-    }
-    .reserve-list-filter-group .reserve-segmented-btn--active:hover:not(:disabled) {
-        background-color: var(--c-gray-800);
-    }
-}
 @media (max-width: 359px) {
     .reserve-list-filter-group .reserve-segmented-btn--wrap { flex: 0 0 calc(50% - 4px); }
-}
-@media (forced-colors: active) {
-    .reserve-list-filter-group .reserve-segmented-btn--active { border-color: ButtonText; }
 }
 .reserve-list-filter-group .reserve-segmented + * { margin-top: 8px; }
 .reserve-list-filter-footer {

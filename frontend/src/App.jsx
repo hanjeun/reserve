@@ -21,6 +21,7 @@ import useImagePreviewSwipe from './hooks/useImagePreviewSwipe';
 import useModalScrollLock from './hooks/useModalScrollLock';
 import { useWindowWidth } from './hooks/useWindowWidth';
 import useRouteSeo from './hooks/useRouteSeo';
+import useReducedMotion from './hooks/useReducedMotion';
 import { installRecentSearchPrivacyBoundary } from './utils/recentSearches';
 import { lazyPublicPage, preloadInitialPage } from './components/layout/publicPageLoader';
 
@@ -81,9 +82,10 @@ import Header, { HeaderPlaceholder } from './components/layout/Header';
 import DiscoveryNav from './components/layout/DiscoveryNav';
 import RouteLoadingSkeleton from './components/layout/RouteLoadingSkeleton';
 import { resolveRouteSkeletonLocation } from './components/layout/routeSkeletonKind';
-import { applyRouteEntryMotion, clearRouteEntryMotion, getRouteHistoryIndex, isSearchPath, resolveRouteEntryMotion } from './components/layout/routeEntryMotion';
+import { applyRouteEntryMotion, clearRouteEntryMotion, getRouteHistoryIndex, isSearchPath, resolveRouteEntryMotion, trackAccountEntry } from './components/layout/routeEntryMotion';
 import { SEARCH_MOTION_DURATION_MS } from './components/layout/searchTransition';
 import { TooltipScopeContext } from './components/common/tooltipScope';
+import { FilledChoicesContext, usesFilledChoices } from './components/common/segmentedStyle';
 import { LoadingPresentationContext, useRouteLoadingPresentation, useDocumentEntry, useSkeletonShown } from './components/layout/loadingPresentation';
 import { DISCOVERY_NAV_ITEMS, isDiscoveryRootPath } from './constants/discovery';
 import AppFooter from './components/layout/Footer';
@@ -185,6 +187,7 @@ function AppRoutes() {
     const discoveryRoot = isDiscoveryRootPath(displayLocation.pathname, displayLocation.search);
     const isSearchLayout = isSearchPath(displayLocation.pathname);
     const isMessagesLayout = isMessagesPath(displayLocation.pathname);
+    const reducedMotion = useReducedMotion();
     const skeletonShown = useSkeletonShown();
     const presentation = useContext(LoadingPresentationContext);
     const documentEntry = useDocumentEntry();
@@ -195,6 +198,7 @@ function AppRoutes() {
     const previousPathnameRef = useRef(/** @type {string | null} */ (null));
     const previousDiscoveryTabRef = useRef(null);
     const previousHistoryIndexRef = useRef(null);
+    const accountEntriesRef = useRef(new Set());
     useRouteSeo();
 
     useEffect(() => {
@@ -223,6 +227,11 @@ function AppRoutes() {
         const previousPathname = previousPathnameRef.current;
         const previousTabIndex = previousDiscoveryTabRef.current;
         const historyIndex = getRouteHistoryIndex();
+        const pathnameChanged = previousPathname !== pathname;
+        const accountEntry = trackAccountEntry(accountEntriesRef.current, {
+            previousHistoryIndex: previousHistoryIndexRef.current, historyIndex, navigationType, pathnameChanged,
+            fromAccount: locationState?.reserveRouteMotion === 'account',
+        });
         const routeMotion = resolveRouteEntryMotion({
             previousPathname,
             pathname,
@@ -234,13 +243,14 @@ function AppRoutes() {
             explicitDirection: locationState?.reserveRouteMotion,
         });
         // 검색 뒤 복원되는 헤더와 본문에 같은 진입 표식을 둔다. 쿼리 정규화에서는 유지한다.
-        if (previousPathname !== pathname) {
+        if (pathnameChanged) {
             content?.parentElement?.toggleAttribute('data-search-restored',
                 isSearchPath(previousPathname) && !isSearchPage);
         }
 
         applyRouteEntryMotion(content, {
-            pathnameChanged: previousPathname !== pathname,
+            pathnameChanged, accountEntry, reducedMotion,
+            messagesEntry: isMessagesPath(pathname),
             direction: routeMotion,
             skeletonShown: presentation?.getSnapshot() ?? skeletonShown,
             documentEntry,
@@ -248,7 +258,7 @@ function AppRoutes() {
         previousPathnameRef.current = pathname;
         previousDiscoveryTabRef.current = currentTabIndex;
         previousHistoryIndexRef.current = historyIndex;
-    }, [pathname, search, locationKey, locationState, navigationType, isSearchPage, skeletonShown, presentation, documentEntry]);
+    }, [pathname, search, locationKey, locationState, navigationType, isSearchPage, skeletonShown, presentation, documentEntry, reducedMotion]);
 
     return (
         <TooltipScopeContext.Provider value={locationKey}>
@@ -261,13 +271,15 @@ function AppRoutes() {
             <Content ref={routeContentRef} className={mobileDiscovery ? 'reserve-discovery-swipe-surface' : undefined}
                 data-document-entry={documentEntry ? 'true' : undefined}
                 onAnimationEnd={event => {
-                    if (event.target === event.currentTarget && event.animationName.startsWith('reserve-discovery-page-from-')) {
+                    if (event.target === event.currentTarget && (event.animationName.startsWith('reserve-discovery-page-from-')
+                        || event.animationName === 'reserve-messages-route-in')) {
                         clearRouteEntryMotion(routeContentRef.current);
                     }
                 }}>
                 {/* 라우트 콘텐츠의 렌더 오류는 여기서 멈춘다 — 헤더·푸터는 남아 다른 화면으로 갈 수 있다. */}
                 <RouteErrorBoundary>
                 {isLegacyAppOrigin() && <Suspense fallback={null}><LegacyDomainNotice /></Suspense>}
+                <FilledChoicesContext.Provider value={usesFilledChoices(displayLocation.pathname)}>
                 <Suspense fallback={<RouteLoadingSkeleton />}>
                 <Routes>
                     {/* 공용 페이지 */}
@@ -329,6 +341,7 @@ function AppRoutes() {
                     <Route path="*" element={<NotFound />} />
                 </Routes>
                 </Suspense>
+                </FilledChoicesContext.Provider>
                 </RouteErrorBoundary>
             </Content>
             {mobileDiscovery && <Suspense fallback={null}>

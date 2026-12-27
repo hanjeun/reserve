@@ -75,12 +75,9 @@ it('내 프로필을 기다릴 때도 탭 자리를 유지하고 응답에서 �
     authorComments.mockClear();
     open(['/profile']);
     const labels = () => screen.getAllByRole('tab').map(tab => tab.textContent);
-    expect(labels()).toEqual(['게시물', '댓글', '가게', '리뷰', '찜']);
-    for (const name of ['댓글', '가게']) {
-        const tab = screen.getByRole('tab', { name });
-        expect(tab).toHaveAttribute('aria-disabled', 'true');
-        await userEvent.click(tab);
-    }
+    expect(document.querySelector('.reserve-profile-tabs-skeleton .reserve-skeleton-block')).toBeInTheDocument();
+    expect(document.querySelector('.reserve-route-panel-tab, [role="tab"]')).toBeNull();
+    expect(document.querySelector('.reserve-feed-profile p .reserve-skeleton-text')).toBeInTheDocument();
     expect(authorComments).not.toHaveBeenCalled();
     expect(screen.getByTestId('route')).toHaveTextContent(/^\/profile$/);
     await act(async () => finish({ publicId: storeId, nickname: '테스트 계정', activityAccess: { comments: true, stores: true } }));
@@ -91,6 +88,21 @@ it('내 프로필을 기다릴 때도 탭 자리를 유지하고 응답에서 �
     }
     expect(authorComments).not.toHaveBeenCalled();
     expect(reviews).not.toHaveBeenCalled();
+});
+
+it('공개 프로필이 없는 계정은 첫 조회 후 세 가지 활동만 표시해요', async () => {
+    let finish;
+    myProfile.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    open(['/profile?tab=reviews']);
+    expect(document.querySelector('.reserve-profile-tabs-skeleton')).toBeInTheDocument();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    await act(async () => finish(null));
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map(tab => tab.textContent)).toEqual(['게시물', '리뷰', '찜']);
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('소개가 없어요.')).toBeVisible();
+    expect(document.querySelector('.reserve-profile-tabs-skeleton')).toBeNull();
+    expect(posts).not.toHaveBeenCalled();
 });
 
 it('opens an own hidden post independently of the public profile and reads only the selected tab', async () => {

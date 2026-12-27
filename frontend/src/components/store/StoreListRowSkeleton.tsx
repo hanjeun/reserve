@@ -1,8 +1,10 @@
 import PropTypes from 'prop-types';
+import { storeRowPhotoSize, type StorePhoto } from '../../utils/imageDimensions';
 import Bone from '../common/Bone';
 
 type StoreListRowSkeletonProps = {
     count?: number;
+    stores?: StorePhoto[];
     className?: string;
     metadata?: React.ReactNode;
     actions?: React.ReactNode;
@@ -12,11 +14,11 @@ type StoreListRowSkeletonProps = {
     pageLoading?: boolean;
 };
 
-export default function StoreListRowSkeleton({ count = 12, className, metadata, actions, extraTools, showFavorite = true, compact = false, pageLoading = true }: StoreListRowSkeletonProps) {
+export default function StoreListRowSkeleton({ count = 12, stores, className, metadata, actions, extraTools, showFavorite = true, compact = false, pageLoading = true }: StoreListRowSkeletonProps) {
     return Array.from({ length: count }, (_, index) => (
         <div className={['reserve-store-list-row reserve-store-list-row-skeleton', className].filter(Boolean).join(' ')} key={`store-row-skeleton-${index}`} aria-hidden="true">
             <div className="reserve-store-list-row-link">
-                <div className="reserve-store-list-row-image"><Bone height="100%" borderRadius={0} pageLoading={pageLoading} /></div>
+                <div className="reserve-store-list-row-image"><Bone height="100%" borderRadius={0} pageLoading={pageLoading} style={storeRowPhotoSize(stores?.[index]) ?? undefined} /></div>
                 <div className="reserve-store-list-row-body">
                     <Bone width="55%" height={20} pageLoading={pageLoading} />
                     <Bone width="86%" height={compact ? 14 : 18} pageLoading={pageLoading} />
@@ -38,6 +40,6 @@ export default function StoreListRowSkeleton({ count = 12, className, metadata, 
 }
 
 StoreListRowSkeleton.propTypes = {
-    count: PropTypes.number, className: PropTypes.string, metadata: PropTypes.node, actions: PropTypes.node, extraTools: PropTypes.node,
+    count: PropTypes.number, stores: PropTypes.arrayOf(PropTypes.object), className: PropTypes.string, metadata: PropTypes.node, actions: PropTypes.node, extraTools: PropTypes.node,
     showFavorite: PropTypes.bool, compact: PropTypes.bool, pageLoading: PropTypes.bool,
 };

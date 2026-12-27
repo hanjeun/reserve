@@ -46,6 +46,13 @@ class OfflineLookupTest {
         assertThat(OfflineLookup.parse("이 가게 영업시간").arguments()).isEqualTo(Map.of("store", "@current"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"AI야시장", "AI 카페", "에이아이 공방 예약해줘", "내일 AI야 11시 1명", "예약금 없는 곳 말고", "AI야"})
+    void doesNotTrimPartsOfStoreNamesOrTreatNegationAsAFreeSearch(String text) {
+        assertThat(AssistantGuidance.withoutAddress(text)).isEqualTo(text);
+        assertThat(OfflineLookup.withoutDeposit(text)).isNull();
+    }
+
     @Test
     void answersOnlyRelevantPartsOfTheGuideAndDescribesRealCapabilities() {
         var first = new LocalAiAssistantController.Turn(UUID.randomUUID(),

@@ -6,6 +6,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-qu
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Avatar, Button, DataState, PageContainer, PageTitle } from '../../components/common';
 import AnimatedContent from '../../components/common/AnimatedContent';
+import SkeletonText from '../../components/common/SkeletonText';
 import ListFilter from '../../components/common/ListFilter';
 import { ArrowLeftOutlined, CommentOutlined } from '../../components/common/icons';
 import InterfaceIcon from '../../components/common/InterfaceIcon';
@@ -19,7 +20,7 @@ import { ProfileHeart } from '../../components/feed/ProfileFavorites';
 import FeedPostCard from '../../components/feed/FeedPostCard';
 import FeedCommentRow, { FeedCommentContent } from '../../components/feed/FeedCommentRow';
 import FeedModalLoading from '../../components/feed/FeedModalLoading';
-import FeedSkeleton, { FeedPageSkeleton, ProfileStoreResultsSkeleton, ProfileStoreSkeleton } from '../../components/feed/FeedSkeleton';
+import FeedSkeleton, { FeedPageSkeleton, ProfileTabsSkeleton, ProfileStoreResultsSkeleton, ProfileStoreSkeleton } from '../../components/feed/FeedSkeleton';
 import ReviewRows from '../../components/review/ReviewRows';
 import StoreCard from '../../components/store/StoreCard';
 import StoreListRow from '../../components/store/StoreListRow';
@@ -32,7 +33,7 @@ import useInitialLoading from '../../hooks/useInitialLoading';
 import feedService from '../../services/feedService';
 import reviewService from '../../services/reviewService';
 import { FavoriteListing } from '../favorite/MyFavorites';
-import { authorPath, FEED_PAGE_SIZE, feedPage, feedTotal, ownProfileTabs, postCommentsPath, PROFILE_TAB_LABELS } from '../../utils/feed';
+import { authorPath, FEED_PAGE_SIZE, feedPage, feedTotal, profileTabs, postCommentsPath, PROFILE_TAB_LABELS } from '../../utils/feed';
 import { normalizePublicId } from '../../utils/publicAddress';
 import { pathFromLocation, saveRedirect } from '../../utils/redirect';
 import useListQueryNormalization, { useListSearchParams } from '../../hooks/useListQueryNormalization';
@@ -106,13 +107,9 @@ function PublicProfile({ own = false }) {
     const identity = author.data ?? (own && user ? { nickname: user.name, avatarUrl: user.profileImageUrl || user.profileImage } : null);
     const authorUnavailable = isReadAccessDenied(author.error) || isMissingRequestError(author.error);
     const activityAvailable = author.data?.activityAvailable === true;
-    const candidates = config.data?.enabled || (own && config.data == null) ? ['posts', 'comments', 'stores', 'reviews'] : ['stores', 'reviews'];
     const access = author.data?.activityAccess;
-    const publicTabs = access ? candidates.filter(key => access[key] === true) : config.data?.enabled || activityAvailable ? candidates : [];
-    const ownerTabs = authorPath(publicId) ? publicTabs : [];
-    const tabs = owner ? ownProfileTabs({ comments: ownerTabs.includes('comments'), stores: ownerTabs.includes('stores') }) : publicTabs;
-    // 내 프로필의 응답을 기다리는 동안 댓글·가게 자리는 유지하고 조회는 허용된 탭으로만 제한해요.
-    const visibleTabs = own && owner && author.isPending ? ownProfileTabs({ comments: config.data?.enabled !== false }) : tabs;
+    const tabs = profileTabs(author.data, { own, owner, publicId, enabled: config.data?.enabled });
+    const pendingIdentity = own && owner && author.isPending;
     const active = tabs.includes(requested) ? requested : tabs[0];
     const storeView = params.get('view') === 'list' ? 'list' : 'cards';
     const requestedStore = normalizePublicId(params.get('store'));
@@ -273,15 +270,17 @@ function PublicProfile({ own = false }) {
             </header>
             {!accessesDenied && identity && <div className="reserve-feed-profile">
                 <Avatar src={identity.avatarUrl} size={64} referrerPolicy="no-referrer" />
-                <div><h2 className="reserve-identity-name">{identity.nickname}<IdentityBadges badges={identity.badges} /></h2><p>{identity.bio?.trim() || '소개가 없어요.'}</p></div>
+                <div><h2 className="reserve-identity-name">{identity.nickname}<IdentityBadges badges={identity.badges} /></h2>
+                    <p><SkeletonText loading={pendingIdentity}>{identity.bio?.trim() || '소개가 없어요.'}</SkeletonText></p></div>
                 {owner && <IconTool label="프로필 수정" icon={<InterfaceIcon name="edit" />} onClick={() => navigate('/my-page?tab=profile')} />}
                 {!owner && user && <ProfileHeart publicId={publicId} />}
                 {!owner && user && identity.canMessage === true && <ProfileMessageAction key={`${publicId}:${viewer}`} publicId={publicId} />}
             </div>}
             {!accessesDenied && owner && activityAvailable && !author.data?.visibility
                 && <p className="reserve-feed-note">가게·댓글·리뷰의 공개 범위는 프로필 수정에서 정할 수 있어요.</p>}
-            {!accessesDenied && identity && visibleTabs.length > 1 && <Tabs className="reserve-pill-tabs reserve-profile-tabs" activeKey={active} tabBarGutter={8}
-                items={visibleTabs.map((key, index) => ({ key, disabled: !tabs.includes(key), label: glass
+            {!accessesDenied && pendingIdentity && <ProfileTabsSkeleton />}
+            {!accessesDenied && identity && !pendingIdentity && tabs.length > 1 && <Tabs className="reserve-pill-tabs reserve-profile-tabs" activeKey={active} tabBarGutter={8}
+                items={tabs.map((key, index) => ({ key, label: glass
                     ? <glass.TabLabel value={key} active={active} first={index === 0}>{sections[key].label}</glass.TabLabel>
                     : sections[key].label }))}
                 onChange={key => setParams(previous => { const next = new URLSearchParams(previous); next.set('tab', key);

@@ -72,6 +72,8 @@ export const FavoriteListing = ({ embedded = false }) => {
         verifiedBusiness: fav.verifiedBusiness,
         category:    fav.storeCategory,
         mainImageUrl: fav.storeMainImageUrl,
+        mainImageWidth: fav.storeMainImageWidth,
+        mainImageHeight: fav.storeMainImageHeight,
         squareListImage: fav.squareListImage,
         rating:      fav.storeRating   ?? 0,
         reviewCount: fav.storeReviewCount ?? 0,

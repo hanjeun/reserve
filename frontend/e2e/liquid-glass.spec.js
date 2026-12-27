@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import process from 'node:process';
 import { installReleasePreview } from './fixtures/reservation-release-preview.js';
+import { expectChoiceSpacing } from './fixtures/choice-spacing.js';
 
 const release = process.env.RESERVE_E2E_DIST === 'true';
 const fields = '.reserve-glass-beta-select [role="combobox"]';
@@ -101,6 +102,7 @@ test.describe('개발 서버의 리퀴드 글래스', () => {
         const state = await settings(page, 'dark');
         const group = page.getByRole('radiogroup', { name: '대표 배지' });
         await expect(group).toHaveAttribute('data-glass-host');
+        await expectChoiceSpacing(page.getByRole('radiogroup', { name: '표면 스타일' }).getByRole('radio'), 15);
         await group.getByRole('radio', { name: '프로' }).click();
         await expect(group).toHaveAttribute('data-glass-moving');
         await expect(group).not.toHaveAttribute('data-glass-moving');

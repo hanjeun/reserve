@@ -84,8 +84,8 @@ class LocalAiPilotRedisTest {
         Instant now = Instant.now();
         Instant expiry = now.plusSeconds(3600);
         String grant = KEY_PREFIX + "grant:" + expiry.getEpochSecond();
-        var blue = new LocalAiTurnLimits(app, RedisNamespace.PRODUCTION, expiry, expiry.minusSeconds(60), 3, Clock.systemUTC());
-        var green = new LocalAiTurnLimits(app, RedisNamespace.PRODUCTION, expiry, expiry.minusSeconds(60), 3, Clock.systemUTC());
+        var blue = new LocalAiTurnLimits(app, RedisNamespace.PRODUCTION, expiry, expiry.minusSeconds(60), 4, Clock.systemUTC());
+        var green = new LocalAiTurnLimits(app, RedisNamespace.PRODUCTION, expiry, expiry.minusSeconds(60), 4, Clock.systemUTC());
 
         assertThat(blue.providerAvailable()).isFalse();
         rejects(() -> reserveProvider(blue, 7), CREDIT_GRANT_UNAVAILABLE);
@@ -104,16 +104,19 @@ class LocalAiPilotRedisTest {
             release.run();
         }
         assertThatThrownBy(() -> green.acquire(7, id)).isInstanceOf(BusinessException.class);
-        rejects(() -> reserveLookup(blue, 7), LOCAL_MINUTE);
+        for (int i = 0; i < 8; i++) reserveLookup(i % 2 == 0 ? blue : green, 71);
+        rejects(() -> reserveLookup(blue, 71), TURN_RATE);
+        assertThat(operator.opsForZSet().zCard(KEY_PREFIX + "member:71:lookup-attempts")).isEqualTo(8L);
         assertThat(operator.opsForValue().get(grant)).isEqualTo("0");
-        reserveProvider(blue, 7);
-        reserveProvider(green, 7);
-        assertThatThrownBy(() -> reserveProvider(blue, 7)).isInstanceOfSatisfying(LocalAiFailure.class, failure -> {
+        reserveProvider(blue, 72);
+        reserveProvider(green, 72);
+        reserveProvider(blue, 72);
+        assertThatThrownBy(() -> reserveProvider(green, 72)).isInstanceOfSatisfying(LocalAiFailure.class, failure -> {
             assertThat(failure.reason()).isEqualTo(PROVIDER_MINUTE);
             assertThat(failure.retryAfterSeconds()).isBetween(1L, 60L);
-            assertThat(failure.getMessage()).contains("뒤에 다시");
+            assertThat(failure.getMessage()).contains("3건", "뒤에 다시");
         });
-        assertThat(operator.opsForValue().get(grant)).isEqualTo("2");
+        assertThat(operator.opsForValue().get(grant)).isEqualTo("3");
 
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var start = new CountDownLatch(1);
@@ -122,13 +125,13 @@ class LocalAiPilotRedisTest {
             start.countDown();
             assertThat(Arrays.asList(first.get(4, SECONDS), second.get(4, SECONDS))).containsExactlyInAnyOrder(true, false);
         }
-        assertThat(operator.opsForValue().get(grant)).isEqualTo("3");
+        assertThat(operator.opsForValue().get(grant)).isEqualTo("4");
         assertThat(green.providerAvailable()).isFalse();
         rejects(() -> reserveProvider(green, 10), CREDIT_GRANT_LIMIT);
         reserveLookup(green, 10);
         assertThat(operator.opsForValue().get(RedisNamespace.LOCAL.prefix() + "{ai-store-search}:grant:" + expiry.getEpochSecond())).isNull();
 
-        var slowClock = new LocalAiTurnLimits(app, RedisNamespace.PRODUCTION, expiry, now.minusSeconds(1), 3,
+        var slowClock = new LocalAiTurnLimits(app, RedisNamespace.PRODUCTION, expiry, now.minusSeconds(1), 4,
                 Clock.fixed(now.minusSeconds(3), ZoneOffset.UTC));
         rejects(() -> slowClock.acquire(11, UUID.randomUUID()), CREDIT_WINDOW_CLOSED);
         operator.delete(grant);
@@ -136,7 +139,7 @@ class LocalAiPilotRedisTest {
         blue.stopForCredits();
         rejects(() -> reserveProvider(green, 11), CREDIT_PAUSED);
         reserveLookup(green, 11);
-        var restarted = new LocalAiTurnLimits(app, RedisNamespace.PRODUCTION, expiry, expiry.minusSeconds(60), 3, Clock.systemUTC());
+        var restarted = new LocalAiTurnLimits(app, RedisNamespace.PRODUCTION, expiry, expiry.minusSeconds(60), 4, Clock.systemUTC());
         assertThat(restarted.providerAvailable()).isFalse();
         rejects(() -> reserveProvider(restarted, 12), CREDIT_PAUSED);
     }
@@ -154,14 +157,28 @@ class LocalAiPilotRedisTest {
         String attempts = KEY_PREFIX + "member:" + member + ":attempts";
         reserveProvider(limits, member, first);
         reserveProvider(limits, member, second);
+        reserveProvider(limits, member);
         rejects(() -> reserveProvider(limits, member, denied), PROVIDER_MINUTE);
-        assertThat(operator.opsForZSet().zCard(attempts)).isEqualTo(2L);
+        assertThat(operator.opsForZSet().zCard(attempts)).isEqualTo(3L);
         // 격리 Redis에서 최초 시도만 분당 창 밖으로 옮기고 요청 ID의 중복 보호는 유지한다.
         operator.opsForZSet().add(attempts, first.toString(), Instant.now().minusSeconds(65).toEpochMilli());
         rejects(() -> reserveProvider(limits, member, denied), TURN_DUPLICATE);
         reserveProvider(limits, member, retry);
         rejects(() -> reserveProvider(limits, member, retry), TURN_DUPLICATE);
-        assertThat(operator.opsForZSet().zCard(attempts)).isEqualTo(3L);
+        assertThat(operator.opsForZSet().zCard(attempts)).isEqualTo(4L);
+    }
+
+    @Test
+    void followUpsKeepTheRollingDailyLookupLimit() {
+        Instant expiry = Instant.now().plusSeconds(600);
+        var limits = new LocalAiTurnLimits(app, RedisNamespace.PRODUCTION, expiry, expiry, 5, Clock.systemUTC());
+        String attempts = KEY_PREFIX + "member:73:lookup-attempts";
+        for (int i = 0; i < 19; i++) {
+            operator.opsForZSet().add(attempts, UUID.randomUUID().toString(), Instant.now().minusSeconds(90 + i).toEpochMilli());
+        }
+        reserveLookup(limits, 73);
+        rejects(() -> reserveLookup(limits, 73), LOCAL_DAY);
+        assertThat(operator.opsForZSet().zCard(attempts)).isEqualTo(20L);
     }
 
     private static void reserveProvider(LocalAiTurnLimits limits, long member) {

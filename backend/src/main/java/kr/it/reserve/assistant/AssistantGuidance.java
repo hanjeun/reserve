@@ -11,9 +11,14 @@ import static kr.it.reserve.assistant.LocalAiAssistantController.*;
 /** 실제 도구와 예약 화면에서 확인할 수 있는 범위만 안내해요. */
 final class AssistantGuidance {
     private static final Pattern DAY_ONLY = Pattern.compile("(?:방문일|날짜|방문날짜|일자)만(?:고르|받|선택|지정|예약)");
+    private static final Pattern ADDRESS = Pattern.compile(
+            "^(?i:(?:ai|에이아이)(?:\\h*도우미)?|도우미)(?:야|아|님)(?:\\h+|[,，!！?？]+\\h*)(?=\\S)");
     private static final Pattern CAPABILITIES = Pattern.compile(
-            "(?:너|지금|너는|그럼|혹시|도대체|이제)*(?:mcp(?:를|도)?(?:쓸수있|사용할수있|사용가능|연결|지원)"
-            + "|(?:직접)?(?:할수있는|해줄수있는|가능한)(?:게|일|것|기능|작업)|(?:뭘|뭐)(?:직접)?(?:할수있|해줄수있)).*");
+            "(?:(?:가게|매장)(?:이름|검색)?말고)?(?:너(?:는|가|도)?|네가|니가|지금|그럼|혹시|도대체|이제|(?:ai|에이아이|도우미)(?:로서?|가|는)?){0,6}"
+            + "(?:mcp(?:를|도)?(?:쓸수있|사용할수있|사용가능|연결|지원)"
+            + "|(?:직접)?(?:할수있는|해줄수있는|가능한)(?:게|거|일|것|기능|작업)"
+            + "|(?:뭘|뭐|무엇을?|어디)까지(?:가능|도와|할수있|해줄수있)"
+            + "|(?:뭘|뭐|무엇을?)(?:직접)?(?:할수있|해줄수있|도와줄수있)).*");
     private static final Pattern MCP_QUESTION = Pattern.compile(
             "(?:지금|혹시)?mcp(?:로|가|는|도)?(?:지금)?(?:제대로|잘|정상적으로)?"
             + "(?:작동|동작|연결|뭘할수있|뭐할수있|어떤기능|할수있는일|내정보볼수있).*");
@@ -21,6 +26,11 @@ final class AssistantGuidance {
             ".*(?:예약|찜|즐겨찾기|관심가게|메시지|메세지|알림).*(?:조회|확인|보여|찾아|알려)(?:해|주)?(?:하지|지)(?:마|말아|말고|않).*");
 
     private AssistantGuidance() {}
+
+    static String withoutAddress(String question) {
+        var address = ADDRESS.matcher(question.stripLeading());
+        return address.find() ? address.replaceFirst("") : question;
+    }
 
     static Map<String, Object> recommendation(Turn turn) {
         if (!delegated(turn.question())) return null;
@@ -79,10 +89,11 @@ final class AssistantGuidance {
             return TurnResult.note("채팅은 앱의 화면 모드를 따라요. 앱 전체의 모드를 바꿀 수 있어요.");
         }
         if (CAPABILITIES.matcher(text).matches() || MCP_QUESTION.matcher(text).matches()) {
-            String tools = text.contains("mcp")
+            String tools = text.contains("mcp") && !text.contains("post")
                     ? "MCP로 가게와 빈자리, 내 예약과 찜을 조회할 수 있어요. 예약은 조건을 확인한 뒤 신청해요."
-                    : "계절 효과 변경, 예약 신청·변경·취소, 담당자 문의 접수를 도와드려요. 내용을 확인한 뒤 진행해요. "
-                    + "정해진 기능만 사용할 수 있고 임의의 POST 요청은 보낼 수 없어요. 조회에는 MCP를 사용해요.";
+                    : "가게를 찾고 빈자리와 예약금, 내 예약과 찜을 확인할 수 있어요. 계절 효과도 바꿀 수 있어요. "
+                    + "예약 신청·변경·취소와 담당자 문의 접수는 내용을 확인한 뒤 진행해요.";
+            if (text.contains("post")) tools += " 정해진 기능만 사용할 수 있고 임의의 POST 요청은 보낼 수 없어요. 조회에는 MCP를 사용해요.";
             return TurnResult.note(tools + (offline ? " 지금은 외부 모델을 쓰지 않는 로컬 모드예요." : ""));
         }
         if (text.matches("(?:아놔|아휴|에휴|답답해|아진짜|하아|아니잖아)")) {

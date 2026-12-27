@@ -1,11 +1,13 @@
 import PropTypes from 'prop-types';
 import { colors } from '../../styles/tokens/colors';
 import { shadows } from '../../styles/tokens/spacing';
+import { storePhotoSize, type StorePhoto } from '../../utils/imageDimensions';
 import Bone from './Bone';
 
 // 라우트 골격에서 직접 가져와 관리자 전용 의존성은 지연 로드한다.
 type StoreCardSkeletonProps = {
     count?: number;
+    stores?: StorePhoto[];
     withActions?: boolean;
     metadata?: React.ReactNode;
     extraTools?: React.ReactNode;
@@ -13,9 +15,14 @@ type StoreCardSkeletonProps = {
     compact?: boolean;
 };
 
-export default function StoreCardSkeleton({ count = 6, withActions = false, metadata, extraTools, showFavorite = true, compact = false }: StoreCardSkeletonProps) {
+const coverStyle = (store?: StorePhoto) => {
+    const size = storePhotoSize(store);
+    return size ? { aspectRatio: size.width / size.height } : { aspectRatio: '1 / 1', maxHeight: 200 };
+};
+
+export default function StoreCardSkeleton({ count = 6, stores, withActions = false, metadata, extraTools, showFavorite = true, compact = false }: StoreCardSkeletonProps) {
     return <>
-        {Array.from({ length: count }, (_, index) => `store-${index}`).map(key => (
+        {Array.from({ length: count }, (_, index) => `store-${index}`).map((key, index) => (
             <div key={key} style={{ breakInside: 'avoid', marginBottom: 24 }}>
                 <div style={{
                     borderRadius: 0,
@@ -24,7 +31,7 @@ export default function StoreCardSkeleton({ count = 6, withActions = false, meta
                     boxShadow: shadows.card,
                     backgroundColor: colors.background.default,
                 }}>
-                    <Bone height="auto" borderRadius={0} style={{ aspectRatio: '1 / 1', maxHeight: 200 }} />
+                    <Bone height="auto" borderRadius={0} style={coverStyle(stores?.[index])} />
                     <div className="reserve-store-card-skeleton-info" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 2 }}>
                         <div className="reserve-store-card-title-line reserve-store-card-skeleton-title-line" style={{ minHeight: 24 }}>
                             <Bone width="70%" height={20} />
@@ -60,6 +67,7 @@ export default function StoreCardSkeleton({ count = 6, withActions = false, meta
 
 StoreCardSkeleton.propTypes = {
     count: PropTypes.number,
+    stores: PropTypes.arrayOf(PropTypes.object),
     withActions: PropTypes.bool,
     metadata: PropTypes.node,
     extraTools: PropTypes.node,

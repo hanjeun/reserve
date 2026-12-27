@@ -29,7 +29,8 @@ vi.mock('../../components/store/StoreListRowSkeleton', () => ({
     default: ({ count }) => <div data-testid="list-skeleton">{count}</div>,
 }));
 
-const favorite = { id: 51, storeId: 81, storeName: '관심 가게', storeCategory: '카페', storeMainImageUrl: 'https://example.test/store.png', storeRating: 4.5, storeReviewCount: 12 };
+const favorite = { id: 51, storeId: 81, storeName: '관심 가게', storeCategory: '카페', storeMainImageUrl: 'https://example.test/store.png', storeRating: 4.5, storeReviewCount: 12,
+    storeMainImageWidth: 960, storeMainImageHeight: 480 };
 const clients = [];
 
 function RouteProbe() {
@@ -86,6 +87,7 @@ describe('favorites reuse the store card/list view contract', () => {
         const card = await screen.findByTestId('card');
         expect(screen.getByText('가게 1곳')).toBeInTheDocument();
         const originalStore = card.getAttribute('data-store');
+        expect(JSON.parse(originalStore)).toMatchObject({ mainImageWidth: 960, mainImageHeight: 480 });
         const toggle = screen.getByRole('button', { name: '목록형 보기로 전환' });
         expect(toggle.querySelector('.anticon-unordered-list')).toBeInTheDocument();
         toggle.focus();

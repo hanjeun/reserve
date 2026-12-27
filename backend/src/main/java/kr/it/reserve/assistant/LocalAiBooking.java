@@ -20,7 +20,7 @@ final class LocalAiBooking {
     static final String CLOCK_TIME = "(?:(?<period>오전|오후)\\h*)?(?<hour>[0-9]{1,2})"
             + "(?::(?<colonMinute>[0-9]{2})|\\h*시(?:\\h*(?:(?<spokenMinute>[0-9]{1,2})\\h*분|(?<half>반)))?)";
     private static final String PLEASE = "(?:줘요?|주세요|줄래요?|줄\\h*수\\h*있(?:어요|어|나요|을까요)|주실\\h*수\\h*있(?:나요|을까요))";
-    private static final Pattern CREATE = Pattern.compile("예약(?:을)?\\h*(?:(?:해|잡아)\\h*" + PLEASE
+    private static final Pattern CREATE = Pattern.compile("예약(?:을)?\\h*(?:좀\\h*)?(?:(?:해|잡아)\\h*" + PLEASE
             + "|부탁(?:해요|해|드려요|합니다))\\h*[?？!.]*$");
     private static final Pattern AVAILABLE = Pattern.compile("(?:예약\\h*)?(?:가능(?:해요?|한가요|할까요|할까|한지\\h*알려\\h*줘)?"
             + "|예약할\\h*수\\h*있(?:어|어요|나요|을까요)|(?<=명|인|시|분|반|예약)\\h*(?:돼요?|되나요))\\h*[?？!.]*$");

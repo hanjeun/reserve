@@ -142,7 +142,7 @@ const MyPage = () => {
             </div>
 
             {/* 정보 수정 탭 */}
-            <section className="reserve-settings-card" style={styles.tabsCard} aria-label="내 정보 수정">
+            <section className="reserve-settings-card" style={styles.editCard} aria-label="내 정보 수정">
                 <GlassPreviewFace />
                 <Text strong style={styles.sectionTitle}>내 정보 수정</Text>
                 <Tabs activeKey={activeTab} onChange={selectTab} items={animatedTabs} className="reserve-pill-tabs reserve-member-edit-tabs"
@@ -176,7 +176,7 @@ const MyPage = () => {
         </PageContainer>
     ) : (
         <PageContainer size="lg" paddingTop="48px">
-            <div style={styles.pcGrid}>
+            <div className="reserve-my-page-grid" style={styles.pcGrid}>
                 <div style={styles.pcLeft}>{leftColumn}</div>
                 <div style={styles.pcRight}>{rightColumn}</div>
             </div>

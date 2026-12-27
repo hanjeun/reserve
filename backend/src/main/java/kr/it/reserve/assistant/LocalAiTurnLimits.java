@@ -22,9 +22,9 @@ import static kr.it.reserve.global.error.ChatException.aiUnavailable;
 final class LocalAiTurnLimits {
     static final int PER_MONTH = 300;
     private static final int RUN_LEASE_MS = 60_000;
-    private static final int PER_MINUTE = 2;
+    static final int PROVIDER_PER_MINUTE = 3;
     private static final int PER_DAY = 20;
-    private static final int CHECKS_PER_MINUTE = 8;
+    static final int CHECKS_PER_MINUTE = 8;
     private static final int CHECKS_PER_DAY = 80;
     private static final String WINDOW_LIMIT = """
             local function limited(key, now, window, maximum, reason)
@@ -178,7 +178,7 @@ final class LocalAiTurnLimits {
         String attempts = member + (provider ? ":attempts" : offline ? ":offline-attempts" : ":lookup-attempts");
         String monthly = prefix + (provider ? "month:" : offline ? "offline-month:" : "lookup-month:") + month;
         check(execute(RESERVE_BUDGET, List.of(attempts, member + ":active", monthly, creditKey(), grantKey()), id.toString(),
-                String.valueOf(offline ? CHECKS_PER_MINUTE : PER_MINUTE), String.valueOf(offline ? CHECKS_PER_DAY : PER_DAY),
+                String.valueOf(provider ? PROVIDER_PER_MINUTE : CHECKS_PER_MINUTE), String.valueOf(offline ? CHECKS_PER_DAY : PER_DAY),
                 String.valueOf(PER_MONTH), String.valueOf(expires),
                 limitUntil(), String.valueOf(provider ? grantLimit : 0), String.valueOf(provider)), provider);
     }

@@ -51,7 +51,7 @@ describe('공개 가게 서버 페이지네이션', () => {
     });
 
     it('1-based URL을 0-based API·12건으로 전달하고 누적하지 않는다', async () => {
-        const { result } = renderList('/stores?keyword=카페&domain=FOOD&page=2');
+        const { result, client } = renderList('/stores?keyword=카페&domain=FOOD&page=2');
         await waitFor(() => expect(result.current.loading).toBe(false));
         expect(storeService.getStores).toHaveBeenLastCalledWith({
             keyword: '카페', domain: 'FOOD', sort: 'recommended', page: 1, size: 12,
@@ -59,6 +59,12 @@ describe('공개 가게 서버 페이지네이션', () => {
         expect(result.current.page).toBe(2);
         expect(result.current.totalElements).toBe(25);
         expect(result.current.stores.map(store => store.id)).toEqual(Array.from({ length: 12 }, (_, i) => i + 13));
+        const cached = client.getQueryCache().find({ queryKey: ['stores', 'list'], exact: false });
+        const matches = search => cached.meta.matchesStoreList(new URLSearchParams(search), cached.queryKey[2]);
+        expect(matches('page=2&domain=FOOD&keyword=카페&view=list')).toBe(true);
+        expect(matches('page=1&domain=FOOD&keyword=카페')).toBe(false);
+        expect(matches('page=2&domain=FOOD&keyword=공방')).toBe(false);
+        expect(matches('page=2&domain=FOOD&keyword=카페&region=서울')).toBe(false);
 
         act(() => result.current.setPage(3));
         await waitFor(() => expect(result.current.stores[0]?.id).toBe(25));

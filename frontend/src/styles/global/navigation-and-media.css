@@ -20,6 +20,17 @@
 .reserve-segmented-btn--active {
     border-color: var(--c-text-primary);
 }
+/* 모양의 아이콘과 글자가 실제로 한 줄을 넘을 때만 양쪽 여백을 나눠 써요. */
+.reserve-appearance-section .reserve-segmented {
+    min-width: 0;
+    max-width: 100%;
+}
+.reserve-appearance-section .reserve-segmented-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+}
 /* 필터와 같은 선택 칩은 테두리를 고정하고 배경으로 구분해요. */
 .reserve-list-filter-group .reserve-segmented-btn--wrap,
 .reserve-segmented--filled > .reserve-segmented-btn,
@@ -89,8 +100,20 @@
     min-width: 44px;
     justify-content: center;
 }
-@media (max-width: 374px) {
-    .reserve-profile-tabs { --reserve-panel-tab-padding: 9px clamp(3px, 10vw - 26px, 11px); }
+/* 실제 라벨 합계가 넘칠 때만 폭을 나눠요. 공개 탭이 적으면 기본 여백을 유지해요. */
+.reserve-profile-tabs .ant-tabs-nav-list { max-width: 100%; }
+:is(.reserve-profile-tabs, .reserve-member-edit-tabs) :is(.ant-tabs-tab, .reserve-route-panel-tab) {
+    flex-shrink: 1;
+}
+:is(.reserve-profile-tabs, .reserve-member-edit-tabs) .ant-tabs-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+}
+/* 모바일 레이아웃으로 전환하는 프레임에도 오른쪽 열이 편집 칸을 밀어내지 않게 해요. */
+@media (max-width: 767px) {
+    .reserve-my-page-grid, .reserve-my-page-skeleton-grid { flex-wrap: wrap; }
 }
 .reserve-member-edit-tabs { container: member-edit / inline-size; }
 .reserve-member-edit-label {
@@ -103,14 +126,59 @@
 .reserve-member-edit-tabs .reserve-route-panel-tab .reserve-skeleton-text {
     padding-inline-start: calc(1em + 6px);
 }
-/* 아이콘과 글자는 한 줄로 유지하고 넘친 항목은 탭 더보기로 열어요. */
-@container member-edit (max-width: 440px) {
-    .reserve-member-edit-tabs .ant-tabs-nav-list,
-    .reserve-member-edit-tabs .reserve-route-panel-tabs-list { --reserve-panel-tab-padding: 9px 6px; }
+.reserve-member-edit-tabs .ant-tabs-nav .ant-tabs-nav-more {
+    box-sizing: border-box;
+    width: 44px;
+    height: 44px;
+    padding: 6px !important;
+    border-radius: 16px !important;
+    background-clip: content-box !important;
+    margin-inline-start: 0 !important;
 }
-@container member-edit (max-width: 254px) {
-    .reserve-member-edit-tabs .ant-tabs-nav-list,
-    .reserve-member-edit-tabs .reserve-route-panel-tabs-list { --reserve-panel-tab-padding: 9px 4px; }
+/* 더보기 앞에 글자가 반만 보이지 않도록 본문과 골격에서 같은 폭을 나눠요. */
+.reserve-member-edit-tabs .ant-tabs-nav-list { max-width: 100cqi; }
+@container member-edit (width < 398px) {
+    .reserve-member-edit-tabs :is(.ant-tabs-nav, .reserve-route-panel-tabs-list) {
+        /* 스크롤바까지 있는 좁은 창은 카드 여백을 쓰고 더보기의 투명한 부분만 밖으로 늘려요. */
+        --edit-start: clamp(0px, 262px - 100cqi, 6px);
+        --edit-end: clamp(0px, 274px - 100cqi - var(--edit-start), 18px);
+        margin-inline-start: calc(0px - var(--edit-start));
+        margin-inline-end: calc(var(--edit-more-space, 0px) - var(--edit-end));
+    }
+    .reserve-member-edit-tabs .reserve-route-panel-tabs-list { --edit-more-space: 44px; }
+    .reserve-member-edit-tabs :is(.ant-tabs-nav-list, .reserve-route-panel-tabs-list) {
+        /* 더보기 44px, 두 간격 16px, 프로필·사업자의 추가 한 글자 */
+        --edit-tab-width: calc((100cqi + var(--edit-start) + var(--edit-end) - 44px - 16px - 1em) / 3);
+        max-width: none;
+    }
+    .reserve-member-edit-tabs [data-node-key] {
+        width: var(--edit-tab-width);
+        max-width: var(--edit-max-width, none);
+        flex-shrink: 0;
+    }
+    .reserve-member-edit-tabs :is([data-node-key="profile"], [data-node-key="business"]) {
+        width: calc(var(--edit-tab-width) + 1em);
+    }
+}
+@container member-edit (300px <= width < 398px) {
+    .reserve-member-edit-tabs :is(.ant-tabs-nav-list, .reserve-route-panel-tabs-list):not(:has([data-node-key="business"])) {
+        /* 더보기가 사라지는 동안에도 네 탭의 기준은 카드 폭이에요. */
+        --edit-tab-width: calc((100cqi - 24px - 1em) / 4);
+        --edit-max-width: max-content;
+        --edit-more-space: 0px;
+    }
+}
+@container member-edit (350px <= width < 398px) {
+    .reserve-member-edit-tabs :is(.ant-tabs-nav, .reserve-route-panel-tabs-list):has([data-node-key="business"]) {
+        --edit-end: max(0px, 358px - 100cqi);
+    }
+    /* 어느 쪽 끝으로 이동해도 네 개가 맞도록 처음과 끝의 폭을 맞춰요. */
+    .reserve-member-edit-tabs :is(.ant-tabs-nav-list, .reserve-route-panel-tabs-list):has([data-node-key="business"]) {
+        --edit-tab-width: calc((100cqi + var(--edit-end) - 44px - 24px - 2em) / 4);
+    }
+    .reserve-member-edit-tabs :has(> [data-node-key="business"]) > [data-node-key="name"] {
+        width: calc(var(--edit-tab-width) + 1em);
+    }
 }
 .reserve-pill-tabs .ant-tabs-tab .ant-tabs-tab-btn {
     /* 글래스 렌즈 준비 중에는 탭 안팎의 여백이 한 프레임에 바뀌어야 해요. */

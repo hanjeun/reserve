@@ -83,6 +83,8 @@ Windows의 로컬 프로필에서 `preview-runtime/qwen3.5-4b`에 llama.cpp와 Q
 
 공개 안내에서 직접 답할 수 있는 부분에 출처를 붙여요. 본인 예약은 로그인한 회원의 예약만 조회해요. 담당자 검토가 필요한 문의는 같은 로그인 세션에서 사용자가 접수에 동의한 뒤 하루 3건까지 기록해요. 한국 시간 자정에 한도가 갱신돼요.
 
+Redis에서 회원당 동시에 한 질문만 처리하고, 모든 요청을 합쳐 최근 60초 8건, 24시간 80건까지 받아요. 그 안에서 예약·안내 조회는 60초 8건, 외부 모델 요청은 60초 3건까지 가능해요. 두 경로는 각각 회원당 24시간 20건, 서비스 전체 월 300건을 넘지 않아요. 로컬 오프라인 조회는 별도로 60초 8건, 24시간 80건, 월 300건까지 허용해요. 공급사가 크레딧이나 사용량 한도로 요청을 거절하면 설정된 무료 사용 기간이 끝날 때까지 공급사 호출을 멈춰요.
+
 운영 파일럿은 기본 비활성이에요. OpenAI 프로젝트 키는 production 환경의 `RESERVE_AI_PILOT_API_KEY` 비밀값으로 관리해요. `RESERVE_AI_PILOT_MEMBER_IDS`, `RESERVE_AI_PILOT_FREE_CREDIT_UNTIL`, `RESERVE_AI_PILOT_VERIFIED_UNTIL`, `RESERVE_AI_PILOT_MAX_REQUESTS`를 설정한 뒤 `RESERVE_AI_PILOT_ENABLED`로 켜요. Redis의 제한된 앱 계정을 사용하고, 허용한 관리자에게만 열려요. 검증 기한과 크레딧 만료 1분 전 중 빠른 시각에 요청을 차단해요.
 
 운영 관리자 파일럿의 벡터 조회는 `RESERVE_AI_PILOT_FAQ_VECTOR_ENABLED`로 제어하고 기본값은 `false`예요. Blue·Green만 접근할 수 있는 내부 Qdrant에 현재 발행 FAQ의 `reserve_public_faq` 컬렉션을 미리 준비해요. 앱은 `RESERVE_AI_PILOT_FAQ_QDRANT_HOST`에서 해당 호스트의 인증서를 검증하고 TLS gRPC 6334와 전용 읽기 키 `RESERVE_AI_PILOT_FAQ_QDRANT_READ_KEY`로 조회해요. Qdrant 포트는 외부에 공개하지 않으며 색인 쓰기 권한은 별도 준비 작업에서 사용해요.

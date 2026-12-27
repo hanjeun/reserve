@@ -23,6 +23,8 @@ public class FavoriteDto {
         private boolean verifiedBusiness;
         private String storeDescription;
         private String storeMainImageUrl;
+        private Integer storeMainImageWidth;
+        private Integer storeMainImageHeight;
         private boolean squareListImage;
         private String storeCategory;
         private Double storeRating;
@@ -37,6 +39,8 @@ public class FavoriteDto {
                     .verifiedBusiness(MemberBadges.hasVisibleStoreVerification(favorite.getStore().getOwner(), favorite.getStore().isPersonalRegistration()))
                     .storeDescription(favorite.getStore().getDescription())
                     .storeMainImageUrl(favorite.getStore().getMainImageUrl())
+                    .storeMainImageWidth(favorite.getStore().getMainImageWidth())
+                    .storeMainImageHeight(favorite.getStore().getMainImageHeight())
                     .squareListImage(favorite.getStore().isSquareListImage())
                     .storeCategory(favorite.getStore().getCategory())
                     .storeRating(favorite.getStore().getRating())

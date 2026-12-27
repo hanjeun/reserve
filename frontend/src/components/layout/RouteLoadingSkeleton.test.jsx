@@ -4,12 +4,14 @@ import postcss from 'postcss';
 import { act, render as renderUi, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider, theme } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { storeListMeta } from '../../utils/storeListParams';
+import { storeKeys } from '../../hooks/queryKeys';
 import { feedKeys } from '../../hooks/feedQueries';
 import useAuthStore from '../../store/useAuthStore';
 import { field, fieldPx } from '../../styles/tokens';
 import { ADMIN_WORKSPACE_GROUPS, BUSINESS_WORKSPACE_GROUPS } from '../../constants/workspaces';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import RouteLoadingSkeleton, { RouteSkeletonPreview } from './RouteLoadingSkeleton';
 import { getRouteSkeletonKind } from './routeSkeletonKind';
 import { preloadRouteSkeletons } from './routeSkeletonLoader';
@@ -34,9 +36,16 @@ const routes = {
 const originalWidth = window.innerWidth;
 const setWidth = width => Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
 const clients = [];
-const render = (ui, { initialEntries = ['/'] } = {}) => {
+const render = (ui, { initialEntries = ['/'], profile, stores } = {}) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-    client.setQueryData(feedKeys.config(), { enabled: true }); clients.push(client);
+    client.setQueryData(feedKeys.config(), { enabled: true });
+    if (profile !== undefined) client.setQueryData(feedKeys.profile(), profile);
+    if (stores) {
+        const key = storeKeys.list({ keyword: '비율', sort: 'recommended', domain: '', region: '', lat: null, lng: null, page: 1, size: 12 });
+        client.setQueryDefaults(key, { meta: storeListMeta });
+        client.setQueryData(key, { content: stores });
+    }
+    clients.push(client);
     return renderUi(ui, { wrapper: ({ children }) => <QueryClientProvider client={client}><MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter></QueryClientProvider> });
 };
 
@@ -124,23 +133,52 @@ describe('route chunk loading patterns', () => {
         expect(container.querySelector('button,input,select,a')).toBeNull();
     });
 
-    it.each([
-        ['/profile', '', '게시물'],
-        ['/profile', '?tab=comments', '댓글'],
-        ['/my-activity', '?tab=stores', '가게'],
-        ['/my-favorites', '', '찜'],
-    ])('내 프로필 골격은 %s%s의 선택 위치와 다섯 탭을 유지해요', (pathname, search, label) => {
-        const { container } = render(<RouteSkeletonPreview pathname={pathname} search={search} />);
-        const tabs = container.querySelector('.reserve-profile-tabs-skeleton');
-        expect(tabs).toHaveAttribute('aria-hidden', 'true');
-        expect([...tabs.querySelectorAll('.reserve-route-panel-tab')].map(tab => tab.textContent)).toEqual(['게시물', '댓글', '가게', '리뷰', '찜']);
-        expect(tabs.querySelector('.is-active')).toHaveTextContent(label);
-        expect(tabs.querySelector('button,a,[role="tab"]')).toBeNull();
-    });
+    describe('내 프로필의 현재 세션 캐시', () => {
+        const publicId = '00000000-0000-4000-8000-000000000041';
+        const profile = { publicId, activityAccess: { comments: true, stores: true } };
+        let previous;
+        beforeEach(() => {
+            previous = useAuthStore.getState();
+            useAuthStore.setState({ user: { id: 41 }, isLoggedIn: true, isLoggingOut: false });
+        });
+        afterEach(() => act(() => useAuthStore.setState(previous)));
 
-    it('다른 사람의 프로필을 기다리는 화면에는 내 활동 탭을 표시하지 않아요', () => {
-        const { container } = render(<RouteSkeletonPreview pathname="/profile/author" search="?tab=favorites" />);
-        expect(container.querySelector('.reserve-profile-tabs-skeleton')).toBeNull();
+        it.each([
+            ['/profile', '', '게시물'],
+            ['/profile', '?tab=comments', '댓글'],
+            ['/my-activity', '?tab=stores', '가게'],
+            ['/my-favorites', '', '찜'],
+        ])('내 프로필 골격은 %s%s의 선택 위치와 다섯 탭을 유지해요', (pathname, search, label) => {
+            const { container } = render(<RouteSkeletonPreview pathname={pathname} search={search} />, { profile });
+            const tabs = container.querySelector('.reserve-profile-tabs-skeleton');
+            expect(tabs).toHaveAttribute('aria-hidden', 'true');
+            expect([...tabs.querySelectorAll('.reserve-route-panel-tab')].map(tab => tab.textContent)).toEqual(['게시물', '댓글', '가게', '리뷰', '찜']);
+            expect(tabs.querySelector('.is-active')).toHaveTextContent(label);
+            expect(tabs.querySelector('button,a,[role="tab"]')).toBeNull();
+        });
+
+        it.each([
+            [null, ['게시물', '리뷰', '찜']],
+            [{ publicId, activityAccess: { stores: true } }, ['게시물', '가게', '리뷰', '찜']],
+            [{ publicId, activityAccess: { comments: true } }, ['게시물', '댓글', '리뷰', '찜']],
+        ])('응답에 맞는 자리만 남겨요 (%j)', (data, expected) => {
+            const { container } = render(<RouteSkeletonPreview pathname="/profile" search="?tab=favorites" />, { profile: data });
+            const tabs = container.querySelector('.reserve-profile-tabs-skeleton');
+            expect([...tabs.querySelectorAll('.reserve-route-panel-tab')].map(tab => tab.textContent)).toEqual(expected);
+            expect(tabs.querySelector('.is-active')).toHaveTextContent('찜');
+        });
+
+        it.each([false, true])('미확인 상태에서는 탭 개수를 추측하지 않아요 (로그아웃 중 %s)', isLoggingOut => {
+            useAuthStore.setState({ isLoggingOut });
+            const { container } = render(<RouteSkeletonPreview pathname="/profile" />, { profile: isLoggingOut ? profile : undefined });
+            expect(container.querySelector('.reserve-profile-tabs-skeleton .reserve-skeleton-block')).toBeInTheDocument();
+            expect(container.querySelector('.reserve-route-panel-tab, [role="tab"]')).toBeNull();
+        });
+
+        it('다른 사람의 프로필을 기다리는 화면에는 내 활동 탭을 표시하지 않아요', () => {
+            const { container } = render(<RouteSkeletonPreview pathname="/profile/author" search="?tab=favorites" />, { profile });
+            expect(container.querySelector('.reserve-profile-tabs-skeleton')).toBeNull();
+        });
     });
 
     it('mirrors profile, account editing, login security and app settings cards', () => {
@@ -207,6 +245,31 @@ describe('route chunk loading patterns', () => {
         const { container } = render(<RouteSkeletonPreview pathname={path} />);
         expect(screen.getByRole('status', { name: '화면을 불러오는 중' })).toHaveAttribute('aria-busy', 'true');
         expect(container.querySelector('button,input,select,a,textarea')).toBeNull();
+    });
+
+    it.each(['list', 'cards'])('탐색 %s 골격은 일치하는 검색 결과의 사진 비율과 개수만 사용해요', view => {
+        const stores = [
+            { mainImageUrl: '/a', mainImageWidth: 1200, mainImageHeight: 600 },
+            { mainImageUrl: '/b', mainImageWidth: 600, mainImageHeight: 1200 },
+            { mainImageUrl: '/c', mainImageWidth: 0, mainImageHeight: 50 },
+            { mainImageUrl: '/d', mainImageWidth: 300, mainImageHeight: 150, squareListImage: true },
+        ];
+        const preview = page => <RouteSkeletonPreview pathname="/stores" search={`?view=${view}&region=all&keyword=비율&page=${page}`} />;
+        const { container, rerender } = render(preview(2), { stores });
+        const images = () => [...container.querySelectorAll(view === 'list' ? '.reserve-store-list-row-image > div'
+            : '.rsv-store-grid > div > div > .reserve-skeleton-block')];
+        expect(images()).toHaveLength(4);
+        if (view === 'list') {
+            expect(images()[0].style.height).toContain('50%');
+            expect(images()[1].style.width).toContain('50%');
+            expect(images()[2].style.height).toBe('100%');
+            expect(images()[3].style.height).toBe('100%');
+        } else {
+            expect(images().map(image => image.style.aspectRatio)).toEqual(['2 / 1', '0.5 / 1', '1 / 1', '2 / 1']);
+        }
+        expect(container.querySelector('img, button, a')).toBeNull();
+        rerender(preview(1));
+        expect(images()).toHaveLength(12);
     });
 
     it.each([

@@ -1,4 +1,5 @@
 import { versionedApiUrl } from '../api/apiVersion';
+import type { Profile } from '../services/feedService';
 import { REGION_OPTIONS } from '../constants/regions';
 import { normalizePublicId, publicPath } from './publicAddress';
 import { readQueryPage } from './querySelection';
@@ -7,9 +8,16 @@ type FeedTotals = { page?: { totalElements: number }; totalElements?: number };
 
 export const FEED_PAGE_SIZE = 12;
 export const PROFILE_TAB_LABELS = { posts: '게시물', comments: '댓글', stores: '가게', reviews: '리뷰', favorites: '찜' };
-export const ownProfileTabs = ({ comments = true, stores = true } = {}) => [
-    'posts', ...(comments ? ['comments'] : []), ...(stores ? ['stores'] : []), 'reviews', 'favorites',
-];
+export function profileTabs(profile: Profile | null | undefined,
+    { own, owner, publicId = profile?.publicId, enabled }: { own: boolean; owner: boolean; publicId?: string; enabled?: boolean }) {
+    const candidates: Array<keyof NonNullable<Profile['activityAccess']>> = enabled || (own && enabled == null)
+        ? ['posts', 'comments', 'stores', 'reviews'] : ['stores', 'reviews'];
+    const access = profile?.activityAccess;
+    const visible = access ? candidates.filter(key => access[key] === true) : enabled || profile?.activityAvailable === true ? candidates : [];
+    if (!owner) return visible;
+    const available = authorPath(publicId) ? visible : [];
+    return ['posts', ...(available.includes('comments') ? ['comments'] : []), ...(available.includes('stores') ? ['stores'] : []), 'reviews', 'favorites'];
+}
 export const FEED_DIRECTORY_VIEWS = [
     { value: 'all', label: '최신순' }, { value: 'popular', label: '인기순' },
     { value: 'favorites', label: '관심 가게' }, { value: 'mine', label: '내 게시물' },

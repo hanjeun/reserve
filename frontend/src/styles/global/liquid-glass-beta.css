@@ -153,9 +153,6 @@ html[data-surface="glass"] .reserve-btn.reserve-glass-beta-button:focus-visible 
     background: transparent !important;
     box-shadow: none !important;
 }
-@media (max-width: 420px) {
-    .reserve-glass-beta-tabs [role="radio"] { padding-inline: 9px; }
-}
 
 /* 탭의 클릭·키보드·패널 연결은 기존 role=tab에 남긴다. */
 .reserve-pill-tabs .ant-tabs-nav-list:has(.reserve-glass-beta-tab-anchor) {

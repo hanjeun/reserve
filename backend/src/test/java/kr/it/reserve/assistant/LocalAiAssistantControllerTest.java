@@ -1292,8 +1292,46 @@ class LocalAiAssistantControllerTest {
         responses.verify();
     }
 
-    @Test
-    void namedKoreanBookingChecksTheExactSlotAndReturnsADraftWithoutUsingTheModel() {
+    @ParameterizedTest
+    @ValueSource(strings = {"너 할 수 있는거", "가게 이름말고 너가 ai로 할 수 있는거", "AI야 뭐까지 가능해?", "너는 뭘 해 줄 수 있어?"})
+    void explainsCapabilitiesWithoutRequestingAStoreOrSpendingCredits(String question) {
+        admitAdmin();
+        var previous = new LocalAiAssistantController.PreviousTurn("가게 알려줘", "어떤 가게인지 알려주세요.");
+        var turn = new LocalAiAssistantController.Turn(id, question, true, "medium", previous, null);
+        var result = controller.search(turn).getBody().getData();
+
+        assertThat(result.message()).contains("가게", "빈자리", "예약 신청", "확인한 뒤").doesNotContain("MCP", "POST");
+        assertThat(result.bookingDraft()).isNull();
+        org.mockito.Mockito.verifyNoInteractions(stores, reservations);
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        responses.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"예약금이 무료인 가게 리스트", "예약금이 무료인 가게 알려줘", "예약금 0원인 곳 어디야?",
+            "AI야, 예약금 안 내도 되는 곳 좀 찾아줄래?", "에이아이야! 예약금이 필요 없는 매장 목록 보여 주세요"})
+    void returnsOnlyStoresWithoutADepositEvenAfterAnotherTopic(String question) {
+        admitAdmin();
+        var free = StoreResponse.builder().id(61L).publicId(id.toString()).name("공방").noShowDeposit(0).build();
+        var paid = StoreResponse.builder().name("예약금 필요").noShowDeposit(2000).build();
+        when(stores.findPublicWithoutDeposit(null, 5)).thenReturn(List.of(free, paid));
+        var previous = new LocalAiAssistantController.PreviousTurn("예약해줘", "언제 방문하고 싶으세요?");
+        var turn = new LocalAiAssistantController.Turn(id, question, true, "medium", previous, null);
+        var result = controller.search(turn).getBody().getData();
+
+        assertThat(result.stores()).extracting(LocalAiAssistantController.StoreMatch::name).containsExactly("공방");
+        assertThat(result.message()).contains("예약금이 없는 가게");
+        assertThat(result.bookingDraft()).isNull();
+        verify(stores).findPublicWithoutDeposit(null, 5);
+        org.mockito.Mockito.verifyNoInteractions(reservations);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        responses.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "ai야 ", "AI야, ", "에이아이야! ", "AI 도우미야 "})
+    void namedKoreanBookingChecksTheExactSlotAndReturnsADraftWithoutUsingTheModel(String address) {
         admitAdmin();
         var today = ServiceTime.today();
         var date = today.plusDays(3);
@@ -1304,7 +1342,7 @@ class LocalAiAssistantControllerTest {
         when(stores.getStoreByPublicId(id)).thenReturn(store);
         when(reservations.getAvailability(61L, date)).thenReturn(List.of(
                 new SlotAvailabilityResponse("11:00", true, 2), new SlotAvailabilityResponse("14:00", true, 3)));
-        var turn = new LocalAiAssistantController.Turn(id, "reserve " + korean + " 11시로 1명 예약해줘", true, "medium", null, null);
+        var turn = new LocalAiAssistantController.Turn(id, address + "reserve " + korean + " 11시로 1명 예약해줘", true, "medium", null, null);
 
         var result = controller.search(turn).getBody().getData();
 

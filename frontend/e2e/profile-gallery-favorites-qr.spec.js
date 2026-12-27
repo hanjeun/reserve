@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import process from 'node:process';
 import { canonicalApiPath } from '../src/api/apiVersion.js';
+import { expectChoiceSpacing } from './fixtures/choice-spacing.js';
 
 const account = { id: 41, name: 'UI 검사 회원', email: 'ui-check@example.test', role: 'BUSINESS', termsAgreed: true, profileImageUrl: 'https://reserve-image.test/profile.svg' };
 const store = {
@@ -15,7 +16,7 @@ const favorite = { id: 51, storeId: store.id, storePublicId: store.publicId, sto
 const emptyPage = { content: [], page: { number: 0, totalElements: 0, totalPages: 0 } };
 const ok = (route, data) => route.fulfill({ json: { success: true, data } });
 
-async function mockUiApi(page, initialRead = {}) {
+async function mockUiApi(page, initialRead = {}, member = account) {
     const requests = { favorites: 0, writes: 0 };
     let releaseRefresh;
     const refreshGate = new Promise(resolve => { releaseRefresh = resolve; });
@@ -37,8 +38,8 @@ async function mockUiApi(page, initialRead = {}) {
             await initialRead.ready;
             if (initialRead.data) return ok(route, initialRead.data);
         }
-        if (path === '/api/auth/session') { return route.fulfill({ json: { success: true, data: { member: account, refreshPossible: false } } }); }
-        if (path === '/api/member/me') return ok(route, account);
+        if (path === '/api/auth/session') return ok(route, { member, refreshPossible: false });
+        if (path === '/api/member/me') return ok(route, member);
         if (path === '/api/feed/config') return ok(route, { enabled: true });
         if (path === '/api/feed/me/posts' || path === '/api/profiles/' + initialRead.data?.publicId + '/comments') return ok(route, emptyPage);
         if (path === '/api/favorites/my') {
@@ -66,7 +67,35 @@ async function theme(page, mode, colorScheme = 'light') {
     }, mode);
 }
 
-test('내 프로필은 조회 중과 호버에도 다섯 탭을 유지하고 선택한 탭만 강조해요', async ({ page }) => {
+test('디자인 선택 칩은 좁은 카드에서도 아이콘과 짧은 글자 양옆에 여백을 남겨요', async ({ page }) => {
+    const { requests } = await mockUiApi(page, { path: '/api/member/plan',
+        data: { business: true, pro: true, registeredStores: 1, storeLimit: 3, publicBadgePreference: 'BOTH', publicBadgesVisible: true } });
+    await theme(page, 'light');
+    await page.goto('/my-page');
+    const design = page.locator('.reserve-appearance-section');
+    await expect(design.getByRole('radio')).toHaveCount(7);
+    const shape = design.getByRole('radiogroup', { name: '모양' });
+    const badges = page.getByRole('radiogroup', { name: '대표 배지' });
+    await expect(badges.getByRole('radio')).toHaveCount(4);
+    await expect(shape.locator('svg')).toHaveCount(3);
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 390, 398, 768, 1280]) {
+        await page.setViewportSize({ width, height: 860 });
+        for (const name of ['모양', '표면 스타일', '모달 등장 효과']) {
+            const group = design.getByRole('radiogroup', { name });
+            await expect(group).toHaveCSS('column-gap', '8px');
+            await expectChoiceSpacing(group.getByRole('radio'), name === '모양' && (width === 320 || width === 768) ? 11 : 15);
+        }
+        await expectChoiceSpacing(badges.getByRole('radio'), 9);
+        await expect.poll(() => design.evaluate(card => card.scrollWidth <= card.clientWidth + 1)).toBe(true);
+    }
+    await shape.getByRole('radio', { name: '다크' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expectChoiceSpacing(shape.getByRole('radio'), 15);
+    expect(requests.writes).toBe(0);
+});
+
+test('내 프로필은 조회 후 허용된 다섯 탭을 호버에도 유지하고 선택한 탭만 강조해요', async ({ page }) => {
     const profile = Promise.withResolvers();
     const { requests } = await mockUiApi(page, {
         path: '/api/feed/me/profile', ready: profile.promise,
@@ -80,14 +109,23 @@ test('내 프로필은 조회 중과 호버에도 다섯 탭을 유지하고 선
     const buttons = tabs.getByRole('tab');
     const comments = tabs.getByRole('tab', { name: '댓글' });
     const labels = ['게시물', '댓글', '가게', '리뷰', '찜'];
+    const bio = page.locator('.reserve-feed-profile p');
+    let position;
     try {
-        await expect(buttons).toHaveText(labels);
-        await expect(comments).toHaveAttribute('aria-disabled', 'true');
+        await expect(page.getByRole('button', { name: '프로필 수정' })).toBeVisible();
+        await expect(bio.locator('.reserve-skeleton-text')).toBeVisible();
+        await expect(tabs.locator('.reserve-skeleton-block')).toHaveCount(1);
+        await expect(buttons).toHaveCount(0);
+        await page.evaluate(() => document.fonts.ready);
+        position = await bio.evaluate(el => el.offsetTop);
     } finally {
         profile.resolve();
     }
     await expect(comments).toBeEnabled();
+    await expect(bio).toHaveText('소개가 없어요.');
+    expect(await bio.evaluate(el => el.offsetTop)).toBe(position);
     await expect(buttons).toHaveText(labels);
+    await expectChoiceSpacing(tabs.locator('.ant-tabs-tab'), 8);
     for (const tab of await tabs.locator('.ant-tabs-tab').all()) await expect(tab).toBeInViewport({ ratio: 0.99 });
     await comments.click();
     await expect(page.getByText('공개한 댓글이 없어요.')).toBeVisible();
@@ -95,8 +133,46 @@ test('내 프로필은 조회 중과 호버에도 다섯 탭을 유지하고 선
     await page.setViewportSize({ width: 1280, height: 800 });
     await comments.hover();
     await expect(buttons).toHaveText(labels);
+    await expectChoiceSpacing(tabs.locator('.ant-tabs-tab'), 15);
     await expect(comments).toHaveCSS('color', 'rgb(255, 255, 255)');
     await expect(tabs.locator('.ant-tabs-tab-active')).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+    expect(requests.writes).toBe(0);
+});
+
+test('네 개의 편집 탭은 더보기가 사라져도 프로필 아이콘과 글자 양옆에 여백을 남겨요', async ({ page }) => {
+    const { requests } = await mockUiApi(page, {}, { ...account, role: 'ADMIN' });
+    await page.addInitScript(() => localStorage.setItem('reserve:font', 'system'));
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/my-page');
+    const card = page.getByRole('region', { name: '내 정보 수정' });
+    const more = card.getByRole('button', { name: '편집 탭 더보기' });
+    const tabs = card.locator('.ant-tabs-tab');
+    await expect(page.locator('html')).toHaveAttribute('data-font', 'system');
+    await expect(tabs).toHaveText(['이름', '프로필', '위치', '설정']);
+    await expect(more).toBeVisible();
+    await expectChoiceSpacing(tabs, 8);
+    for (const width of [390, 374, 389, 768]) {
+        await page.setViewportSize({ width, height: 800 });
+        // 고정 스크롤바가 있는 PC에서는 같은 창 너비여도 카드에 들어가는 탭 수가 달라요.
+        const fits = width !== 374 || await card.locator('.reserve-member-edit-tabs').evaluate(el => el.clientWidth >= 300);
+        if (fits) await expect(more).toBeHidden();
+        else await expect(more).toBeVisible();
+        await expectChoiceSpacing(tabs, width === 768 ? 14 : 8);
+        await expect(tabs.nth(fits ? 3 : 2)).toBeInViewport({ ratio: 0.99 });
+    }
+    // 두 열이 한 열로 다시 그려지기 전에도 편집 카드가 접히지 않아야 해요.
+    const widths = await page.evaluateHandle(() => {
+        const values = [];
+        window.addEventListener('resize', () => {
+            values.push(document.querySelector('.reserve-member-edit-tabs')?.clientWidth ?? 0);
+        }, { capture: true, once: true });
+        return values;
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expect.poll(() => widths.evaluate(values => values[0])).toBeGreaterThanOrEqual(240);
+    await widths.dispose();
+    await expect(more).toBeVisible();
+    await expectChoiceSpacing(tabs, 8);
     expect(requests.writes).toBe(0);
 });
 
@@ -108,9 +184,19 @@ test('내 정보 수정은 아이콘과 글자를 나란히 두고 좁은 화면
     const card = page.getByRole('region', { name: '내 정보 수정' });
     const more = card.getByRole('button', { name: '편집 탭 더보기' });
     const active = card.getByRole('tab', { selected: true });
+    const visibleTabs = () => card.locator('.ant-tabs-nav-wrap').evaluate(wrap => {
+        const bounds = wrap.getBoundingClientRect();
+        return [...wrap.querySelectorAll('.ant-tabs-tab')].map(tab => {
+            const box = tab.getBoundingClientRect();
+            if (box.right <= bounds.left + 1 || box.left >= bounds.right - 1) return null;
+            return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 ? tab.textContent.trim() : '잘림';
+        }).filter(Boolean);
+    });
     await expect(active).toHaveText('이름');
     await expect(more).toBeVisible();
+    await expect.poll(visibleTabs).toEqual(['이름', '프로필', '위치']);
     await expect(card.locator('.reserve-member-edit-label svg')).toHaveCount(5);
+    await expectChoiceSpacing(card.locator('.ant-tabs-tab'), 8);
     await expect(active.locator('.reserve-member-edit-label')).toHaveCSS('flex-direction', 'row');
     if (testInfo.project.use.hasTouch) await more.tap();
     else await more.hover();
@@ -132,8 +218,13 @@ test('내 정보 수정은 아이콘과 글자를 나란히 두고 좁은 화면
     await expect(active).toBeInViewport({ ratio: 0.99 });
     await expect(more).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator('.ant-tabs-dropdown:visible')).toHaveCount(0);
+    await expect.poll(visibleTabs).toEqual(['위치', '설정', '사업자']);
+    await page.setViewportSize({ width: 768, height: 800 });
+    await expect.poll(visibleTabs).toEqual(['프로필', '위치', '설정', '사업자']);
+    await expectChoiceSpacing(card.locator('.ant-tabs-tab'), 8);
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(more).toBeHidden();
+    await expectChoiceSpacing(card.locator('.ant-tabs-tab'), 15);
     await expect(active).toHaveText('사업자');
     expect(requests.writes).toBe(0);
 });

@@ -13,7 +13,7 @@ import { StateIllustrationSkeleton } from '../common/StateIllustration';
 import { fontSize } from '../../styles/tokens';
 import ManagementListToolbar from '../common/ManagementListToolbar';
 import { FEED_NOTIFICATION_RETENTION_NOTE } from '../../constants/feedNotifications';
-import { ownProfileTabs, PROFILE_TAB_LABELS } from '../../utils/feed';
+import { PROFILE_TAB_LABELS } from '../../utils/feed';
 import { readFeedMediaHint } from '../../utils/feedMediaHint';
 
 function FeedPreparationSkeleton({ title = '피드를 준비하고 있어요.', description = '글·사진을 나눌 수 있도록 준비 중이에요.' }) {
@@ -53,7 +53,21 @@ export function ProfileStoreSkeleton({ list = false, favorites = false, hasFilte
 }
 ProfileStoreSkeleton.propTypes = { list: PropTypes.bool, favorites: PropTypes.bool, hasFilter: PropTypes.bool };
 
-export function FeedPageSkeleton({ kind = 'feed', view = 'all', enabled = true, signedIn = false, authPending = false, notificationsEnabled = false, postId, ownProfile, profileTab, profileList, profileFilter }) {
+export function ProfileTabsSkeleton({ tabs, profileTab }) {
+    const active = tabs?.includes(profileTab) ? profileTab : tabs?.[0];
+    return <div className="reserve-profile-tabs reserve-profile-tabs-skeleton" aria-hidden="true">
+        <div className="reserve-route-panel-tabs">
+            {tabs ? <div className="reserve-route-panel-tabs-list">
+                {tabs.map(key => <span key={key} className={`reserve-route-panel-tab${key === active ? ' is-active' : ''}`}>
+                    <SkeletonText>{PROFILE_TAB_LABELS[key]}</SkeletonText>
+                </span>)}
+            </div> : <Bone width="min(100%, 240px)" height={44} borderRadius={22} />}
+        </div>
+    </div>;
+}
+ProfileTabsSkeleton.propTypes = { tabs: PropTypes.arrayOf(PropTypes.string), profileTab: PropTypes.string };
+
+export function FeedPageSkeleton({ kind = 'feed', view = 'all', enabled = true, signedIn = false, authPending = false, notificationsEnabled = false, postId, ownProfile, profileTabs, profileTab, profileList, profileFilter }) {
     const detail = kind === 'feed-detail';
     const profile = kind === 'feed-author';
     if (!detail && !profile) return <section className="reserve-benefits-page reserve-feed-page reserve-feed-directory" aria-label="피드를 불러오는 중" aria-busy="true">
@@ -69,31 +83,21 @@ export function FeedPageSkeleton({ kind = 'feed', view = 'all', enabled = true, 
     </section>;
     const stores = profile && profileTab === 'stores';
     const favorites = profile && profileTab === 'favorites';
-    const tabs = profile && ownProfile ? ownProfileTabs({ comments: enabled }) : [];
-    const active = tabs.includes(profileTab) ? profileTab : tabs[0];
     return <PageContainer size="md" paddingTop="12px" paddingX="0px" paddingBottom="40px"
         style={{ maxWidth: 640, backgroundColor: 'transparent' }}
         className="reserve-feed-page" aria-label={profile ? '프로필을 불러오는 중' : '피드를 불러오는 중'} aria-busy="true">
         <div className={profile ? 'reserve-profile-heading' : undefined}>
             <header className="reserve-feed-heading"><IconToolSkeleton kind="navigation" /><PageTitle level={1} loading>{detail ? '게시물' : '프로필'}</PageTitle></header>
             {profile && <div className="reserve-feed-profile"><Bone width={64} height={64} borderRadius={50} />
-                <div><h2><SkeletonText>공개 닉네임</SkeletonText></h2><p><SkeletonText>소개를 불러오는 중</SkeletonText></p></div>
+                <div><h2 className="reserve-identity-name"><SkeletonText>공개 닉네임</SkeletonText></h2><p><SkeletonText>소개가 없어요.</SkeletonText></p></div>
                 {ownProfile && <IconToolSkeleton />}
             </div>}
-            {tabs.length > 0 && <div className="reserve-profile-tabs reserve-profile-tabs-skeleton" aria-hidden="true">
-                <div className="reserve-route-panel-tabs">
-                    <div className="reserve-route-panel-tabs-list">
-                        {tabs.map(key => <span key={key} className={`reserve-route-panel-tab${key === active ? ' is-active' : ''}`}>
-                            <SkeletonText>{PROFILE_TAB_LABELS[key]}</SkeletonText>
-                        </span>)}
-                    </div>
-                </div>
-            </div>}
+            {profile && ownProfile && <ProfileTabsSkeleton tabs={profileTabs} profileTab={profileTab} />}
         </div>
         {stores || favorites ? <ProfileStoreSkeleton list={profileList} favorites={favorites} hasFilter={profileFilter} /> : <FeedSkeleton detail={detail} postId={postId} />}
     </PageContainer>;
 }
-FeedPageSkeleton.propTypes = { kind: PropTypes.string, ownView: PropTypes.bool, signedIn: PropTypes.bool, authPending: PropTypes.bool, view: PropTypes.string, region: PropTypes.string, enabled: PropTypes.bool, notificationsEnabled: PropTypes.bool, postId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]), ownProfile: PropTypes.bool, profileTab: PropTypes.string, profileList: PropTypes.bool, profileFilter: PropTypes.bool };
+FeedPageSkeleton.propTypes = { kind: PropTypes.string, ownView: PropTypes.bool, signedIn: PropTypes.bool, authPending: PropTypes.bool, view: PropTypes.string, region: PropTypes.string, enabled: PropTypes.bool, notificationsEnabled: PropTypes.bool, postId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]), ownProfile: PropTypes.bool, profileTabs: PropTypes.arrayOf(PropTypes.string), profileTab: PropTypes.string, profileList: PropTypes.bool, profileFilter: PropTypes.bool };
 
 export function FeedReportListSkeleton({ label = '피드·가게 소식 신고를 불러오는 중' }) {
     return <ul className="reserve-feed-report-list" aria-label={label} aria-busy="true">

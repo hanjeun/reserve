@@ -269,8 +269,8 @@ const TimeSlotPill = ({ time, selected, selectable, onClick, reducedMotion, dela
         className={`rsv-tap-btn rsv-time-pill${selected && selectable ? ' rsv-selected' : ''}`}
         disabled={!selectable} aria-hidden={!selectable || undefined} aria-pressed={selectable && selected} onClick={onClick}
         style={{
-            animation: reducedMotion ? 'none' : selectable ? animation.scaleSpringIn : `reserve-time-slot-exit ${SLOT_EXIT_MS}ms ease-in both`,
-            animationDelay: selectable ? `${delay}ms` : undefined,
+            animation: reducedMotion ? 'none' : selectable ? `${animation.scaleSpringIn} ${delay}ms`
+                : `reserve-time-slot-exit ${SLOT_EXIT_MS}ms ease-in both`,
         }}>
         {time}
     </button>;
@@ -336,6 +336,8 @@ export const ReservationPanel = ({
     useBookingDraft({ draft: preview || isEditMode ? null : bookingDraft, consume: consumeBookingDraft,
         form, store, availability: timeAvailability });
     const timeAvailabilityRef = React.useRef(timeAvailability);
+    const consentRef = React.useRef(null);
+    const reducedMotion = useReducedMotion();
     const dateKey = dateValue?.format('YYYY-MM-DD');
     const selectedSlot = timeAvailability.key === `${store?.id}:${dateKey}`
         ? timeAvailability.slots.find(slot => slot.time === timeValue && isSelectableSlot(slot, store?.id, dateKey, editingReservation)) : undefined;
@@ -346,9 +348,25 @@ export const ReservationPanel = ({
         timeAvailabilityRef.current = next;
         setTimeAvailability(next);
     }, []);
+    const revealMissingConsent = ({ values, errorFields, outOfDate }) => {
+        // 날짜·회차 등 앞선 입력이 유효할 때만 첫 미동의 항목으로 안내해요.
+        if (outOfDate || store?.bookingType === 'DAY' || !values.reservationDate || !values.reservationTime
+            || !form.isFieldsTouched(['reservationDate', 'reservationTime'], true)
+            || errorFields[0]?.name[0] !== 'legalConsent') return;
+        const group = consentRef.current;
+        if (!group) return;
+        requestAnimationFrame(() => {
+            if (group !== consentRef.current || !form.getFieldError('legalConsent').length) return;
+            const unchecked = group.querySelector('input[type="checkbox"]:enabled:not(:checked)');
+            if (!unchecked) return;
+            unchecked.focus({ preventScroll: true });
+            group.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'nearest', inline: 'nearest' });
+        });
+    };
     const submitLabel = isEditMode ? '예약 변경하기' : '예약 신청하기';
     const FieldsContainer = isPC ? 'div' : React.Fragment;
     const fields = <Form form={form} component={preview || submitInChat ? false : 'form'} layout="vertical" onFinish={preview ? undefined : onFinish}
+            onFinishFailed={preview || isEditMode || submitInChat ? undefined : revealMissingConsent}
             initialValues={{ guestCount: 1 }} requiredMark={false}
             data-reserve-messenger-clearance={mobilePage ? '' : undefined}
             className={isPC ? 'reserve-booking-panel-form' : undefined} scrollToFirstError={isPC ? { block: 'nearest', focus: true } : undefined}
@@ -420,7 +438,7 @@ export const ReservationPanel = ({
                         }))}>
                         <FormTextArea rows={3} placeholder={store?.personalRegistration ? '공간 운영자에게 전달되지 않아요.' : '요청 사항을 입력하세요.'} maxLength={MAX_RESERVATION_REQUEST_LENGTH} disabled={preview} />
                     </Form.Item>
-                    {!isEditMode && <ReservationConsentField storeId={store?.id} disabled={preview} noticeInNewTab={inModal} />}
+                    {!isEditMode && <ReservationConsentField storeId={store?.id} disabled={preview} noticeInNewTab={inModal} groupRef={consentRef} />}
                     </FieldsContainer>
                     <div className={isPC ? 'reserve-booking-panel-submit' : undefined} style={{ marginTop: isPC ? 0 : 24 }}>
                         {entry && <ReservationEntryNotice expiresAt={entry.expiresAt} />}

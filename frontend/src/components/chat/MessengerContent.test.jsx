@@ -1202,6 +1202,26 @@ describe('MessengerContent', () => {
         expect(chatService.sendImage.mock.calls.map(([, file]) => file)).toEqual([photos[1], photos[0]]);
     });
 
+    it('대화에서 홈으로 돌아갈 때 달력은 목록과 함께 퇴장하고 닫기는 움직이지 않아요', async () => {
+        useMessengerStore.getState().showConversations();
+        const { container } = renderMessenger({ surface: 'page', onClose: vi.fn() });
+        const calendar = (await screen.findByRole('button', { name: '알림 대화 숨기기' })).closest('.reserve-messenger-notification-shortcut');
+        const list = container.querySelector('.reserve-messenger-list');
+        const close = screen.getByRole('button', { name: '메시지 닫기' });
+        const finishList = captureScreenExit(list);
+        const finishCalendar = captureScreenExit(calendar);
+        captureScreenExit(close);
+        fireEvent.click(screen.getByRole('button', { name: '홈', exact: true }));
+        expect(calendar).toHaveAttribute('inert');
+        expect(calendar.animate).toHaveBeenCalledExactlyOnceWith(...list.animate.mock.calls[0]);
+        expect(close.animate).not.toHaveBeenCalled();
+        await finishList();
+        expect(calendar).toBeInTheDocument();
+        await finishCalendar();
+        expect(calendar).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '메시지 닫기' })).toBeEnabled();
+    });
+
     it('omits the reservation bell on home and keeps it in the conversations list', async () => {
         useMessengerStore.getState().showHome();
         renderMessenger({ surface: 'page', onClose: vi.fn() });

@@ -556,7 +556,14 @@ button.reserve-date-part-label:focus-visible { outline: none; }
     box-shadow: none;
 }
 .reserve-messenger-store-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 12px 16px; }
-.reserve-messenger-search-filters { flex: none; padding: 0 16px 12px; }
+.reserve-messenger-search-filters { container-type: inline-size; flex: none; padding: 0 16px 12px; }
+@container (max-width: 312px) {
+    .reserve-messenger-search-filters .reserve-segmented-btn {
+        flex: auto !important;
+        min-width: 44px;
+        padding-inline: 9px;
+    }
+}
 .reserve-messenger-search-context { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--c-border-light); color: var(--c-text-secondary); font-size: 13px; }
 .reserve-messenger-store-unavailable { display: block; margin-top: 4px; color: var(--c-text-secondary); font-size: 12px; }
 .reserve-messenger-store-search .reserve-messenger-row[aria-disabled='true'] { cursor: default; }
@@ -2239,6 +2246,11 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
 }
+.reserve-store-list-row-image > .reserve-store-list-row-photo.reserve-loading-image {
+    width: var(--row-photo-width, 100%);
+    height: var(--row-photo-height, 100%);
+}
+.reserve-store-list-row-skeleton .reserve-store-list-row-image { display: grid; place-items: center; }
 .reserve-store-list-row-image > .reserve-store-list-row-photo:not(.reserve-loading-image) {
     width: auto;
     height: auto;
@@ -2379,14 +2391,17 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
 }
 .reserve-plan-history li + li { border-top: 1px solid var(--c-border-light); margin-top: 12px; padding-top: 12px; }
 .reserve-plan-badge-preference { container-type: inline-size; margin-top: 8px; }
-/* 좁은 설정 열에서도 배지 네 개의 클릭 영역을 유지한다. */
+/* 네 칩의 남는 폭을 나누고, 긴 ‘인증 사업자’만 필요할 때 단어 단위로 나눠요. */
 @container (max-width: 350px) {
     .reserve-plan-badge-preference .reserve-segmented { gap: 2px !important; }
     .reserve-plan-badge-preference .reserve-segmented-btn {
-        flex: auto !important;
+        flex: 1 0 auto !important;
         min-width: 44px;
-        padding: 3px 2px;
+        padding: 3px 8px;
         line-height: 18px;
+    }
+    .reserve-plan-badge-preference .reserve-segmented-btn:nth-of-type(2) {
+        flex-shrink: 1 !important;
         white-space: normal;
         word-break: keep-all;
         overflow-wrap: anywhere;

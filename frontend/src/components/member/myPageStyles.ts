@@ -1,5 +1,14 @@
 import { colors, radius, shadows, fontSize, fontWeight } from '../../styles/tokens';
 
+const tabsCard = {
+    backgroundColor: colors.background.paper,
+    border: `1px solid ${colors.border.light}`,
+    borderRadius: radius['2xl'],
+    padding: '20px',
+    boxShadow: shadows.card,
+    marginBottom: 8,
+};
+
 const styles = {
     // 프로필과 앱 설정을 두 열로 구분한다.
     pcGrid:  { display: 'flex', gap: 32, alignItems: 'flex-start' },
@@ -41,14 +50,8 @@ const styles = {
         display: 'block', fontSize: fontSize.xs,
         color: colors.primary.main, fontWeight: fontWeight.semibold, marginTop: 2,
     },
-    tabsCard: {
-        backgroundColor: colors.background.paper,
-        border: `1px solid ${colors.border.light}`,
-        borderRadius: radius['2xl'],
-        padding: '20px',
-        boxShadow: shadows.card,
-        marginBottom: 8,
-    },
+    tabsCard,
+    editCard: { ...tabsCard, padding: '20px clamp(12px, 50% - 160px, 20px)' },
     sectionTitle: {
         display: 'block', fontSize: fontSize.base,
         fontWeight: fontWeight.bold, color: colors.text.primary, marginBottom: 16,
@@ -74,7 +77,8 @@ const styles = {
         backgroundColor: colors.background.paper,
         border: `1px solid ${colors.border.light}`,
         borderRadius: radius['2xl'],
-        padding: '20px 24px',
+        // 아이콘 세 개와 라벨에 필요한 폭부터 확보하고 남은 공간을 카드 여백으로 써요.
+        padding: '20px clamp(8px, 50% - 132px, 24px)',
         boxShadow: shadows.card,
     },
     notifRow: {

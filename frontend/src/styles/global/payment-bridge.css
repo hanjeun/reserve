@@ -68,7 +68,8 @@
 .reserve-payment-footer > .reserve-btn { flex-shrink: 0; }
 @media (max-width: 575px) { .reserve-payment-footer { align-items: flex-start; flex-direction: column; gap: 12px; } .reserve-payment-footer > .reserve-btn { align-self: flex-end; } }
 
-.reserve-reservation-consent { display: flex; flex-direction: column; gap: 12px; }
+/* 필수 항목 아래에 나타나는 검증 문구까지 함께 보여줘요. */
+.reserve-reservation-consent { display: flex; flex-direction: column; gap: 12px; scroll-margin-block-end: 3lh; }
 .reserve-reservation-consent .ant-checkbox-wrapper { color: var(--c-text-secondary); font-size: 13px; line-height: 1.6; }
 .reserve-reservation-consent .reserve-auth-secondary-actions { margin-top: 0; }
 .reserve-reservation-consent-status { display: flex; align-items: center; justify-content: center; gap: 12px; }

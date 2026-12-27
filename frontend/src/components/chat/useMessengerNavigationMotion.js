@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 
-const panelSelector = ':scope > section, :scope > .reserve-messenger-list, :scope > .reserve-messenger-thread';
+// 달력은 제목 영역 밖에 있지만 화면과 함께 움직여요. 고정 닫기 버튼은 그대로 둬요.
+const panelSelector = ':scope > section, :scope > .reserve-messenger-list, :scope > .reserve-messenger-thread, :scope > .reserve-messenger-notification-shortcut';
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /** 전환 중에는 떠나는 실제 화면을 유지해 포커스·초안·API 구독을 복제하지 않는다. */

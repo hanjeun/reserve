@@ -2,13 +2,17 @@
 # 열린 화면의 지연 로딩을 위해 현재·보존 릴리스의 원본 해시 자산만 이어받는다.
 set -Eeuo pipefail
 
-[[ $# -eq 3 ]] || { echo 'Usage: preserve-frontend-assets.sh incoming release-root current-path' >&2; exit 1; }
-RELEASE_ROOT=$(readlink -f "$2")
-STAGE=$(readlink -f "$1")
-[[ -d "$RELEASE_ROOT" && -d "$STAGE/assets" && ! -L "$STAGE/assets" ]] || exit 1
-[[ "$(dirname "$STAGE")" = "$RELEASE_ROOT" && "$(basename "$STAGE")" =~ ^\.incoming-[0-9a-f]{40}$ ]] || {
-  echo 'Refusing an unexpected staging directory' >&2; exit 1;
-}
+if [[ $# -eq 2 && "$1" == --check-build ]]; then
+  STAGE=$(readlink -f "$2")
+else
+  [[ $# -eq 3 ]] || { echo 'Usage: preserve-frontend-assets.sh incoming release-root current-path | --check-build dist' >&2; exit 1; }
+  RELEASE_ROOT=$(readlink -f "$2")
+  STAGE=$(readlink -f "$1")
+  [[ -d "$RELEASE_ROOT" && "$(dirname "$STAGE")" = "$RELEASE_ROOT" && "$(basename "$STAGE")" =~ ^\.incoming-[0-9a-f]{40}$ ]] || {
+    echo 'Refusing an unexpected staging directory' >&2; exit 1;
+  }
+fi
+[[ -d "$STAGE/assets" && ! -L "$STAGE/assets" ]] || exit 1
 MANIFEST=reserve-assets.sha256
 
 owned_records() {
@@ -22,10 +26,18 @@ owned_records() {
 }
 
 validate_record() {
-  local digest=$1 relative=$2 extra=$3
-  [[ "$digest" =~ ^[0-9a-f]{64}$ && "$relative" =~ ^assets/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8,}\.(js|css|woff2?|ttf|otf|png|jpe?g|webp|svg|gif|avif)$ && -z "$extra" ]] || {
+  local digest=$1 relative=$2 extra=$3 directory=$4 header
+  [[ "$digest" =~ ^[0-9a-f]{64}$ && -z "$extra" ]] || {
     echo 'Invalid hashed asset manifest record' >&2; return 1;
   }
+  # 메일 PDF 미리보기에 쓰는 해시 포함 PDFium 모듈만 허용한다.
+  if [[ "$relative" =~ ^assets/pdfium-[A-Za-z0-9_-]{8,}\.wasm$ ]]; then
+    [[ -f "$directory/$relative" && ! -L "$directory/$relative" ]] || return 1
+    header=$(od -An -N8 -tx1 "$directory/$relative" | tr -d '[:space:]')
+    [[ "$header" = 0061736d01000000 ]] || { echo 'Invalid PDFium WebAssembly header' >&2; return 1; }
+  elif [[ ! "$relative" =~ ^assets/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8,}\.(js|css|woff2?|ttf|otf|png|jpe?g|webp|svg|gif|avif)$ ]]; then
+    echo 'Invalid hashed asset manifest record' >&2; return 1
+  fi
 }
 
 # 자산이 무한히 재상속되지 않도록 상속 전에 원본 소유 목록을 고정한다.
@@ -34,8 +46,12 @@ OWN_RECORDS=$(owned_records "$STAGE")
 [[ -n "$OWN_RECORDS" ]] || { echo 'Staged assets are empty' >&2; exit 1; }
 while read -r digest relative extra; do
   relative=${relative#\*}
-  validate_record "$digest" "$relative" "$extra"
+  validate_record "$digest" "$relative" "$extra" "$STAGE"
 done <<< "$OWN_RECORDS"
+if [[ $# -eq 2 ]]; then
+  echo 'Built frontend asset manifest verified'
+  exit 0
+fi
 printf '%s\n' "$OWN_RECORDS" > "$STAGE/$MANIFEST"
 
 CURRENT=$(readlink -f "$3" 2>/dev/null || true)
@@ -60,7 +76,7 @@ for directory in "${SOURCES[@]}"; do
   [[ -n "$RECORDS" ]] || continue
   while read -r digest relative extra; do
     relative=${relative#\*}
-    validate_record "$digest" "$relative" "$extra"
+    validate_record "$digest" "$relative" "$extra" "$directory"
     SOURCE="$directory/$relative"
     TARGET="$STAGE/$relative"
     [[ -f "$SOURCE" && ! -L "$SOURCE" ]] || exit 1

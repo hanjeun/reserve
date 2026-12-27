@@ -10,6 +10,9 @@ NEW="$ROOT/.incoming-2222222222222222222222222222222222222222"
 mkdir -p "$OLD/assets" "$NEW/assets"
 printf 'old lazy module\n' > "$OLD/assets/old-11111111.js"
 printf 'new entry\n' > "$NEW/assets/new-22222222.js"
+printf '\000asm\001\000\000\000' > "$NEW/assets/pdfium-Abcd_123.wasm"
+bash "$SCRIPT_ROOT/preserve-frontend-assets.sh" --check-build "$NEW"
+[[ ! -e "$NEW/reserve-assets.sha256" ]]
 bash "$SCRIPT_ROOT/preserve-frontend-assets.sh" "$NEW" "$ROOT" "$OLD"
 cmp "$OLD/assets/old-11111111.js" "$NEW/assets/old-11111111.js"
 ! grep -q 'old-11111111' "$NEW/reserve-assets.sha256"
@@ -23,6 +26,9 @@ mkdir -p "$THIRD/assets"
 printf 'third entry\n' > "$THIRD/assets/third-33333333.js"
 bash "$SCRIPT_ROOT/preserve-frontend-assets.sh" "$THIRD" "$ROOT" "$SECOND"
 cmp "$SECOND/assets/new-22222222.js" "$THIRD/assets/new-22222222.js"
+cmp "$SECOND/assets/pdfium-Abcd_123.wasm" "$THIRD/assets/pdfium-Abcd_123.wasm"
+grep -q 'pdfium-Abcd_123.wasm' "$SECOND/reserve-assets.sha256"
+if grep -q 'pdfium-' "$THIRD/reserve-assets.sha256"; then exit 1; fi
 ! grep -q 'old-11111111\|new-22222222' "$THIRD/reserve-assets.sha256"
 
 # 같은 파일명의 내용이 다르면 양쪽 원본을 유지한 채 거부한다.
@@ -42,4 +48,17 @@ printf 'fifth entry\n' > "$INVALID/assets/fifth-55555555.js"
 if bash "$SCRIPT_ROOT/preserve-frontend-assets.sh" "$INVALID" "$ROOT" "$OLD"; then
   echo 'Traversal was accepted' >&2; exit 1
 fi
-echo 'Frontend asset retention drill passed (legacy, ownership, collision, traversal)'
+# 빌드 시에도 배포와 같은 이름과 WebAssembly 형식 검사를 통과해야 한다.
+for file in other-12345678.wasm pdfium.wasm pdfium-123.wasm pdfium-12345678.wasm; do
+  CHECK="$DRILL_ROOT/$file"
+  mkdir -p "$CHECK/assets"
+  if [[ "$file" = pdfium-12345678.wasm ]]; then
+    printf 'wrong format' > "$CHECK/assets/$file"
+  else
+    cp "$SECOND/assets/pdfium-Abcd_123.wasm" "$CHECK/assets/$file"
+  fi
+  if bash "$SCRIPT_ROOT/preserve-frontend-assets.sh" --check-build "$CHECK"; then
+    echo 'Invalid WebAssembly asset was accepted' >&2; exit 1
+  fi
+done
+echo 'Frontend asset retention drill passed (legacy, ownership, collision, traversal, PDFium)'

@@ -1306,7 +1306,12 @@ test('production FAQ gRPC is optional and forwards its read key only for the ena
 test('frontend release smoke uses the built artifact before publication even when earlier tests are reused', () => {
     const names = frontend.steps.map(entry => entry.name);
     const build = names.indexOf('Build React app');
+    const assets = frontend.steps.find(entry => entry.name === 'Verify built frontend asset manifest');
     const stamp = names.indexOf('Stamp frontend release');
+    assert.ok(build < frontend.steps.indexOf(assets) && frontend.steps.indexOf(assets) < stamp);
+    assert.equal(assets.if, undefined);
+    assert.notEqual(assets['continue-on-error'], true);
+    assert.equal(assets.run, 'bash scripts/preserve-frontend-assets.sh --check-build frontend/dist');
     const install = names.indexOf('Install release smoke browser');
     const smoke = frontend.steps.find(entry => entry.name === 'Test built frontend');
     const check = frontend.steps.indexOf(smoke);

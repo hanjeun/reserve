@@ -6,7 +6,7 @@ import { UserOutlined, ShopOutlined, EnvironmentOutlined, IdcardOutlined, Settin
 import { PageContainer, Button, Avatar } from '../../components/common';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import useAnchorScroll from '../legal/useTermsAnchorScroll';
-import { useWindowWidth } from '../../hooks';
+import useWideCard from '../../hooks/useWideCard';
 
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import { hasAdminAccess, hasOwnerAccess } from '../../constants/roles';
@@ -53,22 +53,22 @@ const MyPage = () => {
     const tabItems = [
         {
             key: 'name',
-            label: <span><UserOutlined aria-hidden="true" style={{ marginRight: 6 }} />이름</span>,
+            label: <span className="reserve-member-edit-label"><UserOutlined aria-hidden="true" />이름</span>,
             children: <NameTab user={user} />,
         },
         {
             key: 'profile',
-            label: <span><IdcardOutlined aria-hidden="true" style={{ marginRight: 6 }} />프로필</span>,
+            label: <span className="reserve-member-edit-label"><IdcardOutlined aria-hidden="true" />프로필</span>,
             children: <Suspense fallback={<PublicProfileSkeleton />}><PublicProfileTab /></Suspense>,
         },
         {
             key: 'location',
-            label: <span><EnvironmentOutlined aria-hidden="true" style={{ marginRight: 6 }} />위치</span>,
+            label: <span className="reserve-member-edit-label"><EnvironmentOutlined aria-hidden="true" />위치</span>,
             children: <LocationTab user={user} />,
         },
         {
             key: 'settings',
-            label: <span><SettingOutlined aria-hidden="true" style={{ marginRight: 6 }} />설정</span>,
+            label: <span className="reserve-member-edit-label"><SettingOutlined aria-hidden="true" />설정</span>,
             children: <>
                 <NotificationSection user={user} />
                 {hasOwnerAccess(user?.role) && <StoreDraftSection user={user} />}
@@ -76,7 +76,7 @@ const MyPage = () => {
         },
         ...(!hasAdminAccess(user?.role) ? [{
             key: 'business',
-            label: <span><ShopOutlined aria-hidden="true" style={{ marginRight: 6 }} />사업자</span>,
+            label: <span className="reserve-member-edit-label"><ShopOutlined aria-hidden="true" />사업자</span>,
             children: <BusinessTab user={user} />,
         }] : []),
     ];
@@ -99,7 +99,7 @@ const MyPage = () => {
 
     // 마이페이지는 태블릿부터 두 열로 배치하고 모바일은 한 열을 사용한다.
 
-    const isPC = useWindowWidth() >= breakpoints.tablet;
+    const isPC = useWideCard(breakpoints.tablet);
 
     const securitySection = (
         <LoginSecuritySection user={user} initialPasswordOpen={requestedTab === 'password'}>

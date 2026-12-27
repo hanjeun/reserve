@@ -33,9 +33,14 @@ async function mockUiApi(page, initialRead = {}) {
             requests.writes += 1;
             return route.fulfill({ status: 409, json: { success: false, message: 'UI 검사는 데이터를 변경하지 않습니다.' } });
         }
-        if (path === initialRead.path) await initialRead.ready;
+        if (path === initialRead.path) {
+            await initialRead.ready;
+            if (initialRead.data) return ok(route, initialRead.data);
+        }
         if (path === '/api/auth/session') { return route.fulfill({ json: { success: true, data: { member: account, refreshPossible: false } } }); }
         if (path === '/api/member/me') return ok(route, account);
+        if (path === '/api/feed/config') return ok(route, { enabled: true });
+        if (path === '/api/feed/me/posts' || path === '/api/profiles/' + initialRead.data?.publicId + '/comments') return ok(route, emptyPage);
         if (path === '/api/favorites/my') {
             requests.favorites += 1;
             if (requests.favorites === 2) await refreshGate;
@@ -60,6 +65,40 @@ async function theme(page, mode, colorScheme = 'light') {
         localStorage.setItem('reserve:theme', value);
     }, mode);
 }
+
+test('내 프로필은 조회 중과 호버에도 다섯 탭을 유지하고 선택한 탭만 강조해요', async ({ page }) => {
+    const profile = Promise.withResolvers();
+    const { requests } = await mockUiApi(page, {
+        path: '/api/feed/me/profile', ready: profile.promise,
+        data: { publicId: '00000000-0000-4000-8000-000000000041', nickname: '내 프로필', mine: true,
+            visibility: 'PUBLIC', activityAccess: { comments: true, stores: true } },
+    });
+    await theme(page, 'light');
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/profile');
+    const tabs = page.locator('.reserve-profile-tabs');
+    const buttons = tabs.getByRole('tab');
+    const comments = tabs.getByRole('tab', { name: '댓글' });
+    const labels = ['게시물', '댓글', '가게', '리뷰', '찜'];
+    try {
+        await expect(buttons).toHaveText(labels);
+        await expect(comments).toHaveAttribute('aria-disabled', 'true');
+    } finally {
+        profile.resolve();
+    }
+    await expect(comments).toBeEnabled();
+    await expect(buttons).toHaveText(labels);
+    for (const tab of await tabs.locator('.ant-tabs-tab').all()) await expect(tab).toBeInViewport({ ratio: 0.99 });
+    await comments.click();
+    await expect(page.getByText('공개한 댓글이 없어요.')).toBeVisible();
+    await expect(comments).toHaveAttribute('aria-selected', 'true');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await comments.hover();
+    await expect(buttons).toHaveText(labels);
+    await expect(comments).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(tabs.locator('.ant-tabs-tab-active')).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+    expect(requests.writes).toBe(0);
+});
 
 test('리퀴드 글래스는 입력과 버튼의 크기와 카드 표면을 유지하고 기본 스타일로 돌아와요', { tag: '@release-smoke' }, async ({ page }) => {
     const { requests } = await mockUiApi(page);

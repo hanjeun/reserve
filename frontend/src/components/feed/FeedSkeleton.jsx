@@ -13,6 +13,7 @@ import { StateIllustrationSkeleton } from '../common/StateIllustration';
 import { fontSize } from '../../styles/tokens';
 import ManagementListToolbar from '../common/ManagementListToolbar';
 import { FEED_NOTIFICATION_RETENTION_NOTE } from '../../constants/feedNotifications';
+import { ownProfileTabs, PROFILE_TAB_LABELS } from '../../utils/feed';
 import { readFeedMediaHint } from '../../utils/feedMediaHint';
 
 function FeedPreparationSkeleton({ title = '피드를 준비하고 있어요.', description = '글·사진을 나눌 수 있도록 준비 중이에요.' }) {
@@ -68,6 +69,8 @@ export function FeedPageSkeleton({ kind = 'feed', view = 'all', enabled = true, 
     </section>;
     const stores = profile && profileTab === 'stores';
     const favorites = profile && profileTab === 'favorites';
+    const tabs = profile && ownProfile ? ownProfileTabs({ comments: enabled }) : [];
+    const active = tabs.includes(profileTab) ? profileTab : tabs[0];
     return <PageContainer size="md" paddingTop="12px" paddingX="0px" paddingBottom="40px"
         style={{ maxWidth: 640, backgroundColor: 'transparent' }}
         className="reserve-feed-page" aria-label={profile ? '프로필을 불러오는 중' : '피드를 불러오는 중'} aria-busy="true">
@@ -77,10 +80,12 @@ export function FeedPageSkeleton({ kind = 'feed', view = 'all', enabled = true, 
                 <div><h2><SkeletonText>공개 닉네임</SkeletonText></h2><p><SkeletonText>소개를 불러오는 중</SkeletonText></p></div>
                 {ownProfile && <IconToolSkeleton />}
             </div>}
-            {profile && ownProfile && <div className="reserve-profile-tabs reserve-profile-tabs-skeleton" aria-hidden="true">
+            {tabs.length > 0 && <div className="reserve-profile-tabs reserve-profile-tabs-skeleton" aria-hidden="true">
                 <div className="reserve-route-panel-tabs">
                     <div className="reserve-route-panel-tabs-list">
-                        {['게시물', '리뷰', '찜'].map(label => <span key={label} className="reserve-route-panel-tab"><SkeletonText>{label}</SkeletonText></span>)}
+                        {tabs.map(key => <span key={key} className={`reserve-route-panel-tab${key === active ? ' is-active' : ''}`}>
+                            <SkeletonText>{PROFILE_TAB_LABELS[key]}</SkeletonText>
+                        </span>)}
                     </div>
                 </div>
             </div>}

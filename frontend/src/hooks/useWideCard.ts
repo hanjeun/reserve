@@ -7,8 +7,10 @@ const subscribe = (onChange: () => void) => {
     return () => window.removeEventListener('resize', onChange);
 };
 
-const isWide = () => window.innerWidth >= breakpoints.card;
-
-export default function useWideCard() {
-    return useSyncExternalStore(subscribe, isWide, () => true);
+export default function useWideCard(minWidth = breakpoints.card) {
+    return useSyncExternalStore(
+        subscribe,
+        () => window.innerWidth >= minWidth,
+        () => true
+    );
 }

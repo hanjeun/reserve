@@ -124,6 +124,25 @@ describe('route chunk loading patterns', () => {
         expect(container.querySelector('button,input,select,a')).toBeNull();
     });
 
+    it.each([
+        ['/profile', '', '게시물'],
+        ['/profile', '?tab=comments', '댓글'],
+        ['/my-activity', '?tab=stores', '가게'],
+        ['/my-favorites', '', '찜'],
+    ])('내 프로필 골격은 %s%s의 선택 위치와 다섯 탭을 유지해요', (pathname, search, label) => {
+        const { container } = render(<RouteSkeletonPreview pathname={pathname} search={search} />);
+        const tabs = container.querySelector('.reserve-profile-tabs-skeleton');
+        expect(tabs).toHaveAttribute('aria-hidden', 'true');
+        expect([...tabs.querySelectorAll('.reserve-route-panel-tab')].map(tab => tab.textContent)).toEqual(['게시물', '댓글', '가게', '리뷰', '찜']);
+        expect(tabs.querySelector('.is-active')).toHaveTextContent(label);
+        expect(tabs.querySelector('button,a,[role="tab"]')).toBeNull();
+    });
+
+    it('다른 사람의 프로필을 기다리는 화면에는 내 활동 탭을 표시하지 않아요', () => {
+        const { container } = render(<RouteSkeletonPreview pathname="/profile/author" search="?tab=favorites" />);
+        expect(container.querySelector('.reserve-profile-tabs-skeleton')).toBeNull();
+    });
+
     it('mirrors profile, account editing, login security and app settings cards', () => {
         const { container } = render(<RouteSkeletonPreview pathname="/my-page" />);
         expect(container.querySelector('.reserve-page-container')).toHaveStyle({ maxWidth: '1000px', padding: '48px 24px 80px' });
@@ -163,6 +182,11 @@ describe('route chunk loading patterns', () => {
         expect(cards[cards.length - 1]).toContainElement(screen.getByText('로그인 및 보안'));
         expect(container.querySelector('.reserve-my-page-skeleton-grid')).toHaveStyle({ flexDirection: 'column' });
         expect(container.querySelector('input,button,a')).toBeNull();
+        for (const width of [768, 767, 320]) {
+            setWidth(width);
+            act(() => { window.dispatchEvent(new Event('resize')); });
+            expect(container.querySelector('.reserve-my-page-skeleton-grid')).toHaveStyle({ flexDirection: width >= 768 ? 'row' : 'column' });
+        }
     });
     it.each([
         ['/account-recovery', '', '잠긴 계정 복구'],

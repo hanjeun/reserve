@@ -138,10 +138,13 @@ describe('scoped UI interaction styles', () => {
             if (rule.selector.includes('.anticon')) expect(style.display).not.toBe('none');
             if (rule.selector.includes('.reserve-skeleton-text')) spacing.push(style['padding-inline-start']);
         });
-        expect(spacing).toEqual(['calc(1em + 6px)']);
+        expect(spacing).toEqual(['var(--reserve-edit-icon-space, calc(1em + 6px))']);
+        expect(declarations(findRule(css, '.reserve-member-edit-label'))).toMatchObject({
+            display: 'inline-flex', 'flex-direction': 'var(--reserve-edit-direction, row)', gap: 'var(--reserve-edit-gap, 6px)',
+        });
     });
 
-    it('예약 시간·회차, 내 예약과 관리 패널은 목록 필터와 같은 선택 색을 사용해요', () => {
+    it('예약 시간·회차, 내 예약, 관리 패널과 프로필 탭은 목록 필터와 같은 선택 색을 사용해요', () => {
         const css = parse('navigation-and-media.css');
         const filter = '.reserve-list-filter-group .reserve-segmented-btn--';
         const slot = '.rsv-time-pill';
@@ -155,12 +158,16 @@ describe('scoped UI interaction styles', () => {
         ]) {
             const rule = css.nodes.find(node => node.type === 'rule' && node.selectors.includes(filter + state));
             const choice = state === 'active' ? filled + '--active' : filled;
+            const tab = '.reserve-pill-tabs .ant-tabs-tab';
+            expect(rule.selectors).toContain(state === 'active' ? tab + '.ant-tabs-tab-active:not(.ant-tabs-tab-disabled)' : tab);
+            expect(rule.selectors).toContain('.reserve-route-panel-tab' + (state === 'active' ? '.is-active' : ''));
             expect(rule.selectors).toContain(button);
             expect(rule.selectors).toContain(choice);
             expect(declarations(rule)['background-color']).toBe(background);
             const highlight = findRule(css, filter + state + hover, pointer);
             expect(highlight.selectors).toContain(button + hover);
             expect(highlight.selectors).toContain(choice + hover);
+            expect(highlight.selectors).toContain(tab + (state === 'active' ? '-active' : '') + ':hover:not(.ant-tabs-tab-disabled)');
             expect(declarations(highlight)['background-color']).toBe(hovered);
         }
         const borders = [];
@@ -170,6 +177,7 @@ describe('scoped UI interaction styles', () => {
         expect(borders).toEqual(['transparent', 'ButtonText']);
         expect(declarations(findRule(css, active, '(forced-colors: active)'))['border-color']).toBe('ButtonText');
         expect(declarations(findRule(css, filled + '--active', '(forced-colors: active)'))['border-color']).toBe('ButtonText');
+        expect(declarations(findRule(css, '.reserve-pill-tabs .ant-tabs-tab-active', '(forced-colors: active)'))['border-color']).toBe('ButtonText');
     });
 
     it('575px 이하 예약·웨이팅 목록은 아이콘 자리 없이 버튼 사이에 8px만 남겨요', () => {

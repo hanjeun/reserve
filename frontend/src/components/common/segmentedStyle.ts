@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react';
 export const FilledChoicesContext = createContext(false);
 
 export function usesFilledChoices(pathname: string) {
-    return pathname === '/my-reservations' || pathname === '/admin' || pathname === '/business';
+    return ['/my-reservations', '/my-page', '/admin', '/business'].includes(pathname);
 }
 
 export function useSegmentedClassName(extra = '') {

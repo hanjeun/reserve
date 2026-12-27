@@ -32,7 +32,7 @@ import useInitialLoading from '../../hooks/useInitialLoading';
 import feedService from '../../services/feedService';
 import reviewService from '../../services/reviewService';
 import { FavoriteListing } from '../favorite/MyFavorites';
-import { authorPath, FEED_PAGE_SIZE, feedPage, feedTotal, postCommentsPath } from '../../utils/feed';
+import { authorPath, FEED_PAGE_SIZE, feedPage, feedTotal, ownProfileTabs, postCommentsPath, PROFILE_TAB_LABELS } from '../../utils/feed';
 import { normalizePublicId } from '../../utils/publicAddress';
 import { pathFromLocation, saveRedirect } from '../../utils/redirect';
 import useListQueryNormalization, { useListSearchParams } from '../../hooks/useListQueryNormalization';
@@ -47,11 +47,11 @@ const retryRead = (count, error) => httpStatusOf(error) !== 429 && !isReadAccess
 const STORE_OPTION_PAGE_SIZE = 100;
 
 const sections = {
-    posts: { label: '게시물', subject: '게시물을', empty: '공개한 게시물이 없어요.', read: 'authorPosts' },
-    comments: { label: '댓글', subject: '댓글을', empty: '공개한 댓글이 없어요.', read: 'authorComments' },
-    stores: { label: '가게', subject: '가게를', empty: '공개한 가게가 없어요.', read: 'authorStores' },
-    reviews: { label: '리뷰', subject: '리뷰를', empty: '공개한 리뷰가 없어요.', read: 'authorReviews' },
-    favorites: { label: '찜' },
+    posts: { label: PROFILE_TAB_LABELS.posts, subject: '게시물을', empty: '공개한 게시물이 없어요.', read: 'authorPosts' },
+    comments: { label: PROFILE_TAB_LABELS.comments, subject: '댓글을', empty: '공개한 댓글이 없어요.', read: 'authorComments' },
+    stores: { label: PROFILE_TAB_LABELS.stores, subject: '가게를', empty: '공개한 가게가 없어요.', read: 'authorStores' },
+    reviews: { label: PROFILE_TAB_LABELS.reviews, subject: '리뷰를', empty: '공개한 리뷰가 없어요.', read: 'authorReviews' },
+    favorites: { label: PROFILE_TAB_LABELS.favorites },
 };
 
 function ProfileComments({ items, author, busy }) {
@@ -109,8 +109,10 @@ function PublicProfile({ own = false }) {
     const candidates = config.data?.enabled || (own && config.data == null) ? ['posts', 'comments', 'stores', 'reviews'] : ['stores', 'reviews'];
     const access = author.data?.activityAccess;
     const publicTabs = access ? candidates.filter(key => access[key] === true) : config.data?.enabled || activityAvailable ? candidates : [];
-    const ownerTabs = authorPath(publicId) ? publicTabs.filter(key => key === 'comments' || key === 'stores') : [];
-    const tabs = owner ? ['posts', ...ownerTabs, 'reviews', 'favorites'] : publicTabs;
+    const ownerTabs = authorPath(publicId) ? publicTabs : [];
+    const tabs = owner ? ownProfileTabs({ comments: ownerTabs.includes('comments'), stores: ownerTabs.includes('stores') }) : publicTabs;
+    // 내 프로필의 응답을 기다리는 동안 댓글·가게 자리는 유지하고 조회는 허용된 탭으로만 제한해요.
+    const visibleTabs = own && owner && author.isPending ? ownProfileTabs({ comments: config.data?.enabled !== false }) : tabs;
     const active = tabs.includes(requested) ? requested : tabs[0];
     const storeView = params.get('view') === 'list' ? 'list' : 'cards';
     const requestedStore = normalizePublicId(params.get('store'));
@@ -256,7 +258,8 @@ function PublicProfile({ own = false }) {
     };
 
     if (validId && waitingForProfile) {
-        return <FeedPageSkeleton kind="feed-author" ownProfile={own} profileTab={requested === 'stores' ? 'stores' : undefined}
+        return <FeedPageSkeleton kind="feed-author" ownProfile={own} enabled={config.data?.enabled !== false}
+            profileTab={own || requested === 'stores' ? requested : undefined}
             profileList={storeView === 'list'} profileFilter={Boolean(requestedStore)} />;
     }
 
@@ -277,8 +280,8 @@ function PublicProfile({ own = false }) {
             </div>}
             {!accessesDenied && owner && activityAvailable && !author.data?.visibility
                 && <p className="reserve-feed-note">가게·댓글·리뷰의 공개 범위는 프로필 수정에서 정할 수 있어요.</p>}
-            {!accessesDenied && identity && tabs.length > 1 && <Tabs className="reserve-pill-tabs reserve-profile-tabs" activeKey={active} tabBarGutter={8}
-                items={tabs.map((key, index) => ({ key, label: glass
+            {!accessesDenied && identity && visibleTabs.length > 1 && <Tabs className="reserve-pill-tabs reserve-profile-tabs" activeKey={active} tabBarGutter={8}
+                items={visibleTabs.map((key, index) => ({ key, disabled: !tabs.includes(key), label: glass
                     ? <glass.TabLabel value={key} active={active} first={index === 0}>{sections[key].label}</glass.TabLabel>
                     : sections[key].label }))}
                 onChange={key => setParams(previous => { const next = new URLSearchParams(previous); next.set('tab', key);

@@ -39,3 +39,30 @@ it('preserves the existing duration for callers that do not wait for paint', () 
     act(() => { vi.advanceTimersByTime(180); });
     expect(result.current.shouldRender).toBe(false);
 });
+
+it('keeps an animating slot mounted through delayed frames and releases it on finish', () => {
+    vi.useFakeTimers();
+    const animation = Object.assign(new EventTarget(), { playState: 'running' });
+    const ref = { current: { getAnimations: () => [animation] } };
+    const { result, rerender } = renderHook(open => useExitAnimation(open, 180, true, ref), { initialProps: true });
+    rerender(false);
+    act(() => { vi.advanceTimersByTime(240); });
+    expect(result.current).toEqual({ shouldRender: true, isClosing: true });
+    act(() => { animation.dispatchEvent(new Event('finish')); });
+    expect(result.current).toEqual({ shouldRender: false, isClosing: false });
+});
+
+it('ignores a stale finish after reopening and falls back if a new exit never finishes', () => {
+    vi.useFakeTimers();
+    const animation = Object.assign(new EventTarget(), { playState: 'running' });
+    const ref = { current: { getAnimations: () => [animation] } };
+    const { result, rerender } = renderHook(open => useExitAnimation(open, 180, true, ref), { initialProps: true });
+    rerender(false);
+    act(() => { vi.advanceTimersByTime(80); });
+    rerender(true);
+    act(() => { animation.dispatchEvent(new Event('finish')); vi.advanceTimersByTime(500); });
+    expect(result.current).toEqual({ shouldRender: true, isClosing: false });
+    rerender(false);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(result.current.shouldRender).toBe(false);
+});

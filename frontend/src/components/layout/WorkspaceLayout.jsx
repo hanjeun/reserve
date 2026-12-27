@@ -221,7 +221,8 @@ export default function WorkspaceLayout({ title, groups, activeKey, hrefFor, onS
                     requestAnimationFrame(focusContent);
                 } else requestAnimationFrame(focusMenu);
             }}>
-            <div id={`${id}-drawer`}>{navigation('drawer')}</div>
+            {/* 닫히는 동안 남아 있는 링크가 다음 화면의 터치를 가로채지 않게 해요. */}
+            <div id={`${id}-drawer`} inert={!menuOpen || !mobile}>{navigation('drawer')}</div>
         </Drawer>
     </PageContainer>;
 }

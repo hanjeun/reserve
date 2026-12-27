@@ -110,7 +110,7 @@ describe('shared chat composer', () => {
     });
     it('keeps emoji selection under the same plus button without offering uploads in a text-only chat', async () => {
         const inputProps = props();
-        render(<ChatComposer {...inputProps} />);
+        render(<div className="reserve-messenger-panel-shell"><ChatComposer {...inputProps} /></div>);
         const toggle = screen.getByRole('button', { name: '채팅 입력 도구' });
         const editor = screen.getByRole('textbox', { name: '메시지 입력' });
         editor.setSelectionRange(2, 2);
@@ -118,9 +118,11 @@ describe('shared chat composer', () => {
         fireEvent.click(toggle);
         expect(screen.queryByRole('menuitem', { name: /파일|사진/ })).toBeNull();
         const emojiItem = await screen.findByRole('menuitem', { name: '이모지 선택' });
+        expect(emojiItem.closest('.ant-popover')).toHaveClass('reserve-chat-panel-popover');
         expect(emojiItem.closest('.ant-popover-container')).toHaveClass('reserve-chat-tools-popover');
         fireEvent.click(emojiItem);
         const coffee = await screen.findByRole('button', { name: '커피 ☕' });
+        expect(coffee.closest('.ant-popover')).toHaveClass('reserve-chat-panel-popover');
         expect(coffee.closest('.ant-popover-container')).not.toHaveClass('reserve-chat-tools-popover');
         fireEvent.click(coffee);
         expect(inputProps.onChange).toHaveBeenCalledWith('안녕☕하세요');
@@ -133,6 +135,7 @@ describe('shared chat composer', () => {
         trigger.focus();
         fireEvent.click(trigger, { detail: 1 });
         const emoji = await screen.findByRole('menuitem', { name: '이모지 선택' });
+        expect(emoji.closest('.ant-popover')).not.toHaveClass('reserve-chat-panel-popover');
         expect(trigger).toHaveFocus();
         expect(emoji).not.toHaveFocus();
         fireEvent.keyDown(trigger, { key: 'ArrowDown' });

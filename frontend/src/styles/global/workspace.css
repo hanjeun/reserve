@@ -42,6 +42,12 @@
 .reserve-management-toolbar-leading { min-width: 0; }
 .reserve-management-toolbar-trailing { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-left: auto; }
 .reserve-management-toolbar-trailing .reserve-filter-menu { margin-left: 0; }
+/* 신고 유형 다섯 개는 좁은 화면에서 버튼 안쪽 여백만 줄여요. */
+.reserve-report-types { margin-bottom: 20px; }
+.reserve-report-types .reserve-segmented-btn {
+    min-width: 44px;
+    padding-inline: clamp(2px, 15% - 37px, 15px);
+}
 .reserve-management-count { color: var(--c-text-secondary); font-size: 14px; line-height: 24px; }
 
 .reserve-customer-management-intro {

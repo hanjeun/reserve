@@ -87,8 +87,15 @@ function ComposerTools({ input, trigger, value, onChange, maxLength, blocked, dr
     }, []);
     const id = useId();
     const [panel, setPanel] = useState(null);
+    const [fixed, setFixed] = useState(false);
     const [query, setQuery] = useState('');
     const open = Boolean(panel) && !blocked;
+    const openTools = () => {
+        // 고정 채팅창의 포털만 배경 스크롤과 분리해요.
+        setFixed(Boolean(trigger.current?.closest('.reserve-messenger-panel-shell')));
+        setPanel('tools');
+        setQuery('');
+    };
     const previousScope = useRef(draftScope);
     useLayoutEffect(() => {
         if (blocked || previousScope.current !== draftScope) setPanel(null);
@@ -151,7 +158,7 @@ function ComposerTools({ input, trigger, value, onChange, maxLength, blocked, dr
     </section>;
     const showTools = panel !== 'emoji';
     return <Popover trigger="click" placement="topLeft" open={open} arrow={!showTools}
-        classNames={{ container: showTools ? 'reserve-chat-tools-popover' : undefined }}
+        classNames={{ root: fixed ? 'reserve-chat-panel-popover' : undefined, container: showTools ? 'reserve-chat-tools-popover' : undefined }}
         content={showTools ? <Menu ref={attachMenu} id={id} aria-label="채팅 입력 도구" className="reserve-chat-tools-menu" selectable={false}
             onKeyDown={handleMenuKey} items={[
                 ...(fileAction ? [{ key: 'file', label: fileAction.label, disabled: fileAction.disabled, icon: <PaperClipOutlined aria-hidden="true" /> }] : []),
@@ -170,8 +177,9 @@ function ComposerTools({ input, trigger, value, onChange, maxLength, blocked, dr
                 }
             }} /> : picker}
         onOpenChange={next => {
-            setPanel(next ? 'tools' : null);
-            if (next) { setQuery(''); if (usesTouchInput()) input.current?.blur(); }
+            if (!next) { setPanel(null); return; }
+            openTools();
+            if (usesTouchInput()) input.current?.blur();
         }}
         afterOpenChange={visible => { if (visible) focusPanel(); }}>
         <button ref={trigger} type="button" className="reserve-chat-tool" aria-label="채팅 입력 도구"
@@ -181,7 +189,7 @@ function ComposerTools({ input, trigger, value, onChange, maxLength, blocked, dr
                     event.preventDefault();
                     keyboardEntry.current = event.key === 'ArrowUp' ? 'last' : 'first';
                     if (panel === 'tools') focusPanel();
-                    else { setQuery(''); setPanel('tools'); }
+                    else openTools();
                 } else if (event.key === 'Tab') setPanel(null);
                 else closePickerOnEscape(event);
             }} aria-haspopup="menu"

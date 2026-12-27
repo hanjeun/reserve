@@ -220,9 +220,22 @@ test('top tab switch is immediate with reduced motion', async ({ page }) => {
     await expect(page.getByText('피드를 준비하고 있어요.', { exact: true })).toBeVisible();
     const content = page.locator('.ant-layout-content');
     await expect(content).not.toHaveAttribute('data-skeleton-shown', 'true');
-    await expect(content).toHaveClass(/reserve-route-entry--from-right/);
+    await expect(content).not.toHaveClass(/reserve-route-entry--/);
     await expect(content).toHaveCSS('animation-name', 'none');
     await expect(page.locator('.reserve-feed-page')).toHaveCSS('animation-name', 'none');
+    expect(await page.evaluate(() => window.__reservePageEntries)).toEqual([]);
+
+    // 설정을 해제하면 이미 열린 탭은 그대로 두고 다음 이동부터 한 번씩 움직여요.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(content).toHaveCSS('animation-name', 'none');
+    await page.getByRole('link', { name: '웨이팅', exact: true }).click();
+    await expect(page.getByText('접수 가능한 가게가 없어요.', { exact: true })).toBeVisible();
+    await expectContentEntry(page, content.locator(':scope > .reserve-page-container'), 'from-left', { cached: true });
+    await page.getByRole('link', { name: '피드', exact: true }).click();
+    await expect(page.getByText('피드를 준비하고 있어요.', { exact: true })).toBeVisible();
+    await expectContentEntry(page, content.locator(':scope > .reserve-feed-page'), 'from-right', { cached: true });
+    expect(await page.evaluate(() => window.__reservePageEntries.map(entry => entry.animationName)))
+        .toEqual(['reserve-discovery-page-from-left', 'reserve-discovery-page-from-right']);
 });
 
 test('a slow lazy tab stays still through the visible skeleton and the resolved page', async ({ page }) => {

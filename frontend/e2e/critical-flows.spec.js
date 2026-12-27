@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { collectBrowserDiagnostics } from './fixtures/browser-diagnostics.js';
+import { canonicalApiPath } from '../src/api/apiVersion.js';
 
 const diagnosticsByPage = new WeakMap();
 
@@ -60,10 +61,11 @@ const ok = (route, data) => route.fulfill({
     json: { success: true, data },
 });
 
-async function mockApi(page, authenticatedUser = null) {
+async function mockApi(page, authenticatedUser = null, revenueByRange = {}) {
     await page.route('**/api/**', async (route) => {
         const request = route.request();
         const url = new URL(request.url());
+        url.pathname = canonicalApiPath(url.pathname);
 
         // Vite 개발 모듈인 /src/api/axios.js도 넓은 glob에는 잡힌다.
         // 실제 백엔드 요청만 가로채고 프론트 모듈은 반드시 그대로 통과시킨다.
@@ -117,7 +119,7 @@ async function mockApi(page, authenticatedUser = null) {
             await ok(route, {
                 averageRating: 0,
                 reviewCount: 0,
-                totalDepositRevenue: 0,
+                totalDepositRevenue: revenueByRange[url.searchParams.get('range') ?? '30d'] ?? 0,
                 reservationTrend: [],
                 statusBreakdown: {},
                 revenueTrend: [],
@@ -171,12 +173,43 @@ test('authentication: protected route returns to its destination after login', a
     await expect(page.getByRole('button', { name: '내 계정 메뉴 열기' })).toBeVisible();
 });
 
+async function switchChoice(page, current, next, endpoint) {
+    const selected = page.getByRole('radio', { name: current, exact: true });
+    const target = page.getByRole('radio', { name: next, exact: true });
+    await expect(selected).toHaveAttribute('aria-checked', 'true');
+    await expect(target).toHaveAttribute('aria-checked', 'false');
+    await page.mouse.move(1, 1);
+    const transparent = 'rgba(0, 0, 0, 0)';
+    const background = button => button.evaluate(element => getComputedStyle(element).backgroundColor);
+    const [dark, light] = await Promise.all([background(selected), background(target)]);
+    expect(dark).not.toBe(light);
+    for (const button of [selected, target]) {
+        await expect(button).toHaveCSS('border-color', transparent);
+        await expect(button).not.toHaveCSS('background-color', transparent);
+    }
+    const [result] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname.startsWith(endpoint)),
+        target.click(),
+    ]);
+    expect(result.status()).toBe(200);
+    expect((await result.json()).success).toBe(true);
+    await page.mouse.move(1, 1);
+    await expect(selected).toHaveAttribute('aria-checked', 'false');
+    await expect(target).toHaveAttribute('aria-checked', 'true');
+    await expect(selected).toHaveCSS('background-color', light);
+    await expect(target).toHaveCSS('background-color', dark);
+    await expect(selected).toHaveCSS('border-color', transparent);
+    await expect(target).toHaveCSS('border-color', transparent);
+}
+
 test('reservation: authenticated user can open the empty reservation list', async ({ page }) => {
     await mockApi(page, user);
     await page.goto('/my-reservations');
 
     await expect(page.getByRole('heading', { name: '내 예약 확인' })).toBeVisible();
     await expect(page.getByText('예약 내역이 없어요.')).toBeVisible();
+    await switchChoice(page, '예약', '웨이팅', '/api/waiting/my');
+    await expect(page.getByText('대기 중인 웨이팅이 없어요.')).toBeVisible();
 });
 
 test('payment: server record confirms a reservation payment', async ({ page }) => {
@@ -206,9 +239,58 @@ test('admin: admin role can open server-paginated verification and payment opera
     await paymentLink.focus();
     await paymentLink.press('Enter');
     await expect(page.getByRole('heading', { name: '결제 운영', level: 1 })).toBeVisible();
-    if (testInfo.project.name !== 'mobile-chromium') await expect(paymentLink).toHaveAttribute('aria-current', 'page');
+    if (testInfo.project.name === 'mobile-chromium') {
+        await expect(page.getByRole('button', { name: '관리자 패널 메뉴 열기' })).toHaveAttribute('aria-expanded', 'false');
+        const closingMenus = page.locator('.reserve-workspace-drawer nav');
+        expect(await closingMenus.evaluateAll(items => items.every(item => item.closest('[inert]')))).toBe(true);
+    } else await expect(paymentLink).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('radio', { name: '오래된 READY' })).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByText('처리할 항목이 없어요.')).toBeVisible();
+    await switchChoice(page, '오래된 READY', '수동 대사', '/api/admin/payment-operations/issues');
+    await expect(page.getByText(/자동으로 처리 결과를 확정하지 못한 건이에요/)).toBeVisible();
+    const queues = page.getByRole('radiogroup', { name: '결제 운영 항목' });
+    for (const width of [576, 575, 320, 1024]) {
+        await page.setViewportSize({ width, height: 720 });
+        await expect(queues).toHaveCSS('display', width < 576 ? 'grid' : 'flex');
+        await expect(queues.getByRole('radio')).toHaveCount(5);
+        await expect(queues.getByRole('radio', { name: '수동 대사' })).toHaveAttribute('aria-checked', 'true');
+        await expect(queues.getByRole('radio', { name: '영수증 조회' })).toBeInViewport({ ratio: 0.99 });
+    }
+});
+
+test('관리자 신고 유형 다섯 개가 잘리지 않고 마지막 피드·소식까지 전환돼요', async ({ page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 320, height: 720 });
+    await mockApi(page, admin);
+    await page.route('**/api/feed/config', route => ok(route, { enabled: true }));
+    await page.goto('/admin?tab=reports');
+    const group = page.getByRole('radiogroup', { name: '신고 유형' });
+    const buttons = group.getByRole('radio');
+    await expect(buttons).toHaveCount(5);
+    await expect(page.getByText('조건에 맞는 신고가 없어요.')).toBeVisible();
+    const fits = () => group.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        return document.documentElement.scrollWidth <= document.documentElement.clientWidth
+            && Array.from(element.querySelectorAll('button')).every(button => {
+                const box = button.getBoundingClientRect();
+                return box.width >= 44 && box.height >= 44 && box.left >= bounds.left - 1
+                    && box.right <= bounds.right + 1 && button.scrollWidth <= button.clientWidth + 1;
+            });
+    });
+    await expect.poll(fits).toBe(true);
+    await switchChoice(page, '전체', '피드·소식', '/api/admin/feed/reports');
+    await expect(page.getByText('접수된 피드·가게 소식 신고가 없어요.')).toBeVisible();
+    await expect.poll(fits).toBe(true);
+});
+
+test('사업자 패널에서 노쇼 예약과 인원을 전환하면 선택 색과 내역이 함께 바뀌어요', async ({ page, isMobile }) => {
+    await mockApi(page, business);
+    await page.goto('/business');
+    if (isMobile) await page.getByRole('button', { name: '사업자 파트너 패널 메뉴 열기' }).click();
+    const menu = page.getByRole('navigation', { name: '사업자 파트너 패널 메뉴', exact: true });
+    await menu.getByRole('link', { name: '노쇼 관리', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '노쇼 관리', level: 1 })).toBeVisible();
+    await switchChoice(page, '노쇼 예약', '노쇼 인원', '/api/reservations/store/no-show-members');
+    await expect(page.getByText('조건에 맞는 노쇼 인원이 없어요.')).toBeVisible();
 });
 
 test('QR: business user sees attendance semantics before enabling the camera', async ({ page }, testInfo) => {
@@ -276,6 +358,57 @@ test('business ads and analytics: shared toolbars fit desktop and mobile without
         expect(positions.range.left).toBeGreaterThan(positions.store.right);
         expect(positions.refresh.left - positions.range.right).toBeLessThanOrEqual(16);
     }
+});
+
+test('사업자 통계는 금액을 카드 안에 맞추고 넘치는 숫자만 가로로 밀어 봐요', async ({ page, isMobile }) => {
+    await mockApi(page, business, { '30d': 2_690_000, '90d': 123_456_789_012_345 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/business?tab=analytics');
+    const amount = page.locator('.reserve-stat-amount');
+    await expect(amount).toHaveText('2,690,000');
+    await page.evaluate(() => document.fonts.ready);
+    const visible = () => amount.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientWidth <= el.parentElement.clientWidth);
+    await expect.poll(visible).toBe(true);
+    const range = page.getByRole('radio', { name: '90일' });
+    const border = await range.evaluate(el => getComputedStyle(el).borderTopColor);
+    await range.click();
+    await expect(range).toHaveAttribute('aria-checked', 'true');
+    await expect(range).toHaveCSS('border-top-color', border);
+    await expect(amount).toHaveText('123,456,789,012,345');
+    await expect(amount).toHaveAttribute('tabindex', '0');
+    await expect(page.getByText('원 · 최근 90일')).toBeVisible();
+    await amount.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = await amount.boundingBox();
+    const start = x + width - 4;
+    const center = y + height / 2;
+    if (isMobile) {
+        const cdp = await page.context().newCDPSession(page);
+        try {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start, y: center }] });
+            for (let i = 1; i <= 6; i++) {
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start - 18 * i, y: center }] });
+            }
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } finally {
+            await cdp.detach();
+        }
+    } else {
+        await page.mouse.move(start, center);
+        await page.mouse.down();
+        await page.mouse.move(x + 2, center, { steps: 8 });
+        await page.mouse.up();
+    }
+    const offset = () => amount.evaluate(el => el.scrollLeft);
+    await expect.poll(offset).toBeGreaterThan(0);
+    await amount.press('Home');
+    await expect.poll(offset).toBe(0);
+    await amount.press('End');
+    await expect.poll(() => amount.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBeLessThanOrEqual(1);
+    await page.getByRole('radio', { name: '30일' }).click();
+    await expect(amount).toHaveText('2,690,000');
+    await expect.poll(visible).toBe(true);
+    await expect.poll(offset).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test('business analytics: refresh stays in place while the first store list loads', async ({ page }) => {

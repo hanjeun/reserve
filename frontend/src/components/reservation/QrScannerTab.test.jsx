@@ -168,5 +168,6 @@ describe('QrScannerTab sheet surface', () => {
         expect(result).toHaveAttribute('data-result-state', 'success');
         expect(result).toHaveTextContent('예약 체크인이 완료됐어요.');
         expect(result).not.toHaveTextContent('signed-qr-payload');
+        expect(await screen.findByRole('alert')).toHaveTextContent('님 체크인이 완료됐어요.');
     });
 });

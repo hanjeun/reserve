@@ -365,9 +365,11 @@
     line-height: 1.5;
 }
 
-/* 모바일 예약 액션은 라벨을 유지하고 아이콘만 숨겨 날짜 공간을 확보한다. */
+/* 아이콘 래퍼도 숨겨야 버튼 안의 간격이 글자 앞에 남지 않아요. */
 @media (max-width: 575px) {
-    .reserve-reservation-actions :is(button, a) .anticon {
+    .reserve-reservation-actions.reserve-list-row-actions { column-gap: 8px; }
+    .reserve-reservation-actions :is(button, a) .anticon,
+    .reserve-reservation-actions .reserve-btn--icon-label .reserve-btn__leading {
         display: none;
     }
 }

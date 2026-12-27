@@ -227,7 +227,7 @@ export default function TestSettlementTab() {
                     <>
                         <section aria-label="월별 정산 합계" style={{ marginBottom: 24 }}>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 16 }}>
-                                {MONTH_TOTALS.map(({ key, label, Icon }) => <StatCard key={key} icon={<Icon />} label={label}
+                                {MONTH_TOTALS.map(({ key, label, Icon }) => <StatCard key={key} icon={<Icon />} label={label} amount
                                     value={summary.data?.[key]?.toLocaleString('ko-KR')} suffix="원" loading={summary.isPending} />)}
                             </div>
                             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginTop: 16, gap: 12 }}>

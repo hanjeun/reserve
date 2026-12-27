@@ -86,7 +86,7 @@ export default function ReportQueuePanel() {
     const blocking = isBlockingListReadError(query.error, query.data?.content);
     const target = focus?.session === session ? focus : null;
     return <section aria-label="신고 관리">
-        <div style={{ marginBottom: 20 }}><SegmentedControl aria-label="신고 유형" block={false} value={type} options={REPORT_QUEUE_TYPES}
+        <div className="reserve-report-types"><SegmentedControl aria-label="신고 유형" block={false} value={type} options={REPORT_QUEUE_TYPES}
             onChange={value => { setFocus(null); switchType(value); }} /></div>
         {legacy ? <Suspense fallback={<ReportQueueSkeleton params={params} bodyOnly />}>
             {type === 'CHAT' ? <ChatReportsPanel initialContextId={target?.reportType === 'CHAT' ? target.id : null} />

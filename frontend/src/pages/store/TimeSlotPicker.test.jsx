@@ -347,18 +347,26 @@ describe('time slot lookup and submission boundaries', () => {
         expect(time).not.toBeInTheDocument();
     });
 
-    it('keeps slot nodes and keyboard focus through selection and a background refresh', async () => {
+    it.each(['SLOT', 'SESSION'])('%s 선택과 재조회 중 시간 버튼과 키보드 초점을 유지해요', async bookingType => {
         const next = deferred();
         api.get.mockResolvedValueOnce([slot(), slot('11:00')]).mockReturnValueOnce(next.promise);
         const form = fakeForm();
         const onChange = vi.fn();
-        const view = render(picker({ form, value: '10:00', onChange }));
+        const props = { form, onChange, store: { ...store, bookingType } };
+        const view = render(picker({ ...props, value: '10:00' }));
         const time = await screen.findByRole('button', { name: '11:00' });
+        expect(api.get).toHaveBeenCalledWith('/api/reservations/availability',
+            expect.objectContaining({ params: { storeId: store.id, date: '2026-10-01' } }));
+        const first = screen.getByRole('button', { name: '10:00' });
+        expect(first).toHaveClass('rsv-selected');
+        expect(time).not.toHaveClass('rsv-selected');
         const entry = time.style.animation;
         time.focus();
         fireEvent.click(time);
         expect(onChange).toHaveBeenCalledExactlyOnceWith('11:00');
-        view.rerender(picker({ form, value: '11:00', onChange }));
+        view.rerender(picker({ ...props, value: '11:00' }));
+        expect(first).not.toHaveClass('rsv-selected');
+        expect(time).toHaveClass('rsv-time-pill', 'rsv-selected');
         expect(screen.getByRole('button', { name: '11:00' })).toBe(time);
         expect(time).toHaveFocus();
         expect(time).toHaveAttribute('aria-pressed', 'true');
@@ -369,6 +377,7 @@ describe('time slot lookup and submission boundaries', () => {
         expect(time).toHaveFocus();
         await act(async () => { next.resolve([slot(), slot('11:00')]); await refresh; });
         expect(screen.getByRole('button', { name: '11:00' })).toBe(time);
+        expect(time).toHaveClass('rsv-selected');
         expect(time.style.animation).toBe(entry);
         expect(time).toHaveFocus();
     });

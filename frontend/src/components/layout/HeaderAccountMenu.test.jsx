@@ -88,20 +88,21 @@ describe('HeaderAccountMenu logout', () => {
 
     it.each(['USER', 'BUSINESS', 'ADMIN'])('opens personal activity and keeps the store workspace role-gated for %s', async role => {
         authState.user = { ...authState.user, role };
+        const accountEntry = { state: { reserveRouteMotion: 'account' } };
         render(<HeaderAccountMenu />);
         await userEvent.click(screen.getByRole('button', { name: '프로필' }));
-        expect(navigate).toHaveBeenCalledWith('/profile', undefined);
+        expect(navigate).toHaveBeenCalledWith('/profile', accountEntry);
         const stores = screen.queryByRole('button', { name: '내 가게' });
         if (role === 'USER') {
             expect(stores).not.toBeInTheDocument();
             expect(screen.queryByRole('button', { name: '사업자 패널' })).not.toBeInTheDocument();
             await userEvent.click(screen.getByRole('button', { name: '내 공간 관리' }));
-            expect(navigate).toHaveBeenCalledWith('/my-stores', undefined);
+            expect(navigate).toHaveBeenCalledWith('/my-stores', accountEntry);
             await userEvent.click(screen.getByRole('button', { name: '무료 공간 등록' }));
-            expect(navigate).toHaveBeenCalledWith('/store/register', undefined);
+            expect(navigate).toHaveBeenCalledWith('/store/register', accountEntry);
         } else {
             await userEvent.click(stores);
-            expect(navigate).toHaveBeenCalledWith('/my-stores', undefined);
+            expect(navigate).toHaveBeenCalledWith('/my-stores', accountEntry);
         }
     });
 

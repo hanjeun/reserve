@@ -494,8 +494,17 @@ button.reserve-date-part-label:focus-visible { outline: none; }
 .reserve-messages-route {
     transform-origin: 100% 100%;
 }
-.reserve-messages-route.is-opening {
-    animation: reserve-messages-route-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+/* 첫 골격이 본문으로 바뀌어도 같은 영역에서 열림 모션을 끝까지 재생해요. */
+@media (max-width: 767.98px) and (prefers-reduced-motion: no-preference) {
+    .reserve-app-layout--messages > .ant-layout-content[data-messages-entry]:has(.reserve-messages-route:not(.is-closing)) {
+        transform-origin: 100% 100%;
+        animation: reserve-messages-route-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @supports not selector(:has(*)) {
+        [data-messages-entry] .reserve-messages-route.is-opening {
+            animation: reserve-messages-route-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+    }
 }
 .reserve-messages-route.is-closing {
     pointer-events: none;
@@ -1656,6 +1665,7 @@ form.reserve-messenger-ai-booking .reserve-field-error {
 @media (pointer: fine) {
     .reserve-chat-compose-layout { font-size: 14px; }
 }
+.ant-popover.reserve-chat-panel-popover { position: fixed; }
 .ant-popover .ant-popover-container.reserve-chat-tools-popover { padding: 0; overflow: hidden; }
 .reserve-chat-tools-popover .reserve-chat-tools-menu.ant-menu-root.ant-menu-vertical { width: max-content; min-width: 0; border-inline-end: 0; background: transparent; }
 .reserve-chat-tools-menu.ant-menu .ant-menu-item {
@@ -2102,8 +2112,23 @@ button[data-reserve-tooltip-trigger], [data-reserve-tooltip-trigger] button {
 .reserve-reservation-row-side > .reserve-reservation-actions > :is(button, a) { min-height: var(--reserve-reservation-side-line-height); }
 @media (max-width: 575px) {
     .reserve-reservation-row, .reserve-reservation-row-skeleton { --reserve-store-list-image-size: 56px; }
-    .reserve-reservation-row--priced { --reserve-reservation-title-line-height: 18px; }
+    .reserve-reservation-row--priced {
+        --reserve-reservation-title-line-height: 18px;
+        container: reservation-row / inline-size;
+    }
     .reserve-reservation-row-side { min-width: min(56%, max(120px, 30%)); }
+    .reserve-reservation-row--priced .reserve-reservation-row-side {
+        padding-inline-start: 0;
+        grid-template-rows: 1fr minmax(18px, max-content) minmax(var(--reserve-reservation-side-line-height), max-content);
+    }
+    .reserve-reservation-row--priced .reserve-reservation-actions { flex-wrap: nowrap; white-space: nowrap; }
+    .reserve-reservation-row--priced .reserve-reservation-actions > :is(button, a) { flex-shrink: 0; }
+    .reserve-reservation-row--priced .reserve-fitted-title {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
 }
 .reserve-store-list-rows {
     display: grid;
@@ -2145,6 +2170,44 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
     min-width: 0;
     align-items: center;
     gap: inherit;
+}
+/* 가운데 줄은 번호를 줄이고 날짜는 타이머 아래의 빈 폭까지 써요. */
+@container reservation-row (max-width: 375px) {
+    .reserve-reservation-row-main {
+        /* 글꼴에 따라 날짜가 넓어져도 시간과 세 실행 버튼 사이에 여유를 둬요. */
+        --reserve-store-list-image-size: clamp(36px, 100cqi - 238px, 56px);
+        --reserve-store-list-column-gap: 6px;
+        --reserve-reservation-meta-space: 149px;
+    }
+    .reserve-reservation-row--priced .reserve-reservation-row-side { min-width: 80px; max-width: none; }
+    .reserve-reservation-row-meta { position: relative; width: max-content; }
+    /* 날짜가 상세 버튼보다 넓을 때도 초점선이 시간 위를 지나지 않게 해요. */
+    .reserve-reservation-row-main:has(> .reserve-reservation-row-detail:focus-visible) {
+        border-radius: var(--reserve-store-list-image-radius);
+        outline: var(--reserve-focus-ring);
+        outline-offset: 2px;
+    }
+    .reserve-reservation-row-main:has(> .reserve-reservation-row-detail:focus-visible) > .reserve-reservation-row-detail { outline: none; }
+    .reserve-reservation-row--priced .reserve-reservation-actions:has(.reserve-reservation-action-notice) {
+        max-width: calc(100cqi - var(--reserve-store-list-image-size) - var(--reserve-reservation-meta-space));
+    }
+    .reserve-reservation-row--priced .reserve-reservation-action-notice {
+        min-width: 0;
+        line-height: 1;
+        white-space: normal;
+        word-break: keep-all;
+        text-wrap: balance;
+    }
+}
+@container reservation-row (max-width: 310px) {
+    .reserve-reservation-row-meta {
+        --reserve-reservation-meta-gap: 2px;
+        letter-spacing: -0.02em;
+    }
+}
+@container reservation-row (max-width: 301px) {
+    .reserve-reservation-row-main { --reserve-reservation-meta-space: 132px; }
+    .reserve-reservation-row-meta { --reserve-reservation-meta-font: 12px; }
 }
 .reserve-reservation-row-detail-content > span { transition: transform 0.12s ease, opacity 0.12s ease; }
 .reserve-reservation-row-detail:active > .reserve-reservation-row-detail-content > span { transform: translateY(1px); opacity: 0.92; }
@@ -2545,7 +2608,7 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
     from { opacity: 0.25; transform: translateX(-9px) scale(0.96); width: 0; flex-basis: 0; margin-right: var(--reserve-header-slot-collapsed-margin, -4px); }
     to { opacity: 1; transform: translateX(0) scale(1); width: 44px; flex-basis: 44px; margin-right: 0; }
 }
-.reserve-header-logo {
+.reserve-header-brand .reserve-header-logo {
     display: flex;
     flex: 0 0 auto;
     height: 44px;
@@ -2641,12 +2704,12 @@ a.reserve-header-logo { cursor: pointer; }
 @media (hover: hover) and (pointer: fine) {
     .reserve-header-back:hover,
     .reserve-header-search:hover { background: transparent; }
+    .reserve-header-logo:hover { opacity: 0.8; }
 }
 @media (min-width: 900px) and (hover: hover) and (pointer: fine) {
     .reserve-header-workspace-menu:hover:not(:disabled) { background: transparent; }
 }
 .reserve-header-avatar-trigger { transition: transform 0.12s ease, opacity 0.16s ease !important; }
-.reserve-header-logo:hover,
 .reserve-header-avatar-trigger:hover { opacity: 0.8; }
 .reserve-header-logo:active { opacity: 0.75; }
 .reserve-header-avatar-trigger:active { transform: scale(0.94); }

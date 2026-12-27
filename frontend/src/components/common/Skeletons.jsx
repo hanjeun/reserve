@@ -5,6 +5,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import { colors } from '../../styles/tokens';
+import useWideCard from '../../hooks/useWideCard';
 import Bone from './Bone';
 import StoreDetailSkeleton, { ReviewCardSkeleton } from './StoreDetailSkeleton';
 import StoreCardSkeleton from './StoreCardSkeleton';
@@ -18,18 +19,6 @@ const skeletonKeys = (n, prefix = 'sk') => Array.from({ length: n }, (_, i) => `
 /*
  * 고객·사업자의 같은 예약 행 구조는 골격도 공유한다.
  */
-const useIsWideRow = (breakpoint = 576) => {
-  const [isWide, setIsWide] = React.useState(
-    typeof window !== 'undefined' ? window.innerWidth >= breakpoint : true
-  );
-  React.useEffect(() => {
-    const h = () => setIsWide(window.innerWidth >= breakpoint);
-    window.addEventListener('resize', h);
-    return () => window.removeEventListener('resize', h);
-  }, [breakpoint]);
-  return isWide;
-};
-
 const ReservationRowSkeletonItem = ({ isWide, actionCount, showPrice }) => {
   return (
     <div className={showPrice ? 'reserve-reservation-row-skeleton reserve-reservation-row--priced' : 'reserve-reservation-row-skeleton'}>
@@ -58,7 +47,7 @@ const ReservationRowSkeletonItem = ({ isWide, actionCount, showPrice }) => {
 };
 
 const ReservationRowSkeletonList = ({ count, actionCount = 2, showPrice = true }) => {
-  const isWide = useIsWideRow();
+  const isWide = useWideCard();
   return (
     <div style={{ display: 'flex', flexDirection: 'column' }}>
       {skeletonKeys(count, 'row').map((key, i) => (

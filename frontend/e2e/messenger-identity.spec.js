@@ -45,6 +45,8 @@ test('messenger swaps decoded theme images and opens a document chooser from the
     const file = page.getByRole('menuitem', { name: '파일 선택', exact: true });
     await expect(file).toBeFocused();
     await expect(file).toHaveCSS('height', '44px');
+    const popover = page.locator('.ant-popover').filter({ has: file });
+    await expect(popover).toHaveCSS('position', isMobile ? 'absolute' : 'fixed');
     await file.press('Escape');
     await expect(tools).toBeFocused();
     await expect(tools).toHaveAttribute('aria-expanded', 'false');

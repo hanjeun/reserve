@@ -293,6 +293,7 @@ const renderSummaryCards = (stats, loading, range) => (
         <StatCard
             icon={<WalletOutlined />}
             label="예약금 순결제액"
+            amount
             value={(stats?.totalDepositRevenue ?? 0).toLocaleString()}
             suffix={`원 · 최근 ${rangeDays(range)}일`}
             loading={loading}

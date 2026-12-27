@@ -9,6 +9,7 @@ export function ChartGlyph() { return <><path d="M4 3v18h17M8 16v-5M13 16V7M18 1
 export function BellGlyph() { return <><path d="M6 9a6 6 0 0 1 12 0c0 6 2 6 2 8H4c0-2 2-2 2-8ZM10 21h4" /></>; }
 export function BellOffGlyph() { return <path d="M3 3l18 18M10 21h4M6 9c0 6-2 6-2 8h13M9.6 3.5A6 6 0 0 1 18 9c0 2 .2 3.4.5 4.4" />; }
 export function CalendarGlyph() { return <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M7 3v4M17 3v4M3 11h18M8 15h2M14 15h2" /></>; }
+export function CalendarOffGlyph() { return <path d="M3 21 21 3M3 17V8a3 3 0 0 1 3-3h9M7 3v4M3 11h6M21 7v11a3 3 0 0 1-3 3H7M17 11h4M14 15h2" />; }
 export function CameraGlyph() { return <><path d="M8 5 9.5 3h5L16 5h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3Z" /><circle cx="12" cy="13" r="4" /></>; }
 export function CheckCircleGlyph() { return <><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></>; }
 export function CheckCircleFilledGlyph() { return <><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" /><path d="m7.5 12 3 3 6-6" stroke="var(--c-bg-default, #fff)" /></>; }

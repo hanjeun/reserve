@@ -2,11 +2,12 @@ import useMemberWithdrawal from '../../hooks/useMemberWithdrawal';
 import useMemberPlan from '../../hooks/useMemberPlan';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Typography, Divider, Tabs } from 'antd';
-import { UserOutlined, ShopOutlined, EnvironmentOutlined, IdcardOutlined, SettingOutlined } from '../../components/common/icons';
+import { UserOutlined, ShopOutlined, EnvironmentOutlined, IdcardOutlined, SettingOutlined, MoreOutlined } from '../../components/common/icons';
 import { PageContainer, Button, Avatar } from '../../components/common';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import useAnchorScroll from '../legal/useTermsAnchorScroll';
-import { useWindowWidth } from '../../hooks';
+import useInputModality from '../../hooks/useInputModality';
+import useWideCard from '../../hooks/useWideCard';
 
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import { hasAdminAccess, hasOwnerAccess } from '../../constants/roles';
@@ -46,6 +47,8 @@ const MyPage = () => {
     // 화면 폭에 따라 결제 카드가 다시 마운트돼도 같은 복귀 주문을 중복 조회하지 않아요.
     const planReturnRef = useRef(null);
     const glass = useMyPageGlassPreview();
+    // 터치 뒤에 전달되는 호버가 닫힌 더보기를 다시 열지 않게 해요.
+    const touch = useInputModality() === 'touch' || globalThis.matchMedia?.('(pointer: coarse)').matches;
 
     // 마이페이지 진입 시 항상 최신 user 정보를 서버에서 재조회 (localStorage 캐시 신뢰하지 않음)
     useEffect(() => { void checkAuth(true); }, [checkAuth]);
@@ -53,22 +56,22 @@ const MyPage = () => {
     const tabItems = [
         {
             key: 'name',
-            label: <span><UserOutlined aria-hidden="true" style={{ marginRight: 6 }} />이름</span>,
+            label: <span className="reserve-member-edit-label"><UserOutlined aria-hidden="true" />이름</span>,
             children: <NameTab user={user} />,
         },
         {
             key: 'profile',
-            label: <span><IdcardOutlined aria-hidden="true" style={{ marginRight: 6 }} />프로필</span>,
+            label: <span className="reserve-member-edit-label"><IdcardOutlined aria-hidden="true" />프로필</span>,
             children: <Suspense fallback={<PublicProfileSkeleton />}><PublicProfileTab /></Suspense>,
         },
         {
             key: 'location',
-            label: <span><EnvironmentOutlined aria-hidden="true" style={{ marginRight: 6 }} />위치</span>,
+            label: <span className="reserve-member-edit-label"><EnvironmentOutlined aria-hidden="true" />위치</span>,
             children: <LocationTab user={user} />,
         },
         {
             key: 'settings',
-            label: <span><SettingOutlined aria-hidden="true" style={{ marginRight: 6 }} />설정</span>,
+            label: <span className="reserve-member-edit-label"><SettingOutlined aria-hidden="true" />설정</span>,
             children: <>
                 <NotificationSection user={user} />
                 {hasOwnerAccess(user?.role) && <StoreDraftSection user={user} />}
@@ -76,7 +79,7 @@ const MyPage = () => {
         },
         ...(!hasAdminAccess(user?.role) ? [{
             key: 'business',
-            label: <span><ShopOutlined aria-hidden="true" style={{ marginRight: 6 }} />사업자</span>,
+            label: <span className="reserve-member-edit-label"><ShopOutlined aria-hidden="true" />사업자</span>,
             children: <BusinessTab user={user} />,
         }] : []),
     ];
@@ -99,7 +102,7 @@ const MyPage = () => {
 
     // 마이페이지는 태블릿부터 두 열로 배치하고 모바일은 한 열을 사용한다.
 
-    const isPC = useWindowWidth() >= breakpoints.tablet;
+    const isPC = useWideCard(breakpoints.tablet);
 
     const securitySection = (
         <LoginSecuritySection user={user} initialPasswordOpen={requestedTab === 'password'}>
@@ -143,6 +146,7 @@ const MyPage = () => {
                 <GlassPreviewFace />
                 <Text strong style={styles.sectionTitle}>내 정보 수정</Text>
                 <Tabs activeKey={activeTab} onChange={selectTab} items={animatedTabs} className="reserve-pill-tabs reserve-member-edit-tabs"
+                    more={{ icon: <MoreOutlined aria-label="편집 탭 더보기" />, trigger: touch ? 'click' : 'hover' }}
                     tabBarGutter={8} animated={{ inkBar: true, tabPane: false }} />
             </section>
             {isPC && securitySection}

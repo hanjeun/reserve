@@ -572,6 +572,9 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      - name: Verify built frontend asset manifest
+        run: bash scripts/preserve-frontend-assets.sh --check-build frontend/dist
+
       - name: Stamp frontend release
         working-directory: frontend
         env:

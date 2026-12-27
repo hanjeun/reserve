@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { collectBrowserDiagnostics } from './fixtures/browser-diagnostics.js';
+import { canonicalApiPath } from '../src/api/apiVersion.js';
 
 const diagnosticsByPage = new WeakMap();
 
@@ -60,10 +61,11 @@ const ok = (route, data) => route.fulfill({
     json: { success: true, data },
 });
 
-async function mockApi(page, authenticatedUser = null) {
+async function mockApi(page, authenticatedUser = null, revenueByRange = {}) {
     await page.route('**/api/**', async (route) => {
         const request = route.request();
         const url = new URL(request.url());
+        url.pathname = canonicalApiPath(url.pathname);
 
         // Vite 개발 모듈인 /src/api/axios.js도 넓은 glob에는 잡힌다.
         // 실제 백엔드 요청만 가로채고 프론트 모듈은 반드시 그대로 통과시킨다.
@@ -117,7 +119,7 @@ async function mockApi(page, authenticatedUser = null) {
             await ok(route, {
                 averageRating: 0,
                 reviewCount: 0,
-                totalDepositRevenue: 0,
+                totalDepositRevenue: revenueByRange[url.searchParams.get('range') ?? '30d'] ?? 0,
                 reservationTrend: [],
                 statusBreakdown: {},
                 revenueTrend: [],
@@ -356,6 +358,57 @@ test('business ads and analytics: shared toolbars fit desktop and mobile without
         expect(positions.range.left).toBeGreaterThan(positions.store.right);
         expect(positions.refresh.left - positions.range.right).toBeLessThanOrEqual(16);
     }
+});
+
+test('사업자 통계는 금액을 카드 안에 맞추고 넘치는 숫자만 가로로 밀어 봐요', async ({ page, isMobile }) => {
+    await mockApi(page, business, { '30d': 2_690_000, '90d': 123_456_789_012_345 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/business?tab=analytics');
+    const amount = page.locator('.reserve-stat-amount');
+    await expect(amount).toHaveText('2,690,000');
+    await page.evaluate(() => document.fonts.ready);
+    const visible = () => amount.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientWidth <= el.parentElement.clientWidth);
+    await expect.poll(visible).toBe(true);
+    const range = page.getByRole('radio', { name: '90일' });
+    const border = await range.evaluate(el => getComputedStyle(el).borderTopColor);
+    await range.click();
+    await expect(range).toHaveAttribute('aria-checked', 'true');
+    await expect(range).toHaveCSS('border-top-color', border);
+    await expect(amount).toHaveText('123,456,789,012,345');
+    await expect(amount).toHaveAttribute('tabindex', '0');
+    await expect(page.getByText('원 · 최근 90일')).toBeVisible();
+    await amount.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = await amount.boundingBox();
+    const start = x + width - 4;
+    const center = y + height / 2;
+    if (isMobile) {
+        const cdp = await page.context().newCDPSession(page);
+        try {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start, y: center }] });
+            for (let i = 1; i <= 6; i++) {
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start - 18 * i, y: center }] });
+            }
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } finally {
+            await cdp.detach();
+        }
+    } else {
+        await page.mouse.move(start, center);
+        await page.mouse.down();
+        await page.mouse.move(x + 2, center, { steps: 8 });
+        await page.mouse.up();
+    }
+    const offset = () => amount.evaluate(el => el.scrollLeft);
+    await expect.poll(offset).toBeGreaterThan(0);
+    await amount.press('Home');
+    await expect.poll(offset).toBe(0);
+    await amount.press('End');
+    await expect.poll(() => amount.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBeLessThanOrEqual(1);
+    await page.getByRole('radio', { name: '30일' }).click();
+    await expect(amount).toHaveText('2,690,000');
+    await expect.poll(visible).toBe(true);
+    await expect.poll(offset).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test('business analytics: refresh stays in place while the first store list loads', async ({ page }) => {

@@ -117,7 +117,12 @@ test('내 정보 수정은 아이콘과 글자를 나란히 두고 좁은 화면
     const business = page.getByRole('option', { name: '사업자', exact: true });
     await expect(business.locator('svg')).toBeVisible();
     await expect(business).toBeInViewport({ ratio: 0.99 });
-    // 팝업으로 자동 스크롤하지 않고 화면에 보이는 항목의 중앙을 눌러요.
+    // 포털 자동 스크롤을 피하고 팝업이 멈춘 뒤 실제로 누를 수 있는 중앙을 확인해요.
+    await expect.poll(() => business.evaluate(item => {
+        const { x, y, width, height } = item.getBoundingClientRect();
+        const popup = item.closest('.ant-tabs-dropdown');
+        return !popup.getAnimations().length && item.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })).toBe(true);
     const { x, y, width, height } = await business.boundingBox();
     if (testInfo.project.use.hasTouch) await page.touchscreen.tap(x + width / 2, y + height / 2);
     else await page.mouse.click(x + width / 2, y + height / 2);

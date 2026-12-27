@@ -161,7 +161,6 @@ html[data-surface="glass"] .reserve-btn.reserve-glass-beta-button:focus-visible 
 .reserve-pill-tabs .ant-tabs-nav-list:has(.reserve-glass-beta-tab-anchor) {
     position: relative;
     isolation: isolate;
-    --reserve-edit-tab-padding: 15px;
 }
 .reserve-pill-tabs .ant-tabs-nav-list[data-glass-host]:has(> canvas) { touch-action: pan-y pinch-zoom !important; }
 .reserve-pill-tabs .ant-tabs-nav-list:has(.reserve-glass-beta-tab-anchor) .ant-tabs-tab {
@@ -177,7 +176,7 @@ html[data-surface="glass"] .reserve-btn.reserve-glass-beta-button:focus-visible 
     justify-content: center;
     box-sizing: border-box;
     min-height: 42px;
-    padding: 9px var(--reserve-edit-tab-padding);
+    padding: var(--reserve-panel-tab-padding, 9px 15px);
     border-radius: inherit;
 }
 .reserve-pill-tabs [role="tab"] > [data-glass-highlight],
@@ -191,12 +190,6 @@ html[data-surface="glass"] .reserve-btn.reserve-glass-beta-button:focus-visible 
     pointer-events: none;
 }
 [data-glass-moving] [data-glass-highlight] { opacity: 0; }
-@media (max-width: 479px) {
-    .reserve-member-edit-tabs .ant-tabs-nav-list:has(.reserve-glass-beta-tab-anchor) { --reserve-edit-tab-padding: 9px; }
-}
-@media (max-width: 359px) {
-    .reserve-member-edit-tabs .ant-tabs-nav-list:has(.reserve-glass-beta-tab-anchor) { --reserve-edit-tab-padding: 6px; }
-}
 
 /* 기존 카드와 모달이 크기·스크롤을 소유하고 유리 면만 아래에 놓는다. */
 :is(.reserve-settings-card, .reserve-plan-management, .reserve-appearance-section, .reserve-plan-card, .ant-modal-container):has(> .reserve-glass-beta-pane) {

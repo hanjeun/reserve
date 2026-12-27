@@ -33,9 +33,14 @@ async function mockUiApi(page, initialRead = {}) {
             requests.writes += 1;
             return route.fulfill({ status: 409, json: { success: false, message: 'UI 검사는 데이터를 변경하지 않습니다.' } });
         }
-        if (path === initialRead.path) await initialRead.ready;
+        if (path === initialRead.path) {
+            await initialRead.ready;
+            if (initialRead.data) return ok(route, initialRead.data);
+        }
         if (path === '/api/auth/session') { return route.fulfill({ json: { success: true, data: { member: account, refreshPossible: false } } }); }
         if (path === '/api/member/me') return ok(route, account);
+        if (path === '/api/feed/config') return ok(route, { enabled: true });
+        if (path === '/api/feed/me/posts' || path === '/api/profiles/' + initialRead.data?.publicId + '/comments') return ok(route, emptyPage);
         if (path === '/api/favorites/my') {
             requests.favorites += 1;
             if (requests.favorites === 2) await refreshGate;
@@ -60,6 +65,78 @@ async function theme(page, mode, colorScheme = 'light') {
         localStorage.setItem('reserve:theme', value);
     }, mode);
 }
+
+test('내 프로필은 조회 중과 호버에도 다섯 탭을 유지하고 선택한 탭만 강조해요', async ({ page }) => {
+    const profile = Promise.withResolvers();
+    const { requests } = await mockUiApi(page, {
+        path: '/api/feed/me/profile', ready: profile.promise,
+        data: { publicId: '00000000-0000-4000-8000-000000000041', nickname: '내 프로필', mine: true,
+            visibility: 'PUBLIC', activityAccess: { comments: true, stores: true } },
+    });
+    await theme(page, 'light');
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/profile');
+    const tabs = page.locator('.reserve-profile-tabs');
+    const buttons = tabs.getByRole('tab');
+    const comments = tabs.getByRole('tab', { name: '댓글' });
+    const labels = ['게시물', '댓글', '가게', '리뷰', '찜'];
+    try {
+        await expect(buttons).toHaveText(labels);
+        await expect(comments).toHaveAttribute('aria-disabled', 'true');
+    } finally {
+        profile.resolve();
+    }
+    await expect(comments).toBeEnabled();
+    await expect(buttons).toHaveText(labels);
+    for (const tab of await tabs.locator('.ant-tabs-tab').all()) await expect(tab).toBeInViewport({ ratio: 0.99 });
+    await comments.click();
+    await expect(page.getByText('공개한 댓글이 없어요.')).toBeVisible();
+    await expect(comments).toHaveAttribute('aria-selected', 'true');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await comments.hover();
+    await expect(buttons).toHaveText(labels);
+    await expect(comments).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(tabs.locator('.ant-tabs-tab-active')).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+    expect(requests.writes).toBe(0);
+});
+
+test('내 정보 수정은 아이콘과 글자를 나란히 두고 좁은 화면에서 더보기로 다른 탭을 열어요', async ({ page }, testInfo) => {
+    const { requests } = await mockUiApi(page);
+    await theme(page, 'light');
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/my-page');
+    const card = page.getByRole('region', { name: '내 정보 수정' });
+    const more = card.getByRole('button', { name: '편집 탭 더보기' });
+    const active = card.getByRole('tab', { selected: true });
+    await expect(active).toHaveText('이름');
+    await expect(more).toBeVisible();
+    await expect(card.locator('.reserve-member-edit-label svg')).toHaveCount(5);
+    await expect(active.locator('.reserve-member-edit-label')).toHaveCSS('flex-direction', 'row');
+    if (testInfo.project.use.hasTouch) await more.tap();
+    else await more.hover();
+    const business = page.getByRole('option', { name: '사업자', exact: true });
+    await expect(business.locator('svg')).toBeVisible();
+    await expect(business).toBeInViewport({ ratio: 0.99 });
+    // 포털 자동 스크롤을 피하고 팝업이 멈춘 뒤 실제로 누를 수 있는 중앙을 확인해요.
+    await expect.poll(() => business.evaluate(item => {
+        const { x, y, width, height } = item.getBoundingClientRect();
+        const popup = item.closest('.ant-tabs-dropdown');
+        return !popup.getAnimations().length && item.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })).toBe(true);
+    const { x, y, width, height } = await business.boundingBox();
+    if (testInfo.project.use.hasTouch) await page.touchscreen.tap(x + width / 2, y + height / 2);
+    else await page.mouse.click(x + width / 2, y + height / 2);
+    await expect(page).toHaveURL(/\/my-page\?tab=business/);
+    await expect(card.getByRole('tabpanel')).toContainText('파트너 사장님으로 활동 중이에요');
+    await expect(active).toHaveText('사업자');
+    await expect(active).toBeInViewport({ ratio: 0.99 });
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('.ant-tabs-dropdown:visible')).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(more).toBeHidden();
+    await expect(active).toHaveText('사업자');
+    expect(requests.writes).toBe(0);
+});
 
 test('리퀴드 글래스는 입력과 버튼의 크기와 카드 표면을 유지하고 기본 스타일로 돌아와요', { tag: '@release-smoke' }, async ({ page }) => {
     const { requests } = await mockUiApi(page);

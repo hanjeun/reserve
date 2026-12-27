@@ -129,6 +129,74 @@ describe('scoped UI interaction styles', () => {
         expect(declarations(findRule(parse('icons.css'), '.anticon.reserve-ui-icon.anticon-spin > svg', '(prefers-reduced-motion: reduce)')).animation).toBe('none');
     });
 
+    it('좁은 화면에서도 내 정보 수정의 아이콘과 글자를 한 줄로 유지하고 골격에 같은 자리를 둬요', () => {
+        const css = parse('navigation-and-media.css');
+        const spacing = [];
+        css.walkRules(rule => {
+            if (!rule.selector.includes('.reserve-member-edit-')) return;
+            const style = declarations(rule);
+            if (rule.selector.includes('.anticon')) expect(style.display).not.toBe('none');
+            if (rule.selector.includes('.reserve-member-edit-label')) expect(style['flex-direction'] ?? 'row').toBe('row');
+            if (rule.selector.includes('.reserve-skeleton-text')) spacing.push(style['padding-inline-start']);
+        });
+        expect(spacing).toEqual(['calc(1em + 6px)']);
+        expect(declarations(findRule(css, '.reserve-member-edit-label'))).toMatchObject({
+            display: 'inline-flex', 'white-space': 'nowrap', gap: '6px',
+        });
+    });
+
+    it('예약 시간·회차, 내 예약, 관리 패널과 프로필 탭은 목록 필터와 같은 선택 색을 사용해요', () => {
+        const css = parse('navigation-and-media.css');
+        const filter = '.reserve-list-filter-group .reserve-segmented-btn--';
+        const slot = '.rsv-time-pill';
+        const active = slot + '.rsv-selected';
+        const filled = '.reserve-segmented--filled > .reserve-segmented-btn';
+        const hover = ':hover:not(:disabled)';
+        const pointer = '(hover: hover) and (pointer: fine)';
+        for (const [state, button, background, hovered] of [
+            ['wrap', slot, 'var(--c-gray-100)', 'var(--c-gray-200)'],
+            ['active', active, 'var(--c-gray-700)', 'var(--c-gray-800)'],
+        ]) {
+            const rule = css.nodes.find(node => node.type === 'rule' && node.selectors.includes(filter + state));
+            const choice = state === 'active' ? filled + '--active' : filled;
+            const tab = '.reserve-pill-tabs .ant-tabs-tab';
+            expect(rule.selectors).toContain(state === 'active' ? tab + '.ant-tabs-tab-active:not(.ant-tabs-tab-disabled)' : tab);
+            expect(rule.selectors).toContain('.reserve-route-panel-tab' + (state === 'active' ? '.is-active' : ''));
+            expect(rule.selectors).toContain(button);
+            expect(rule.selectors).toContain(choice);
+            expect(declarations(rule)['background-color']).toBe(background);
+            const highlight = findRule(css, filter + state + hover, pointer);
+            expect(highlight.selectors).toContain(button + hover);
+            expect(highlight.selectors).toContain(choice + hover);
+            expect(highlight.selectors).toContain(tab + (state === 'active' ? '-active' : '') + ':hover:not(.ant-tabs-tab-disabled)');
+            expect(declarations(highlight)['background-color']).toBe(hovered);
+        }
+        const borders = [];
+        css.walkRules(rule => {
+            if (rule.selector.includes(slot) && declarations(rule)['border-color']) borders.push(declarations(rule)['border-color']);
+        });
+        expect(borders).toEqual(['transparent', 'ButtonText']);
+        expect(declarations(findRule(css, active, '(forced-colors: active)'))['border-color']).toBe('ButtonText');
+        expect(declarations(findRule(css, filled + '--active', '(forced-colors: active)'))['border-color']).toBe('ButtonText');
+        expect(declarations(findRule(css, '.reserve-pill-tabs .ant-tabs-tab-active', '(forced-colors: active)'))['border-color']).toBe('ButtonText');
+    });
+
+    it('575px 이하 예약·웨이팅 목록은 아이콘 자리 없이 버튼 사이에 8px만 남겨요', () => {
+        const css = parse('interactions.css');
+        const mobile = '(max-width: 575px)';
+        const row = '.reserve-reservation-actions.reserve-list-row-actions';
+        expect(declarations(findRule(css, row, mobile))).toEqual({ 'column-gap': '8px' });
+        expect(declarations(findRule(parse('store-listing-toolbar.css'), '.reserve-list-row-actions')).gap).toBe('14px');
+        const selector = '.reserve-reservation-actions :is(button, a) .anticon';
+        const rule = findRule(css, selector, mobile);
+        expect(declarations(rule).display).toBe('none');
+        expect(rule.selectors).toEqual([selector, '.reserve-reservation-actions .reserve-btn--icon-label .reserve-btn__leading']);
+        const actions = '.reserve-reservation-row-side > .reserve-reservation-actions';
+        expect(declarations(findRule(parse('feature-surfaces.css'), actions))).toMatchObject({
+            'max-width': '100%', 'flex-wrap': 'wrap', 'row-gap': '4px',
+        });
+    });
+
     it('does not overlay theme-colored AntD progress bars on the white carousel indicators', () => {
         const css = parse('navigation-and-media.css');
         const overlay = findRule(css, '.reserve-carousel .slick-dots li::after');

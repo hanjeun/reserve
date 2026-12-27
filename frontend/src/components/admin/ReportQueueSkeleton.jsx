@@ -28,7 +28,7 @@ QueueBody.propTypes = { type: PropTypes.string, mode: PropTypes.string };
 export default function ReportQueueSkeleton({ params, bodyOnly = false }) {
     const type = REPORT_QUEUE_TYPES.find(item => item.value === params.get('queueType'))?.value ?? 'ALL';
     return <>
-        {!bodyOnly && <div style={{ marginBottom: 20 }}><SegmentedControlSkeleton options={REPORT_QUEUE_TYPES} value={type} /></div>}
+        {!bodyOnly && <div className="reserve-report-types"><SegmentedControlSkeleton options={REPORT_QUEUE_TYPES} value={type} /></div>}
         <QueueBody type={type} mode={params.get('reportMode')} />
     </>;
 }

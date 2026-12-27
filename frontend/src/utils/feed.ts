@@ -6,6 +6,10 @@ import { readQueryPage } from './querySelection';
 type FeedTotals = { page?: { totalElements: number }; totalElements?: number };
 
 export const FEED_PAGE_SIZE = 12;
+export const PROFILE_TAB_LABELS = { posts: '게시물', comments: '댓글', stores: '가게', reviews: '리뷰', favorites: '찜' };
+export const ownProfileTabs = ({ comments = true, stores = true } = {}) => [
+    'posts', ...(comments ? ['comments'] : []), ...(stores ? ['stores'] : []), 'reviews', 'favorites',
+];
 export const FEED_DIRECTORY_VIEWS = [
     { value: 'all', label: '최신순' }, { value: 'popular', label: '인기순' },
     { value: 'favorites', label: '관심 가게' }, { value: 'mine', label: '내 게시물' },

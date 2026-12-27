@@ -1,6 +1,6 @@
 import PropTypes from 'prop-types';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarOutlined } from '../common/icons';
+import { CalendarOffOutlined, CalendarOutlined } from '../common/icons';
 import IconTool from '../common/IconTool';
 import { chatListQueryPolicy } from './chatListQueryPolicy';
 import { chatUnreadCounts } from './chatUnread';
@@ -25,7 +25,7 @@ export default function ReservationNotificationShortcut({ buttonRef, active, dis
     const hasBadge = !hidden && unread > 0;
     return <span ref={buttonRef} className="reserve-messenger-notification-shortcut">
         <IconTool label={hasBadge ? label + `, 읽지 않은 알림 ${unread}개` : label}
-            icon={<CalendarOutlined aria-hidden="true" />}
+            icon={hidden ? <CalendarOffOutlined aria-hidden="true" /> : <CalendarOutlined aria-hidden="true" />}
             active={active} controls={controls} disabled={disabled} onClick={onSelect} />
         {hasBadge && <span className="reserve-messenger-unread" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
     </span>;

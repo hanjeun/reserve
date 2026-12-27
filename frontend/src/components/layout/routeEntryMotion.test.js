@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { applyRouteEntryMotion, clearRouteEntryMotion, resolveRouteEntryMotion } from './routeEntryMotion';
+import { applyRouteEntryMotion, clearRouteEntryMotion, resolveRouteEntryMotion, trackAccountEntry } from './routeEntryMotion';
 
 const base = {
     previousPathname: '/stores',
@@ -94,7 +94,56 @@ describe('resolveRouteEntryMotion', () => {
     });
 });
 
+describe('account menu history', () => {
+    it('reverses the entry being left and clears a reused index after branching', () => {
+        const entries = new Set();
+        const visit = (previousHistoryIndex, historyIndex, navigationType, options) => trackAccountEntry(entries, {
+            previousHistoryIndex, historyIndex, navigationType, pathnameChanged: true, ...options,
+        });
+        expect(visit(0, 1, 'PUSH', { fromAccount: true })).toBe(true);
+        expect(visit(1, 1, 'REPLACE', { pathnameChanged: false })).toBe(true);
+        expect(visit(1, 2, 'PUSH')).toBe(false);
+        expect(visit(2, 1, 'POP')).toBe(false);
+        expect(visit(1, 0, 'POP')).toBe(true);
+        expect(visit(0, 1, 'POP')).toBe(true);
+        expect(visit(1, 0, 'POP')).toBe(true);
+        expect(visit(0, 1, 'PUSH')).toBe(false);
+        expect(visit(1, 0, 'POP')).toBe(false);
+    });
+
+    it('clears account motion after a redirect or the end of the transition', () => {
+        const content = document.createElement('main');
+        const entries = new Set([1]);
+        const options = { historyIndex: 1, pathnameChanged: true, navigationType: 'REPLACE' };
+        expect(trackAccountEntry(entries, options)).toBe(false);
+        applyRouteEntryMotion(content, { pathnameChanged: true, direction: 'from-right', accountEntry: true });
+        expect(content).toHaveAttribute('data-account-entry');
+        applyRouteEntryMotion(content, { pathnameChanged: false, direction: null, skeletonShown: true });
+        expect(content).toHaveAttribute('data-account-entry');
+        clearRouteEntryMotion(content);
+        expect(content).not.toHaveAttribute('data-account-entry');
+    });
+});
+
 describe('route entry lifetime', () => {
+    it.each([
+        ['data-account-entry', { accountEntry: true, direction: 'from-right' }],
+        ['data-messages-entry', { messagesEntry: true, direction: null }],
+    ])('does not replay %s when motion is re-enabled on the same page', (marker, options) => {
+        const content = document.createElement('main');
+        const enter = (pathnameChanged, reducedMotion) => applyRouteEntryMotion(content, { ...options, pathnameChanged, reducedMotion });
+        enter(true, true);
+        enter(false, false);
+        expect(content).not.toHaveAttribute(marker);
+        expect(content).not.toHaveClass('reserve-route-entry--from-right');
+        enter(true, false);
+        expect(content).toHaveAttribute(marker);
+        enter(false, true);
+        enter(false, false);
+        expect(content).not.toHaveAttribute(marker);
+        expect(content).not.toHaveClass('reserve-route-entry--from-right');
+    });
+
     it('preserves an entrance through query-only view normalization without restarting it', () => {
         const content = document.createElement('main');
         applyRouteEntryMotion(content, { pathnameChanged: true, direction: 'from-right', skeletonShown: false });

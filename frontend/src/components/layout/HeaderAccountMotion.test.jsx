@@ -29,6 +29,7 @@ it('내 계정 메뉴가 실제 AntD 팝업의 첫 진입·퇴장·재진입에 
     document.documentElement.dataset.modalMotion = 'scale';
     render(<MemoryRouter><header className="reserve-header"><HeaderAccountMenu /></header></MemoryRouter>);
     const open = screen.getByRole('button', { name: '내 계정 메뉴 열기' });
+    expect(open).toHaveAttribute('aria-expanded', 'false');
     const motion = async phase => {
         const popup = await waitFor(() => {
             const node = document.querySelector('.reserve-header .reserve-header-account-popup');
@@ -39,9 +40,14 @@ it('내 계정 메뉴가 실제 AntD 팝업의 첫 진입·퇴장·재진입에 
     };
     fireEvent.click(open);
     await motion('appear');
-    expect(screen.getByRole('menuitem', { name: /임시보관함/ })).toBeVisible();
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    const reservations = screen.getByRole('menuitem', { name: '내 예약 확인' });
+    expect(reservations.querySelector('.anticon-calendar svg')).toBeVisible();
+    expect(screen.getByRole('menuitem', { name: '임시보관함' })).toBeVisible();
     fireEvent.click(open);
     await motion('leave');
+    expect(open).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(open);
     await motion('enter');
+    expect(open).toHaveAttribute('aria-expanded', 'true');
 });

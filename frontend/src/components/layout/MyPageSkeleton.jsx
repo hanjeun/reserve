@@ -4,7 +4,7 @@ import Bone from '../common/Bone';
 import SkeletonText from '../common/SkeletonText';
 import PageContainer from '../common/PageContainer';
 import PublicProfileSkeleton from '../member/PublicProfileSkeleton';
-import { useWindowWidth } from '../../hooks/useWindowWidth';
+import useWideCard from '../../hooks/useWideCard';
 import useAuthStore from '../../store/useAuthStore';
 import { hasAdminAccess, hasOwnerAccess } from '../../constants/roles';
 import { breakpoints, colors, radius, shadows } from '../../styles/tokens';
@@ -54,7 +54,7 @@ const TAB_SKELETONS = { name: NameSkeleton, profile: PublicProfileSkeleton, loca
 
 // 이미 복원한 계정의 역할·로그인 방식으로 실제 마이페이지에 있는 탭과 설정 자리만 표시한다.
 export default function MyPageSkeleton({ search = '' }) {
-    const isPC = useWindowWidth() >= breakpoints.tablet;
+    const isPC = useWideCard(breakpoints.tablet);
     const user = useAuthStore(state => state.user);
     const tabs = [
         ['name', '이름'], ['profile', '프로필'], ['location', '위치'], ['settings', '설정'],

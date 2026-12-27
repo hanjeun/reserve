@@ -1,5 +1,5 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -11,7 +11,7 @@ vi.mock('../../components/member/LoginSecuritySection', () => ({ default: ({ chi
 
 const feedback = vi.hoisted(() => ({
     message: { error: vi.fn(), warning: vi.fn(), success: vi.fn() },
-    confirm: vi.fn(), navigate: vi.fn(), logout: vi.fn(), width: 1200,
+    confirm: vi.fn(), navigate: vi.fn(), logout: vi.fn(),
 }));
 vi.mock('../../services', () => ({
     memberService: { getWithdrawalReadiness: vi.fn(), deleteMember: vi.fn() },
@@ -20,7 +20,7 @@ vi.mock('../../services', () => ({
 vi.mock('../../services/memberService', () => ({ default: { getPlan: vi.fn(async () => ({
     business: false, pro: false, storeLimit: 0, publicBadgesVisible: true,
 })) } }));
-vi.mock('../../hooks', () => ({ useMessage: () => feedback, useWindowWidth: () => feedback.width }));
+vi.mock('../../hooks', () => ({ useMessage: () => feedback }));
 vi.mock('../../hooks/useMessage', () => ({ default: () => feedback }));
 vi.mock('../../hooks/useTheme', () => ({
     default: () => ({ theme: 'light', resolvedTheme: 'light', font: 'pretendard', accent: 'blue' }),
@@ -84,9 +84,11 @@ const expectNoCompletion = () => {
 };
 
 describe('MyPage withdrawal session readiness gate', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
     beforeEach(() => {
         vi.resetAllMocks();
-        feedback.width = 1200;
+        vi.stubGlobal('innerWidth', 1200);
         localStorage.clear();
         useAuthStore.setState({
             user: { id: 7, role: 'USER', name: '회원7', email: 'member7@example.com' },
@@ -97,8 +99,21 @@ describe('MyPage withdrawal session readiness gate', () => {
         Element.prototype.scrollIntoView = vi.fn();
     });
 
+    it.each(['USER', 'BUSINESS', 'ADMIN'])('좁은 화면에서도 %s의 내 정보 수정 탭에 이름과 아이콘을 함께 표시해요', role => {
+        vi.stubGlobal('innerWidth', 320);
+        useAuthStore.setState({ user: { ...useAuthStore.getState().user, role } });
+        show();
+        const tabs = { 이름: 'user', 프로필: 'idcard', 위치: 'environment', 설정: 'setting' };
+        if (role !== 'ADMIN') tabs.사업자 = 'shop';
+        for (const [name, icon] of Object.entries(tabs)) {
+            const tab = screen.getByRole('tab', { name });
+            expect(tab.querySelector(`.anticon-${icon}[aria-hidden="true"] svg`)).toBeInTheDocument();
+        }
+        if (role === 'ADMIN') expect(screen.queryByRole('tab', { name: '사업자' })).toBeNull();
+    });
+
     it.each(['USER', 'BUSINESS'])('places security and withdrawal after all mobile settings for %s', role => {
-        feedback.width = 390;
+        vi.stubGlobal('innerWidth', 390);
         useAuthStore.setState({ user: { ...useAuthStore.getState().user, role } });
         show();
         const security = screen.getByRole('region', { name: '로그인 및 보안' });
@@ -106,6 +121,17 @@ describe('MyPage withdrawal session readiness gate', () => {
         expect(security).toContainElement(screen.getByRole('button', { name: '탈퇴하기' }));
         const info = screen.getByRole('region', { name: '내 정보 수정' });
         expect(info.compareDocumentPosition(security) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('마이페이지는 태블릿 경계를 넘는 즉시 한 열과 두 열을 전환해요', () => {
+        show();
+        for (const width of [767, 768, 320]) {
+            vi.stubGlobal('innerWidth', width);
+            fireEvent.resize(window);
+            const security = screen.getByRole('region', { name: '로그인 및 보안' });
+            expect(screen.getByRole('main').lastElementChild === security).toBe(width < 768);
+            expect(screen.getAllByRole('tab')).toHaveLength(5);
+        }
     });
 
     it('keeps security in the left desktop column before the app settings', () => {

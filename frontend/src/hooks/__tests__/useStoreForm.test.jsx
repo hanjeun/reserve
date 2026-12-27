@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, screen } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -64,10 +64,14 @@ const wrapper = ({ children, initialEntries }) => {
 beforeEach(() => { readRegistrationNavigation.mockReset(); });
 
 describe('useStoreForm draft scheduling', () => {
+    async function expectSaveNotice() {
+        await act(async () => { await vi.dynamicImportSettled(); });
+        expect(screen.getByRole('alert')).toHaveTextContent('임시저장했어요.');
+    }
+
     beforeEach(() => {
         vi.useFakeTimers();
         localStorage.clear();
-        window.dispatchEvent(new StorageEvent('storage', { key: null, storageArea: localStorage }));
         useAuthStore.setState({
             user: { id: 7, role: 'BUSINESS' },
             isLoggedIn: true,
@@ -140,6 +144,7 @@ describe('useStoreForm draft scheduling', () => {
         await act(async () => { vi.advanceTimersByTime(5000); });
         expect(saveStoreDraft).not.toHaveBeenCalled();
         await act(async () => { await result.current.saveDraftNow(); });
+        await expectSaveNotice();
         expect(saveStoreDraft).toHaveBeenCalledWith(expect.objectContaining({
             key: 'member:7:store:create:new', mainImage: [photo], values: { name: '테스트 가게' },
         }));
@@ -162,6 +167,7 @@ describe('useStoreForm draft scheduling', () => {
             finishSave({ savedAt: 2 });
             await pendingSave;
         });
+        await expectSaveNotice();
         expect(draft.result.current.draftState).toMatchObject({ status: 'saved', savedAt: 2, autoSaveEnabled: false });
     });
 
@@ -279,7 +285,6 @@ describe('useStoreForm draft scheduling', () => {
 describe('useStoreForm detail image order', () => {
     beforeEach(() => {
         localStorage.clear();
-        window.dispatchEvent(new StorageEvent('storage', { key: null, storageArea: localStorage }));
         useAuthStore.setState({ user: { id: 7, role: 'BUSINESS' }, isLoggedIn: true });
     });
 

@@ -26,10 +26,12 @@ function takeLinkClick(event) {
     return true;
 }
 
-function HeaderControlSlot({ kind, leaving, skipEntry = false, children }) {
-    const [entering, setEntering] = useState(() => !skipEntry && !leaving);
-    if (entering && (skipEntry || leaving)) setEntering(false);
-    const slotRef = useRef(null);
+function HeaderControlSlot({ kind, slotRef, leaving, skipEntry = false, children }) {
+    const [entered, setEntered] = useState(skipEntry);
+    // 접히는 도중 다시 열릴 때도 같은 버튼으로 진입해요.
+    if (leaving && entered) setEntered(false);
+    if (!leaving && skipEntry && !entered) setEntered(true);
+    const entering = !leaving && !entered;
     useLayoutEffect(() => {
         const slot = slotRef.current;
         if (!slot) return;
@@ -39,18 +41,19 @@ function HeaderControlSlot({ kind, leaving, skipEntry = false, children }) {
         slot.toggleAttribute('inert', Boolean(leaving));
         if (leaving) slot.setAttribute('aria-hidden', 'true');
         else slot.removeAttribute('aria-hidden');
-    }, [leaving]);
+    }, [leaving, slotRef]);
     return <span ref={slotRef} className={`reserve-header-control-slot reserve-header-${kind}-slot`
         + (entering ? ' reserve-header-control-slot--entering' : '')
         + (leaving ? ' reserve-header-control-slot--leaving' : '')}
         onAnimationEnd={event => {
-            if (event.target === event.currentTarget && event.animationName === 'reserve-header-back-enter') setEntering(false);
+            if (event.target === event.currentTarget && event.animationName === 'reserve-header-back-enter') setEntered(true);
         }}>
         {children}
     </span>;
 }
 HeaderControlSlot.propTypes = {
     kind: PropTypes.oneOf(['back', 'workspace-menu']).isRequired,
+    slotRef: PropTypes.object.isRequired,
     leaving: PropTypes.bool,
     skipEntry: PropTypes.bool,
     children: PropTypes.node,
@@ -64,7 +67,8 @@ const Header = ({ restoreControls = false }) => {
     const location = useLocation();
     const navigationType = useNavigationType();
     const reducedMotion = useReducedMotion();
-    const skipControlEntry = skeletonShown || documentEntry || restoreControls || reducedMotion;
+    // 본문 골격과 무관하게 새로 보이는 헤더 도구만 한 번 진입해요.
+    const skipControlEntry = documentEntry || restoreControls || reducedMotion;
     const isLoggedIn = useAuthStore(state => state.isLoggedIn);
     const workspaceRole = useAuthStore(state => state.user?.role);
     const currentPath = location.pathname.replace(/\/$/, '') || '/';
@@ -84,8 +88,10 @@ const Header = ({ restoreControls = false }) => {
     useLayoutEffect(() => { navigationLocationRef.current = { location, navigationType }; }, [location, navigationType]);
     // 뒤로가기 도구가 없어질 때도 접힘 모션이 끝날 때까지 DOM을 유지한다.
 
-    const { shouldRender: backMounted } = useExitAnimation(showBack, HEADER_ACTION_MOTION_MS, true);
-    const { shouldRender: workspaceMounted } = useExitAnimation(showWorkspaceMenu, HEADER_ACTION_MOTION_MS, true);
+    const backSlotRef = useRef(null);
+    const workspaceSlotRef = useRef(null);
+    const { shouldRender: backMounted } = useExitAnimation(showBack, HEADER_ACTION_MOTION_MS, true, backSlotRef);
+    const { shouldRender: workspaceMounted } = useExitAnimation(showWorkspaceMenu, HEADER_ACTION_MOTION_MS, true, workspaceSlotRef);
     // 모션 최소화에서는 애니메이션이 꺼져 있으므로 남겨 둘 이유가 없다 — 즉시 나타나고 사라진다.
     const renderBack = reducedMotion ? showBack : backMounted;
     const renderWorkspaceMenu = reducedMotion ? showWorkspaceMenu : workspaceMounted;
@@ -174,7 +180,7 @@ const Header = ({ restoreControls = false }) => {
             style={{ '--reserve-search-motion-duration': `${SEARCH_MOTION_DURATION_MS}ms` }}>
             <div className="reserve-header-inner">
                 <div className="reserve-header-brand">
-                    {renderWorkspaceMenu && <HeaderControlSlot kind="workspace-menu" leaving={workspaceLeaving} skipEntry={skipControlEntry}>
+                    {renderWorkspaceMenu && <HeaderControlSlot kind="workspace-menu" slotRef={workspaceSlotRef} leaving={workspaceLeaving} skipEntry={skipControlEntry}>
                     <Tooltip title={menuLabel} disabled={workspaceLeaving || searchLeaving || menu?.mobile && menu.expanded}><button type="button" id={menu?.buttonId} className="reserve-header-workspace-menu"
                         onClick={menu?.toggle} disabled={!menu || workspaceLeaving}
                         data-input-modality={workspaceControls?.inputModality}
@@ -184,7 +190,7 @@ const Header = ({ restoreControls = false }) => {
                         <MenuOutlined aria-hidden="true" />
                     </button></Tooltip></HeaderControlSlot>}
                     {renderBack && (
-                        <HeaderControlSlot kind="back" leaving={backLeaving} skipEntry={skipControlEntry}>
+                        <HeaderControlSlot kind="back" slotRef={backSlotRef} leaving={backLeaving} skipEntry={skipControlEntry}>
                         <button type="button" className={'reserve-header-back' + (backLeaving ? ' reserve-header-back--leaving' : '')}
                             onClick={handleBack} aria-label="이전 화면으로 돌아가기" disabled={backLeaving}
                             >

@@ -150,7 +150,7 @@ const ReservationCard = ({ reservation, actionLoading, onApprove, onReject, onCo
         if (onRemove) {
             return [
                 <Button key="remove" variant="ghost-sm" size="sm" onClick={() => onRemove(id)} style={{ color: colors.text.tertiary }}>
-                    <DeleteOutlined /> 삭제
+                    <DeleteOutlined aria-hidden="true" /> 삭제
                 </Button>,
             ];
         }

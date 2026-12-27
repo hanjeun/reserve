@@ -22,7 +22,6 @@ vi.mock('../../services', () => ({
 }));
 vi.mock('../../hooks', () => ({
     useMessage: () => feedback,
-    useWindowWidth: () => 1200,
 }));
 vi.mock('../../hooks/useTheme', () => ({
     default: () => ({ theme: 'light', resolvedTheme: 'light', font: 'pretendard', accent: 'blue' }),

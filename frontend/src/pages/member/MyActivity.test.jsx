@@ -69,6 +69,30 @@ beforeEach(() => {
 });
 afterEach(() => { clients.splice(0).forEach(client => client.clear()); });
 
+it('내 프로필을 기다릴 때도 탭 자리를 유지하고 응답에서 허용한 활동만 열어요', async () => {
+    let finish;
+    myProfile.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    authorComments.mockClear();
+    open(['/profile']);
+    const labels = () => screen.getAllByRole('tab').map(tab => tab.textContent);
+    expect(labels()).toEqual(['게시물', '댓글', '가게', '리뷰', '찜']);
+    for (const name of ['댓글', '가게']) {
+        const tab = screen.getByRole('tab', { name });
+        expect(tab).toHaveAttribute('aria-disabled', 'true');
+        await userEvent.click(tab);
+    }
+    expect(authorComments).not.toHaveBeenCalled();
+    expect(screen.getByTestId('route')).toHaveTextContent(/^\/profile$/);
+    await act(async () => finish({ publicId: storeId, nickname: '테스트 계정', activityAccess: { comments: true, stores: true } }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: '댓글' })).not.toHaveAttribute('aria-disabled', 'true'));
+    for (const tab of screen.getAllByRole('tab')) {
+        await userEvent.hover(tab);
+        expect(labels()).toEqual(['게시물', '댓글', '가게', '리뷰', '찜']);
+    }
+    expect(authorComments).not.toHaveBeenCalled();
+    expect(reviews).not.toHaveBeenCalled();
+});
+
 it('opens an own hidden post independently of the public profile and reads only the selected tab', async () => {
     posts.mockResolvedValue(result([
         { id: 1, state: 'HIDDEN', content: '본인만 보는 게시글', mine: true },
@@ -238,6 +262,7 @@ it('이전 활동 주소에서 프로필을 기다리는 동안 다른 탭을 �
     await waitFor(() => expect(config).toHaveBeenCalledTimes(1));
     await act(async () => finish({ publicId: storeId, nickname: '테스트 계정', activityAccess: { comments: true } }));
     expect(await screen.findByText('공개한 댓글이 없어요.')).toBeVisible();
+    expect(screen.queryByRole('tab', { name: '가게' })).toBeNull();
     expect(posts).not.toHaveBeenCalled();
     expect(authorComments).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('route')).toHaveTextContent('/profile?tab=comments#activity');

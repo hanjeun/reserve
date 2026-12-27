@@ -5,6 +5,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import useRadioGroupNavigation from '../../hooks/useRadioGroupNavigation';
 import useSegmentedLens from '../../hooks/useSegmentedLens';
+import { useSegmentedClassName } from './segmentedStyle';
 
 /**
  * @template {string | number} T
@@ -17,11 +18,12 @@ import useSegmentedLens from '../../hooks/useSegmentedLens';
 const SegmentedGrid = ({ options, value, onChange, columns = 4, gap = 4, disabled = false, id, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy }) => {
     const radioProps = useRadioGroupNavigation({ options, value, onChange, disabled });
     const { groupRef, lensRef } = useSegmentedLens(value);
+    const groupClass = useSegmentedClassName('reserve-segmented--grid');
     return (
     <div
         ref={groupRef}
         id={id}
-        className="reserve-segmented reserve-segmented--grid"
+        className={groupClass}
         style={{
             ...(columns === 'auto' ? { display: 'flex', flexWrap: 'wrap' }
                 : { display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }),

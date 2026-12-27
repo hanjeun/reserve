@@ -1,6 +1,9 @@
 package kr.it.reserve.config;
 
-import io.jsonwebtoken.*;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import kr.it.reserve.config.jwt.SignedTokens;
+import org.springframework.security.oauth2.jwt.JwtException;
 import io.jsonwebtoken.security.Keys;
 import kr.it.reserve.config.jwt.TokenProvider;
 import kr.it.reserve.global.error.AuthException;
@@ -29,7 +32,7 @@ class TokenProviderLifecycleTest {
         clearInvocations(fixture.members, fixture.sessions);
     }
     @Test void accessAuthenticationParsesOnceAndUsesOneJoinedLookupWithTheCurrentRole() {
-        JwtParser parser = spy((JwtParser) ReflectionTestUtils.getField(fixture.tokens, "parser"));
+        SignedTokens parser = spy((SignedTokens) ReflectionTestUtils.getField(fixture.tokens, "parser"));
         ReflectionTestUtils.setField(fixture.tokens, "parser", parser);
         String sid = fixture.devices.values().iterator().next().getSessionId();
         member.setRole(Role.ADMIN);

@@ -2,9 +2,8 @@ package kr.it.reserve.reservation.util;
 
 import kr.it.reserve.config.jwt.JwtProperties;
 import kr.it.reserve.global.error.ReservationException;
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import com.nimbusds.jwt.JWTClaimsSet;
+import kr.it.reserve.config.jwt.SignedTokens;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +11,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
-
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
@@ -21,7 +19,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
-import java.util.Date;
+import java.util.LinkedHashMap;
 
 /**
  * 로그인 토큰과 서명 용도를 구분한 예약 QR 체크인 토큰을 발급하고 검증한다.
@@ -82,7 +80,7 @@ public class QrCheckinTokenProvider {
                         "qr.token-secret must contain at least " + MIN_EXPLICIT_SECRET_LENGTH + " characters. "
                                 + "(actual " + trimmed.length() + ") Leave it empty to derive the key from the JWT secret.");
             }
-            this.secretKey = Keys.hmacShaKeyFor(trimmed.getBytes(StandardCharsets.UTF_8));
+            this.secretKey = new SecretKeySpec(trimmed.getBytes(StandardCharsets.UTF_8), HMAC_ALG);
             log.info("QR check-in signing key: dedicated secret (qr.token-secret)");
         } else {
             this.secretKey = deriveFromJwtSecret(jwtProperties.getSecretKey());
@@ -99,7 +97,7 @@ public class QrCheckinTokenProvider {
         try {
             Mac mac = Mac.getInstance(HMAC_ALG);
             mac.init(new SecretKeySpec(jwtSecret.getBytes(StandardCharsets.UTF_8), HMAC_ALG));
-            return Keys.hmacShaKeyFor(mac.doFinal(DERIVATION_INFO.getBytes(StandardCharsets.UTF_8)));
+            return new SecretKeySpec(mac.doFinal(DERIVATION_INFO.getBytes(StandardCharsets.UTF_8)), HMAC_ALG);
         } catch (java.security.GeneralSecurityException e) {
             // 필수 알고리즘 미지원은 오류로 처리하고 로그인 키로 대체해 서명 경계를 합치지 않는다.
             throw new IllegalStateException("QR signing key derivation failed", e);
@@ -120,15 +118,14 @@ public class QrCheckinTokenProvider {
 
         // 방문일이 멀어도 발급 시점 기준 수명 상한을 적용한다.
         Instant cap = Instant.now().plus(MAX_LIFETIME_HOURS, ChronoUnit.HOURS);
-        Date expiry = Date.from(expiryInstant.isBefore(cap) ? expiryInstant : cap);
+        Instant expiry = expiryInstant.isBefore(cap) ? expiryInstant : cap;
 
         // QR 밀도를 줄이기 위해 HS256·짧은 클레임을 사용하고 발급 시각은 생략한다.
-        return Jwts.builder()
-                .expiration(expiry)
-                .claim(CLAIM_RESERVATION_ID_SHORT, reservationId)
-                .claim(CLAIM_PURPOSE_SHORT, PURPOSE_SHORT)
-                .signWith(secretKey, Jwts.SIG.HS256)
-                .compact();
+        var claims = new LinkedHashMap<String, Object>();
+        claims.put("exp", expiry.getEpochSecond());
+        claims.put(CLAIM_RESERVATION_ID_SHORT, reservationId);
+        claims.put(CLAIM_PURPOSE_SHORT, PURPOSE_SHORT);
+        return SignedTokens.issueQr(claims, secretKey);
     }
 
     /**
@@ -136,35 +133,19 @@ public class QrCheckinTokenProvider {
      * 위조됐거나, 만료됐거나, 다른 용도(로그인 토큰 등)로 발급된 토큰이면 예외 발생.
      */
     public Long parseReservationId(String token) {
-        Claims claims;
         try {
-            claims = Jwts.parser()
-                    .verifyWith(secretKey)
-                    .build()
-                    .parseSignedClaims(token)
-                    .getPayload();
-        } catch (io.jsonwebtoken.ExpiredJwtException e) {
+            JWTClaimsSet claims = SignedTokens.parseQr(token, secretKey, Instant.now());
+            if (PURPOSE_SHORT.equals(claims.getClaim(CLAIM_PURPOSE_SHORT)) || PURPOSE.equals(claims.getClaim(CLAIM_PURPOSE))) {
+                Long id = SignedTokens.integer(claims, CLAIM_RESERVATION_ID_SHORT);
+                if (id == null) id = SignedTokens.integer(claims, CLAIM_RESERVATION_ID);
+                if (id != null && id > 0) return id;
+            }
+        } catch (SignedTokens.Expired e) {
             log.debug("Expired QR check-in token");
             throw new ReservationException("만료된 QR 코드예요. 예약 상세에서 QR을 다시 열어주세요.");
-        } catch (Exception e) {
+        } catch (org.springframework.security.oauth2.jwt.JwtException e) {
             log.debug("Invalid QR check-in token: errorType={}", e.getClass().getSimpleName());
-            throw new ReservationException("유효하지 않은 QR 코드예요.");
         }
-        // 짧은 클레임(신규)과 긴 클레임(기존 발급분)을 둘 다 받는다.
-        // 배포 시점에 이미 열려 있던 QR이 즉시 무효가 되지 않도록 한 과도기 처리다.
-        boolean purposeOk = PURPOSE_SHORT.equals(claims.get(CLAIM_PURPOSE_SHORT, String.class))
-                || PURPOSE.equals(claims.get(CLAIM_PURPOSE, String.class));
-        if (!purposeOk) {
-            throw new ReservationException("유효하지 않은 QR 코드예요.");
-        }
-
-        Long reservationId = claims.get(CLAIM_RESERVATION_ID_SHORT, Long.class);
-        if (reservationId == null) {
-            reservationId = claims.get(CLAIM_RESERVATION_ID, Long.class);
-        }
-        if (reservationId == null) {
-            throw new ReservationException("유효하지 않은 QR 코드예요.");
-        }
-        return reservationId;
+        throw new ReservationException("유효하지 않은 QR 코드예요.");
     }
 }

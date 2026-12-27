@@ -34,9 +34,7 @@ configurations {
     }
 }
 
-// BOM에서 관리하지 않는 JJWT 버전을 한곳에서 지정한다.
-
-
+// 이전 발급분과의 상호 운용 시험에서만 사용한다.
 ext {
     jjwtVersion = '0.13.0'
 }
@@ -82,7 +80,7 @@ dependencies {
     implementation 'com.yubico:webauthn-server-core:2.10.1'
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
-    implementation "io.jsonwebtoken:jjwt-api:${jjwtVersion}"
+    implementation 'com.nimbusds:nimbus-jose-jwt:10.9.1'
     // Spring Boot BOM의 Jakarta 버전을 사용한다.
 
     implementation 'jakarta.annotation:jakarta.annotation-api'
@@ -103,8 +101,9 @@ dependencies {
 
     runtimeOnly 'com.mysql:mysql-connector-j'
     runtimeOnly 'com.twelvemonkeys.imageio:imageio-webp:3.15.0'
-    runtimeOnly "io.jsonwebtoken:jjwt-impl:${jjwtVersion}"
-    runtimeOnly "io.jsonwebtoken:jjwt-jackson:${jjwtVersion}"
+    testImplementation "io.jsonwebtoken:jjwt-api:${jjwtVersion}"
+    testRuntimeOnly "io.jsonwebtoken:jjwt-impl:${jjwtVersion}"
+    testRuntimeOnly "io.jsonwebtoken:jjwt-jackson:${jjwtVersion}"
 
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'

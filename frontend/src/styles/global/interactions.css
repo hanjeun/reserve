@@ -320,7 +320,7 @@
     color: #20C997 !important;
 }
 
-/* 카드 액션의 배경은 항목 전체에 적용하고 버튼은 눌림 반응만 담당한다. 파괴적 동작의 색상 구분은 유지한다. */
+/* 가득 찬 하단 버튼은 아이콘과 글자만 줄여 클릭 영역을 유지한다. */
 .reserve-card-action-content {
     display: inline-flex;
     align-items: center;
@@ -350,6 +350,10 @@
 .reserve-tap-card .reserve-reservation-actions {
     position: relative;
     z-index: 1;
+}
+
+.reserve-reservation-pay-action > .reserve-btn__center-spinner {
+    inset-inline-end: 6px;
 }
 
 .reserve-reservation-action-notice {
@@ -562,7 +566,8 @@
 .reserve-image-preview .ant-image-preview-actions {
     border-radius: 8px !important;
 }
-/* 좌·우 넘기기 화살표(여러 장일 때)도 같은 톤 */
+/* 닫기와 좌우 이동은 AntD 공통 버튼 크기와 둥근 네모 면을 사용한다. */
+.reserve-image-preview .ant-image-preview-close,
 .reserve-image-preview .ant-image-preview-switch-prev,
 .reserve-image-preview .ant-image-preview-switch-next,
 .reserve-image-preview .ant-image-preview-switch-left,
@@ -571,6 +576,7 @@
     background-color: var(--preview-btn-bg) !important;
     transition: background-color 0.15s ease !important;
 }
+.reserve-image-preview .ant-image-preview-close:hover,
 .reserve-image-preview .ant-image-preview-switch-prev:hover,
 .reserve-image-preview .ant-image-preview-switch-next:hover,
 .reserve-image-preview .ant-image-preview-switch-left:hover,
@@ -578,7 +584,9 @@
     background-color: var(--preview-btn-hover) !important;
 }
 
-/* 모바일 탐색 화살표 대신 공통 이미지 스와이프를 사용한다. 스와이프를 제거할 때 이 숨김 규칙도 함께 검토한다. */
+/* 여러 장의 확대 보기에서 한 손가락 넘김과 AntD 핀치 확대가 입력을 직접 처리한다. */
+.ant-image-preview:has(.ant-image-preview-switch-next) .ant-image-preview-img { touch-action: none; }
+/* 모바일 탐색 화살표 대신 공통 이미지 스와이프를 사용한다. */
 @media (max-width: 768px) {
     .reserve-image-preview .ant-image-preview-switch-prev,
     .reserve-image-preview .ant-image-preview-switch-next,
@@ -586,31 +594,6 @@
     .reserve-image-preview .ant-image-preview-switch-right {
         display: none !important;
     }
-}
-/* 사진 확대 닫기도 44px 동작 영역 안에 32px 둥근 네모 면을 사용한다. */
-.reserve-image-preview .ant-image-preview-close {
-    width: var(--reserve-icon-target-size) !important;
-    height: var(--reserve-icon-target-size) !important;
-    border-radius: var(--reserve-icon-tool-radius) !important;
-    background-color: transparent !important;
-    isolation: isolate;
-}
-.reserve-image-preview .ant-image-preview-close::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: var(--reserve-icon-surface-size);
-    height: var(--reserve-icon-surface-size);
-    transform: translate(-50%, -50%);
-    border-radius: var(--reserve-icon-tool-radius);
-    background: var(--preview-btn-bg);
-    z-index: -1;
-    pointer-events: none;
-}
-.reserve-image-preview .ant-image-preview-close .anticon { font-size: var(--reserve-icon-glyph-size) !important; }
-@media (hover: hover) and (pointer: fine) {
-    .reserve-image-preview .ant-image-preview-close:hover::before { background: var(--preview-btn-hover); }
 }
 .reserve-image-preview .ant-image-preview-close:focus-visible {
     outline: var(--reserve-focus-ring);

@@ -156,10 +156,9 @@ export default function ChatIntroEditor({ intro, onSave, onUploadAvatar, saving 
                                     <FormInput value={draft.displayName} onChange={event => setField('displayName', event.target.value)}
                                         maxLength={LIMITS.displayName} showCount placeholder={SUPPORT_DISPLAY_NAME} aria-label="표시 이름" />
                                 </FormField>
-                                <ProfilePhotoUpload src={shownImage} disabled={saving || avatarState.uploading}
+                                <ProfilePhotoUpload src={shownImage} disabled={saving} uploading={avatarState.uploading}
                                     onSelect={pickAvatar} onRemove={resetAvatar} label="고객지원 사진 파일" />
                                 <div className="reserve-chat-intro-identity-actions">
-                                    {avatarState.uploading && <span role="status">사진을 올리고 있어요.</span>}
                                     {draft.avatarUrl && (
                                         <ProfilePhotoResetButton disabled={saving || avatarState.uploading} onClick={resetAvatar}>기본 사진으로</ProfilePhotoResetButton>
                                     )}

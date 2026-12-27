@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Benefits from './Benefits';
+import { finishModalClose } from '../../test/finishModalClose';
 import BenefitDetail from './BenefitDetail';
 import benefitService from '../../services/benefitService';
 import { BENEFIT_IMAGE_FALLBACK, getBenefitImageUrl } from './benefitPresentation';
@@ -33,18 +34,43 @@ describe('public store news and benefit guidance', () => {
         expect(benefitService.getList.mock.calls[0][0]).toMatchObject({ page: 0, period: 'ONGOING' });
         expect(benefitService.getList.mock.calls[0][0]).not.toHaveProperty('keyword');
     });
+    it('loads the list thumbnail and retries with the original only if the thumbnail fails', async () => {
+        benefitService.getList.mockResolvedValue({ content: [{ ...item, images: [{ id: 1,
+            url: '/api/store-news/media/1', width: 1200, height: 600 }] }] });
+        renderPage();
+        const row = await screen.findByRole('link', { name: '가게 이름 · 신메뉴 안내 소식 보기' });
+        const photo = row.querySelector('img.reserve-benefit-thumbnail');
+        expect(photo.getAttribute('src')).toMatch(/\/store-news\/media\/1\?size=thumbnail$/);
+        fireEvent.error(photo);
+        expect(photo.getAttribute('src')).toMatch(/\/store-news\/media\/1$/);
+    });
+    it('혜택 필터에 일치하는 소식이 없을 때 전체 소식이 없다고 표시하지 않아요', async () => {
+        benefitService.getList.mockResolvedValue({ content: [], page: { totalElements: 0 } });
+        renderPage('/benefits?newsType=BENEFIT&period=ALL');
+        expect(await screen.findByText('조건에 맞는 소식이 없어요.')).toBeVisible();
+        expect(screen.queryByText('아직 등록된 가게 소식이 없어요.')).toBeNull();
+        expect(screen.getByRole('button', { name: '가게 소식 필터' })).toBeEnabled();
+    });
     it('소식 기간이 바뀌면 기존 행을 가리고 결과 자리에서만 조회를 기다린다', async () => {
         let complete;
         benefitService.getList.mockResolvedValueOnce({ content: [item] })
             .mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
         renderPage();
         await screen.findByRole('link', { name: '가게 이름 · 신메뉴 안내 소식 보기' });
-        const period = screen.getByRole('button', { name: '가게 소식 기간' });
+        const period = screen.getByRole('button', { name: '가게 소식 필터' });
+        period.focus();
         fireEvent.click(period);
-        fireEvent.click(await screen.findByRole('menuitemradio', { name: '전체 기간' }));
+        fireEvent.click(await screen.findByRole('radio', { name: '전체 기간' }));
+        fireEvent.click(screen.getByRole('radio', { name: '공지' }));
+        expect(benefitService.getList).toHaveBeenCalledTimes(1);
+        const dialog = screen.getByRole('dialog', { name: '필터' });
+        fireEvent.click(screen.getByRole('button', { name: '적용' }));
         await waitFor(() => expect(complete).toBeTypeOf('function'));
-        expect(screen.getByRole('button', { name: '가게 소식 기간' })).toBe(period);
-        expect(period).toHaveFocus();
+        expect(benefitService.getList).toHaveBeenCalledTimes(2);
+        expect(benefitService.getList.mock.calls[1][0]).toMatchObject({ newsType: 'NOTICE', period: 'ALL', page: 0 });
+        expect(screen.getByRole('button', { name: '가게 소식 필터' })).toBe(period);
+        await finishModalClose(dialog);
+        await waitFor(() => expect(period).toHaveFocus());
         expect(screen.queryByText('신메뉴 안내')).toBeNull();
         expect(document.querySelector('.reserve-benefit-row--skeleton')).toBeInTheDocument();
         await act(async () => complete({ content: [{ ...item, title: '전체 기간 소식' }] }));
@@ -90,11 +116,11 @@ describe('public store news and benefit guidance', () => {
         const { client } = renderPage('/benefits?page=1&period=ALL');
         if (hasRows) await screen.findByRole('link', { name: '가게 이름 · 신메뉴 안내 소식 보기' });
         else await screen.findByText('아직 등록된 가게 소식이 없어요.');
-        const period = screen.getByRole('button', { name: '가게 소식 기간' });
+        const period = screen.getByRole('button', { name: '가게 소식 필터' });
         benefitService.getList.mockRejectedValue(Object.assign(new Error('offline'), { status: 503 }));
         await act(() => client.invalidateQueries({ queryKey: ['public-promotions', 'list'] }));
-        expect(screen.getByRole('button', { name: '가게 소식 기간' })).toBe(period);
-        expect(period).toHaveTextContent('전체 기간');
+        expect(screen.getByRole('button', { name: '가게 소식 필터' })).toBe(period);
+        expect(period).toHaveAttribute('aria-description', '가게 소식 종류 모든 소식, 가게 소식 기간 전체 기간');
         if (hasRows) {
             expect(await screen.findByText('목록을 갱신하지 못했어요. 현재 내용은 유지했어요.')).toBeInTheDocument();
             expect(screen.getByRole('link', { name: '가게 이름 · 신메뉴 안내 소식 보기' })).toBeInTheDocument();
@@ -138,7 +164,7 @@ describe('public store news and benefit guidance', () => {
     });
     it('shows skeleton until the real list resolves, then navigates to the detail', async () => {
         benefitService.getList.mockResolvedValue({ content: [item], page: { totalElements: 1 } });
-        benefitService.getDetail.mockResolvedValue(item);
+        benefitService.getDetail.mockResolvedValue({ ...item, verifiedBusiness: true });
         renderPage();
         const loading = screen.getByRole('status', { name: '가게 소식을 불러오는 중' });
         expect(loading).toBeInTheDocument();
@@ -148,6 +174,10 @@ describe('public store news and benefit guidance', () => {
         fireEvent.click(link);
         expect(await screen.findByRole('heading', { name: '신메뉴 안내' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '가게 보기' })).toHaveAttribute('href', '/store/00000000-0000-4000-8000-000000000012');
+        const store = screen.getByRole('link', { name: /^가게 이름/ });
+        const badge = within(store).getByRole('img', { name: '인증 사업자가 운영하는 가게' });
+        expect(badge.parentElement).toHaveClass('reserve-identity-name');
+        expect(within(store).getByText('가게 이름').nextElementSibling).toBe(badge);
         expect(document.querySelector('.reserve-benefit-detail-content').textContent).toBe(item.content);
         expect(document.querySelector('.reserve-benefit-detail-content script, .reserve-benefit-detail-content img')).toBeNull();
         expect(screen.getByRole('img', { name: '가게 사진이 등록되지 않았어요' })).toHaveAttribute('src', BENEFIT_IMAGE_FALLBACK);

@@ -1,4 +1,4 @@
-import { colors } from '../../../frontend/src/styles/tokens/index.js';
+import { colors } from '../../../frontend/src/styles/tokens/index.ts';
 import { SECTIONS } from './Home.constants';
 import HeroSection from './sections/HeroSection';
 import FeatureSection from './sections/FeatureSection';

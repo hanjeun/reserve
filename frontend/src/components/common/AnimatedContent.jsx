@@ -9,7 +9,13 @@ const enterOffset = {
 };
 const resultHeightProperty = '--reserve-result-height';
 
-/** 표시할 결과가 바뀔 때만 전환한다. 같은 목록의 배경 재조회는 다시 흔들지 않는다. */
+/**
+ * 표시할 결과가 바뀔 때만 전환한다. 같은 목록의 배경 재조회는 다시 흔들지 않는다.
+ * @param {import('react').HTMLAttributes<HTMLElement> & {
+ *   motionKey: string, ready?: boolean, animateOnMount?: boolean, direction?: keyof typeof enterOffset,
+ *   duration?: number, as?: import('react').ElementType, motionTarget?: string, keepResultsHeight?: boolean
+ * }} props
+ */
 export default function AnimatedContent({ motionKey, ready = true, animateOnMount = false, direction = 'up', duration = 220,
     as: Component = 'div', motionTarget, keepResultsHeight = false, children, ...rest }) {
     const node = useRef(null);

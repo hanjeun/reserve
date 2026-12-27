@@ -121,17 +121,17 @@ if ($Stage -eq 'Finalize') {
     if (Test-Path -LiteralPath $zipPath) { throw 'A finalized baseline is immutable. Use Verify, not overwrite.' }
     $groups = [ordered]@{
         'shared-ui-hook' = @(
-            'frontend/src/hooks/useMessage.js', 'frontend/src/hooks/useReducedMotion.js',
-            'frontend/src/hooks/useWindowWidth.js', 'frontend/src/hooks/useTheme.js',
-            'frontend/src/hooks/useExitAnimation.js', 'frontend/src/hooks/useImagePreview.jsx',
-            'frontend/src/hooks/useImagePreviewSwipe.js', 'frontend/src/hooks/useFormReady.js',
-            'frontend/src/hooks/useFormErrors.js', 'frontend/src/hooks/useDebounce.js',
-            'frontend/src/hooks/useOnlineStatus.js', 'frontend/src/hooks/useGoBack.js',
+            'frontend/src/hooks/useMessage.js', 'frontend/src/hooks/useReducedMotion.ts',
+            'frontend/src/hooks/useWindowWidth.ts', 'frontend/src/hooks/useTheme.js',
+            'frontend/src/hooks/useExitAnimation.ts', 'frontend/src/hooks/useImagePreview.jsx',
+            'frontend/src/hooks/useImagePreviewSwipe.js', 'frontend/src/hooks/useFormReady.ts',
+            'frontend/src/hooks/useFormErrors.ts', 'frontend/src/hooks/useDebounce.ts',
+            'frontend/src/hooks/useOnlineStatus.ts', 'frontend/src/hooks/useGoBack.ts',
             'frontend/src/hooks/useQueryParamState.js', 'frontend/src/hooks/__tests__/useGoBack.test.jsx'
         )
         'generic-adapter-needed' = @('frontend/src/utils/image.js')
-        'generic-ui-helper' = @('frontend/src/utils/validation.js', 'frontend/src/utils/form.js', 'frontend/src/constants/pagination.js')
-        'reserve-pattern-reference' = @('frontend/src/constants/discovery.js', 'frontend/src/constants/roles.js', 'frontend/src/hooks/queryKeys.js')
+        'generic-ui-helper' = @('frontend/src/utils/validation.js', 'frontend/src/utils/form.js', 'frontend/src/constants/pagination.ts')
+        'reserve-pattern-reference' = @('frontend/src/constants/discovery.js', 'frontend/src/constants/roles.ts', 'frontend/src/hooks/queryKeys.ts')
         'integration-reference-not-entrypoint' = @(
             'frontend/src/App.jsx', 'frontend/src/main.jsx', 'frontend/vite.config.js',
             'frontend/eslint.config.js', 'frontend/src/test/setup.js'
@@ -159,13 +159,13 @@ if ($Stage -eq 'Finalize') {
     foreach ($folder in @('frontend/src/styles', 'frontend/src/components/common', 'frontend/src/components/layout', 'frontend/patches')) {
         foreach ($item in (Get-ChildItem -LiteralPath (Join-Path $repoRoot $folder) -Recurse -File | Sort-Object FullName)) {
             $relative = [IO.Path]::GetRelativePath($repoRoot, $item.FullName).Replace('\', '/')
-            if ($item.Extension -notin @('.js', '.jsx', '.css', '.patch')) { throw "Unexpected file in explicit design folder: $relative" }
+            if ($item.Extension -notin @('.js', '.jsx', '.ts', '.tsx', '.css', '.patch')) { throw "Unexpected file in explicit design folder: $relative" }
             $category = if ($folder -eq 'frontend/src/styles') {
                 if ($relative -match '/tokens/') { 'core-token' } else { 'mixed-global-style' }
             } elseif ($folder -eq 'frontend/src/components/layout') { 'reserve-shell-baseline' }
             elseif ($folder -eq 'frontend/patches') { 'dependency-patch-reference' }
             elseif ($item.Name -match '^(FavoriteButton|InquiryModal|KakaoMap|kakaoMapOverlay)(\.|$)') { 'reserve-coupled-pattern' }
-            elseif ($item.Name -in @('Avatar.jsx', 'FilterToolbar.jsx', 'index.js')) { 'generic-adapter-needed' }
+            elseif ($item.Name -in @('Avatar.jsx', 'FilterToolbar.jsx', 'index.js', 'index.ts')) { 'generic-adapter-needed' }
             elseif ($item.Name -eq 'Skeletons.jsx') { 'mixed-generic-and-reserve-pattern' }
             else { 'generic-ui-component' }
             Save-Source $relative $category
@@ -201,7 +201,7 @@ if ($Stage -eq 'Finalize') {
 
     $dependencies = @()
     foreach ($record in $records) {
-        if ([IO.Path]::GetExtension($record.source_relative_path) -notin @('.js', '.jsx', '.css')) { continue }
+        if ([IO.Path]::GetExtension($record.source_relative_path) -notin @('.js', '.jsx', '.ts', '.tsx', '.css')) { continue }
         $text = Get-Content -LiteralPath (Join-Path $snapshotRoot $record.snapshot_relative_path) -Raw
         $pattern = '(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*|@import\s*)["'']([^"'']+)["'']'
         foreach ($match in [regex]::Matches($text, $pattern)) {
@@ -209,7 +209,7 @@ if ($Stage -eq 'Finalize') {
             $resolvedRelative = $null
             if ($specifier.StartsWith('.')) {
                 $base = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetDirectoryName((Join-Path $repoRoot $record.source_relative_path))) $specifier))
-                foreach ($candidate in @($base, "$base.js", "$base.jsx", "$base.css", (Join-Path $base 'index.js'), (Join-Path $base 'index.jsx'))) {
+                foreach ($candidate in @($base, "$base.js", "$base.jsx", "$base.ts", "$base.tsx", "$base.css", (Join-Path $base 'index.js'), (Join-Path $base 'index.jsx'), (Join-Path $base 'index.ts'), (Join-Path $base 'index.tsx'))) {
                     if (Test-Path -LiteralPath $candidate -PathType Leaf) {
                         $resolvedRelative = [IO.Path]::GetRelativePath($repoRoot, $candidate).Replace('\', '/')
                         break
@@ -245,7 +245,7 @@ foreach ($item in $payloadFiles) {
     if ($relative -match '(^|/)(\.git|\.env[^/]*)(/|$)|^source/(backend/|frontend/src/(api|services|store)/)|\.(sql|log|pem|key)$') {
         throw "Forbidden payload path: $relative"
     }
-    if ($item.Extension -in @('.js', '.jsx', '.css', '.json', '.md', '.txt', '.svg', '.patch')) {
+    if ($item.Extension -in @('.js', '.jsx', '.ts', '.tsx', '.css', '.json', '.md', '.txt', '.svg', '.patch')) {
         if ([regex]::IsMatch((Get-Content -LiteralPath $item.FullName -Raw), $secretPattern)) {
             throw "Known credential/private-key/JWT/URL-password pattern detected in $relative. No matched value is printed."
         }

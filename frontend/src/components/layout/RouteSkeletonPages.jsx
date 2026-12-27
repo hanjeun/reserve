@@ -4,19 +4,20 @@ import { useDocumentEntry, useSkeletonShown } from './loadingPresentation';
 import { PageStatusSkeleton } from '../common/PageStatus';
 import FeedRouteSkeleton from '../feed/FeedRouteSkeleton';
 import WaitingRouteSkeleton from '../waiting/WaitingRouteSkeleton';
-import BenefitsRouteSkeleton from './BenefitsRouteSkeleton';
-import { StoreListRouteSkeleton } from './DiscoveryListRouteSkeletons';
 import StoreNewsSkeleton from '../store-news/StoreNewsSkeleton';
 import { useLocation } from 'react-router-dom';
 import useAuthStore from '../../store/useAuthStore';
 import BenefitDetailSkeleton from '../common/BenefitDetailSkeleton';
 import DiscoveryRouteSkeleton from './DiscoveryRouteSkeleton';
+import BenefitsRouteSkeleton from './BenefitsRouteSkeleton';
+import { StoreDirectoryToolbarSkeleton, StoreListRouteSkeleton } from './DiscoveryListRouteSkeletons';
 import MyPageSkeleton from './MyPageSkeleton';
-import { SERVICE_DOMAIN_OPTIONS, SERVICE_DOMAIN_FILTER_OPTIONS, OWNER_STORE_SORT_OPTIONS,
-    RESERVATION_STATUS_FILTER_OPTIONS, RESERVATION_SORT_OPTIONS } from '../../constants';
+import { SERVICE_DOMAIN_OPTIONS } from '../../constants';
 import PropTypes from 'prop-types';
+import IconToolSkeleton from '../common/IconToolSkeleton';
 import { SkeletonPageTitle as PageTitle, SkeletonPageDescription as PageDescription } from '../common/PageTypography';
 import TextBone from '../common/SkeletonText';
+import FieldRequirement from '../common/FieldRequirement';
 import Bone from '../common/Bone';
 import CheckboxSkeleton from '../common/CheckboxSkeleton';
 import PageContainer from '../common/PageContainer';
@@ -24,13 +25,13 @@ import { ReservationCardSkeleton, ReservationSummaryCardSkeleton, MyReservationC
 import StoreDetailLoading from '../store/StoreDetailLoading';
 import StoreOnboardingSkeleton from '../store/StoreOnboardingSkeleton';
 import { ListingHeader, ListingToolbarSkeleton, RefreshToolbarSkeleton, SegmentedControlSkeleton } from './routeSkeletonParts';
-import { reservationSkeletonFilters } from './reservationSkeletonFilters';
 import { WaitingTabSkeleton, MyWaitingSkeleton } from '../waiting/WaitingSkeleton';
-import { MY_WAITING_STATUSES, MY_WAITING_SORTS } from '../waiting/waitingDirectoryFilters';
+import NoShowTabSkeleton from '../reservation/NoShowTabSkeleton';
+import FilteredTableSkeleton from '../common/FilteredTableSkeleton';
+import BusinessAiSupportSkeleton from '../business/BusinessAiSupportSkeleton';
 import AdminTabRouteSkeleton, { AdsRouteSkeleton, StatisticsRouteSkeleton, ChatIntroRouteSkeleton } from './WorkspaceRouteSkeletons';
 import WorkspaceLayout from './WorkspaceLayout';
 import OwnedStoresSkeleton from '../store/OwnedStoresSkeleton';
-import { spaceSort } from '../store/spaceColumns';
 import SpaceReservationsSkeleton from '../store/SpaceReservationsSkeleton';
 import { ADMIN_WORKSPACE_GROUPS, BUSINESS_WORKSPACE_GROUPS, PERSONAL_SPACE_GROUPS, personalSpaceTab, resolveAdminTab, resolveBusinessTab } from '../../constants/workspaces';
 import ReservationNoticeSkeleton from '../../pages/legal/ReservationNoticeSkeleton';
@@ -39,24 +40,18 @@ import { normalizeRouteSkeletonPath } from './routeSkeletonKind';
 import { discoveryComingSoonScreen } from '../../constants/discoveryComingSoon';
 import { useWindowWidth } from '../../hooks/useWindowWidth';
 import { resolveViewMode } from '../../utils/viewMode';
-import { readQuerySelection } from '../../utils/querySelection';
 import { agreement, breakpoints, colors, field } from '../../styles/tokens';
 import { StateIllustrationSkeleton } from '../common/StateIllustration';
 import { GUIDE_PAGES, guidePageForPath, guideStyles } from '../../pages/legal/GuidePageMetadata';
 import { hasAdminAccess, hasOwnerAccess } from '../../constants/roles';
 import { DraftListSkeleton } from '../../pages/drafts/DraftList';
-import { DRAFTS_TITLE, draftPath, draftWorkspace } from '../../pages/drafts/draftWorkspace';
+import { DRAFTS_TITLE, draftPath, draftView, draftWorkspace } from '../../pages/drafts/draftWorkspace';
 
 // 라우트별 골격은 실제 페이지의 틀·여백·순서를 공유한다.
 // 고정 문구도 실제 줄바꿈·크기를 유지하는 SkeletonText로 가린다.
 
 export { TextBone };
 
-const optionValueOr = (options, value, fallback) => options.some(option => option.value === value) ? value : fallback;
-const storeSkeletonFilters = (params, sortOptions, fallbackSort) => [
-    { value: readQuerySelection('domain', params.get('domain')) || '', options: SERVICE_DOMAIN_FILTER_OPTIONS, className: 'reserve-explore-domain-filter' },
-    { value: optionValueOr(sortOptions, params.get('sort'), fallbackSort), options: sortOptions, className: 'reserve-explore-sort-filter' },
-];
 
 /* 인증 화면 골격 */
 
@@ -86,7 +81,7 @@ function AgreementRows({ dividerFirst, itemGap, allHeight = 22 }) {
                     <div style={{ ...agreement.itemLeft, cursor: 'default' }}>
                         <CheckboxSkeleton />
                         <span style={{ ...agreement.itemText, cursor: 'default' }}>
-                            <TextBone className="reserve-field-requirement">{index < 2 ? '필수' : '선택'}</TextBone>
+                            <TextBone><FieldRequirement required={index < 2} /></TextBone>
                             <TextBone>{label}</TextBone>
                         </span>
                     </div>
@@ -106,7 +101,7 @@ function LoginSkeleton() {
             <AuthInput /><AuthInput />
             <div className="reserve-login-tools" style={{ ...centerRow(44), justifyContent: 'space-between' }}>
                 <CheckboxSkeleton label="로그인 유지" />
-                <div style={{ display: 'flex', gap: 12 }}><Bone width={32} height={32} borderRadius={10} /><Bone width={32} height={32} borderRadius={10} /></div>
+                <div style={{ display: 'flex' }}><IconToolSkeleton /><IconToolSkeleton /></div>
             </div>
             <div className="reserve-login-actions">{buttonBone}{buttonBone}</div>
             {/* '또는 소셜 로그인' 구분선 */}
@@ -116,8 +111,9 @@ function LoginSkeleton() {
             <div style={centerRow(52, { gap: 20 })}>
                 {['kakao', 'naver', 'google'].map(key => <Bone key={key} width={52} height={52} borderRadius="50%" />)}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, marginTop: 32 }}>
+            <div className="reserve-login-help" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, marginTop: 32 }}>
                 <div style={centerRow(24)}><Bone width={196} height={14} /></div>
+                <div style={centerRow(24)}><Bone width={224} height={14} /></div>
             </div>
         </div>
     </PageContainer>;
@@ -344,16 +340,16 @@ export function BusinessRouteSkeleton({ search = '' }) {
     return <WorkspaceLayout loading title="사업자 파트너 패널"
         groups={BUSINESS_WORKSPACE_GROUPS} activeKey={tab} hrefFor={key => '?tab=' + key}>
         {contentTab === 'waiting' && <WaitingTabSkeleton view={isCards ? 'cards' : 'list'} />}
+        {contentTab === 'no-show' && <NoShowTabSkeleton params={params} />}
+        {contentTab === 'customers' && <FilteredTableSkeleton search />}
+        {contentTab === 'settlements' && <FilteredTableSkeleton />}
+        {contentTab === 'ai-support' && <BusinessAiSupportSkeleton />}
         {contentTab === 'news' && <StoreNewsSkeleton view={params.get('view') === 'cards' ? 'cards' : 'list'} />}
         {contentTab === 'ads' && <AdsRouteSkeleton />}
         {contentTab === 'analytics' && <StatisticsRouteSkeleton search={search} />}
         {contentTab === 'chat-intro' && <ChatIntroRouteSkeleton business />}
         {contentTab === 'reservations' && <>
-            <ListingToolbarSkeleton filters={reservationSkeletonFilters({
-                store: readQuerySelection('reservationStore', params.get('reservationStore')) || 'ALL',
-                status: optionValueOr(RESERVATION_STATUS_FILTER_OPTIONS, params.get('reservationStatus'), 'ALL'),
-                sort: optionValueOr(RESERVATION_SORT_OPTIONS, params.get('reservationSort'), 'recent'),
-            })} />
+            <ListingToolbarSkeleton />
             <RefreshToolbarSkeleton search />
             {isCards ? <ReservationSummaryCardSkeleton count={5} /> : <ReservationCardSkeleton count={5} />}
         </>}
@@ -427,10 +423,13 @@ StoreFormRouteSkeleton.propTypes = { pathname: PropTypes.string };
 
 // 모듈·데이터 로딩에서 같은 컴포넌트·개수·보기 배치를 사용한다.
 function DraftsRouteSkeleton({ search = '' }) {
+    const params = new URLSearchParams(search);
     const role = useAuthStore(state => state.user?.role);
-    const { groups, activeKey } = draftWorkspace(new URLSearchParams(search).get('tab'), hasOwnerAccess(role), hasAdminAccess(role), role === 'USER');
-    return <WorkspaceLayout loading title={DRAFTS_TITLE} groups={groups} activeKey={activeKey} hrefFor={draftPath}>
-        <DraftListSkeleton />
+    const { groups, activeKey } = draftWorkspace(params.get('tab'), hasOwnerAccess(role), hasAdminAccess(role), role === 'USER');
+    const view = draftView(params.get('view'));
+    return <WorkspaceLayout loading title={DRAFTS_TITLE} groups={groups} activeKey={activeKey}
+        hrefFor={key => draftPath(key, 1, view)}>
+        <DraftListSkeleton view={view} />
     </WorkspaceLayout>;
 }
 DraftsRouteSkeleton.propTypes = { search: PropTypes.string };
@@ -440,7 +439,7 @@ function CardsSkeleton({ pathname = '', search = '' }) {
     const params = new URLSearchParams(search);
     const view = resolveViewMode(pathname, params, 'cards');
     const listing = <>
-        <ListingToolbarSkeleton className="" filters={storeSkeletonFilters(params, OWNER_STORE_SORT_OPTIONS, 'recent')} />
+        <StoreDirectoryToolbarSkeleton />
         <OwnedStoresSkeleton view={view} personal={personal} />
     </>;
     if (!personal) return <PageContainer size="xl" paddingTop="40px" className="reserve-mystore-page">
@@ -450,7 +449,7 @@ function CardsSkeleton({ pathname = '', search = '' }) {
     const activeKey = personalSpaceTab(params);
     return <WorkspaceLayout loading title="내 공간" groups={PERSONAL_SPACE_GROUPS} activeKey={activeKey}
         hrefFor={key => '/my-stores?tab=' + key}>
-        {activeKey === 'reservations' ? <SpaceReservationsSkeleton sort={spaceSort(params)} /> : <div className="reserve-mystore-page">{listing}</div>}
+        {activeKey === 'reservations' ? <SpaceReservationsSkeleton /> : <div className="reserve-mystore-page">{listing}</div>}
     </WorkspaceLayout>;
 }
 CardsSkeleton.propTypes = { pathname: PropTypes.string, search: PropTypes.string };
@@ -464,13 +463,8 @@ function ReservationsSkeleton({ pathname = '/my-reservations', search = '' }) {
         <div style={{ marginBottom: 20 }}><SegmentedControlSkeleton
             value={waiting ? 'waiting' : 'reservation'}
             options={[{ value: 'reservation', label: '예약' }, { value: 'waiting', label: '웨이팅' }]} /></div>
-        {waiting ? <MyWaitingSkeleton view={isCards ? 'cards' : 'list'}
-            statusLabel={MY_WAITING_STATUSES.find(option => option.value === optionValueOr(MY_WAITING_STATUSES, params.get('waitingStatus'), 'ALL')).label}
-            sortLabel={MY_WAITING_SORTS.find(option => option.value === optionValueOr(MY_WAITING_SORTS, params.get('waitingSort'), 'recent')).label} /> : <>
-            <ListingToolbarSkeleton filters={reservationSkeletonFilters({
-                status: optionValueOr(RESERVATION_STATUS_FILTER_OPTIONS, params.get('status'), 'ALL'),
-                sort: optionValueOr(RESERVATION_SORT_OPTIONS, params.get('sort'), 'recent'),
-            })} />
+        {waiting ? <MyWaitingSkeleton view={isCards ? 'cards' : 'list'} /> : <>
+            <ListingToolbarSkeleton />
             <RefreshToolbarSkeleton search />
             {isCards ? <ReservationSummaryCardSkeleton count={4} /> : <MyReservationCardSkeleton count={4} />}
         </>}

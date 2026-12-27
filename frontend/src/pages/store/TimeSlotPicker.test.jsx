@@ -70,6 +70,12 @@ function PanelHarness({ initialTime, onForm, onFinish, bookingType = 'SLOT', ini
     return <ReservationPanel store={{ ...store, bookingType }} form={form} onFinish={onFinish} isPC={false} isEditMode editingReservation={editing} />;
 }
 
+function BookingDraftHarness({ draft, consume, onForm, onFinish }) {
+    const [form] = Form.useForm();
+    useEffect(() => { onForm(form); }, [form, onForm]);
+    return <ReservationPanel store={store} form={form} onFinish={onFinish} bookingDraft={draft} consumeBookingDraft={consume} />;
+}
+
 describe('time slot lookup and submission boundaries', () => {
     beforeEach(() => api.get.mockReset());
 
@@ -199,6 +205,30 @@ describe('time slot lookup and submission boundaries', () => {
         let validation;
         await act(async () => { validation = await form.validateFields(['reservationTime']).catch(error => error); });
         expect(validation.errorFields[0].errors).toContain('시간을 선택해주세요.');
+    });
+
+    it.each([3, 1])('fills a draft only after confirming fresh capacity of %i', async remainingCapacity => {
+        const availability = deferred();
+        api.get.mockReturnValue(availability.promise);
+        let form;
+        const getForm = value => { form = value; };
+        const consume = vi.fn();
+        const onFinish = vi.fn();
+        const draft = { storePublicId: 'f85e019c-cc30-4dcd-a789-ea6e86d9aec5', date: '2099-12-05', time: '11:00', guests: 2,
+            expiresAt: Date.now() + 60_000 };
+        render(<BookingDraftHarness draft={draft} consume={consume} onForm={getForm} onFinish={onFinish} />);
+        await waitFor(() => expect(form.getFieldValue('reservationDate')?.format('YYYY-MM-DD')).toBe(draft.date));
+        expect(form.getFieldValue('reservationTime')).toBeUndefined();
+        await act(async () => { availability.resolve([{ ...slot('11:00'), remainingCapacity }]); });
+        await waitFor(() => expect(consume).toHaveBeenCalledOnce());
+        if (remainingCapacity >= draft.guests) {
+            expect(form.getFieldValue('reservationTime')).toBe('11:00');
+            expect(form.getFieldValue('guestCount')).toBe(2);
+        } else {
+            expect(form.getFieldValue('reservationTime')).toBeUndefined();
+            expect(form.getFieldError('reservationTime')).toContain('빈자리가 바뀌었어요. 예약 시간을 다시 선택해주세요.');
+        }
+        expect(onFinish).not.toHaveBeenCalled();
     });
 
     it('auto-fills an available DAY slot without leaving a lookup validation error', async () => {

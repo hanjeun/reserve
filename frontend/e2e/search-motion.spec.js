@@ -73,7 +73,7 @@ test('an uncached search enters with its skeleton once and does not re-enter wit
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     let release;
     const gate = new Promise(resolve => { release = resolve; });
-    await page.route('**/src/pages/Search/index.jsx*', async route => {
+    await page.route('**/src/pages/Search/index.tsx*', async route => {
         await gate;
         await route.continue();
     });

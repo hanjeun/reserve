@@ -73,6 +73,79 @@ class LocalAiStreamTest {
     }
 
     @Test
+    void localSelectionUsesPreviousGeneralTurnWithoutCallingOnlineProvider() throws Exception {
+        admit();
+        var qwen = mock(LocalQwen.class);
+        controller.bindLocalQwen(qwen);
+        when(qwen.ready()).thenReturn(true);
+        when(limits.providerAvailable()).thenReturn(true);
+        var status = controller.status().getBody().getData();
+        assertThat(status.providerName()).isEqualTo("OpenAI");
+        assertThat(status.localModel()).isEqualTo("Qwen3.5 4B");
+        var previous = new LocalAiAssistantController.PreviousTurn("얼음은 왜 떠요?", "얼음은 물보다 밀도가 낮아요.");
+        var followUp = new LocalAiAssistantController.Turn(id, "더 쉽게 말해줘", true, "medium", previous, null);
+        when(qwen.chat(followUp.question(), previous)).thenReturn("같은 크기일 때 얼음이 물보다 가벼워요.");
+        controller.streamLocal(followUp, response);
+        var frames = events();
+        assertThat(types(frames)).containsExactly("done");
+        var answer = frames.getFirst().path("result");
+        assertThat(answer.path("message").asText()).contains("가벼워요");
+        assertThat(answer.path("privateData").asBoolean()).isTrue();
+        assertThat(answer.path("localExplanation").asBoolean()).isTrue();
+        assertThat(answer.has("deviceExplanation")).isFalse();
+        verify(limits).reserveLookup(7, id);
+        verify(limits, never()).reserveProvider(anyLong(), any());
+        verify(release).run();
+        upstream.verify();
+    }
+
+    @Test
+    void localSelectionDoesNotUseExternalEmbeddingOrProviderForFaq() throws Exception {
+        admit();
+        var qwen = mock(LocalQwen.class);
+        controller.bindLocalQwen(qwen);
+        when(qwen.ready()).thenReturn(true);
+        var index = mock(PublicFaqVectorIndex.class);
+        controller.bindPublicFaqVectors(index);
+        controller.streamLocal(turn("리저브 공개 FAQ: 후기는 어떻게 남기나요?"), response);
+        assertThat(events().getLast().path("result").path("message").asText()).contains("공개 FAQ");
+        verify(index, never()).find(any());
+        verify(qwen, never()).chat(any(), any());
+        verify(limits, never()).reserveProvider(anyLong(), any());
+        upstream.verify();
+    }
+
+    @Test
+    void pinnedLocalModelFailsClosedBeforeAndDuringGeneration() throws Exception {
+        admit();
+        var qwen = mock(LocalQwen.class);
+        controller.bindLocalQwen(qwen);
+        var question = turn("얼음이 물에 뜨는 이유는 뭐야?");
+        assertThatThrownBy(() -> controller.streamLocal(question, response)).isInstanceOf(BusinessException.class);
+        verify(limits, never()).acquire(anyLong(), any());
+        when(qwen.ready()).thenReturn(true);
+        controller.streamLocal(question, response);
+        verify(qwen).chat(question.question(), null);
+        assertThat(types(events())).containsExactly("error");
+        verify(limits, never()).reserveProvider(anyLong(), any());
+        verify(release).run();
+        upstream.verify();
+    }
+
+    @Test
+    void localSelectionKeepsAccountToolsOutOfTheModel() throws Exception {
+        admit();
+        var qwen = mock(LocalQwen.class);
+        controller.bindLocalQwen(qwen);
+        when(qwen.ready()).thenReturn(true);
+        controller.streamLocal(turn("지금 계절 효과 꺼줄 수 있어?"), response);
+        assertThat(events().getLast().path("result").hasNonNull("controls")).isTrue();
+        verify(qwen, never()).chat(any(), any());
+        verify(limits, never()).reserveProvider(anyLong(), any());
+        upstream.verify();
+    }
+
+    @Test
     void flushesAnUnphasedGreetingInUtf8ThenCompletesOnce() throws Exception {
         admit();
         String body = frame(added("msg", 0, null)) + frame(delta("msg", 0, "안녕"))
@@ -298,6 +371,27 @@ class LocalAiStreamTest {
             assertThat(pending.get(3, SECONDS).path("status").asText()).isEqualTo("completed");
             assertThat(delivered.toString()).isEqualTo("한글 ");
         }
+    }
+
+    @Test
+    void dedicatedHttpRouteEnforcesLimitsAndConsentBeforeLocalGeneration() throws Exception {
+        admit();
+        var qwen = mock(LocalQwen.class);
+        controller.bindLocalQwen(qwen);
+        when(qwen.ready()).thenReturn(true);
+        when(limits.acquire(7, id)).thenThrow(new LocalAiFailure(LocalAiFailure.Reason.LOCAL_MINUTE));
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        var path = "/api/ai/turns/local/stream";
+        var denied = new LocalAiAssistantController.Turn(id, "안녕", false, "medium", null, null);
+        assertThatThrownBy(() -> controller.streamLocal(denied, response)).isInstanceOf(BusinessException.class);
+        verify(limits, never()).acquire(anyLong(), any());
+        var result = mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(turn("얼음이 뜨는 원리는?")))).andReturn().getResponse();
+        assertThat(result.getStatus()).isEqualTo(429);
+        assertThat(mapper.readTree(result.getContentAsString(StandardCharsets.UTF_8)).at("/data/code").asText()).isEqualTo("LOCAL_MINUTE");
+        verify(qwen, never()).chat(any(), any());
+        verify(limits, never()).reserveProvider(anyLong(), any());
+        upstream.verify();
     }
 
     @Test

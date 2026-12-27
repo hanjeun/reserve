@@ -74,6 +74,13 @@ describe('reservation details during closing', () => {
         expect(screen.queryByRole('link', { name: '결제 내역 보기' })).toBeNull();
     });
 
+    it.each(['CONFIRMED', 'COMPLETED'])('내 예약의 표시 금액이 0원이어도 %s 예약의 결제 내역을 열 수 있어요', (status) => {
+        render(<MemoryRouter>
+            <ReservationDetailModal reservation={{ ...reservation, id: 3, status }} open showPaymentHistory />
+        </MemoryRouter>);
+        expect(screen.getByRole('link', { name: '결제 내역 보기' })).toHaveAttribute('href', '/payment/result?reservation_id=3');
+    });
+
     it('가림 응답에서 개인정보를 표시하지 않고 같은 예약의 관리자 도구를 연결해요', () => {
         const tools = vi.fn((value, open) => <span>{value.reservationCode}:{String(open)}</span>);
         render(<ReservationDetailModal reservation={{ ...reservation, memberName: null, memberEmail: null,

@@ -1,0 +1,177 @@
+openapi: 3.0.3
+info:
+  title: RESERVE 관리자 메일 조회
+  version: '1.0.0'
+security:
+  - session: []
+paths:
+  /api/inquiries/admin/all:
+    parameters:
+      - { in: query, name: source, description: '요약 목록의 수신 경로예요. 미지정 시 전체를 조회해요.', schema: { type: string, enum: [EMAIL, SITE] } }
+    get:
+      operationId: readInbox
+      parameters: &listParameters
+        - { in: query, name: summary, required: true, schema: { type: boolean, enum: [true] } }
+        - { in: query, name: page, schema: { type: integer, minimum: 0, default: 0 } }
+        - { in: query, name: size, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { in: query, name: search, schema: { type: string } }
+      responses: &inboxResponses
+        '200':
+          description: 받은 문의의 요약 목록이에요.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean, enum: [true] }
+                  data: { $ref: '#/components/schemas/InquiryPage' }
+  /api/inquiries/admin/ai-handoffs:
+    get:
+      operationId: readAiHandoffs
+      parameters: *listParameters
+      responses: *inboxResponses
+  /api/admin/mail/sent:
+    get:
+      operationId: readSentMail
+      parameters: *listParameters
+      responses:
+        '200':
+          description: 보낸 메일의 요약 목록이에요.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean, enum: [true] }
+                  data: { $ref: '#/components/schemas/SentMailPage' }
+  /api/admin/mail/{box}/{id}/thread:
+    get:
+      operationId: readMailThread
+      parameters:
+        - { in: path, name: box, required: true, schema: { type: string, enum: [received, sent] } }
+        - { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: page, schema: { type: integer, minimum: 0, default: 0 } }
+        - { in: query, name: focus, schema: { type: boolean, default: false } }
+        - { in: query, name: before, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: after, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: 같은 대화의 발신·수신 메일을 시간순으로 반환해요.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean, enum: [true] }
+                  data: { $ref: '#/components/schemas/MailThreadPage' }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: access_token
+  schemas:
+    PageInfo:
+      type: object
+      required: [totalElements]
+      properties:
+        totalElements: { type: integer, minimum: 0 }
+    InquiryPage:
+      type: object
+      required: [content]
+      properties:
+        page: { $ref: '#/components/schemas/PageInfo' }
+        totalElements: { type: integer, minimum: 0 }
+        content:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/InquirySummary' }
+    SentMailPage:
+      type: object
+      required: [content]
+      properties:
+        page: { $ref: '#/components/schemas/PageInfo' }
+        totalElements: { type: integer, minimum: 0 }
+        content:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/SentMailSummary' }
+    InquirySummary:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, minimum: 1 }
+        category: { type: string, nullable: true }
+        categoryDisplayName: { type: string, nullable: true }
+        title: { type: string, nullable: true }
+        contentPreview: { type: string, nullable: true }
+        # 요약 요청을 지원하기 전의 응답에만 본문과 답변이 있어요.
+        content: { type: string, nullable: true, deprecated: true }
+        answer: { type: string, nullable: true, deprecated: true }
+        status: { type: string, enum: [PENDING, ANSWERED], nullable: true }
+        statusDisplayName: { type: string, nullable: true }
+        inboundEmail: { type: boolean }
+        aiHandoff: { type: boolean }
+        memberId: { type: integer, nullable: true }
+        memberName: { type: string, nullable: true }
+        memberEmail: { type: string, nullable: true }
+        createdAt: { type: string, nullable: true }
+        mailInstant: { type: string, nullable: true }
+        answeredAt: { type: string, nullable: true }
+        replySubject: { type: string, nullable: true }
+    SentMailSummary:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, minimum: 1 }
+        toEmail: { type: string, nullable: true }
+        subject: { type: string, nullable: true }
+        bodyPreview: { type: string, nullable: true }
+        body: { type: string, nullable: true, deprecated: true }
+        sentAt: { type: string, nullable: true }
+        mailInstant: { type: string, nullable: true }
+    MailThreadPage:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          items: { $ref: '#/components/schemas/MailThreadMessage' }
+        hasMore: { type: boolean }
+        olderCursor: { type: integer, minimum: 1, nullable: true }
+        newerCursor: { type: integer, minimum: 1, nullable: true }
+    MailThreadMessage:
+      type: object
+      required: [id, received]
+      properties:
+        id: { type: integer, minimum: 1, nullable: true }
+        received: { type: boolean }
+        subject: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        at: { type: string, nullable: true }
+        mailInstant: { type: string, nullable: true }
+        text: { type: string, nullable: true }
+        html: { type: string, nullable: true }
+        status: { type: string, enum: [PENDING, ANSWERED], nullable: true }
+        replySubject: { type: string, nullable: true }
+        inboundEmail: { type: boolean }
+        originalAvailable: { type: boolean }
+        attachments:
+          type: array
+          items: { $ref: '#/components/schemas/MailAttachmentInfo' }
+        messageId: { type: string, nullable: true }
+        referencesHeader: { type: string, nullable: true }
+        reconstructedHtml: { type: boolean }
+        rawAvailable: { type: boolean }
+    MailAttachmentInfo:
+      type: object
+      required: [id, filename, contentType, size]
+      properties:
+        id: { type: integer, minimum: 1 }
+        filename: { type: string }
+        contentType: { type: string }
+        size: { type: integer, minimum: 0 }
+        contentId: { type: string, nullable: true }

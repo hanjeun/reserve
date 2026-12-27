@@ -354,6 +354,38 @@ describe('추가 인증', () => {
         fixture.login.mockImplementation((member, offer) => { if (offer) loginWithAccountBoundary(member, offer); });
         useAuthStore.setState({ login: fixture.login, user: null, isLoggedIn: false, browserRegistrationReference: null });
     });
+    it.each([['USER', 'passkey', true], ['BUSINESS', 'totp', false]])('%s 최초 %s 등록에 로그인 필수 여부를 함께 보내요', async (role, kind, required) => {
+        useAuthStore.setState({ user: { id: 7, role }, isLoggedIn: true, authRestoring: false });
+        fixture.post.mockImplementation(async path => {
+            if (path.endsWith('/passkey/options')) return 'options';
+            if (path.endsWith('/totp/setup')) return { secret: 'SYNTHETIC', uri: 'otpauth://totp/fixture?secret=SYNTHETIC' };
+            if (path.endsWith('/confirm')) return { codes: ['synthetic-policy-code'] };
+            return null;
+        });
+        fixture.get.mockResolvedValue({ id: 7, role });
+        performPasskey.mockResolvedValue('signed-credential');
+        render(<MfaFlow initialView={{ purpose: 'MANAGE', verified: true, enrollmentRequired: true }}
+            settings={{ required: false, enabled: false, credentials: [] }} />);
+        const choice = screen.getByRole('checkbox', { name: '로그인 시 추가 인증 필수' });
+        expect(choice).toBeChecked();
+        if (!required) fireEvent.click(choice);
+        fireEvent.click(screen.getByRole('button', { name: kind === 'passkey' ? '패스키 추가' : '인증 앱 연결' }));
+        if (kind === 'totp') {
+            fireEvent.change(await screen.findByLabelText('인증 앱 코드'), { target: { value: '123456' } });
+            fireEvent.click(screen.getByRole('button', { name: '등록', exact: true }));
+        }
+        await screen.findByText('synthetic-policy-code');
+        expect(fixture.post).toHaveBeenCalledWith(`/api/auth/mfa/${kind}/confirm`,
+            expect.objectContaining({ loginRequired: required }), expect.anything());
+        fireEvent.click(screen.getByRole('button', { name: '보관했어요' }));
+        await waitFor(() => expect(useAuthStore.getState().authRestoring).toBe(false));
+    });
+    it('관리자 등록은 추가 인증 선택을 표시하지 않아요', () => {
+        useAuthStore.setState({ user: { id: 7, role: 'ADMIN' }, isLoggedIn: true });
+        render(<MfaFlow initialView={{ purpose: 'MANAGE', verified: true, enrollmentRequired: true }}
+            settings={{ required: true, enabled: false, credentials: [] }} />);
+        expect(screen.queryByRole('checkbox', { name: '로그인 시 추가 인증 필수' })).toBeNull();
+    });
     it('설정에서 연 추가 인증은 폼으로 내려가고 포커스를 옮겨요', async () => {
         render(<MfaFlow settings={{ credentials: [] }} initialView={{ purpose: 'MANAGE', passkeyAvailable: true }} />);
         const section = screen.getByRole('region', { name: '추가 인증' });

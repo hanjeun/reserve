@@ -44,7 +44,12 @@ function digitRows(before, next, direction, trend, length, motion, position) {
     };
 }
 
-/* 표시값만 전환하고 폼 상태와 접근성 이름은 즉시 갱신한다. */
+/**
+ * 표시값만 전환하고 폼 상태와 접근성 이름은 즉시 갱신한다.
+ * @param {{value?: string | number, children: string | number, modalOpen?: boolean, motionKey?: number,
+ *   order?: number, direction?: 'up' | 'down', digitCount?: number, digitTrend?: 'up' | 'down',
+ *   onMotionChange?: (moving: boolean) => void }} props
+ */
 const RollingFieldValue = ({ value, children, modalOpen = false, motionKey, order, direction: forcedDirection,
     digitCount, digitTrend, onMotionChange }) => {
     const surfaceRef = useRef(null);

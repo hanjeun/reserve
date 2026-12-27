@@ -1,8 +1,8 @@
 package kr.it.reserve.review.controller;
 
+import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.ratelimit.UploadRateLimit;
-import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.error.ReviewException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
@@ -110,8 +110,9 @@ public class ReviewApiController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> deleteReview(@PathVariable Long id, HttpServletRequest http) {
-        reviewService.deleteReview(id, writer(http));
+    public ApiResponse<Void> deleteReview(@PathVariable Long id, @RequestParam(required = false) String expectedVersion,
+                                          HttpServletRequest http) {
+        reviewService.deleteReview(id, writer(http), expectedVersion);
         return ApiResponse.success(null, "리뷰가 삭제됐어요.");
     }
 

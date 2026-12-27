@@ -343,6 +343,25 @@ describe('선택한 예약 결제 경로', () => {
         expect(result.current.payingReservationId).toBeNull();
         expect(fixture.sdk).toHaveBeenCalledTimes(1);
     });
+    it('회원 정보가 사라진 동안에는 결제를 준비하지 않아요', async () => {
+        useAuthStore.setState({ user: null });
+        const { result } = renderHook(() => usePayment());
+        await act(async () => { expect(await result.current.pay(reservation, buyer)).toEqual({ success: false, stale: true }); });
+        expect(result.current.paying).toBe(false);
+        expect(fixture.prepare).not.toHaveBeenCalled();
+        expect(fixture.sdk).not.toHaveBeenCalled();
+    });
+    it('결제 수단을 선택하는 동안 회원 번호가 달라지면 다시 준비하지 않아요', async () => {
+        fixture.choose.mockImplementation(async () => {
+            useAuthStore.setState({ user: { id: 8 } });
+            return configuredPaymentMethods()[0];
+        });
+        const { result } = renderHook(() => usePayment());
+        await act(async () => { await result.current.pay(reservation, buyer); });
+        expect(fixture.prepare).toHaveBeenCalledTimes(1);
+        expect(fixture.sdk).not.toHaveBeenCalled();
+        expect(result.current.paying).toBe(false);
+    });
     it('선택 중 계정이 바뀌면 이전 회원의 PG 창을 열지 않아요', async () => {
         fixture.choose.mockImplementation(async () => { useAuthStore.setState({ sessionRevision: 2 }); return configuredPaymentMethods()[0]; });
         const { result } = renderHook(() => usePayment());

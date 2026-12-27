@@ -31,6 +31,9 @@
         background-color: var(--c-hover-surface);
     }
 }
+.reserve-search-keywords button:active:not(:disabled) {
+    background-color: var(--c-gray-200);
+}
 
 /* 패널 탭 탐색 */
 .reserve-pill-tabs .ant-tabs-nav::before {
@@ -191,7 +194,7 @@
 }
 /* 실제 잘림 영역인 slick-list와 바깥 래퍼의 모서리를 맞춘다. */
 .reserve-carousel {
-    /* 래퍼가 사용하는 tokens/spacing.js의 radius.xl과 함께 유지한다. */
+    /* 래퍼가 사용하는 tokens/spacing.ts의 radius.xl과 함께 유지한다. */
     --carousel-radius: 16px;
 }
 .reserve-carousel .slick-list {
@@ -329,7 +332,6 @@
 @media (max-width: 767px) {
     .reserve-header-inner { padding-inline: 20px !important; }
     .reserve-header-logo { font-size: 20px !important; }
-    .reserve-header-guest-actions { gap: 4px !important; }
     .reserve-header-guest-actions .reserve-btn {
         height: 40px !important;
         min-height: 40px !important;

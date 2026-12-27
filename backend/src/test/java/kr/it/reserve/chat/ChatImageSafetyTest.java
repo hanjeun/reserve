@@ -25,9 +25,11 @@ import static org.mockito.Mockito.*;
 class ChatImageSafetyTest {
     private final ChatRoomRepository rooms = mock(ChatRoomRepository.class);
     private final ChatMessageRepository messages = mock(ChatMessageRepository.class);
-    private final ChatService chats = new ChatService(rooms, messages, mock(MemberRepository.class), mock(StoreRepository.class),
+    private final MemberRepository members = mock(MemberRepository.class);
+    private final ChatService chats = new ChatService(rooms, messages, members, mock(StoreRepository.class),
             mock(kr.it.reserve.chat.repository.ChatMessageHiddenRepository.class), mock(kr.it.reserve.review.service.ReviewAuthorReader.class),
-            mock(kr.it.reserve.feed.service.FeedService.class), mock(kr.it.reserve.chat.service.ChatIntroService.class));
+            mock(kr.it.reserve.feed.service.FeedService.class), mock(kr.it.reserve.chat.service.ChatIntroService.class),
+            new kr.it.reserve.file.service.UploadTransactions(org.mockito.Mockito.mock(kr.it.reserve.file.service.FileDeletionOutboxService.class)));
     private final Member owner = Member.builder().id(1L).role(Role.USER).build();
     private final ChatRoom room = ChatRoom.builder().id(10L).member(owner).type(ChatRoom.RoomType.SUPPORT).build();
 
@@ -54,10 +56,12 @@ class ChatImageSafetyTest {
 
     @Test
     void nonParticipantCannotUploadOrReadSupportImage() {
-        when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
         when(rooms.findById(10L)).thenReturn(Optional.of(room));
+        when(members.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(owner));
+        when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
         Supplier<ChatAttachmentPayload> upload = mock(Supplier.class);
         Member stranger = Member.builder().id(2L).role(Role.USER).build();
+        when(members.findByIdAndDeletedAtIsNull(2L)).thenReturn(Optional.of(stranger));
         assertThatThrownBy(() -> chats.sendAttachment(stranger, 10L, "", "attempt", upload)).isInstanceOf(ChatException.class);
         assertThatThrownBy(() -> chats.assertImageReader(10L, stranger)).isInstanceOf(ChatException.class);
         verifyNoInteractions(upload);
@@ -66,6 +70,8 @@ class ChatImageSafetyTest {
 
     @Test
     void checksReplyTargetBeforeUploadAndReturnsOnlyTheReference() {
+        when(rooms.findById(10L)).thenReturn(Optional.of(room));
+        when(members.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(owner));
         when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
         Supplier<ChatAttachmentPayload> upload = mock(Supplier.class);
         assertThatThrownBy(() -> chats.sendAttachment(owner, 10L, "", "reply", 7L, upload))
@@ -85,6 +91,8 @@ class ChatImageSafetyTest {
 
     @Test
     void retryReturnsExistingMessageWithoutUploadingAgain() {
+        when(rooms.findById(10L)).thenReturn(Optional.of(room));
+        when(members.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(owner));
         when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
         var existing = ChatMessage.builder().id(30L).room(room).senderRole(SenderRole.MEMBER)
                 .imageKey("users/1/chat/10/image.bin").content("").clientMessageId("attempt").build();
@@ -99,6 +107,8 @@ class ChatImageSafetyTest {
 
     @Test
     void sendsImageWithoutCaptionAndUpdatesTheSameUnreadLedger() {
+        when(rooms.findById(10L)).thenReturn(Optional.of(room));
+        when(members.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(owner));
         when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
         when(messages.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var response = chats.sendAttachment(owner, 10L, "", "attempt",

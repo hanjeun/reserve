@@ -36,7 +36,21 @@ public class FavoriteService {
         Store store = storeRepository.findById(storeId)
                 .orElseThrow(() -> new FavoriteException("해당 가게를 찾을 수 없어요.", HttpStatus.NOT_FOUND));
 
-        return favoriteRepository.findByMemberAndStore(member, store)
+        return apply(store, member, null);
+    }
+
+    @Transactional
+    public FavoriteDto.ToggleResponse setFavorite(Long storeId, Member member, boolean selected) {
+        var store = storeRepository.findByIdForUpdate(storeId)
+                .filter(value -> !value.isDeleted() && !value.isSuspended())
+                .orElseThrow(() -> new FavoriteException("해당 가게를 찾을 수 없어요.", HttpStatus.NOT_FOUND));
+        return apply(store, member, selected);
+    }
+
+    private FavoriteDto.ToggleResponse apply(Store store, Member member, Boolean selected) {
+        var existing = favoriteRepository.findByMemberAndStore(member, store);
+        if (selected != null && selected == existing.isPresent()) return createToggleResponse(selected, store);
+        return existing
                 .map(favorite -> {
                     favoriteRepository.delete(favorite);
                     changed(store, member.getId());

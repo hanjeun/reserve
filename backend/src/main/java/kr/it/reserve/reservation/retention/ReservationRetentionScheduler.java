@@ -22,6 +22,7 @@ public class ReservationRetentionScheduler {
         this.jdbc = jdbc; this.worker = worker; this.active = enabled && purgeEnabled;
     }
 
+    @kr.it.reserve.global.scheduling.SharedSweep("reservation-retention")
     @Scheduled(fixedDelayString="${reserve.reservation-retention.interval-ms:3600000}")
     public synchronized void sweep() {
         if (!active) return;

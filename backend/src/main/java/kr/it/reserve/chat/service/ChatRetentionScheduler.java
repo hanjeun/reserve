@@ -25,6 +25,7 @@ public class ChatRetentionScheduler {
     private final ChatReportAccessAuditRepository audits;
     private final ChatRetentionPolicy policy;
 
+    @kr.it.reserve.global.scheduling.SharedSweep("chat-retention")
     @Scheduled(initialDelay = 600_000, fixedDelay = 600_000)
     @Transactional(readOnly = true)
     public void sweep() {

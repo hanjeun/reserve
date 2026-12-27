@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({ plan: {}, preview: vi.fn(), knowledge: vi.fn()
 vi.mock('../../hooks/useMemberPlan', () => ({ default: () => state.plan }));
 vi.mock('../../hooks', async original => ({
     ...await original(),
-    useMyStores: () => ({ stores: [{ id: 31, name: '합성 가게' }], loading: false }),
+    useMyStores: () => ({ stores: state.stores, loading: false }),
 }));
 vi.mock('../../services', async original => ({
     ...await original(), chatService: { previewStoreFaq: state.preview, getStoreAiKnowledge: state.knowledge, saveStoreAiKnowledge: state.save,
@@ -17,6 +17,7 @@ vi.mock('../../services', async original => ({
 }));
 
 beforeEach(() => {
+    state.stores = [{ id: 31, name: '합성 가게' }];
     state.plan = { data: { business: true, pro: true } };
     state.preview.mockReset();
     state.save.mockReset();
@@ -29,6 +30,22 @@ function show() {
     const { rerender } = render(page());
     return () => rerender(page());
 }
+
+it('요금제 확인 중에는 편집기 골격을 표시하고, 가게 변경 메뉴는 선택 즉시 자료를 다시 불러와요', async () => {
+    state.stores.push({ id: 32, name: '두 번째 가게' });
+    state.plan = { isPending: true };
+    const update = show();
+    expect(screen.getByRole('status', { name: '답변 자료를 불러오는 중' })).toHaveAttribute('aria-busy', 'true');
+    expect(state.knowledge).not.toHaveBeenCalled();
+    state.plan = { data: { business: true, pro: true } };
+    update();
+    const store = await screen.findByRole('button', { name: 'AI 답변을 관리할 가게' });
+    expect(store).toHaveTextContent('합성 가게');
+    fireEvent.click(store);
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: '두 번째 가게' }));
+    await waitFor(() => expect(state.knowledge).toHaveBeenLastCalledWith(32, expect.any(AbortSignal)));
+    expect(screen.queryByRole('dialog', { name: '필터' })).toBeNull();
+});
 
 it('선택한 가게의 질문을 직접 제출할 때만 공개 출처를 조회해요', async () => {
     const sourceUrl = '/business?tab=chat-intro&chatIntroStore=31';

@@ -1,6 +1,6 @@
 package kr.it.reserve.config;
 
-import io.jsonwebtoken.JwtException;
+import org.springframework.security.oauth2.jwt.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.Cookie;
 import kr.it.reserve.config.jwt.*;

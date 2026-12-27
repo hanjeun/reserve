@@ -25,7 +25,15 @@ async function mockResult(page, type, status, error = false) {
 test('forged success cannot confirm a READY payment or issue a new payment request', async ({ page }) => {
     const requests = await mockResult(page, 'reservation', 'READY');
     await page.goto('/payment/result?success=true&merchant_uid=RESULT-TEST&imp_uid=legacy-id');
-    await expect(page.getByText('결제 상태를 확인하고 있어요', { exact: true })).toBeVisible();
+    const heading = page.getByRole('heading', { name: '결제 확인 중' });
+    await expect(heading).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const headingLines = await heading.locator('.reserve-payment-result__title-text').evaluate(element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getClientRects().length;
+    });
+    expect(headingLines).toBe(1);
     await expect(page.getByText('결제 완료', { exact: true })).not.toBeVisible();
     await expect(page.getByRole('button', { name: '내 예약', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '다시 확인' }).click();
@@ -56,7 +64,7 @@ test('unknown ad result leads directly to the ad tab, including after reload', a
     };
     await mockResult(page, 'ad', 'PENDING_PAYMENT');
     await page.goto('/payment/result?success=true&type=ad&merchant_uid=RESULT-TEST');
-    await expect(page.getByText('결제 상태를 확인하고 있어요', { exact: true })).toBeVisible();
+    await expect(page.getByText('결제 확인 중', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '광고 관리', exact: true }).click();
     await expect(page).toHaveURL(url => url.pathname === '/business');
     await expect.poll(() => Object.fromEntries(new URL(page.url()).searchParams))
@@ -69,7 +77,7 @@ test('unknown ad result leads directly to the ad tab, including after reload', a
 test('a status lookup failure never appears as payment success', async ({ page }) => {
     await mockResult(page, 'reservation', 'PAID', true);
     await page.goto('/payment/result?success=true&merchant_uid=RESULT-TEST');
-    await expect(page.getByText('결제 상태를 불러오지 못했어요', { exact: true })).toBeVisible();
+    await expect(page.getByText('결제 내역 조회 실패', { exact: true })).toBeVisible();
     await expect(page.getByText(/서버에서 결제 내역을 확인하지 못했어요/)).toBeVisible();
     await expect(page.getByText('결제 완료', { exact: true })).not.toBeVisible();
 });
@@ -77,6 +85,6 @@ test('a status lookup failure never appears as payment success', async ({ page }
 test('a success flag without an order ID cannot display success', async ({ page }) => {
     const requests = await mockResult(page, 'reservation', 'PAID');
     await page.goto('/payment/result?success=true');
-    await expect(page.getByText('결제 정보를 확인할 수 없어요', { exact: true })).toBeVisible();
+    await expect(page.getByText('결제 정보 확인 필요', { exact: true })).toBeVisible();
     expect(requests).toHaveLength(0);
 });

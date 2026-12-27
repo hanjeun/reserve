@@ -5,6 +5,7 @@ import { ExclamationCircleFilled, ShopOutlined } from '../common/icons';
 import { FormTextArea } from '../common';
 import { colors } from '../../styles/tokens';
 import DetailInfoRows from '../common/DetailInfoRows';
+import FieldRequirement from '../common/FieldRequirement';
 import ResponsiveModal from '../common/ResponsiveModal';
 import useWorkspaceDraftGuard from '../../hooks/useWorkspaceDraftGuard';
 import { surfaceForWhiteText } from '../../utils/colorContrast';
@@ -24,7 +25,7 @@ const SANCTION_PRESETS = {
         okText: '정지 적용',
         withDays: true,
         daysLabel: '정지 기간 (일)',
-        reasonLabel: '정지 사유 (선택)',
+        reasonLabel: '정지 사유',
         reasonPlaceholder: '예: 서비스 이용약관 위반',
         maxLength: 200,
         okStyle: 'warning',
@@ -35,7 +36,7 @@ const SANCTION_PRESETS = {
         okText: '영구 정지',
         withDays: false,
         warning: '이 작업은 되돌리기 어려워요. 정지 해제 버튼으로 해제할 수 있어요.',
-        reasonLabel: '정지 사유 (선택)',
+        reasonLabel: '정지 사유',
         reasonPlaceholder: '예: 반복적인 허위 예약',
         maxLength: 200,
         okStyle: 'danger',
@@ -46,7 +47,7 @@ const SANCTION_PRESETS = {
         okText: '영업정지 적용',
         withDays: true,
         daysLabel: '영업정지 기간 (일)',
-        reasonLabel: '정지 사유 (선택)',
+        reasonLabel: '정지 사유',
         reasonPlaceholder: '예: 위생 법규 위반 등',
         maxLength: 200,
         okStyle: 'warning',
@@ -57,7 +58,7 @@ const SANCTION_PRESETS = {
         okText: '영구 폐업',
         withDays: false,
         warning: '가게를 영구 폐업 처리해요. 정지 해제 버튼으로 언제든지 원래 상태로 되돌릴 수 있어요.',
-        reasonLabel: '폐업 사유 (선택)',
+        reasonLabel: '폐업 사유',
         reasonPlaceholder: '예: 반복적인 서비스 이용규정 위반',
         maxLength: 200,
         okStyle: 'danger',
@@ -70,7 +71,7 @@ const SANCTION_PRESETS = {
         okText: '중단',
         withDays: false,
         warning: '즉시 노출이 내려가며, 사업자가 다시 결제하기 전까지 재노출되지 않아요.',
-        reasonLabel: '중단 사유 (선택)',
+        reasonLabel: '중단 사유',
         reasonPlaceholder: '예: 운영 정책 위반, 부적절한 이미지 등',
         maxLength: 200,
         okStyle: 'danger',
@@ -107,7 +108,7 @@ const SanctionBody = ({ preset, onReady }) => {
                 </div>
             )}
             <div>
-                <Text style={{ display: 'block', marginBottom: 6 }}>{preset.reasonLabel}</Text>
+                <Text style={{ display: 'block', marginBottom: 6 }}>{preset.reasonLabel} <FieldRequirement /></Text>
                 <FormTextArea rows={3} placeholder={preset.reasonPlaceholder} value={reason}
                     onChange={(e) => setReason(e.target.value)} maxLength={preset.maxLength} showCount />
             </div>

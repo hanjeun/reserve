@@ -8,9 +8,11 @@ const launcher = fileURLToPath(new URL('../start-local-preview-backend.ps1', imp
 const jar = path.resolve(path.dirname(launcher), '../backend/build/libs/expiry-contract-test.jar');
 const scoped = { DisableBackgroundJobs: true, EnableUnpaidExpiry: true, UnpaidExpiryReservationId: 41, UnpaidExpiryMinutes: 5 };
 
-test('preview launches only the explicitly scoped expiry worker', () => {
+test('preview isolates offline AI and launches only the explicitly scoped expiry worker', () => {
     const cases = [
-        {}, { StartupCheck: true }, scoped,
+        {}, { StartupCheck: true }, scoped, { EnableOfflineAi: true },
+        { EnableOfflineAi: true, EnableLocalAi: true }, { EnableOfflineAi: true, StartupCheck: true },
+        { EnableOfflineAi: true, EnableLocalAiTerra: true },
         { ...scoped, StartupCheck: true }, { ...scoped, DisableBackgroundJobs: false },
         { ...scoped, EnableUnpaidExpiry: false }, { EnableUnpaidExpiry: true, DisableBackgroundJobs: true },
         { ...scoped, UnpaidExpiryReservationId: 0 }, { ...scoped, UnpaidExpiryMinutes: 16 },
@@ -31,6 +33,8 @@ test('preview launches only the explicitly scoped expiry worker', () => {
         function Start-Process {
             param($FilePath, $ArgumentList, $WorkingDirectory, $WindowStyle, $RedirectStandardOutput, $RedirectStandardError, [switch]$PassThru)
             $global:expiryArguments = @($ArgumentList | Where-Object { $_ -like '--reserve.preview.*unpaid-expiry*' })
+            $global:offline = @($ArgumentList | Where-Object { $_ -like '--reserve.ai.*' -or $_ -like '--reserve.rag.*' })
+            $global:providerPresent = -not [string]::IsNullOrEmpty($env:OPENAI_API_KEY)
             [pscustomobject]@{ Id = 1 }
         }
         $results = foreach ($case in ($env:RESERVE_TEST_CASES | ConvertFrom-Json)) {
@@ -39,9 +43,11 @@ test('preview launches only the explicitly scoped expiry worker', () => {
             $global:expiryArguments = $null
             try {
                 & $env:RESERVE_TEST_LAUNCHER @settings | Out-Null
-                [pscustomobject]@{ accepted = $true; arguments = $global:expiryArguments }
+                [pscustomobject]@{ accepted = $true; arguments = $global:expiryArguments; offline = $global:offline;
+                    providerPresent = $global:providerPresent; restored = $env:OPENAI_API_KEY -eq 'fixture' }
             } catch {
-                [pscustomobject]@{ accepted = $false; arguments = $global:expiryArguments }
+                [pscustomobject]@{ accepted = $false; arguments = $global:expiryArguments;
+                    reason = $_.Exception.GetType().Name + ' at line ' + $_.InvocationInfo.ScriptLineNumber + ' ' + $_.FullyQualifiedErrorId }
             }
         }
         $results | ConvertTo-Json -Depth 3 -Compress
@@ -50,11 +56,19 @@ test('preview launches only the explicitly scoped expiry worker', () => {
         ['-NoProfile', '-NonInteractive', '-Command', harness], {
             encoding: 'utf8',
             timeout: 30_000,
-            env: { ...process.env, RESERVE_TEST_LAUNCHER: launcher, RESERVE_TEST_JAR: jar, RESERVE_TEST_CASES: JSON.stringify(cases) },
+            env: { ...process.env, OPENAI_API_KEY: 'fixture', RESERVE_TEST_LAUNCHER: launcher, RESERVE_TEST_JAR: jar, RESERVE_TEST_CASES: JSON.stringify(cases) },
         });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
-    const [normal, diagnostic, scopedLaunch, ...invalid] = JSON.parse(result.stdout);
+    const [normal, diagnostic, scopedLaunch, offline, ...invalid] = JSON.parse(result.stdout);
+    assert.equal(offline.accepted, true, offline.reason);
+    assert.equal(offline.providerPresent, false);
+    assert.equal(offline.restored, true);
+    assert.deepEqual(offline.offline, [
+        '--reserve.ai.enabled=true', '--reserve.ai.offline-only=true', '--reserve.rag.faq-local=true',
+        '--reserve.rag.store-local=true', '--reserve.rag.enabled=false', '--reserve.rag.reindex=false',
+        '--reserve.ai.terra-enabled=false', '--reserve.ai.free-credit-until=1970-01-01T00:00:00Z',
+    ]);
     const disabled = ['--reserve.preview.unpaid-expiry-enabled=false', '--reserve.preview.scoped-unpaid-expiry-enabled=false'];
     for (const launch of [normal, diagnostic]) {
         assert.equal(launch.accepted, true);

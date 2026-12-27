@@ -124,7 +124,8 @@ class LocalAiPilotAccessTest {
         for (var member : List.of(member(7, false), member(8, true))) {
             login(member);
             for (Runnable call : List.<Runnable>of(controller::status, () -> controller.search(turn),
-                    () -> controller.stream(turn, new MockHttpServletResponse()), () -> controller.stop(id))) {
+                    () -> controller.stream(turn, new MockHttpServletResponse()), () -> controller.streamLocal(turn, new MockHttpServletResponse()),
+                    () -> controller.stop(id))) {
                 assertThatThrownBy(call::run).isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
             }
@@ -137,6 +138,10 @@ class LocalAiPilotAccessTest {
         assertThat(controller.status().getBody().getData()).isEqualTo(new LocalAiAssistantController.Status(true, null, null, true));
         when(limits.providerAvailable()).thenReturn(true);
         assertThat(controller.status().getBody().getData()).isEqualTo(new LocalAiAssistantController.Status(true, "OpenAI", null, true));
+        var qwen = mock(LocalQwen.class);
+        controller.bindLocalQwen(qwen);
+        assertThatThrownBy(() -> controller.streamLocal(turn, new MockHttpServletResponse())).isInstanceOf(BusinessException.class);
+        verifyNoInteractions(qwen);
         assertThat(controller.stop(id).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     }
 

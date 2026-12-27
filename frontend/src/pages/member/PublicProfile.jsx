@@ -4,11 +4,14 @@ import PropTypes from 'prop-types';
 import Pagination from '../../components/common/Pagination';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Avatar, DataState, FilterMenu, PageContainer, PageTitle } from '../../components/common';
+import { Avatar, Button, DataState, PageContainer, PageTitle } from '../../components/common';
+import AnimatedContent from '../../components/common/AnimatedContent';
+import ListFilter from '../../components/common/ListFilter';
 import { ArrowLeftOutlined, CommentOutlined } from '../../components/common/icons';
 import InterfaceIcon from '../../components/common/InterfaceIcon';
 import IdentityBadges from '../../components/common/IdentityBadges';
 import IconTool from '../../components/common/IconTool';
+import { useGlassPreview } from '../../components/common/glassPreviewContext';
 import FeedEditor from '../../components/feed/FeedEditor';
 import useAuthStore from '../../store/useAuthStore';
 import useDirectProfileChat from '../../hooks/useDirectProfileChat';
@@ -16,7 +19,7 @@ import { ProfileHeart } from '../../components/feed/ProfileFavorites';
 import FeedPostCard from '../../components/feed/FeedPostCard';
 import FeedCommentRow, { FeedCommentContent } from '../../components/feed/FeedCommentRow';
 import FeedModalLoading from '../../components/feed/FeedModalLoading';
-import FeedSkeleton, { FeedPageSkeleton, ProfileStoreSkeleton } from '../../components/feed/FeedSkeleton';
+import FeedSkeleton, { FeedPageSkeleton, ProfileStoreResultsSkeleton, ProfileStoreSkeleton } from '../../components/feed/FeedSkeleton';
 import ReviewRows from '../../components/review/ReviewRows';
 import StoreCard from '../../components/store/StoreCard';
 import StoreListRow from '../../components/store/StoreListRow';
@@ -25,6 +28,7 @@ import { feedKeys, useFeedConfig, useFeedProfile } from '../../hooks/feedQueries
 import { reviewKeys } from '../../hooks/queryKeys';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import useFeedActions from '../../hooks/useFeedActions';
+import useInitialLoading from '../../hooks/useInitialLoading';
 import feedService from '../../services/feedService';
 import reviewService from '../../services/reviewService';
 import { FavoriteListing } from '../favorite/MyFavorites';
@@ -72,6 +76,7 @@ function ProfileMessageAction({ publicId }) {
 ProfileMessageAction.propTypes = { publicId: PropTypes.string.isRequired };
 
 function PublicProfile({ own = false }) {
+    const glass = useGlassPreview();
     const { publicId: routeId } = useParams();
     const navigate = useNavigate();
     const location = useLocation();
@@ -108,7 +113,8 @@ function PublicProfile({ own = false }) {
     const tabs = owner ? ['posts', ...ownerTabs, 'reviews', 'favorites'] : publicTabs;
     const active = tabs.includes(requested) ? requested : tabs[0];
     const storeView = params.get('view') === 'list' ? 'list' : 'cards';
-    const storeFilter = active === 'stores' ? normalizePublicId(params.get('store')) : null;
+    const requestedStore = normalizePublicId(params.get('store'));
+    const storeFilter = active === 'stores' ? requestedStore : null;
     const section = sections[active];
     const ownPosts = owner && active === 'posts';
     const ownReviews = owner && active === 'reviews';
@@ -127,6 +133,8 @@ function PublicProfile({ own = false }) {
         staleTime: 30_000, placeholderData: (previous, query) => !ownPosts && !ownReviews && query && query.queryKey[2] === publicId && query.queryKey[3] === active
             && query.queryKey[5] === viewer && query.queryKey[4]?.store === listParams.store ? keepPreviousData(previous) : undefined, retry: retryRead });
     const total = feedTotal(list.data);
+    const pendingStores = active === 'stores' && !list.data && list.isPending;
+    const initialStores = useInitialLoading(active !== 'stores' || pendingStores);
     const needsStoreOptions = listEnabled && active === 'stores' && (storeFilter != null || total > FEED_PAGE_SIZE);
     const storeOptions = useInfiniteQuery({ queryKey: feedKeys.authorActivity(publicId, 'store-options', {}, viewer),
         queryFn: ({ pageParam, signal }) => feedService.authorStores(publicId, { page: pageParam, size: STORE_OPTION_PAGE_SIZE }, signal),
@@ -168,7 +176,6 @@ function PublicProfile({ own = false }) {
         navigate('/login', { state: { from: location } });
     };
     const setStoreFilter = value => {
-        if (value === 'more') return void storeOptions.fetchNextPage();
         setParams(previous => {
             const next = new URLSearchParams(previous);
             if (value === 'all') next.delete('store');
@@ -196,14 +203,14 @@ function PublicProfile({ own = false }) {
             : <DataState kind="feed" title="피드를 준비하고 있어요." />;
         if (legacyRestricted && !ownReviews) return <DataState state="empty" kind="feed" title={section.label + ' 목록을 아직 공개하지 않았어요.'} />;
         const kind = active === 'reviews' ? 'review' : 'feed';
-        if (!list.data && list.isPending) return active === 'stores' ? <ProfileStoreSkeleton list={storeView === 'list'} /> : <FeedSkeleton />;
+        if (pendingStores && initialStores) return <ProfileStoreSkeleton list={storeView === 'list'} hasFilter={Boolean(storeFilter)} />;
+        if (active !== 'stores' && !list.data && list.isPending) return <FeedSkeleton />;
         const items = (list.data?.content ?? []).filter(item => !ownPosts && !ownReviews
             || item.mine === true && (!ownPosts || ['PUBLISHED', 'HIDDEN'].includes(item.state)));
-        if (active === 'stores' && (items.length || storeFilter)) {
+        if (active === 'stores' && (items.length || storeFilter || pendingStores)) {
             const stores = new Map((storeOptions.data?.pages.flatMap(result => result.content) ?? []).map(store => [store.publicId, store]));
             for (const store of items) stores.set(store.publicId, store);
             const options = [{ value: 'all', label: '전체 가게' }, ...Array.from(stores.values(), store => ({ value: store.publicId, label: store.name }))];
-            if (storeOptions.hasNextPage) options.push({ value: 'more', label: '가게 더 보기' });
             return <div className="reserve-profile-stores">
                 <div className="reserve-favorites-toolbar">
                     <StoreListViewToggle view={storeView} cardsLabel="카드형 보기로 전환" onChange={value => setParams(previous => {
@@ -212,18 +219,25 @@ function PublicProfile({ own = false }) {
                         else next.set('view', value);
                         return next;
                     }, { replace: true })} />
-                    {(stores.size > 1 || storeFilter) && <FilterMenu value={storeFilter || 'all'} options={options} aria-label="가게 선택"
-                        loading={storeOptions.isFetching} onChange={setStoreFilter} />}
+                    {(stores.size > 1 || storeFilter || pendingStores) && <ListFilter label="프로필 가게 필터" selects={[{
+                        key: 'store', ariaLabel: '가게 선택', value: storeFilter || 'all', options, onChange: setStoreFilter,
+                        loading: storeOptions.isFetching && !storeOptions.isFetchingNextPage,
+                        extra: storeOptions.hasNextPage && <Button size="sm" variant="ghost-sm" loading={storeOptions.isFetchingNextPage}
+                            onClick={() => storeOptions.fetchNextPage({ cancelRefetch: false })}>가게 더 보기</Button>,
+                    }]} />}
                 </div>
                 {storeOptions.isError && <DataState compact state="error" subject="가게 선택 목록" error={storeOptions.error}
                     onRetry={storeOptions.refetch} retrying={storeOptions.isFetching} />}
-                {items.length ? <div className={storeView === 'list' ? 'reserve-store-list-rows' : 'rsv-store-grid'} aria-busy={list.isFetching}>
-                    {items.map(item => {
-                        const store = { ...item, id: item.id ?? item.publicId };
-                        return storeView === 'list' ? <StoreListRow key={item.publicId} store={store} />
-                            : <StoreCard key={item.publicId} store={store} />;
-                    })}
-                </div> : <DataState state="empty" kind="store" title="이 가게를 볼 수 없어요." />}
+                <AnimatedContent motionKey={JSON.stringify([storeView, storeFilter, page])} ready={!pendingStores && !list.isPlaceholderData}>
+                    {pendingStores ? <ProfileStoreResultsSkeleton list={storeView === 'list'} />
+                        : items.length ? <div className={storeView === 'list' ? 'reserve-store-list-rows' : 'rsv-store-grid'} aria-busy={list.isFetching}>
+                            {items.map(item => {
+                                const store = { ...item, id: item.id ?? item.publicId };
+                                return storeView === 'list' ? <StoreListRow key={item.publicId} store={store} />
+                                    : <StoreCard key={item.publicId} store={store} />;
+                            })}
+                        </div> : <DataState state="empty" kind="store" title="이 가게를 볼 수 없어요." />}
+                </AnimatedContent>
             </div>;
         }
         if (!items.length) return <DataState state="empty" kind={kind}
@@ -242,12 +256,12 @@ function PublicProfile({ own = false }) {
     };
 
     if (validId && waitingForProfile) {
-        return <FeedPageSkeleton kind="feed-author" ownProfile={own} profileTab={requested === 'stores' ? 'stores' : undefined} profileList={storeView === 'list'} />;
+        return <FeedPageSkeleton kind="feed-author" ownProfile={own} profileTab={requested === 'stores' ? 'stores' : undefined}
+            profileList={storeView === 'list'} profileFilter={Boolean(requestedStore)} />;
     }
 
-    const storeListing = active === 'stores';
-    return <PageContainer ref={listRef} size={storeListing ? 'xl' : 'md'} paddingTop="12px" paddingX="0px" paddingBottom="40px"
-        style={storeListing ? { backgroundColor: 'transparent' } : { maxWidth: 640, backgroundColor: 'transparent' }}
+    return <PageContainer ref={listRef} size="md" paddingTop="12px" paddingX="0px" paddingBottom="40px"
+        style={{ maxWidth: 640, backgroundColor: 'transparent' }}
         className="reserve-feed-page" aria-labelledby="feed-author-title">
         <div className="reserve-profile-heading">
             <header className="reserve-feed-heading">
@@ -264,7 +278,9 @@ function PublicProfile({ own = false }) {
             {!accessesDenied && owner && activityAvailable && !author.data?.visibility
                 && <p className="reserve-feed-note">가게·댓글·리뷰의 공개 범위는 프로필 수정에서 정할 수 있어요.</p>}
             {!accessesDenied && identity && tabs.length > 1 && <Tabs className="reserve-pill-tabs reserve-profile-tabs" activeKey={active} tabBarGutter={8}
-                items={tabs.map(key => ({ key, label: sections[key].label }))}
+                items={tabs.map((key, index) => ({ key, label: glass
+                    ? <glass.TabLabel value={key} active={active} first={index === 0}>{sections[key].label}</glass.TabLabel>
+                    : sections[key].label }))}
                 onChange={key => setParams(previous => { const next = new URLSearchParams(previous); next.set('tab', key);
                     for (const option of ['page', 'view', 'kind', 'store']) next.delete(option); return next; })} />}
         </div>

@@ -144,6 +144,32 @@ class AdPaymentLifecycleTest {
         verifyNoInteractions(pg);
     }
 
+    @Test void cancellationQuoteUsesLedgerEvidenceWithoutContactingTheGateway() throws Exception {
+        assertThat(ledger.ownerCancellationQuote(adId, ownerId)).isEqualTo(
+                new AdPaymentLedgerService.CancellationQuote(AdPaymentLedgerService.CancellationMode.CHECK_PAYMENT, null));
+        assertThatThrownBy(() -> ledger.ownerCancellationQuote(adId, ownerId + 1)).isInstanceOf(AdvertisementException.class);
+        verifyNoInteractions(pg);
+        assertThat(attempt().isCancelRequested()).isFalse();
+
+        reports("PAID", 0);
+        payments.reconcile(uid, ownerId);
+        clearInvocations(pg);
+        assertThat(ledger.ownerCancellationQuote(adId, ownerId)).isEqualTo(
+                new AdPaymentLedgerService.CancellationQuote(AdPaymentLedgerService.CancellationMode.FULL_REFUND, 1000L));
+        assertThat(adStatus()).isEqualTo(AdStatus.ACTIVE);
+        assertThat(attempt().isCancelRequested()).isFalse();
+        verifyNoInteractions(pg);
+    }
+
+    @Test void confirmedUnpaidQuoteOffersClosureWithoutRefund() throws Exception {
+        reports("FAILED", 0);
+        payments.reconcile(uid, ownerId);
+        clearInvocations(pg);
+        assertThat(ledger.ownerCancellationQuote(adId, ownerId)).isEqualTo(
+                new AdPaymentLedgerService.CancellationQuote(AdPaymentLedgerService.CancellationMode.CANCEL_ONLY, 0L));
+        verifyNoInteractions(pg);
+    }
+
     @ParameterizedTest @ValueSource(strings = {"FAILED", "CANCELLED"})
     void lookupFailurePreservesConfirmedTerminalPaymentEvidence(String pgStatus) throws Exception {
         long cancelled = "CANCELLED".equals(pgStatus) ? 1000 : 0;

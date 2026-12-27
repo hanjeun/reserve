@@ -13,6 +13,7 @@ it('combines time, party size and earlier day without confirming a reservation',
     const reply = draftRoomReply(context, 'owner');
     expect(reply).toContain('토요일 오후 3시 두 명');
     expect(reply).not.toMatch(/확정|완료/);
+    expect(reply).toContain('변경할 수 있는지');
     expect(draftRoomReply(roomReplyContext(rows, 'MEMBER'), 'direct')).toBe('');
     expect(sameReplyContext(context, roomReplyContext(rows.slice(1), 'OWNER'))).toBe(false);
     expect(sameReplyContext(context, roomReplyContext(rows, 'OWNER'))).toBe(true);
@@ -23,6 +24,19 @@ it.each(['hidden', 'expired', 'retracted', 'fileUrl', 'imageUrl', 'pending'])('s
     expect(draftRoomReply(limited, 'owner')).not.toContain('토요일');
     expect(roomReplyContext([{ ...rows[0], [flag]: true }], 'OWNER')).toHaveLength(0);
 });
+it.each([
+    ['오늘 주차 가능한가요?', '주차 가능 여부와 이용 방법을 확인해 볼게요.'],
+    ['방금 취소했어요. 환불됐는지 궁금해요.', '환불 관련해서 말씀해 주신 내용 확인했어요. 처리 상태를 확인해 볼게요.'],
+    ['두 명이요. 오후 3시 가능할까요?', '오후 3시 두 명 예약이 가능한지 확인해 볼게요.'],
+])('keeps the local verification draft for %s', async (content, expected) => {
+    const availability = vi.fn().mockResolvedValue('available');
+    vi.stubGlobal('LanguageModel', { availability });
+    const messages = roomReplyContext([{ ...rows[0], content }], 'OWNER');
+    expect(await deviceRoomReply(messages, 'owner', new AbortController().signal)).toBeNull();
+    expect(availability).not.toHaveBeenCalled();
+    expect(draftRoomReply(messages, 'owner')).toBe(expected);
+});
+
 it('never starts a download, forwards sensitive data or uses a remote fallback', async () => {
     const create = vi.fn();
     const availability = vi.fn().mockResolvedValue('downloadable');

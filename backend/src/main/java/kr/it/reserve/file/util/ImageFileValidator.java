@@ -121,6 +121,11 @@ public final class ImageFileValidator {
         throw unsupported("파일 내용이 지원하는 이미지 형식이 아니에요. (jpg/png/webp/gif)");
     }
 
+    /** 업로드 시 검증한 파일의 응답 형식을 재디코딩 없이 확인해요. */
+    public static String storedContentType(byte[] bytes) {
+        return detect(bytes).contentType;
+    }
+
     private static void validateDeclaredType(String declaredType, Format format) {
         if (declaredType == null || declaredType.isBlank()) return;
         String normalized = declaredType.toLowerCase(Locale.ROOT);

@@ -4,12 +4,98 @@ import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { createPreviewTransport } from '../../../marketing/service-preview/transport';
 import { serviceEntryStatus } from './serviceAdmissionStatus';
-import { isPreviewMessage, loadPreviewFont } from '../../../marketing/service-preview/playback';
-import { PREVIEW_STORE_PUBLIC_ID, resolvePreviewLocation } from '../../../marketing/service-preview/navigation';
+import { installPreviewEditing, isPreviewMessage, loadPreviewFont, onPreviewContentReady } from '../../../marketing/service-preview/playback';
+import { PREVIEW_POSTER_IMAGES, PREVIEW_STORE_PUBLIC_ID, resolvePreviewLocation } from '../../../marketing/service-preview/navigation';
 import { SECTIONS } from '../../../marketing/src/home/Home.constants';
+import { installServicePreviews } from '../../../marketing/src/servicePreviews';
 
 const NOVEMBER_NOW = Date.parse('2026-11-09T00:00:00Z');
 const busyDate = '2026-11-10';
+
+it('예시 데이터 조회가 멈추거나 다시 시작되면 첫 화면 준비 신호를 기다려요', () => {
+    vi.useFakeTimers();
+    const query = { state: { fetchStatus: 'fetching' } };
+    const ready = vi.fn(), unsubscribe = vi.fn();
+    let changed;
+    const cache = { getAll: () => [query], subscribe: callback => { changed = callback; return unsubscribe; } };
+    const view = { requestAnimationFrame: callback => setTimeout(callback, 16), cancelAnimationFrame: clearTimeout };
+    const stop = onPreviewContentReady(view, cache, ready);
+    try {
+        vi.advanceTimersByTime(64);
+        expect(ready).not.toHaveBeenCalled();
+        query.state.fetchStatus = 'idle';
+        changed();
+        vi.advanceTimersByTime(16);
+        query.state.fetchStatus = 'paused';
+        vi.advanceTimersByTime(32);
+        expect(ready).not.toHaveBeenCalled();
+        query.state.fetchStatus = 'idle';
+        changed();
+        vi.advanceTimersByTime(32);
+        expect(ready).toHaveBeenCalledOnce();
+        expect(unsubscribe).toHaveBeenCalledOnce();
+    } finally {
+        stop();
+        vi.useRealTimers();
+    }
+});
+
+it('reports native editing as a boolean and re-arms when the same focused input is tapped', () => {
+    vi.useFakeTimers();
+    const root = document.createElement('div');
+    root.innerHTML = '<input type="search"><textarea></textarea><input readonly><button>닫기</button>';
+    document.body.append(root);
+    const [search, notes, readonly, close] = root.children;
+    const post = vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {});
+    const cleanup = installPreviewEditing(window, 'https://reserve.example');
+    try {
+        search.focus();
+        search.value = '입력 예시';
+        notes.focus();
+        vi.runOnlyPendingTimers();
+        expect(post.mock.calls).toEqual([[{ type: 'reserve:service-preview:editing', editing: true }, 'https://reserve.example']]);
+        notes.click();
+        expect(post).toHaveBeenLastCalledWith({ type: 'reserve:service-preview:editing', editing: true }, 'https://reserve.example');
+        close.focus();
+        vi.runOnlyPendingTimers();
+        readonly.focus();
+        vi.runOnlyPendingTimers();
+        expect(post).toHaveBeenCalledTimes(3);
+        expect(post).toHaveBeenLastCalledWith({ type: 'reserve:service-preview:editing', editing: false }, 'https://reserve.example');
+    } finally {
+        cleanup();
+        root.remove();
+        post.mockRestore();
+        vi.useRealTimers();
+    }
+});
+
+it('accepts preview editing only from the configured visible sandbox and validates the boolean', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<iframe data-service-preview data-preview-src="about:blank"></iframe><iframe></iframe>';
+    document.body.append(root);
+    const [iframe, other] = root.children;
+    iframe.getBoundingClientRect = () => ({ top: 0, bottom: 100, height: 100 });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const setEditing = vi.fn();
+    const previews = installServicePreviews(document, setEditing);
+    const send = (source, origin, editing) => window.dispatchEvent(new MessageEvent('message', {
+        source, origin, data: { type: 'reserve:service-preview:editing', editing },
+    }));
+    try {
+        send(other.contentWindow, 'null', true);
+        send(iframe.contentWindow, 'https://reserve.example', true);
+        send(iframe.contentWindow, 'null', 'true');
+        expect(setEditing).not.toHaveBeenCalled();
+        send(iframe.contentWindow, 'null', true);
+        send(iframe.contentWindow, 'null', false);
+        expect(setEditing.mock.calls).toEqual([[iframe, true], [iframe, false]]);
+    } finally {
+        previews.dispose();
+        root.remove();
+        hidden.mockRestore();
+    }
+});
 const previewTransport = () => createPreviewTransport({ now: () => NOVEMBER_NOW });
 const read = async (adapter, path, params) => (await adapter({ url: '/api/reservations/' + path, method: 'GET', params })).data.data;
 const sampleBooking = async (adapter, fields) => {
@@ -24,14 +110,23 @@ const submit = (adapter, data) => adapter({ url: '/api/reservations', method: 'P
 
 it('소개에 표시하는 세 장면은 서로 다른 앱 경로를 열어요', () => {
     expect(SECTIONS.map(({ demo }) => [demo, resolvePreviewLocation(demo)])).toEqual([
-        ['explore', { pathname: '/stores', search: '', hash: '' }],
+        ['explore', { pathname: '/stores', search: '?view=list', hash: '' }],
         ['qr', { pathname: '/my-reservations', search: '?tab=reservation', hash: '' }],
         ['business', { pathname: '/business', search: '?tab=analytics', hash: '' }],
     ]);
     expect(resolvePreviewLocation('unknown').pathname).toBe('/stores');
+    expect(resolvePreviewLocation('explore', '?view=cards')?.search).toBe('?view=cards');
     expect(resolvePreviewLocation('business', '?tab=analytics&statisticsRange=7d')?.search)
         .toBe('?tab=analytics&statisticsRange=7d');
     expect(resolvePreviewLocation('business', '/admin')).toBeNull();
+});
+
+it('소개 장면마다 첫 화면 사진이 있고 사업자 통계는 통계 화면 사진을 사용해요', () => {
+    expect(PREVIEW_POSTER_IMAGES.business).toBe('service-business.jpg');
+    for (const { demo } of SECTIONS) {
+        const poster = readFileSync(resolve('../marketing/images', PREVIEW_POSTER_IMAGES[demo]));
+        expect(poster.readUInt16BE(0)).toBe(0xffd8);
+    }
 });
 
 it('사업자 장면은 소유 가게의 예시 통계를 기간별로 읽어요', async () => {

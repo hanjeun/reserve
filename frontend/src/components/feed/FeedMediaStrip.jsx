@@ -21,7 +21,7 @@ export default function FeedMediaStrip({ images, label = '게시물', className 
                 ? { imageRender: image => <PhotoPreviewImage key={image.props.src} image={image} /> } : undefined}>
             {images.map((image, index) => <div key={image.id || `${image.src}:${index}`} className="reserve-feed-media-item"
                 style={{ '--feed-media-ratio': image.width > 0 && image.height > 0 ? image.width / image.height : 4 / 3 }}>
-                <LoadingAntImage src={image.src} alt={`${label} 사진 ${index + 1}`} width="100%" height="100%" draggable={false} loading="lazy" decoding="async"
+                <LoadingAntImage src={image.src} fallback={image.previewSrc} alt={`${label} 사진 ${index + 1}`} width="100%" height="100%" draggable={false} loading="lazy" decoding="async"
                     referrerPolicy="no-referrer" style={{ width: '100%', height: '100%', aspectRatio: 'auto', objectFit: 'cover', display: 'block' }}
                     preview={{ mask: false, src: image.previewSrc }} />
             </div>)}

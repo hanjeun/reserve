@@ -57,6 +57,7 @@ public class RefundReconciliationScheduler {
      *
      * <p>{@code fixedDelay} 라 앞 회차가 끝난 뒤 5분을 센다 — PG 응답이 느려도 회차가 겹치지 않는다.
      */
+    @kr.it.reserve.global.scheduling.SharedSweep("refund-reconciliation")
     @Scheduled(fixedDelay = 5 * 60 * 1000, initialDelay = 60 * 1000)
     @Transactional(propagation = Propagation.NEVER)
     public synchronized void reconcileUnresolvedRefunds() {

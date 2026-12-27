@@ -50,8 +50,16 @@
 | [inquiry-ai-handoff.sql](../../backend/src/main/resources/db/manual/inquiry-ai-handoff.sql) | 동의한 AI 문의 접수의 요청 ID와 회원별 중복 차단 |
 | [withdrawal-recovery.sql](../../backend/src/main/resources/db/manual/withdrawal-recovery.sql) | 탈퇴 자료 복구 신청과 만료 파기. 사용 전 제한 계정과 파기 작업을 검증해요. |
 | [support-mail-photos.sql](../../backend/src/main/resources/db/manual/support-mail-photos.sql) | 받은 문의·보낸 메일의 비공개 사진과 영구 삭제 연동 |
+| [support-mail-attachments.sql](../../backend/src/main/resources/db/manual/support-mail-attachments.sql) | 비공개 사진 표를 만든 뒤 파일명과 형식을 확장하고 본문 이미지 식별자를 추가해요. |
+| [support-mail-thread.sql](../../backend/src/main/resources/db/manual/support-mail-thread.sql) | 문의·보낸 메일 표를 만든 뒤 대화 연결과 HTML 원문을 저장할 표를 추가해요. 기존 본문은 그대로 유지해요. |
+| [admin-mail-list-indexes.sql](../../backend/src/main/resources/db/manual/admin-mail-list-indexes.sql) | 받은 문의와 보낸 메일의 기본 목록을 최신순으로 조회해요. 첫 조회 결과에서 같은 열 순서의 인덱스가 없는 표에만 적용해요. |
+| [admin-mail-outbox.sql](../../backend/src/main/resources/db/manual/admin-mail-outbox.sql) | 관리자 일괄 발송을 켜기 전에 접수·개별 발송 표를 함께 준비해요. 중지·복구 시 대기·수락·확인 필요 기록을 보존하고 새 요청으로 다시 보내지 않아요. |
 | [account-protection.sql](../../backend/src/main/resources/db/manual/account-protection.sql) | 계정 보호·검증된 연락처·대상별 관리자 MFA 요청 |
 | [mfa-completion-settlement.sql](../../backend/src/main/resources/db/manual/mfa-completion-settlement.sql) | MFA·예약 종료 기준·방문 보증금·TEST 가상 정산 |
+| [mfa-login-policy.sql](../../backend/src/main/resources/db/manual/mfa-login-policy.sql) | 회원별 로그인 추가 인증 설정을 추가해요. 설정 사용 이후에는 이 열을 검사하는 서버로만 복구해요. |
+| [test-settlement-account.sql](../../backend/src/main/resources/db/manual/test-settlement-account.sql) | `mfa-completion-settlement.sql` 적용 뒤 TEST 계좌 인증과 모의 지급용 열을 준비해요. 구조를 추가해도 시험 기능은 켜지지 않아요. |
+| [scheduled-job-lease.sql](../../backend/src/main/resources/db/manual/scheduled-job-lease.sql) | 여러 서버의 공통 작업 실행권. `RESERVE_SCHEDULER_LEASES_ENABLED`를 켜기 전에 적용해요. |
+| [reservation-slot-guard.sql](../../backend/src/main/resources/db/manual/reservation-slot-guard.sql) | 예약 시각별 InnoDB 잠금 키. `RESERVE_RESERVATION_SLOT_LOCK_ENABLED` 활성화 전 적용하고, 해제하면 기존 가게 잠금을 사용해요. 정원은 예약 원장에서 계산해요. |
 | [reservation-consent.sql](../../backend/src/main/resources/db/manual/reservation-consent.sql) | 예약 안내·동의의 버전과 거래 증거 |
 | [reservation-receipt-issue.sql](../../backend/src/main/resources/db/manual/reservation-receipt-issue.sql) | 서명된 예약 확인서의 인쇄본 QR 대조 기록 |
 | [reservation-retention.sql](../../backend/src/main/resources/db/manual/reservation-retention.sql) | 예약 증거의 사건별 파기 보류와 해제 이력 |

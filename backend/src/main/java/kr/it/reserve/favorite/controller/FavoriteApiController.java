@@ -19,6 +19,12 @@ public class FavoriteApiController {
 
     private final FavoriteService favoriteService;
 
+    @PutMapping("/status/{storeId}")
+    public ApiResponse<FavoriteDto.ToggleResponse> setFavorite(@PathVariable Long storeId, @RequestParam boolean selected) {
+        var member = SecurityUtil.getCurrentMember("찜 기능을 이용하려면 로그인이 필요해요.");
+        return ApiResponse.success(favoriteService.setFavorite(storeId, member, selected), "찜 상태를 확인했어요.");
+    }
+
     /**
      * [기능] 찜하기 토글 (추가/삭제)
      */

@@ -126,18 +126,20 @@ async function visibleDialogActions(dialog) {
 }
 
 async function selectReservation() {
-    await page.goto(`${baseURL}/store/81`);
+    await page.goto(`${baseURL}/store/${previewStore.publicId}`);
     const date = await page.evaluate(() => {
         const today = new Date(); const future = new Date(today); future.setDate(today.getDate() + 1);
         return { nextMonth: future.getMonth() !== today.getMonth(), label: `${future.getMonth() + 1}월 ${future.getDate()}일` };
     });
-    await page.getByRole('button', { name: '날짜 선택', exact: true }).click();
+    await page.locator('.reserve-cal-trigger').click();
     const calendar = page.getByRole('dialog', { name: '예약 날짜 선택' });
     if (date.nextMonth) await calendar.getByRole('button', { name: '다음 달', exact: true }).click();
     await calendar.getByRole('button', { name: date.label, exact: true }).click();
     await check(calendar).toBeHidden();
     await page.locator('.rsv-time-pill').filter({ hasText: '14:00' }).click();
     await page.getByPlaceholder('요청 사항을 입력하세요.').fill('미리보기에서 작성한 예약 내용이에요.');
+    await page.getByRole('checkbox', { name: /예약·취소·환불 조건/ }).check();
+    await page.getByRole('checkbox', { name: /가게에 예약 정보를 제공/ }).check();
     await page.getByRole('button', { name: '예약 신청하기', exact: true }).click();
     return page.getByRole('dialog', { name: '예약 입장 대기' });
 }
@@ -308,11 +310,9 @@ async function previewEmergency(fixture) {
     assert.equal(fixture.reservations.length, 0);
     console.log('합성 EMERGENCY WAITING · 보호된 가게 목록은 아직 조회되지 않았어요.');
     fixture.serviceState = 'ADMITTED';
-    await check(dialog.getByText('이어서 이용할 수 있어요.', { exact: true })).toBeVisible();
-    await explicitChoiceOnly(dialog, fixture);
-    if (verify) await dialog.getByRole('button', { name: '계속 이용하기', exact: true }).click();
-    else console.log('서비스에 입장했어요. 계속 이용하기를 직접 눌러주세요.');
+    // 조회만 기다리던 경우 입장 후 자동으로 목록 요청을 재개해요.
     await dialog.waitFor({ state: 'hidden', timeout: verify ? 15000 : 0 });
+    assert.equal(fixture.reservations.length, 0);
     const error = page.locator('.reserve-data-state--error');
     await check(error).toBeVisible();
     await check(error).toContainText('요청이 잠시 제한됐어요.');
@@ -405,17 +405,18 @@ async function installSearchPreview(context, fixture) {
         id: 701, storeId: previewStore.id, entryNumber: 17, status: 'WAITING', partySize: 2,
         displayName: account.name, businessDate: today, createdAt: new Date(Date.now() - 600000).toISOString(),
     } };
-    const reservation = { id: 901, memberId: account.id, storeId: previewStore.id, storeName: previewStore.name,
+    const reservation = { id: 901, memberId: account.id, storeId: previewStore.id, storePublicId: previewStore.publicId, storeName: previewStore.name,
         reservationCode: 'PREVIEW-901', memberName: account.name, reservationDate: today,
         reservationTime: '14:00:00', guestCount: 2, status: 'CONFIRMED', depositAmount: 0, depositPaid: false,
         noShowDeposit: 0, specialRequest: '합성 예약이에요. 실제 예약 내역은 사용하지 않아요.' };
-    const benefit = { id: 601, title: '공방 원데이 클래스 혜택', storeId: previewStore.id, storeName: previewStore.name,
+    const benefit = { id: 601, publicId: '00000000-0000-4000-8000-000000000601', title: '공방 원데이 클래스 혜택',
+        storeId: previewStore.id, storePublicId: previewStore.publicId, storeName: previewStore.name,
         state: 'PUBLISHED', revision: 0, content: '통합검색에서 여는 합성 혜택이에요. 실제 행사나 결제와 연결되지 않아요.',
         images: [1, 2].map(id => ({ id, url: '/api/feed/media/501', width: 960, height: 640 })), createdAt: new Date().toISOString() };
     const items = {
-        stores: [{ id: 81, type: 'STORE', title: previewStore.name, description: previewStore.address, path: '/store/81' }],
-        benefits: [{ id: 601, type: 'BENEFIT', title: benefit.title, description: previewStore.name, path: '/benefits/601' }],
-        feed: [{ id: 501, type: 'FEED', title: '공방에서 만든 작은 그릇', description: '합성 공개 피드', path: '/feed/posts/501' }],
+        stores: [{ id: 81, type: 'STORE', publicId: previewStore.publicId, title: previewStore.name, description: previewStore.address, path: '/store/' + previewStore.publicId }],
+        benefits: [{ id: 601, type: 'BENEFIT', publicId: benefit.publicId, title: benefit.title, description: previewStore.name, path: '/benefits/' + benefit.publicId }],
+        feed: [{ id: 501, type: 'FEED', publicId: '00000000-0000-4000-8000-000000000501', title: '공방에서 만든 작은 그릇', description: '합성 공개 피드', path: '/feed/posts/00000000-0000-4000-8000-000000000501' }],
         reservations: [{ id: 901, type: 'RESERVATION', title: `${previewStore.name} 예약`, description: 'PREVIEW-901 · 합성 예약', path: '/my-reservations?reservationId=901' }],
         waiting: [{ id: 701, type: 'WAITING', title: `${previewStore.name} 웨이팅`, description: '17번 · 합성 웨이팅', path: '/my-reservations?tab=waiting&entryId=701' }],
         messages: [{ id: 301, type: 'MESSAGE', title: `${previewStore.name} 문의`, description: '공방 문의의 합성 메시지', path: '/messages?storeId=81' }],
@@ -457,7 +458,7 @@ async function installSearchPreview(context, fixture) {
         if (path === '/api/store-news/config') return ok(route, { enabled: true, imageEnabled: true, maxImages: 6,
             maxImageBytes: 7340032, benefitEventsEnabled: false });
         if (path === '/api/promotions/public') return ok(route, pageOf([benefit]));
-        if (path === '/api/promotions/public/601') return ok(route, benefit);
+        if (path === '/api/promotions/public/' + benefit.publicId) return ok(route, benefit);
         // 나머지 API는 컨텍스트 합성 응답을 사용하고 외부 요청은 차단한다.
         return route.fallback();
     });

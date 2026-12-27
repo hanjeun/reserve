@@ -29,6 +29,19 @@ class PublicReadRateLimitFilterTest {
     }
 
     @Test
+    void holidayAliasesShareTheCalendarReadBudget() throws Exception {
+        String ip = "192.0.2.7";
+        var policy = RateLimiter.Policy.PUBLIC_AVAILABILITY_READ;
+        for (int i = 0; i < policy.capacity() - 2; i++) assertThat(limiter.tryConsume(ip, policy)).isTrue();
+
+        assertThat(status("GET", "/api/holidays", ip)).isEqualTo(204);
+        assertThat(status("GET", "/api/v1/holidays", ip)).isEqualTo(204);
+        assertThat(status("HEAD", "/api/holidays", ip)).isEqualTo(429);
+        assertThat(status("GET", "/api/reservations/calendar", ip)).isEqualTo(429);
+        assertThat(status("GET", "/api/holidays", "192.0.2.8")).isEqualTo(204);
+    }
+
+    @Test
     void theReviewListAndStatsShareABudgetAcrossStoreIdsAndApiVersions() throws Exception {
         for (int i = 0; i < 30; i++) {
             assertThat(status("GET", "/api/reviews/store/7", "192.0.2.5")).isEqualTo(204);
@@ -36,8 +49,22 @@ class PublicReadRateLimitFilterTest {
         }
 
         assertThat(status("HEAD", "/api/v1/reviews/store/9", "192.0.2.5")).isEqualTo(429);
+        assertThat(status("GET", "/api/v1/reviews/13/comments", "192.0.2.5")).isEqualTo(429);
         assertThat(status("GET", "/api/reviews/store/9", "192.0.2.6")).isEqualTo(204);
         assertThat(status("GET", "/api/stores", "192.0.2.5")).isEqualTo(204);
+    }
+
+    @Test
+    void publicDetailsShareAQuotaAcrossReadEndpointsWithoutConsumingTheDirectoryBudget() throws Exception {
+        String ip = "192.0.2.8";
+        var policy = RateLimiter.Policy.PUBLIC_DETAIL_READ;
+        for (int i = 0; i < policy.capacity() - 2; i++) assertThat(limiter.tryConsume(ip, policy)).isTrue();
+        assertThat(status("GET", "/api/v1/stores/00000000-0000-4000-8000-000000000001", ip)).isEqualTo(204);
+        assertThat(status("HEAD", "/api/feed/posts/7/comments", ip)).isEqualTo(204);
+        assertThat(status("GET", "/api/v1/feed/comments/8/replies", ip)).isEqualTo(429);
+        assertThat(status("GET", "/api/promotions/public/9", ip)).isEqualTo(429);
+        assertThat(status("GET", "/api/stores", ip)).isEqualTo(204);
+        assertThat(status("GET", "/api/stores/my", ip)).isEqualTo(204);
     }
 
     @Test

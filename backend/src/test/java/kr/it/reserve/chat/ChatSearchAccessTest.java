@@ -8,6 +8,8 @@ import kr.it.reserve.chat.search.ChatSearchService;
 import kr.it.reserve.chat.service.ChatService;
 import kr.it.reserve.global.error.ChatException;
 import kr.it.reserve.member.entity.*;
+import kr.it.reserve.review.dto.PublicReviewAuthor;
+import kr.it.reserve.review.service.ReviewAuthorReader;
 import kr.it.reserve.store.entity.Store;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +20,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.*;
@@ -29,6 +32,7 @@ class ChatSearchAccessTest {
     @Autowired EntityManager em;
     @Autowired ChatSearchService search;
     @MockitoBean ChatService chats;
+    @MockitoBean ReviewAuthorReader profiles;
 
     @Test void searchSeparatesMemberOwnerAndSupportAdminWithoutMarkingRead() {
         var owner = member("가게 주인", Role.BUSINESS); var me = member("합성 손님", Role.USER);
@@ -41,6 +45,53 @@ class ChatSearchAccessTest {
         assertThat(search.search(owner, "합성 손님", "conversations", 0).conversations()).extracting(ChatSearchService.Hit::roomId).containsExactly(own.getId());
         assertThat(search.search(admin, "다른 손님", "conversations", 0).conversations()).extracting(ChatSearchService.Hit::roomId).containsExactly(support.getId());
         em.refresh(own); assertThat(own.getMemberUnread()).isEqualTo(2); assertThat(own.getOwnerUnread()).isEqualTo(3);
+    }
+
+    @Test void usesTheCurrentPublicStoreImageForBothKindsOfHits() {
+        var owner = member("가게 주인", Role.BUSINESS);
+        var customer = member("손님", Role.USER);
+        var store = store(owner);
+        store.setMainImageUrl("/images/store-fixture.webp");
+        message(room(customer, store), "합성 가게 문의");
+        em.flush();
+
+        var active = search.search(customer, "합성 가게", "all", 0);
+        assertThat(active.conversations()).extracting(ChatSearchService.Hit::imageUrl).containsExactly(store.getMainImageUrl());
+        assertThat(active.messages()).extracting(ChatSearchService.Hit::imageUrl).containsExactly(store.getMainImageUrl());
+
+        store.softDelete();
+        em.flush();
+        var deleted = search.search(customer, "합성 가게", "all", 0);
+        assertThat(deleted.conversations()).singleElement().satisfies(hit -> assertThat(hit.imageUrl()).isNull());
+        assertThat(deleted.messages()).singleElement().satisfies(hit -> assertThat(hit.imageUrl()).isNull());
+        verifyNoInteractions(profiles);
+    }
+
+    @Test void directMessageHitsUseOnlyProfilesReadableByTheViewer() {
+        var member = member("보낸 사람", Role.USER);
+        var peer = member("받는 사람", Role.USER);
+        peer.setProfileImage("/images/account-fixture.webp");
+        var room = ChatRoom.builder().type(ChatRoom.RoomType.DIRECT).member(member).directPeer(peer).lastMessageAt(now()).build();
+        em.persist(room);
+        message(room, "개인 합성검색 하나");
+        message(room, "개인 합성검색 둘");
+        em.flush();
+
+        var publicProfile = mock(PublicReviewAuthor.class);
+        when(publicProfile.nickname()).thenReturn("공개 별명");
+        when(publicProfile.avatarUrl()).thenReturn("/images/public-profile-fixture.webp");
+        when(profiles.reviewAuthors(List.of(peer.getId()), member)).thenAnswer(call -> Map.of(peer.getId(), publicProfile));
+        assertThat(search.search(member, "합성검색", "messages", 0).messages()).hasSize(2).allSatisfy(hit -> {
+            assertThat(hit.title()).isEqualTo("공개 별명");
+            assertThat(hit.imageUrl()).isEqualTo(publicProfile.avatarUrl());
+        });
+        verify(profiles).reviewAuthors(List.of(peer.getId()), member);
+
+        when(profiles.reviewAuthors(List.of(member.getId()), peer)).thenReturn(Map.of());
+        assertThat(search.search(peer, "합성검색", "messages", 0).messages()).hasSize(2).allSatisfy(hit -> {
+            assertThat(hit.title()).isEqualTo("개인 대화");
+            assertThat(hit.imageUrl()).isNull();
+        });
     }
 
     @Test void hiddenBlockedExpiredRetractedAndPurgedContentNeverAppears() {

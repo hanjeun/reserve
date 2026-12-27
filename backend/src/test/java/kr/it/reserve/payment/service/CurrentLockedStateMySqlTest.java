@@ -1,5 +1,6 @@
 package kr.it.reserve.payment.service;
 
+import kr.it.reserve.testsupport.IsolatedMySql;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +36,7 @@ class CurrentLockedStateMySqlTest extends CurrentLockedStatePersistenceTest {
 
     @Test
     void fixtureUsesMySqlRepeatableRead() {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.");
         assertThat(jdbc.queryForObject("SELECT @@transaction_isolation", String.class)).isEqualTo("REPEATABLE-READ");
     }
 

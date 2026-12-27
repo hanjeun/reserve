@@ -9,7 +9,7 @@ import java.util.Map;
 
 import static kr.it.reserve.global.ratelimit.ResourceRateLimiter.*;
 
-/** Redis를 명시적으로 쓰지 않는 인스턴스에서만 정책을 적용한다. */
+/** 단일 앱 프로세스에서 제한을 집계한다. */
 final class LocalResourceRateLimiter {
     private static final int MAX_SUBJECTS = 20_000;
     private static final long CLEANUP_INTERVAL_MILLIS = 60_000;
@@ -30,7 +30,7 @@ final class LocalResourceRateLimiter {
         this.clock = clock;
     }
 
-    synchronized long acquire(String key, String category, String receipt, Usage usage, List<Window> windows) {
+    synchronized long acquire(String key, String category, String receipt, Usage usage, List<Window> windows, boolean upload) {
         long now = clock.millis();
         if (now >= cleanupAt) {
             subjects.values().removeIf(subject -> subject.expiresAt <= now);
@@ -43,8 +43,7 @@ final class LocalResourceRateLimiter {
         }
         subject.history.removeIf(entry -> entry.time() <= now - HISTORY_MILLIS);
         subject.uploads.values().removeIf(expiresAt -> expiresAt <= now);
-        boolean holdsUploadLease = usage.files() > 0;
-        long retry = holdsUploadLease && subject.uploads.size() >= MAX_ACTIVE_UPLOADS ? UPLOAD_RETRY_MILLIS : 0;
+        long retry = upload && subject.uploads.size() >= MAX_ACTIVE_UPLOADS ? UPLOAD_RETRY_MILLIS : 0;
         for (Window window : windows) {
             retry = Math.max(retry, waitForWindow(subject.history, category, usage, now, window));
         }
@@ -52,7 +51,7 @@ final class LocalResourceRateLimiter {
 
         subject.history.addLast(new Entry(now, category, usage));
         subject.expiresAt = now + HISTORY_MILLIS;
-        if (holdsUploadLease) subject.uploads.put(receipt, now + UPLOAD_LEASE_MILLIS);
+        if (upload) subject.uploads.put(receipt, now + UPLOAD_LEASE_MILLIS);
         subjects.put(key, subject);
         return 0;
     }

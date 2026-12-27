@@ -153,7 +153,7 @@ const ReviewList = ({
         navigate('/login', { state: { from: location } });
     };
 
-    const listLoading = <LoadingStatus aria-label="리뷰를 불러오는 중" aria-busy="true"><ReviewCardSkeleton count={isPC ? 4 : 3} isPC={isPC} /></LoadingStatus>;
+    const listLoading = <LoadingStatus aria-label="리뷰를 불러오는 중" aria-busy="true"><ReviewCardSkeleton count={isPC ? 4 : 3} /></LoadingStatus>;
     if (page === 1 && loading) return listLoading;
     if (isError && (page === 1 && loadedReviews == null || isReadAccessDenied(error))) {
         return <DataState state="error" kind="review" subject="리뷰" error={error} onRetry={refetch} retrying={isFetching} />;

@@ -14,7 +14,8 @@ import kr.it.reserve.advertisement.repository.AdvertisementRepository;
 import kr.it.reserve.audit.service.AuditLogService;
 import kr.it.reserve.file.service.FileStorageService;
 import kr.it.reserve.file.service.FileDeletionOutboxService;
-import kr.it.reserve.file.util.FileStoragePaths;
+import kr.it.reserve.file.service.UploadTransactions;
+import org.springframework.transaction.annotation.Propagation;
 import kr.it.reserve.global.error.AdvertisementException;
 import kr.it.reserve.global.error.StoreException;
 import kr.it.reserve.member.entity.Member;
@@ -71,6 +72,7 @@ public class AdvertisementService {
     private final ReservationRepository reservationRepository;
     private final StoreRepository storeRepository;
     private final FileStorageService fileStorageService;
+    private final UploadTransactions uploads;
     private final FileDeletionOutboxService fileDeletionOutboxService;
     private final PortoneService portoneService;
     private final AdPaymentService adPaymentService;
@@ -81,8 +83,28 @@ public class AdvertisementService {
     /**
      * 광고 신청 + 결제 준비 (사업자용, 본인 가게만)
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public AdPaymentPrepareResponse createAd(AdCreateRequest request, Member owner) {
+        if (!AdType.BANNER.name().equals(request.getAdType())) {
+            return uploads.write(() -> saveAd(request, owner, null, List.of()));
+        }
+        BannerOwner before = uploads.write(() -> bannerOwner(prepareAd(request, owner).store()));
+        List<String> keys = uploadBanners(request.getImages(), owner.getId(), before.storeId());
+        return uploads.write(() -> saveAd(request, owner, before, keys));
+    }
+
+    private record BannerOwner(Long storeId, Long ownerId, int version) {}
+    private record PreparedAd(Store store, AdType type, int amount, BannerCopyContent copy, BannerMotionPreset motion) {}
+
+    private BannerOwner bannerOwner(Store store) {
+        var owner = store.getOwner();
+        if (owner.isDeleted() || owner.isSuspended() || owner.isAccountProtected()) {
+            throw AdvertisementException.forbidden("본인 가게의 광고만 변경할 수 있어요.");
+        }
+        return new BannerOwner(store.getId(), owner.getId(), owner.getAuthVersion());
+    }
+
+    private PreparedAd prepareAd(AdCreateRequest request, Member owner) {
         // 영업 종료와 같은 가게 행 잠금을 쓴다. 준비도 확인 직후 새 광고가 끼어드는
         // check-then-close 레이스를 막고, 이미 종료된 가게에는 신청을 만들지 않는다.
         Store store = storeRepository.findByIdForUpdate(request.getStoreId())
@@ -135,7 +157,20 @@ public class AdvertisementService {
                 ? resolveBannerMotion(request.getBannerMotionKey())
                 : null;
 
-        List<String> imageUrls = uploadRequiredBannerImages(adType, request, owner.getId(), store.getId());
+        return new PreparedAd(store, adType, amount, bannerCopy, bannerMotion);
+    }
+
+    private AdPaymentPrepareResponse saveAd(AdCreateRequest request, Member owner, BannerOwner before, List<String> keys) {
+        var plan = prepareAd(request, owner);
+        Store store = plan.store();
+        var adType = plan.type();
+        var bannerCopy = plan.copy();
+        var bannerMotion = plan.motion();
+        int amount = plan.amount();
+        if (adType == AdType.BANNER && (keys.isEmpty() || !bannerOwner(store).equals(before))) {
+            throw AdvertisementException.forbidden("가게의 소유자가 변경됐어요.");
+        }
+        List<String> imageUrls = attachBanners(keys);
 
         String merchantUid = "AD" + UUID.randomUUID().toString().replace("-", "");
 
@@ -184,26 +219,20 @@ public class AdvertisementService {
 
     }
 
-    private List<String> uploadRequiredBannerImages(
-            AdType adType, AdCreateRequest request, Long ownerId, Long storeId) {
-        List<String> imageUrls = new java.util.ArrayList<>();
-        if (adType == AdType.BANNER) {
-            List<MultipartFile> images = request.getImages();
-            if (images == null || images.isEmpty() || images.stream().allMatch(MultipartFile::isEmpty)) {
-                throw new AdvertisementException("배너 광고는 이미지가 최소 1장 필요해요.", HttpStatus.BAD_REQUEST);
-            }
-            if (images.size() > MAX_BANNER_IMAGES) {
-                throw new AdvertisementException("배너 이미지는 최대 " + MAX_BANNER_IMAGES + "장까지 등록할 수 있어요.", HttpStatus.BAD_REQUEST);
-            }
-            for (MultipartFile image : images) {
-                if (image.isEmpty()) continue;
-                String key = fileStorageService.storeFile(
-                        image, FileStoragePaths.advertisement(ownerId, storeId));
-                imageUrls.add(fileStorageService.getPublicUrl(key));
-            }
+    private List<String> uploadBanners(List<MultipartFile> images, Long ownerId, Long storeId) {
+        if (images == null || images.isEmpty() || images.stream().allMatch(MultipartFile::isEmpty)) {
+            throw new AdvertisementException("배너 광고는 이미지가 최소 1장 필요해요.", HttpStatus.BAD_REQUEST);
         }
+        if (images.size() > MAX_BANNER_IMAGES) {
+            throw new AdvertisementException("배너 이미지는 최대 " + MAX_BANNER_IMAGES + "장까지 등록할 수 있어요.", HttpStatus.BAD_REQUEST);
+        }
+        return images.stream().filter(image -> !image.isEmpty())
+                .map(image -> fileStorageService.stageBanner(image, ownerId, storeId)).toList();
+    }
 
-        return imageUrls;
+    private List<String> attachBanners(List<String> keys) {
+        keys.forEach(uploads::attach);
+        return keys.stream().map(fileStorageService::getPublicUrl).toList();
     }
 
     static int calculateAmount(AdType adType, long days) {
@@ -357,9 +386,37 @@ public class AdvertisementService {
         adPaymentService.cancel(adId, owner.getId());
     }
 
+    public AdPaymentLedgerService.CancellationQuote cancellationQuote(Long adId, Member owner) {
+        return adPaymentLedgerService.ownerCancellationQuote(adId, owner.getId());
+    }
+
     /** 본인 배너의 콘텐츠만 수정하며, 결제 조건과 종료된 광고는 변경하지 않는다. */
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public AdvertisementResponse updateAd(Long adId, AdUpdateRequest request, Member owner) {
+        var images = request.getImages();
+        if (images == null || images.stream().allMatch(MultipartFile::isEmpty)) {
+            return uploads.write(() -> editAd(editableBanner(adId, owner), request, List.of()));
+        }
+        var before = uploads.write(() -> bannerSnapshot(editableBanner(adId, owner)));
+        var keys = uploadBanners(images, owner.getId(), before.owner().storeId());
+        return uploads.write(() -> {
+            var ad = editableBanner(adId, owner);
+            if (!before.equals(bannerSnapshot(ad))) {
+                throw new AdvertisementException("광고가 변경됐어요. 다시 확인해주세요.", HttpStatus.CONFLICT);
+            }
+            return editAd(ad, request, keys);
+        });
+    }
+
+    private record BannerSnapshot(BannerOwner owner, List<String> images, String title, String description,
+                                  BannerMotionPreset motion, AdStatus status) {}
+
+    private BannerSnapshot bannerSnapshot(Advertisement ad) {
+        return new BannerSnapshot(bannerOwner(ad.getStore()), List.copyOf(ad.getImageUrlList()), ad.getTitle(),
+                ad.getDescription(), ad.getBannerMotion(), ad.getStatus());
+    }
+
+    private Advertisement editableBanner(Long adId, Member owner) {
         Advertisement ad = adPaymentLedgerService.lockAdvertisement(adId);
 
         if (ad.getStore().getOwner() == null || !ad.getStore().getOwner().getId().equals(owner.getId())) {
@@ -373,6 +430,10 @@ public class AdvertisementService {
             throw new AdvertisementException("수정할 수 없는 상태예요.", HttpStatus.BAD_REQUEST);
         }
 
+        return ad;
+    }
+
+    private AdvertisementResponse editAd(Advertisement ad, AdUpdateRequest request, List<String> keys) {
         if (request.getBannerCopyKey() != null || request.getTitle() != null || request.getDescription() != null) {
             BannerCopyContent copy = resolveBannerContent(
                     request.getBannerCopyKey(), request.getTitle(), request.getDescription());
@@ -383,34 +444,13 @@ public class AdvertisementService {
             ad.setBannerMotion(resolveBannerMotion(request.getBannerMotionKey()));
         }
 
-        // images가 null이면 기존 이미지 유지 — 값이 있으면 통째로 교체(createAd와 동일한 검증/업로드 규칙).
-        // 새 파일은 트랜잭션 롤백 시 보상 삭제되고, 기존 파일은 커밋 뒤 outbox worker가 삭제한다.
-        replaceBannerImages(ad, request.getImages(), owner.getId());
-
-        log.info("Advertisement updated: adId={}", adId);
-        return AdvertisementResponse.fromEntity(ad);
-    }
-
-    private void replaceBannerImages(Advertisement ad, List<MultipartFile> images, Long ownerId) {
-        if (images != null && !images.isEmpty() && images.stream().anyMatch(f -> !f.isEmpty())) {
-            if (images.size() > MAX_BANNER_IMAGES) {
-                throw new AdvertisementException("배너 이미지는 최대 " + MAX_BANNER_IMAGES + "장까지 등록할 수 있어요.", HttpStatus.BAD_REQUEST);
-            }
-            List<String> newImageUrls = new java.util.ArrayList<>();
-            for (MultipartFile image : images) {
-                if (image.isEmpty()) continue;
-                String key = fileStorageService.storeFile(
-                        image, FileStoragePaths.advertisement(ownerId, ad.getStore().getId()));
-                newImageUrls.add(fileStorageService.getPublicUrl(key));
-            }
+        if (!keys.isEmpty()) {
             List<String> oldImageUrls = ad.getImageUrlList();
-            ad.setImageUrlList(newImageUrls);
-            if (oldImageUrls != null) {
-                oldImageUrls.forEach(image -> fileDeletionOutboxService.enqueue(
-                        image, "ADVERTISEMENT_IMAGE", ad.getId()));
-            }
+            ad.setImageUrlList(attachBanners(keys));
+            oldImageUrls.forEach(image -> fileDeletionOutboxService.enqueue(image, "ADVERTISEMENT_IMAGE", ad.getId()));
         }
-
+        log.info("Advertisement updated: adId={}", ad.getId());
+        return AdvertisementResponse.fromEntity(ad);
     }
 
     /** 광고별 독립 잠금으로 결제·취소와 직렬화한다. */

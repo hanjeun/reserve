@@ -1,7 +1,8 @@
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { transitionEndName } from '@rc-component/motion/es/util/motion';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PhotoGallery from './PhotoGallery';
+import useImagePreviewSwipe from '../../hooks/useImagePreviewSwipe';
 
 beforeEach(() => {
     vi.stubGlobal('PointerEvent', class extends MouseEvent {
@@ -14,6 +15,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const renderGallery = props => render(<PhotoGallery label="합성 가게" sources={['/one.png','/two.png']} {...props} />);
 const current = node => node.querySelector('.slick-active').getAttribute('data-index');
+
+function GalleryWithPreviewSwipe() {
+    useImagePreviewSwipe();
+    return <PhotoGallery label="합성 가게" sources={['/one.png', '/two.png']} />;
+}
+
 it('horizontal pointer swipe changes one photo while vertical scroll leaves the photo unchanged', async () => {
     const { container } = renderGallery();
     const gallery = container.querySelector('.reserve-store-gallery');
@@ -51,6 +58,41 @@ it('does not cancel a non-cancelable touchend event', () => {
     expect(cancel).not.toHaveBeenCalled();
 });
 
+it('keeps a short or edge mouse drag on the same image and centers the next image after a swipe', async () => {
+    render(<GalleryWithPreviewSwipe />);
+    fireEvent.click(screen.getByRole('button', { name: '합성 가게 사진 1 크게 보기' }));
+    const dialog = await screen.findByRole('dialog');
+    const body = dialog.querySelector('.ant-image-preview-body');
+    const image = () => dialog.querySelector('.ant-image-preview-img');
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel }));
+    Object.defineProperty(body, 'animate', { value: animate });
+    const drag = (x, y = 70) => {
+        fireEvent.pointerDown(image(), { button: 0, clientX: 160, clientY: 70 });
+        fireEvent.mouseDown(image(), { button: 0, clientX: 160, clientY: 70 });
+        expect(dialog).not.toHaveClass('ant-image-preview-moving');
+        fireEvent.pointerMove(image(), { clientX: x, clientY: y });
+        fireEvent.mouseMove(window, { clientX: x, clientY: y });
+        fireEvent.pointerUp(image(), { clientX: x, clientY: y });
+        fireEvent.mouseUp(window, { clientX: x, clientY: y });
+        expect(body.style.getPropertyValue('translate')).toBe('');
+    };
+
+    drag(135);
+    expect(image()).toHaveAttribute('src', '/one.png');
+    expect(animate).toHaveBeenLastCalledWith(expect.arrayContaining([{ translate: '-16.25px 0px', opacity: 1 }]),
+        expect.objectContaining({ duration: 180 }));
+    drag(230);
+    expect(image()).toHaveAttribute('src', '/one.png');
+    drag(154, 150);
+    expect(image()).toHaveAttribute('src', '/one.png');
+    drag(80);
+    await waitFor(() => expect(image()).toHaveAttribute('src', '/two.png'));
+    expect(image().style.transform).toContain('translate3d(0px, 0px, 0) scale3d(1, 1, 1)');
+    expect(animate).toHaveBeenLastCalledWith(expect.arrayContaining([{ translate: '40px 0px', opacity: 0.85 }]),
+        expect.objectContaining({ duration: 500 }));
+});
+
 it('opens the gallery preview in the iframe and keeps its keyboard and focus in that document', async () => {
     const iframe = document.createElement('iframe');
     document.body.append(iframe);
@@ -80,16 +122,26 @@ it('opens the gallery preview in the iframe and keeps its keyboard and focus in 
 
         fireEvent.keyDown(dialog, { key: 'ArrowRight' });
         await waitFor(() => expect(dialog.querySelector('img')).toHaveAttribute('src', '/two.png'));
-        const pointer = (type, clientX) => {
+        const pointer = (type, clientX, extra = {}) => {
             const event = new frameWindow.MouseEvent(type, { bubbles: true, button: 0, clientX, clientY: 44 });
-            fireEvent(dialog.querySelector('img'), Object.assign(event, { isPrimary: true, pointerId: 1, pointerType: 'touch' }));
+            fireEvent(dialog.querySelector('img'), Object.assign(event, { isPrimary: true, pointerId: 1, pointerType: 'touch', ...extra }));
         };
         pointer('pointerdown', 120);
-        pointer('pointercancel', 141);
+        pointer('pointermove', 190);
+        pointer('pointercancel', 190);
         expect(dialog.querySelector('img')).toHaveAttribute('src', '/two.png');
+        const points = (...xs) => xs.map((clientX, identifier) => ({ clientX, clientY: 44, identifier }));
+        const body = dialog.querySelector('.ant-image-preview-body');
         pointer('pointerdown', 120);
-        pointer('pointerup', 141);
+        fireEvent.touchStart(dialog.querySelector('img'), { touches: points(120) });
+        pointer('pointermove', 185);
+        fireEvent.touchMove(dialog.querySelector('img'), { touches: points(185) });
+        expect(body.style.getPropertyValue('translate')).not.toBe('');
+        expect(dialog.querySelector('img').style.transform).toContain('translate3d(0px, 0px, 0)');
+        pointer('pointerup', 190);
+        fireEvent.touchEnd(dialog.querySelector('img'), { touches: [] });
         await waitFor(() => expect(dialog.querySelector('img')).toHaveAttribute('src', '/one.png'));
+        expect(body.style.getPropertyValue('translate')).toBe('');
         const enlargedPhoto = dialog.querySelector('img');
         Object.defineProperties(enlargedPhoto, {
             width: { value: 200, configurable: true },
@@ -103,6 +155,18 @@ it('opens the gallery preview in the iframe and keeps its keyboard and focus in 
         fireEvent.mouseMove(frameWindow, { clientX: 155, clientY: 180 });
         await waitFor(() => expect(enlargedPhoto.style.transform).toContain('translate3d(25px, 10px, 0)'));
         fireEvent.mouseUp(frameWindow);
+
+        fireEvent.keyDown(dialog, { key: 'ArrowRight' });
+        await waitFor(() => expect(dialog.querySelector('img')).toHaveAttribute('src', '/two.png'));
+        pointer('pointerdown', 120);
+        fireEvent.touchStart(dialog.querySelector('img'), { touches: points(120) });
+        pointer('pointerdown', 200, { isPrimary: false, pointerId: 2 });
+        fireEvent.touchStart(dialog.querySelector('img'), { touches: points(120, 200) });
+        fireEvent.touchMove(dialog.querySelector('img'), { touches: points(80, 200) });
+        await waitFor(() => expect(dialog.querySelector('img').style.transform).toContain('scale3d(1.5, 1.5, 1)'));
+        pointer('pointerup', 190);
+        fireEvent.touchEnd(dialog.querySelector('img'), { touches: [] });
+        expect(dialog.querySelector('img')).toHaveAttribute('src', '/two.png');
 
         fireEvent.keyDown(dialog, { key: 'Escape' });
         await waitFor(() => expect(dialog).toHaveClass('ant-image-preview-fade-leave-active'));

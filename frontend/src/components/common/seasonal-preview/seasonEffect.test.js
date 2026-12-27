@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { act, render, renderHook } from '@testing-library/react';
 import SeasonalPreview from './SeasonalPreview';
@@ -54,6 +54,90 @@ describe('계절 효과', () => {
             expect(localStorage.getItem(storageKey)).toBe('0');
         } finally {
             localStorage.removeItem(storageKey);
+            window.history.replaceState(null, '', path);
+        }
+    });
+
+    it('주소창이 단계적으로 움직여도 장식 높이를 유지하고 폭이 바뀌면 다시 맞춘다', () => {
+        const path = window.location.href;
+        const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
+        const height = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(844);
+        try {
+            window.history.replaceState(null, '', '/?season-preview=spring');
+            const preview = render(createElement(SeasonalPreview));
+            const host = preview.container.querySelector('[data-season-preview="spring"]');
+            const measure = () => host.style.getPropertyValue('--season-viewport');
+            for (const pixels of [831, 818, 805, 792, 844]) {
+                height.mockReturnValue(pixels);
+                window.dispatchEvent(new Event('resize'));
+                expect(measure()).toBe('844px');
+            }
+            width.mockReturnValue(420);
+            height.mockReturnValue(792);
+            window.dispatchEvent(new Event('resize'));
+            expect(measure()).toBe('792px');
+            preview.unmount();
+            expect(measure()).toBe('');
+        } finally {
+            width.mockRestore();
+            height.mockRestore();
+            window.history.replaceState(null, '', path);
+        }
+    });
+
+    it('ResizeObserver가 없어도 창 크기에 맞춰 본문 끝까지 장식을 채워요', () => {
+        const path = window.location.href;
+        vi.stubGlobal('ResizeObserver', undefined);
+        try {
+            window.history.replaceState(null, '', '/?season-preview=spring');
+            const preview = render(createElement(SeasonalPreview));
+            const host = preview.container.querySelector('[data-season-preview="spring"]');
+            const first = host.firstElementChild;
+            first.getBoundingClientRect = () => ({ height: 736 });
+            host.getBoundingClientRect = vi.fn(() => ({ height: 1400 }));
+            const fireResize = () => act(() => { window.dispatchEvent(new Event('resize')); });
+            fireResize();
+            expect(host.children).toHaveLength(2);
+            expect(host.firstElementChild).toBe(first);
+            preview.unmount();
+            fireResize();
+            expect(host.getBoundingClientRect).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.unstubAllGlobals();
+            window.history.replaceState(null, '', path);
+        }
+    });
+
+    it('본문이 길어지면 기존 입자 영역을 유지하면서 아래쪽만 채운다', () => {
+        const path = window.location.href;
+        let measure;
+        const disconnect = vi.fn();
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { measure = callback; }
+            observe() {}
+            disconnect = disconnect;
+        });
+        try {
+            window.history.replaceState(null, '', '/?season-preview=summer');
+            const preview = render(createElement(SeasonalPreview));
+            const host = preview.container.querySelector('[data-season-preview="summer"]');
+            const first = host.firstElementChild;
+            first.getBoundingClientRect = () => ({ height: 736 });
+            let height = 1472;
+            host.getBoundingClientRect = () => ({ height });
+            act(() => measure());
+            expect(host.children).toHaveLength(2);
+            height += 1;
+            act(() => measure());
+            expect(host.children).toHaveLength(3);
+            expect(host.firstElementChild).toBe(first);
+            height = 700;
+            act(() => measure());
+            expect(host.children).toHaveLength(1);
+            preview.unmount();
+            expect(disconnect).toHaveBeenCalled();
+        } finally {
+            vi.unstubAllGlobals();
             window.history.replaceState(null, '', path);
         }
     });

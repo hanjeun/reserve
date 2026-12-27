@@ -1,8 +1,8 @@
 package kr.it.reserve.advertisement.service;
 
+import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse;
 import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse.CheckoutAcceptance;
 import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse.CheckoutTerms;
-import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse;
 import kr.it.reserve.advertisement.dto.AdvertisementResponse;
 import kr.it.reserve.advertisement.entity.AdPaymentAttempt;
 import kr.it.reserve.advertisement.entity.AdStatus;
@@ -25,6 +25,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 import static kr.it.reserve.advertisement.entity.AdPaymentAttempt.State;
@@ -37,6 +38,9 @@ import static kr.it.reserve.advertisement.entity.AdPaymentAttempt.State;
 @RequiredArgsConstructor
 @Transactional(propagation = Propagation.REQUIRES_NEW)
 public class AdPaymentLedgerService {
+    private static final Set<AdStatus> OWNER_CANCELLABLE = Set.of(AdStatus.PENDING_PAYMENT, AdStatus.PAYMENT_FAILED,
+            AdStatus.ACTIVE, AdStatus.CANCELLED, AdStatus.REFUND_PENDING, AdStatus.REFUNDED, AdStatus.REVIEW_REQUIRED);
+    private static final Set<AdStatus> NEW_CANCELLATION = Set.of(AdStatus.PENDING_PAYMENT, AdStatus.PAYMENT_FAILED, AdStatus.ACTIVE);
     private final AdPaymentAttemptRepository attempts;
     private final AdvertisementRepository ads;
     private final StoreRepository stores;
@@ -44,6 +48,8 @@ public class AdPaymentLedgerService {
 
     public record Claim(String merchantUid, String token) {}
     public record RefundCommand(String merchantUid, String token, int amount, String key) {}
+    public enum CancellationMode { CANCEL_ONLY, CHECK_PAYMENT, FULL_REFUND, UNAVAILABLE }
+    public record CancellationQuote(CancellationMode mode, Long refundAmount) {}
 
     /** 신규 광고와 최초 시도는 반드시 하나의 트랜잭션에서 생성한다. */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -160,11 +166,28 @@ public class AdPaymentLedgerService {
         if (attempt.getLeaseToken() != null) throw conflict("결제 상태를 확인 중이에요. 잠시 후 다시 확인해주세요.");
     }
 
+    @Transactional(readOnly = true)
+    public CancellationQuote ownerCancellationQuote(Long adId, Long ownerId) {
+        if (ownerId == null) throw AdvertisementException.notFound();
+        Advertisement ad = ads.findById(adId).orElseThrow(AdvertisementException::notFound);
+        requireOwner(ad, ownerId);
+        if (ad.isDeleted()) throw AdvertisementException.notFound();
+        if (!NEW_CANCELLATION.contains(ad.getStatus())) return new CancellationQuote(CancellationMode.UNAVAILABLE, null);
+
+        var history = attempts.findByAdIdOrderByIdAsc(adId);
+        if (history.isEmpty() || history.stream().anyMatch(attempt -> AdPaymentAttempt.UNRESOLVED.contains(attempt.getState()))) {
+            return new CancellationQuote(CancellationMode.CHECK_PAYMENT, null);
+        }
+        long paidAmount = history.stream().filter(attempt -> attempt.getState() == State.PAID && !attempt.isCancelRequested())
+                .mapToLong(AdPaymentAttempt::getAmount).sum();
+        return paidAmount > 0 ? new CancellationQuote(CancellationMode.FULL_REFUND, paidAmount)
+                : new CancellationQuote(CancellationMode.CANCEL_ONLY, 0L);
+    }
+
     public List<String> requestOwnerCancellation(Long adId, Long ownerId) {
         Advertisement ad = lockAd(adId);
         requireOwner(ad, ownerId);
-        if (!List.of(AdStatus.PENDING_PAYMENT, AdStatus.PAYMENT_FAILED, AdStatus.ACTIVE,
-                AdStatus.CANCELLED, AdStatus.REFUND_PENDING, AdStatus.REFUNDED, AdStatus.REVIEW_REQUIRED).contains(ad.getStatus())) {
+        if (!OWNER_CANCELLABLE.contains(ad.getStatus())) {
             throw conflict("취소할 수 없는 광고 상태예요.");
         }
         current(ad);

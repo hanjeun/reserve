@@ -12,13 +12,18 @@ import {
     PictureGlyph, PlusGlyph, ProfileGlyph, QrGlyph, BookGlyph, ReloadGlyph, RightGlyph, RollbackGlyph, ShieldGlyph,
     ScheduleGlyph, SearchGlyph, SendGlyph, SettingsGlyph, StoreGlyph, SmileGlyph, SparkleGlyph, StarGlyph, StopGlyph, SunGlyph,
     SyncGlyph, TeamGlyph, LightningGlyph, UndoGlyph, UnlockGlyph, ListGlyph, UploadGlyph, UserGlyph, WalletGlyph,
-    WarningGlyph, WifiGlyph, MenuGlyph, FolderGlyph,
+    WarningGlyph, WifiGlyph, MenuGlyph, FolderGlyph, FilterGlyph,
 } from './IconGlyphs';
 
 // 기존 앱 호출부의 span/ref/접근성/회전/이벤트 계약을 유지하는 공통 아이콘 관문.
 const createIcon = (type, glyph, filled = false) => {
     const label = type.replace(/(?:Outlined|Filled)$/, '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
-    const Icon = forwardRef(({ className, spin = false, rotate, tabIndex, onClick, twoToneColor: _twoToneColor, ...rest }, ref) => {
+    const Icon = forwardRef(
+    /**
+     * @param {import('react').HTMLAttributes<HTMLSpanElement> & { spin?: boolean, rotate?: number, twoToneColor?: string | string[] }} props
+     * @param {import('react').ForwardedRef<HTMLSpanElement>} ref
+     */
+    ({ className, spin = false, rotate, tabIndex, onClick, twoToneColor: _twoToneColor, ...rest }, ref) => {
         void _twoToneColor; // AntD 호환 속성은 DOM에 전달하지 않는다.
         return createElement('span', { role: 'img', 'aria-label': label, ...rest, ref, onClick,
             tabIndex: tabIndex ?? (onClick ? -1 : undefined),
@@ -59,6 +64,7 @@ export const DoubleLeftOutlined = /*#__PURE__*/createIcon('DoubleLeftOutlined', 
 export const DoubleRightOutlined = /*#__PURE__*/createIcon('DoubleRightOutlined', DoubleRightGlyph);
 export const DownloadOutlined = /*#__PURE__*/createIcon('DownloadOutlined', DownloadGlyph);
 export const DownOutlined = /*#__PURE__*/createIcon('DownOutlined', DownGlyph);
+export const FilterOutlined = /*#__PURE__*/createIcon('FilterOutlined', FilterGlyph);
 export const EditOutlined = /*#__PURE__*/createIcon('EditOutlined', EditGlyph);
 export const EnvironmentOutlined = /*#__PURE__*/createIcon('EnvironmentOutlined', PinGlyph);
 export const ExclamationCircleFilled = /*#__PURE__*/createIcon('ExclamationCircleFilled', WarningCircleFilledGlyph);
@@ -108,8 +114,8 @@ export const SendOutlined = /*#__PURE__*/createIcon('SendOutlined', SendGlyph);
 export const SettingOutlined = /*#__PURE__*/createIcon('SettingOutlined', SettingsGlyph);
 export const ShopOutlined = /*#__PURE__*/createIcon('ShopOutlined', StoreGlyph);
 export const SmileOutlined = /*#__PURE__*/createIcon('SmileOutlined', SmileGlyph);
-export const StarFilled = /*#__PURE__*/createIcon('StarFilled', StarGlyph, true);
 export const SparkleOutlined = /*#__PURE__*/createIcon('SparkleOutlined', SparkleGlyph);
+export const StarFilled = /*#__PURE__*/createIcon('StarFilled', StarGlyph, true);
 export const StarOutlined = /*#__PURE__*/createIcon('StarOutlined', StarGlyph);
 export const StopOutlined = /*#__PURE__*/createIcon('StopOutlined', StopGlyph);
 export const SunOutlined = /*#__PURE__*/createIcon('SunOutlined', SunGlyph);

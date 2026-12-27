@@ -7,7 +7,7 @@ buildscript {
 
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '4.1.2'
+    id 'org.springframework.boot' version '4.1.3'
     id 'io.spring.dependency-management' version '1.1.7'
 }
 
@@ -19,7 +19,7 @@ dependencyLocking {
 group = 'kr.it.reserve'
 // 프론트 package.json과 릴리스 버전을 맞춘다.
 
-version = '2.29.0'
+version = '2.30.0'
 description = 'We are reserve'
 
 java {
@@ -34,9 +34,7 @@ configurations {
     }
 }
 
-// BOM에서 관리하지 않는 JJWT 버전을 한곳에서 지정한다.
-
-
+// 이전 발급분과의 상호 운용 시험에서만 사용한다.
 ext {
     jjwtVersion = '0.13.0'
 }
@@ -44,6 +42,8 @@ ext {
 // Spring Boot BOM 이후의 호환 보안 패치를 지정한다.
 ext['jackson-2-bom.version'] = '2.21.8'
 ext['jackson-bom.version'] = '3.1.8'
+ext['tomcat.version'] = '11.0.30'
+ext['opentelemetry.version'] = '1.67.0'
 // 2.4.240의 연결 종료 뒤 CHECK 제약 평가 오류를 피한다.
 ext['h2.version'] = '2.5.252'
 
@@ -64,6 +64,15 @@ dependencies {
     implementation 'io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.0'
     implementation 'org.springframework.ai:spring-ai-openai'
     implementation 'org.springframework.ai:spring-ai-qdrant-store'
+    implementation 'io.qdrant:client:1.20.0'
+    implementation 'org.apache.lucene:lucene-analysis-nori:10.6.1'
+    implementation 'org.apache.lucene:lucene-analysis-common:10.6.1'
+    implementation 'org.apache.lucene:lucene-core:10.6.1'
+    implementation 'com.github.ben-manes.caffeine:caffeine'
+    implementation 'dev.openfeature:sdk:1.23.0'
+    implementation 'org.springframework.batch:spring-batch-infrastructure'
+    implementation 'org.springframework.modulith:spring-modulith-events-core:2.1.2'
+    implementation 'io.opentelemetry:opentelemetry-sdk-trace'
     implementation 'io.sentry:sentry-spring-boot-4-starter:8.61.0'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
@@ -72,7 +81,7 @@ dependencies {
     implementation 'com.yubico:webauthn-server-core:2.10.1'
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
-    implementation "io.jsonwebtoken:jjwt-api:${jjwtVersion}"
+    implementation 'com.nimbusds:nimbus-jose-jwt:10.9.1'
     // Spring Boot BOM의 Jakarta 버전을 사용한다.
 
     implementation 'jakarta.annotation:jakarta.annotation-api'
@@ -93,12 +102,21 @@ dependencies {
 
     runtimeOnly 'com.mysql:mysql-connector-j'
     runtimeOnly 'com.twelvemonkeys.imageio:imageio-webp:3.15.0'
-    runtimeOnly "io.jsonwebtoken:jjwt-impl:${jjwtVersion}"
-    runtimeOnly "io.jsonwebtoken:jjwt-jackson:${jjwtVersion}"
+    testImplementation "io.jsonwebtoken:jjwt-api:${jjwtVersion}"
+    testRuntimeOnly "io.jsonwebtoken:jjwt-impl:${jjwtVersion}"
+    testRuntimeOnly "io.jsonwebtoken:jjwt-jackson:${jjwtVersion}"
 
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-mysql'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.springframework.restdocs:spring-restdocs-mockmvc'
+    testImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
+    testImplementation 'io.opentelemetry:opentelemetry-sdk-testing'
+    testImplementation 'org.springframework.batch:spring-batch-core'
+    testImplementation 'org.springframework.cloud:spring-cloud-contract-spec-java:5.0.3'
     testImplementation 'org.mockito:mockito-core:5.24.0'
     testImplementation 'org.mockito:mockito-junit-jupiter:5.24.0'
     // 모듈 사이의 순환 의존을 검사한다.

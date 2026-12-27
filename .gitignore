@@ -52,6 +52,7 @@ blob-report/
 .ci-evidence/
 /frontend/coverage/
 /frontend/.vitest/
+/frontend/.react-router/
 
 # 환경변수 (보안)
 

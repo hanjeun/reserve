@@ -44,6 +44,7 @@ public class TestSettlementService {
     private final PortoneService portone;
     private final PlatformTransactionManager transactions;
     private final EntityManager entityManager;
+    private final TestSettlementAccountService accounts;
     @Value("${reserve.settlement.test-enabled:false}") private boolean enabled;
 
     public record Row(Long paymentId, String reservationCode, LocalDate reservationDate, LocalDate noShowConfirmedDate,
@@ -153,6 +154,11 @@ public class TestSettlementService {
     }
     @Transactional(propagation = Propagation.NEVER)
     public Receipt simulate(Long storeId, Long paymentId, String requestId, Member requester) {
+        return simulate(storeId, paymentId, requestId, null, requester);
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    public Receipt simulate(Long storeId, Long paymentId, String requestId, UUID accountVerificationId, Member requester) {
         available();
         if (requestId == null || !requestId.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
             throw invalid("요청 번호를 확인해주세요.");
@@ -167,6 +173,7 @@ public class TestSettlementService {
         });
         if (prior != null) return receipt(prior);
         String merchantUid = read.execute(ignored -> {
+            accounts.requireCurrent(storeId, requester.getId(), accountVerificationId, false);
             Payment payment = payments.findById(paymentId)
                     .filter(value -> value.getReservation().getStore().getId().equals(storeId))
                     .orElseThrow(() -> invalid("결제 정보를 확인해주세요."));
@@ -191,12 +198,17 @@ public class TestSettlementService {
                 if (!existing.getPaymentId().equals(paymentId) || !existing.getStoreId().equals(storeId)) throw invalid("같은 요청 번호의 내용이 달라요.");
                 return receipt(existing);
             }
+            var destination = accounts.requireCurrent(storeId, requester.getId(), accountVerificationId, true);
             requireObservation(payment, observed);
             boolean pending = !issues.findOpenByPaymentIdForUpdate(paymentId).isEmpty()
                     || refunds.findByPaymentIdForUpdate(paymentId).stream().anyMatch(RefundAttempt::isUnresolved);
             Row current = row(payment, recorded.stream().mapToLong(TestSettlementPayout::getAmount).reduce(0L, Math::addExact), pending);
             if (current.held() || current.balance() <= 0) throw invalid("현재 가상 정산할 금액이 없거나 확인 중이에요.");
-            return receipt(payouts.save(new TestSettlementPayout(key, paymentId, storeId, requester.getId(), current.balance(), LocalDateTime.now(Clock.systemUTC()))));
+            var payout = new TestSettlementPayout(key, paymentId, storeId, requester.getId(), current.balance(), LocalDateTime.now(Clock.systemUTC()));
+            if (destination == null) return receipt(payouts.save(payout));
+            var saved = payouts.saveAndFlush(payout);
+            accounts.recordDestination(key, destination);
+            return receipt(saved);
         });
     }
     private Row row(Payment payment, long simulated, boolean pending) {
@@ -231,6 +243,7 @@ public class TestSettlementService {
     }
     private Receipt receipt(TestSettlementPayout value) { return new Receipt("TEST", value.getPaymentId(), value.getAmount(), 0, value.getCreatedAt()); }
     public boolean isEnabled() { return enabled; }
+    public boolean accountVerificationEnabled() { return enabled && accounts.enabled(); }
     private void available() { if (!enabled) throw new PaymentException("가상 정산을 준비하고 있어요.", HttpStatus.NOT_FOUND); }
     private PaymentException invalid(String message) { return new PaymentException(message, HttpStatus.CONFLICT); }
 }

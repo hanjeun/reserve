@@ -23,7 +23,8 @@ class ReviewVisibilityTest {
     private final ReviewRepository reviews = mock(ReviewRepository.class);
     private final ReviewMutationGuard mutations = mock(ReviewMutationGuard.class);
     private final ReviewService service = new ReviewService(reviews, mock(ReservationRepository.class), mutations,
-            mock(kr.it.reserve.review.service.ReviewPhotos.class), mock(FeedService.class), mock(ReviewInteractions.class));
+            mock(kr.it.reserve.review.service.ReviewPhotos.class), mock(FeedService.class), mock(ReviewInteractions.class),
+            mock(kr.it.reserve.file.service.UploadTransactions.class));
 
     @Test void businessApprovalDoesNotEnableOwnerRepliesOnPersonalRegistrations() {
         Member owner = Member.builder().id(8L).role(Role.BUSINESS).build();

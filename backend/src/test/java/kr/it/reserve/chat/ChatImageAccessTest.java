@@ -34,9 +34,11 @@ class ChatImageAccessTest {
     private final ChatMessageRepository messages = mock(ChatMessageRepository.class);
     private final StoreRepository stores = mock(StoreRepository.class);
     private final ChatMessageHiddenRepository hidden = mock(ChatMessageHiddenRepository.class);
-    private final ChatService chats = new ChatService(rooms, messages, mock(MemberRepository.class), stores, hidden,
+    private final MemberRepository members = mock(MemberRepository.class);
+    private final ChatService chats = new ChatService(rooms, messages, members, stores, hidden,
             mock(kr.it.reserve.review.service.ReviewAuthorReader.class), mock(kr.it.reserve.feed.service.FeedService.class),
-            mock(kr.it.reserve.chat.service.ChatIntroService.class));
+            mock(kr.it.reserve.chat.service.ChatIntroService.class),
+            new kr.it.reserve.file.service.UploadTransactions(org.mockito.Mockito.mock(kr.it.reserve.file.service.FileDeletionOutboxService.class)));
     private final FileStorageService storage = mock(FileStorageService.class);
     private final ChatModerationService moderation = mock(ChatModerationService.class);
     private final ChatImageCipher cipher = new ChatImageCipher(Base64.getEncoder().encodeToString(new byte[32]));
@@ -120,6 +122,8 @@ class ChatImageAccessTest {
     }
 
     @Test void blockedStoreConversationRejectsPhotoBeforeUpload() {
+        when(rooms.findById(10L)).thenReturn(Optional.of(room));
+        when(members.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(customer));
         when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
         when(stores.findById(5L)).thenReturn(Optional.of(Store.builder().id(5L).build()));
         room.setBlocked(kr.it.reserve.chat.entity.SenderRole.MEMBER, true, java.time.LocalDateTime.now());
@@ -132,6 +136,8 @@ class ChatImageAccessTest {
     }
 
     @Test void failedPhotoValidationReleasesTheNewUploadSlot() {
+        when(rooms.findById(10L)).thenReturn(Optional.of(room));
+        when(members.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(customer));
         when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
         when(stores.findById(5L)).thenReturn(Optional.of(Store.builder().id(5L).build()));
         var request = new SendChatImageRequest();
@@ -147,11 +153,13 @@ class ChatImageAccessTest {
     }
 
     @Test void documentUsesTheChatSendTransactionAndTheSameRequestDoesNotWriteStorageTwice() {
+        when(rooms.findById(10L)).thenReturn(Optional.of(room));
+        when(members.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(customer));
         when(rooms.findByIdForUpdate(10L)).thenReturn(Optional.of(room));
         when(stores.findById(5L)).thenReturn(Optional.of(Store.builder().id(5L).build()));
         String prefix = "users/1/chat/10/documents";
         byte[] text = "문의 자료".getBytes(StandardCharsets.UTF_8);
-        when(storage.storeEncryptedChatDocument(any(), eq(prefix))).thenAnswer(invocation -> {
+        when(storage.stageEncryptedChatDocument(any(), eq(prefix))).thenAnswer(invocation -> {
             byte[] encrypted = invocation.getArgument(0, byte[].class);
             assertThat(cipher.decrypt(encrypted, prefix)).containsExactly(text);
             assertThatThrownBy(() -> cipher.decrypt(encrypted, "users/1/chat/10")).isInstanceOf(IllegalStateException.class);
@@ -170,7 +178,7 @@ class ChatImageAccessTest {
         when(messages.findByRoomIdAndSenderMemberIdAndClientMessageId(10L, 1L, "document-1")).thenReturn(Optional.of(saved.getValue()));
         assertThat(images.sendDocument(customer, 10L, upload, request).getImageUrl()).isNull();
         assertThat(room.getLastMessagePreview()).isEqualTo("파일");
-        verify(storage, times(1)).storeEncryptedChatDocument(any(), eq(prefix));
+        verify(storage, times(1)).stageEncryptedChatDocument(any(), eq(prefix));
         verify(resourceLimits).upload(1L, ResourceRateLimiter.Upload.CHAT, 1, text.length);
         verify(release).run();
     }
@@ -185,6 +193,7 @@ class ChatImageAccessTest {
         assertThat(dto.getImageThumbnailUrl()).isNull();
 
         assertThatThrownBy(() -> images.readDocument(admin, 35L)).isInstanceOf(ChatException.class);
+        assertThatThrownBy(() -> images.assertDocumentReadable(admin, 35L)).isInstanceOf(ChatException.class);
         assertThatThrownBy(() -> images.read(customer, 35L)).isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
         assertThatThrownBy(() -> images.thumbnail(customer, 35L)).isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
         when(hidden.existsByMemberIdAndMessageId(customer.getId(), 35L)).thenReturn(true);

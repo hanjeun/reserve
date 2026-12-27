@@ -7,12 +7,14 @@ import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import jakarta.validation.Valid;
 import kr.it.reserve.assistant.SupportReplyDrafts;
 import kr.it.reserve.config.util.SecurityUtil;
+import kr.it.reserve.file.service.MailAttachment;
 import kr.it.reserve.file.service.SupportMailPhotos;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.error.InquiryException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.inquiry.dto.InquiryDto;
+import kr.it.reserve.inquiry.dto.InquirySummary;
 import kr.it.reserve.inquiry.entity.Inquiry.InquiryStatus;
 import kr.it.reserve.inquiry.service.InquiryService;
 import kr.it.reserve.member.entity.Member;
@@ -85,6 +87,27 @@ public class InquiryApiController {
             @RequestParam(required = false) String search) {
         validateAdmin();
         return ApiResponse.success(inquiryService.getAiHandoffs(page, size, search), "AI 이관 문의를 확인했어요.");
+    }
+
+    @GetMapping(value = "/admin/all", params = "summary=true")
+    public ResponseEntity<ApiResponse<Page<InquirySummary>>> getInquirySummaries(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) InquiryService.Source source) {
+        validateAdmin();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(inquiryService.getInquirySummaries(page, size, search, source), "문의 목록을 확인했어요."));
+    }
+
+    @GetMapping(value = "/admin/ai-handoffs", params = "summary=true")
+    public ResponseEntity<ApiResponse<Page<InquirySummary>>> getAiHandoffSummaries(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String search) {
+        validateAdmin();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(inquiryService.getAiHandoffSummaries(page, size, search), "AI 이관 문의를 확인했어요."));
     }
 
     // 문의 상세 조회 (사용자 본인)
@@ -190,7 +213,7 @@ public class InquiryApiController {
             Long inquiryId, InquiryDto.AnswerRequest request, List<MultipartFile> photos) {
         Long adminId = validateAdmin();
         InquiryDto.InquiryResponse response = inquiryService.replyToInquiry(adminId, inquiryId, request,
-                SupportMailPhotos.validateUploads(photos));
+                MailAttachment.validateUploads(photos));
         return ApiResponse.success(response, "문의 답변 메일을 보냈어요.");
     }
 

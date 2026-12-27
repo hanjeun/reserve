@@ -3,6 +3,10 @@ package kr.it.reserve.waiting.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.global.ratelimit.RedisRequestLimiter;
+import kr.it.reserve.global.ratelimit.RedisResourceRateLimiter;
+import kr.it.reserve.global.ratelimit.ResourceLimitException;
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.redis.LocalRedisConfiguration;
 import kr.it.reserve.global.redis.RedisFailureBackoff;
 import kr.it.reserve.global.redis.RedisNamespace;
@@ -38,6 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -91,6 +96,21 @@ class RedisSharedBoundaryIntegrationTest {
     }
 
     @Test
+    void independentLimitersShareOneAtomicBudgetThroughSeparateRedisConnections() throws Exception {
+        RateLimiter left = limiter(first);
+        RateLimiter right = limiter(second);
+        int capacity = RateLimiter.Policy.WAITING_JOIN.capacity();
+        String subject = "synthetic-shared-" + UUID.randomUUID();
+        CountDownLatch start = new CountDownLatch(1);
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var one = workers.submit(() -> consume(left, subject, capacity, start));
+            var two = workers.submit(() -> consume(right, subject, capacity, start));
+            start.countDown();
+            assertThat(one.get(10, TimeUnit.SECONDS) + two.get(10, TimeUnit.SECONDS)).isEqualTo(capacity);
+        }
+    }
+
+    @Test
     void portoneRecoveryElectsOneReadProbeAcrossNodesAndFencesLateSuccess() throws Exception {
         var script = new DefaultRedisScript<Long>();
         script.setLocation(new ClassPathResource("redis/portone-lookup.lua"));
@@ -136,18 +156,34 @@ class RedisSharedBoundaryIntegrationTest {
     }
 
     @Test
-    void independentLimitersShareOneAtomicBudgetThroughSeparateRedisConnections() throws Exception {
-        RateLimiter left = limiter(first);
-        RateLimiter right = limiter(second);
-        int capacity = RateLimiter.Policy.WAITING_JOIN.capacity();
-        String subject = "synthetic-shared-" + UUID.randomUUID();
-        CountDownLatch start = new CountDownLatch(1);
-        try (var workers = Executors.newFixedThreadPool(2)) {
-            var one = workers.submit(() -> consume(left, subject, capacity, start));
-            var two = workers.submit(() -> consume(right, subject, capacity, start));
-            start.countDown();
-            assertThat(one.get(10, TimeUnit.SECONDS) + two.get(10, TimeUnit.SECONDS)).isEqualTo(capacity);
-        }
+    void resourceWindowsAndUploadLeasesAreSharedBetweenIndependentConnections() {
+        var signingKey = "synthetic-resource-limit-test".repeat(3);
+        var left = new ResourceRateLimiter(first.getBeanProvider(RedisResourceRateLimiter.class), signingKey, limiter(first), first.getEnvironment());
+        var right = new ResourceRateLimiter(second.getBeanProvider(RedisResourceRateLimiter.class), signingKey, limiter(second), second.getEnvironment());
+        long member = 9321;
+
+        Runnable feed = left.upload(member, Upload.FEED, 6, 6);
+        Runnable chat = right.upload(member, Upload.CHAT, 3, 3);
+        assertThatThrownBy(() -> left.upload(member, Upload.REVIEW, 1, 1))
+                .isInstanceOfSatisfying(ResourceLimitException.class, error -> assertThat(error.retryAfterSeconds()).isEqualTo(2));
+        feed.run();
+        assertThatThrownBy(() -> right.upload(member, Upload.FEED, 3, 3))
+                .isInstanceOfSatisfying(ResourceLimitException.class, error -> assertThat(error.retryAfterSeconds()).isBetween(1L, 60L));
+        right.upload(member, Upload.FEED, 2, 2).run();
+        chat.run();
+        for (int batch = 0; batch < 7; batch++) left.upload(member, Upload.OTHER, 5, 5).run();
+        right.upload(member, Upload.STORE, 4, 4).run();
+        assertThatThrownBy(() -> left.upload(member, Upload.PROFILE, 1, 1))
+                .isInstanceOfSatisfying(ResourceLimitException.class, error -> assertThat(error.retryAfterSeconds()).isGreaterThan(86_300));
+        right.upload(member + 1, Upload.PROFILE, 1, 1).run();
+
+        for (int send = 0; send < 3; send++) left.adminMail(member);
+        right.adminMail(member);
+        assertThatThrownBy(() -> right.adminMail(member)).isInstanceOf(ResourceLimitException.class);
+        left.authEmail(ResourceRateLimiter.AuthEmail.SIGNUP, "Resource@example.test");
+        assertThatThrownBy(() -> right.authEmail(ResourceRateLimiter.AuthEmail.SIGNUP, "resource@example.test"))
+                .isInstanceOf(ResourceLimitException.class);
+        right.authEmail(ResourceRateLimiter.AuthEmail.PASSWORD_RESET, "resource@example.test");
     }
 
     @Test
@@ -247,6 +283,7 @@ class RedisSharedBoundaryIntegrationTest {
         context.getEnvironment().setActiveProfiles("local");
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("disposable-redis", Map.of(
                 "reserve.redis.enabled", "true", "reserve.redis.host", "127.0.0.1",
+                "reserve.resource-limits.enabled", "true",
                 "reserve.redis.port", port, "reserve.redis.password", PASSWORD)));
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
         context.registerBean(UpdateStreamAccess.class, () -> {

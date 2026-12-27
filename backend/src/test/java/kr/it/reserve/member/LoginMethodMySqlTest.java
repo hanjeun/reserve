@@ -1,5 +1,6 @@
 package kr.it.reserve.member;
 
+import kr.it.reserve.testsupport.IsolatedMySql;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,7 @@ class LoginMethodMySqlTest extends LoginMethodPersistenceTest {
     }
 
     @Test void additiveSqlKeepsExistingMemberRowsAndPassesHibernateValidation() {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.");
         assertThat(jdbc.queryForObject("SELECT @@transaction_isolation", String.class)).isEqualTo("REPEATABLE-READ");
         var before = jdbc.queryForList("SELECT member_id, member_name, email, role, auth_version FROM member ORDER BY member_id");
         // 합성 fixture의 이전 스키마를 재현한 뒤 실제 출시용 SQL을 적용한다.

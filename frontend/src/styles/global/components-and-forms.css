@@ -86,6 +86,29 @@
     outline: var(--reserve-focus-ring);
     outline-offset: 2px;
 }
+.reserve-guest-count-step {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: var(--c-gray-100);
+    color: var(--c-text-primary);
+    cursor: pointer;
+    transition: border-color 160ms ease, transform 160ms ease, opacity 160ms ease;
+}
+.reserve-guest-count-step:disabled {
+    background: var(--c-gray-50);
+    color: var(--c-text-disabled);
+    cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+    .reserve-guest-count-step:hover:not(:disabled) {
+        border-color: var(--c-text-tertiary);
+    }
+}
 .reserve-btn--primary:active:not(:disabled),
 .reserve-btn--secondary:active:not(:disabled),
 .reserve-btn--danger:active:not(:disabled),
@@ -182,7 +205,75 @@
     background-image: url('../../assets/state-illustrations/fallback/server-unavailable.webp?inline');
 }
 .reserve-state-illustration[role="button"] { cursor: pointer; border-radius: 12px; }
+.reserve-rolling-field-value[data-rolling="true"] {
+    mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+}
+.reserve-rolling-field-value[data-rolling="true"] > :first-child { opacity: 0; }
+.reserve-rolling-field-value > [aria-hidden="true"] > span { display: block; height: 100%; }
 
+/* QR의 여백과 모달에 같은 배경을 써서 모듈 주변의 대비를 일정하게 유지해요. */
+.reserve-qr-modal .ant-modal .ant-modal-container { background: var(--c-bg-paper) !important; }
+.reserve-qr-symbol {
+    --reserve-qr-paper: var(--c-bg-paper);
+    --reserve-qr-ink: #000;
+    display: grid;
+    justify-items: center;
+    max-width: 100%;
+}
+.reserve-qr-symbol svg { display: block; max-width: 100%; height: auto; }
+.reserve-qr-symbol-placeholder { display: flex; align-items: center; justify-content: center; max-width: 100%; aspect-ratio: 1; }
+.reserve-qr-symbol .reserve-qr-colors { display: none; }
+:where(html[data-theme="dark"]) .reserve-qr-symbol:not([data-qr-light]) { --reserve-qr-ink: #fff; }
+:where(html[data-theme="dark"]) .reserve-qr-symbol[data-qr-light] { --reserve-qr-paper: #fff; }
+:where(html[data-theme="dark"]) .reserve-qr-symbol .reserve-qr-colors { display: inline-flex; }
+.reserve-qr-symbol[data-qr-pending] .reserve-qr-colors { visibility: hidden; }
+.reserve-rolling-form-input { position: relative; }
+/* 원문은 즉시 갱신하고 공통 값 레이어만 애니메이션한다. */
+.reserve-rolling-form-input > .reserve-form-field,
+.reserve-rolling-form-input > .reserve-form-field input {
+    transition-property: background-color, border-color, box-shadow !important;
+}
+.reserve-rolling-form-input__text {
+    position: absolute;
+    inset-inline: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    overflow: hidden;
+    color: var(--c-text-primary);
+    font-size: 16px;
+    line-height: 1.5;
+    visibility: hidden;
+    pointer-events: none;
+}
+.reserve-rolling-form-input[data-rolling="true"] > .reserve-form-field,
+.reserve-rolling-form-input[data-rolling="true"] > .reserve-form-field input {
+    color: transparent !important;
+    -webkit-text-fill-color: transparent;
+    caret-color: transparent;
+    text-shadow: none;
+}
+.reserve-rolling-form-input[data-rolling="true"] > .reserve-rolling-form-input__text { visibility: visible; }
+.reserve-page-status__illustration { display: flex; justify-content: center; }
+.reserve-data-state--compact {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    justify-content: start;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 0;
+    text-align: left;
+}
+.reserve-data-state--compact .reserve-data-state__body { align-items: flex-start; gap: 8px; }
+.reserve-listing-content__notice > .reserve-data-state--compact {
+    padding-block: 0;
+    align-items: start;
+}
+.reserve-listing-content__notice > .reserve-data-state--compact .reserve-data-state__body {
+    max-width: none;
+    align-self: center;
+}
+.reserve-data-state--compact .reserve-data-state__actions { justify-content: flex-start; }
 
 /* PageStatus와 골격은 화면의 유일한 상태 안내로 같은 배치를 쓴다. */
 .reserve-page-status {
@@ -309,14 +400,28 @@
     justify-content: center;
     gap: .35em;
 }
+.reserve-payment-result__title-text {
+    min-inline-size: 0;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
 .reserve-payment-result__description {
     max-width: 368px;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
 }
 .reserve-payment-result__recovery {
-    margin: 0;
-    color: var(--c-text-tertiary, #8b95a1);
-    font-size: 13px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 8px;
+    margin: 18px 0 0;
+    color: var(--c-text-secondary, #4e5968);
+    font-size: var(--font-size-base, 16px);
     line-height: 1.55;
+    word-break: keep-all;
 }
 .reserve-payment-result__recovery .reserve-text-link:focus-visible {
     outline: var(--reserve-focus-ring);
@@ -335,12 +440,26 @@
     font-size: 18px;
     font-weight: 600;
 }
+.reserve-payment-result__summary .reserve-copyable-text { max-inline-size: 100%; }
+.reserve-payment-result__summary .reserve-copyable-text__value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.reserve-payment-result__receipt-error {
+    display: block;
+    color: var(--c-text-secondary);
+}
 .reserve-payment-result__actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
     gap: 10px;
     margin-top: 10px;
+}
+.reserve-payment-result__actions > .reserve-btn:active:not(:disabled) { transform: translateY(1px); }
+@media (prefers-reduced-motion: reduce) {
+    .reserve-payment-result__actions > .reserve-btn:active:not(:disabled) { transform: none; }
 }
 @media (max-width: 479px) {
     .reserve-payment-result__content { padding-bottom: 40px; }
@@ -379,9 +498,13 @@
 }
 .reserve-btn--icon-only .reserve-btn__leading { font-size: var(--reserve-icon-glyph-size, 20px); }
 .reserve-btn--center-loading,
-.reserve-form-field-button[aria-busy='true'] { position: relative; }
+.reserve-form-field-button[aria-busy='true'],
+.ant-btn.ant-btn-loading { position: relative; }
 .reserve-btn__loading-label { display: inline-flex; align-items: center; justify-content: center; gap: inherit; opacity: 0; }
-.reserve-btn__center-spinner {
+.ant-btn.ant-btn-loading > :not(.ant-btn-icon),
+.reserve-chat-file-download[aria-busy='true'] > :not(.reserve-btn__center-spinner) { opacity: 0; }
+.reserve-btn__center-spinner,
+.ant-btn.ant-btn-loading > .ant-btn-icon {
     position: absolute;
     inset: 0;
     display: grid;
@@ -390,6 +513,8 @@
     font-size: 1em;
 }
 .reserve-btn--icon-only > .reserve-btn__center-spinner { font-size: var(--reserve-icon-glyph-size, 20px); }
+.reserve-photo-upload-caption { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.reserve-photo-upload-progress { flex: none; display: inline-flex; color: var(--c-text-secondary); font-size: 14px; }
 
 /* 즐겨찾기는 토글 버튼이다. JSX의 aria-pressed와 함께 키보드 포커스를 공통 정책으로 보인다. */
 .reserve-favorite-button:hover:not(:disabled) { box-shadow: none !important; }
@@ -406,6 +531,19 @@
     cursor: pointer;
     transition: opacity 0.15s ease;
 }
+.reserve-form-field-button[data-width-label] {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+}
+/* 상태 문구가 바뀌어도 긴 문구의 너비를 유지한다. */
+.reserve-form-field-button[data-width-label]::before {
+    content: attr(data-width-label);
+    grid-area: 1 / 1;
+    visibility: hidden;
+    white-space: nowrap;
+}
+.reserve-form-field-button[data-width-label] > span:first-child { grid-area: 1 / 1; }
 .reserve-form-field-button:hover:not(:disabled) { opacity: 1; background-color: var(--c-primary-solid-hover, #1b64da) !important; }
 .reserve-form-field-button:active:not(:disabled) { transform: scale(0.96); opacity: 1; }
 .reserve-form-field-button:disabled { cursor: not-allowed; }
@@ -416,7 +554,6 @@
     position: relative;
     z-index: 1;
 }
-/* 골격의 강조 위치는 뷰포트 기준으로 공유하고 테마별 바탕과 하이라이트를 분리한다. */
 @property --reserve-skeleton-position {
     syntax: "<percentage>";
     inherits: true;
@@ -435,7 +572,7 @@
     }
 
     /* 화면 골격이 교체돼도 문서의 강조 위치를 이어서 사용한다. */
-    :root:has(.reserve-skeleton-block:not([hidden], [hidden] *)) {
+    :root:has(.reserve-skeleton-block:not([hidden], [hidden] *, [data-skeleton-offscreen])) {
         animation: reserve-shimmer 1.8s linear infinite;
     }
 
@@ -461,6 +598,30 @@
 }
 .reserve-skeleton-text > * { visibility: hidden; }
 
+/* 사진의 원래 비율·투명도·로딩 우선순위를 유지한다. */
+.reserve-list-photo {
+    flex: none;
+    width: auto;
+    height: auto;
+    max-width: 36px;
+    max-height: 32px;
+    border-radius: 0;
+    object-fit: contain;
+}
+.reserve-list-photo--large { max-width: 40px; max-height: 40px; }
+.reserve-list-photo-button {
+    display: inline-grid;
+    place-items: center;
+    width: var(--reserve-icon-target-size);
+    height: var(--reserve-icon-target-size);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--c-text-secondary);
+    cursor: pointer;
+}
+.reserve-list-photo-button:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 2px; }
+.reserve-list-photo-button:disabled { cursor: wait; }
 .reserve-loading-image {
     color: transparent;
     border-radius: inherit;
@@ -468,12 +629,10 @@
 
 /* AntD 6 변수로 높이와 줄높이를 함께 지정한다. 색은 ConfigProvider에서 관리한다. */
 .ant-select.reserve-form-select {
-    --ant-select-height: 54px;          /* = heights.input. 바꿀 때 tokens/spacing.js 와 함께 고칠 것 */
+    --ant-select-height: 54px;          /* = heights.input. 바꿀 때 tokens/spacing.ts 와 함께 고칠 것 */
     --ant-select-font-size: 16px;
     --ant-select-font-height: 25px;
     --ant-select-border-radius: 14px;   /* = radius.lg */
-    /* AntD의 길이 계산에 치환되므로 단위가 있는 0px을 사용한다. */
-    --ant-select-border-size: 0px;
     align-items: center;
 }
 
@@ -779,6 +938,14 @@
 
 /* 폼 Select는 입력과 같은 크기·중립색·굵기를 유지하며 높이와 모서리만 보정한다. */
 
+.reserve-field-requirement {
+    color: var(--c-text-tertiary, #8b95a1);
+    font-size: 0.875em;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.reserve-field-requirement[data-required] { color: var(--c-primary, #3182f6); }
+
 /* 두 필드 경로의 검증 메시지는 같은 배치를 쓰고 재검증으로 해제한다. */
 
 .reserve-field-error,
@@ -1012,7 +1179,6 @@ input:disabled {
     outline-offset: -2px;
 }
 .reserve-photo-actions {
-    opacity: var(--reserve-photo-tools-opacity, 1);
     /* 두 아이콘을 뺀 너비는 양 끝과 가운데에 똑같이 나눈다. */
     --reserve-photo-tool-inset: calc((100% - 2 * var(--reserve-icon-glyph-size, 20px)) / 6);
     position: absolute;
@@ -1020,6 +1186,7 @@ input:disabled {
     display: flex;
     align-items: stretch;
     color: var(--c-white, #fff);
+    opacity: var(--reserve-photo-tools-opacity);
 }
 .reserve-photo-actions > button {
     display: flex;
@@ -1058,8 +1225,8 @@ input:disabled {
     .reserve-photo-upload-thumbnail > .reserve-photo-actions,
     .reserve-photo-upload-media::after { transition: none; }
 }
-.reserve-picture-upload .ant-upload-list-picture-card .ant-upload-list-item:focus-within::before,
-.reserve-picture-upload .ant-upload-list-picture-card .ant-upload-list-item:focus-within .ant-upload-list-item-actions { opacity: 1; }
+.reserve-picture-upload .ant-upload-list-picture-card .ant-upload-list-item:has(.ant-upload-list-item-actions > :focus-visible)::before,
+.reserve-picture-upload .ant-upload-list-picture-card .ant-upload-list-item-actions:has(> :focus-visible) { opacity: 1; }
 
 /* 끄는 동안 사진 크기를 유지해 한 줄 스크롤 영역을 넘지 않게 한다. */
 .reserve-sortable-upload-item {
@@ -1170,7 +1337,7 @@ input:disabled {
 
 /* 다중 선택 입력의 값 칩은 AntD 주입 순서와 무관하게 회색 면을 유지한다. */
 .ant-picker.ant-picker-filled.ant-picker-multiple .ant-picker-selection-item,
-.ant-select.ant-select-filled.ant-select-multiple .ant-select-selection-item {
+.ant-select:is(.ant-select-filled, .reserve-form-select).ant-select-multiple .ant-select-selection-item {
     background: var(--c-gray-100, #f2f4f6);
     border-color: transparent;
 }
@@ -1187,71 +1354,3 @@ input:disabled {
     border: 0;
     border-radius: 16px;
 }
-
-.reserve-qr-symbol {
-    --reserve-qr-paper: var(--c-bg-paper);
-    --reserve-qr-ink: #000;
-    display: grid;
-    justify-items: center;
-    max-width: 100%;
-}
-.reserve-qr-symbol svg { display: block; max-width: 100%; height: auto; }
-.reserve-qr-symbol-placeholder { display: flex; align-items: center; justify-content: center; max-width: 100%; aspect-ratio: 1; }
-.reserve-qr-symbol .reserve-qr-colors { display: none; }
-:where(html[data-theme="dark"]) .reserve-qr-symbol:not([data-qr-light]) { --reserve-qr-ink: #fff; }
-:where(html[data-theme="dark"]) .reserve-qr-symbol[data-qr-light] { --reserve-qr-paper: #fff; }
-:where(html[data-theme="dark"]) .reserve-qr-symbol .reserve-qr-colors { display: inline-flex; }
-.reserve-qr-symbol[data-qr-pending] .reserve-qr-colors { visibility: hidden; }
-.reserve-rolling-form-input { position: relative; }
-/* 원문은 즉시 갱신하고 공통 값 레이어만 애니메이션한다. */
-.reserve-rolling-form-input > .reserve-form-field,
-.reserve-rolling-form-input > .reserve-form-field input {
-    transition-property: background-color, border-color, box-shadow !important;
-}
-.reserve-rolling-form-input__text {
-    position: absolute;
-    inset-inline: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    overflow: hidden;
-    color: var(--c-text-primary);
-    font-size: 16px;
-    line-height: 1.5;
-    visibility: hidden;
-    pointer-events: none;
-}
-.reserve-rolling-form-input[data-rolling="true"] > .reserve-form-field,
-.reserve-rolling-form-input[data-rolling="true"] > .reserve-form-field input {
-    color: transparent !important;
-    -webkit-text-fill-color: transparent;
-    caret-color: transparent;
-    text-shadow: none;
-}
-.reserve-rolling-form-input[data-rolling="true"] > .reserve-rolling-form-input__text { visibility: visible; }
-.reserve-page-status__illustration { display: flex; justify-content: center; }
-.reserve-data-state--compact {
-    min-height: 0;
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    justify-content: start;
-    align-items: center;
-    gap: 12px;
-    padding: 16px 0;
-    text-align: left;
-}
-.reserve-data-state--compact .reserve-data-state__body { align-items: flex-start; gap: 8px; }
-.reserve-listing-content__notice > .reserve-data-state--compact {
-    padding-block: 0;
-    align-items: start;
-}
-.reserve-listing-content__notice > .reserve-data-state--compact .reserve-data-state__body {
-    max-width: none;
-    align-self: center;
-}
-.reserve-data-state--compact .reserve-data-state__actions { justify-content: flex-start; }
-
-.reserve-rolling-field-value[data-rolling="true"] {
-    mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
-}
-.reserve-rolling-field-value[data-rolling="true"] > :first-child { opacity: 0; }
-.reserve-rolling-field-value > [aria-hidden="true"] > span { display: block; height: 100%; }

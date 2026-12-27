@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Home from './index';
+import MockBookingForm from './sections/mockups/MockBookingForm';
 import { storeKeys } from '../../hooks/queryKeys';
 import { storeService, tourismService } from '../../services';
 import { saveDiscoveryRegion } from '../../utils/discoveryRegion';
@@ -88,6 +89,24 @@ const prepareBannerScroll = () => {
     });
     return { section, track };
 };
+
+it('keeps the booking preview count and request operable by keyboard', async () => {
+    const user = userEvent.setup();
+    render(<MockBookingForm />);
+    const less = screen.getByRole('button', { name: '인원 줄이기' });
+    const more = screen.getByRole('button', { name: '인원 늘리기' });
+    expect(less).toBeDisabled();
+    more.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('2명')).toBeVisible();
+    less.focus();
+    await user.keyboard(' ');
+    expect(less).toBeDisabled();
+    const request = screen.getByRole('textbox', { name: '요청 사항' });
+    await user.type(request, '창가 자리');
+    expect(request).toHaveValue('창가 자리');
+    expect(request).toHaveAttribute('maxlength', '200');
+});
 
 describe('app discovery home', () => {
     const visibilityByElement = new Map();
@@ -314,6 +333,23 @@ describe('app discovery home', () => {
         expect(screen.getByTestId('banner-entry')).toHaveTextContent('featured-banner');
     });
 
+    it('가려진 사진만 골격 시작 조건에서 빼고 조금이라도 보이면 다시 포함해요', () => {
+        renderHome();
+        const { section, track } = prepareBannerScroll();
+        const [first, , lazy] = track.querySelectorAll('img');
+        const report = visibilityByElement.get(lazy);
+        act(() => report([
+            { target: first, isIntersecting: true, intersectionRatio: 1 },
+            { target: section, isIntersecting: true, intersectionRatio: 1 },
+            { target: lazy, isIntersecting: false, intersectionRatio: 0 },
+        ]));
+        expect(first).not.toHaveAttribute('data-skeleton-offscreen');
+        expect(lazy).toHaveAttribute('data-skeleton-offscreen');
+        expect(lazy).toHaveAttribute('loading', 'lazy');
+        act(() => report([{ target: lazy, isIntersecting: true, intersectionRatio: 0.01 }]));
+        expect(lazy).not.toHaveAttribute('data-skeleton-offscreen');
+    });
+
     it('auto-advances only while the featured banner is visible and pauses for pointer attention', () => {
         vi.useFakeTimers();
         try {
@@ -322,10 +358,10 @@ describe('app discovery home', () => {
             const reportVisibility = visibilityByElement.get(section);
             act(() => { vi.advanceTimersByTime(6000); });
             expect(track.scrollTo).not.toHaveBeenCalled();
-            act(() => { reportVisibility([{ isIntersecting: true, intersectionRatio: 0.01 }]); });
+            act(() => { reportVisibility([{ target: section, isIntersecting: true, intersectionRatio: 0.01 }]); });
             act(() => { vi.advanceTimersByTime(6000); });
             expect(track.scrollTo).not.toHaveBeenCalled();
-            act(() => { reportVisibility([{ isIntersecting: true, intersectionRatio: 0.5 }]); });
+            act(() => { reportVisibility([{ target: section, isIntersecting: true, intersectionRatio: 0.5 }]); });
             act(() => { vi.advanceTimersByTime(6000); });
             expect(track.scrollTo).toHaveBeenLastCalledWith({ left: 410, behavior: 'smooth' });
             expect(section.querySelector('.reserve-discovery-banner-next')).toHaveTextContent('2 / 4');

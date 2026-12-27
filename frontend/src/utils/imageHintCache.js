@@ -42,7 +42,7 @@ const initialImageHint = key => {
     if (!id || id === supersededDocumentId || id !== key && normalizeStorePublicId(documentHint('public-id')) !== key) return null;
     const size = imageDimensions({ width: Number(documentHint('width')), height: Number(documentHint('height')) });
     if (!size) return null;
-    const url = publicStoreImageUrl(documentHint('url'), id);
+    const url = publicStoreImageUrl(documentHint('url'), id, { publicId: documentHint('public-id') });
     return url ? { url, ...geometryHint({ ...size, layoutRatio: Number(documentHint('layout-ratio')) }) } : null;
 };
 

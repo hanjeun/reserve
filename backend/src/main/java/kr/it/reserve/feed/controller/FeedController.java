@@ -93,8 +93,12 @@ public class FeedController {
         Long member = member(); limitWrite(member, http); return response(feeds.edit(member, id, request), "게시물을 저장했어요.");
     }
     @DeleteMapping("/posts/{id:[0-9]+}")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id, @RequestParam(required = false) Long draftRevision, HttpServletRequest http) {
-        Long member = member(); limitWrite(member, http); feeds.delete(member, id, draftRevision); return response(null, "게시물을 삭제했어요.");
+    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id, @RequestParam(required = false) Long draftRevision,
+                                                    @RequestParam(required = false) Long expectedRevision, HttpServletRequest http) {
+        Long member = member();
+        limitWrite(member, http);
+        feeds.delete(member, id, draftRevision, expectedRevision);
+        return response(null, "게시물을 삭제했어요.");
     }
     @UploadRateLimit(value = Upload.FEED, parts = "file")
     @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -102,11 +106,11 @@ public class FeedController {
         Long member = member(); limitWrite(member, http); return response(images.upload(member, file), "사진을 첨부했어요.");
     }
     @GetMapping("/media/{id:[0-9]+}")
-    public ResponseEntity<byte[]> image(@PathVariable Long id, HttpServletRequest http) {
+    public ResponseEntity<byte[]> image(@PathVariable Long id, @RequestParam(required = false) String size, HttpServletRequest http) {
         if (!limiter.tryConsume("feed-image-read:" + IpExtractor.extract(http), RateLimiter.Policy.AD_METRIC)) {
             throw new FeedException("잠시 후 사진을 다시 불러와주세요.", HttpStatus.TOO_MANY_REQUESTS);
         }
-        return imageResponse(images.read(id, viewer()));
+        return imageResponse(images.read(id, viewer(), "thumbnail".equals(size)));
     }
     @PostMapping("/posts/{id:[0-9]+}/reports")
     public ResponseEntity<ApiResponse<Void>> report(@PathVariable Long id, @Valid @RequestBody FeedDto.ReportRequest request) {

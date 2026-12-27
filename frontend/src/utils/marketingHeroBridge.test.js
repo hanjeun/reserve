@@ -178,6 +178,188 @@ it('시연 문서가 보낸 준비 신호가 도착해야 골격을 내리고 �
     expect(iframe.dataset.previewPainted).toBe('true');
 });
 
+it('유휴 시간에는 현재 레이아웃의 첫 탐색 시연만 준비하고 실제로 보일 때부터 응답을 기다려요', () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete');
+    let idle, report;
+    vi.stubGlobal('requestIdleCallback', callback => { idle = callback; return 1; });
+    vi.stubGlobal('cancelIdleCallback', vi.fn());
+    vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback) { report = callback; }
+        observe() {}
+        disconnect() {}
+    });
+    document.body.innerHTML = '<iframe data-service-preview="explore" data-preview-src="/hidden"></iframe>'
+        + '<iframe data-service-preview="explore" data-preview-src="/explore"></iframe>'
+        + '<iframe data-service-preview="qr" data-preview-src="/qr"></iframe>';
+    const [hidden, first, next] = document.querySelectorAll('iframe');
+    first.getBoundingClientRect = next.getBoundingClientRect = () => ({ top: window.innerHeight + 80, height: 500 });
+    const previews = installServicePreviews(document);
+    cleanups.push(previews.dispose);
+    expect(first).not.toHaveAttribute('src');
+    idle();
+    expect(hidden).not.toHaveAttribute('src');
+    expect(first).toHaveAttribute('src', '/explore');
+    expect(next).not.toHaveAttribute('src');
+    const loaded = first.contentWindow;
+    vi.advanceTimersByTime(9000);
+    expect(first.dataset.previewFailed).toBeUndefined();
+    report([{ target: first, isIntersecting: true }]);
+    expect(first.contentWindow).toBe(loaded);
+    vi.advanceTimersByTime(8000);
+    expect(first.dataset.previewFailed).toBe('true');
+});
+
+it('데이터 절약 모드는 가게 탐색 시연도 보일 때 불러와요', () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete');
+    vi.stubGlobal('navigator', { connection: { saveData: true } });
+    vi.stubGlobal('requestIdleCallback', undefined);
+    let report;
+    vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback) { report = callback; }
+        observe() {}
+        disconnect() {}
+    });
+    document.body.innerHTML = '<iframe data-service-preview="explore" data-preview-src="/explore"></iframe>';
+    const first = document.querySelector('iframe');
+    first.getBoundingClientRect = () => ({ top: window.innerHeight + 80, height: 500 });
+    const previews = installServicePreviews(document);
+    cleanups.push(previews.dispose);
+    vi.advanceTimersByTime(1000);
+    expect(first).not.toHaveAttribute('src');
+    report([{ target: first, isIntersecting: true }]);
+    expect(first).toHaveAttribute('src', '/explore');
+});
+
+function setupExplorePaint() {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete');
+    let idle, report;
+    const observe = vi.fn(), unobserve = vi.fn();
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('requestIdleCallback', vi.fn(callback => { idle = callback; return 1; }));
+    vi.stubGlobal('cancelIdleCallback', vi.fn(() => { idle = undefined; }));
+    vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback) { report = callback; }
+        observe = observe;
+        unobserve = unobserve;
+        disconnect() {}
+    });
+    document.body.innerHTML = '<div class="marketing-feature-media reveal"><iframe data-service-preview="explore" data-preview-src="/explore" tabindex="-1"></iframe></div>';
+    const frame = document.querySelector('iframe'), media = frame.parentElement;
+    frame.getBoundingClientRect = () => ({ top: window.innerHeight + 80, height: 500 });
+    const previews = installServicePreviews(document);
+    cleanups.push(previews.dispose);
+    const runIdle = () => { const job = idle; idle = undefined; job?.(); };
+    runIdle();
+    return { frame, media, previews, runIdle, report, observe, unobserve };
+}
+
+it('탐색 시연이 준비되는 동안에는 재생·초점을 막고 입력 즉시 같은 문서로 복귀해요', () => {
+    const { frame, media, previews, runIdle, report, observe, unobserve } = setupExplorePaint();
+    const source = frame.contentWindow;
+    const send = vi.spyOn(source, 'postMessage');
+    frame.dispatchEvent(new Event('load'));
+    previews.preparePaint('erased');
+    runIdle();
+    expect(unobserve).toHaveBeenCalledWith(frame);
+    expect(media.inert).toBe(true);
+    expect(media.dataset.previewPaint).toBe('erased');
+    window.dispatchEvent(new MessageEvent('message', { source, origin: 'null', data: { type: 'reserve:service-preview:ready' } }));
+    expect(send).toHaveBeenLastCalledWith({ type: 'reserve:service-preview:active', active: false }, '*');
+    vi.advanceTimersByTime(400);
+    expect(media.inert).toBe(false);
+    expect(media).not.toHaveAttribute('data-preview-paint');
+    previews.preparePaint('typed');
+    runIdle();
+    expect(media.dataset.previewPaint).toBe('typed');
+    window.dispatchEvent(new Event('wheel'));
+    expect(media.inert).toBe(false);
+    expect(media).not.toHaveAttribute('data-preview-paint');
+    expect(observe).toHaveBeenCalledTimes(3);
+    report([{ target: frame, isIntersecting: true }]);
+    expect(send).toHaveBeenLastCalledWith({ type: 'reserve:service-preview:active', active: true }, '*');
+    expect(frame.contentWindow).toBe(source);
+    expect(frame.dataset.previewReady).toBe('true');
+    expect(frame).not.toHaveAttribute('tabindex');
+    previews.preparePaint('typed');
+    runIdle();
+    expect(unobserve).toHaveBeenCalledTimes(2);
+});
+
+it('문서 로드 전이나 터치·정리로 취소된 유휴 작업은 시연 위치를 바꾸지 않아요', () => {
+    const { frame, media, previews, runIdle, unobserve } = setupExplorePaint();
+    previews.preparePaint('erased');
+    runIdle();
+    frame.dispatchEvent(new Event('load'));
+    previews.preparePaint('erased');
+    window.dispatchEvent(Object.assign(new Event('touchstart'), { touches: [{}] }));
+    runIdle();
+    expect(unobserve).not.toHaveBeenCalled();
+    expect(window.cancelIdleCallback).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(Object.assign(new Event('touchend'), { touches: [] }));
+    previews.preparePaint('typed');
+    runIdle();
+    expect(media.inert).toBe(true);
+    previews.dispose();
+    expect(media.inert).toBe(false);
+    expect(media).not.toHaveAttribute('data-preview-paint');
+});
+
+it('스크롤이 멈췄을 때 보이는 시연만 시작하고 이미 열린 문서는 유지해요', () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    let report;
+    vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback) { report = callback; }
+        observe() {}
+        disconnect() {}
+    });
+    document.body.innerHTML = '<section><iframe data-service-preview="explore" data-preview-src="/explore"></iframe></section>'
+        + '<section><iframe data-service-preview="qr" data-preview-src="/qr"></iframe></section>';
+    const [first, second] = document.querySelectorAll('iframe');
+    const previews = installServicePreviews(document);
+    const scroll = () => window.dispatchEvent(new Event('scroll'));
+    const touch = (type, touches) => window.dispatchEvent(Object.assign(new Event(type), { touches }));
+    touch('touchstart', [{}]);
+    scroll();
+    report([{ target: first, isIntersecting: true }]);
+    previews.progress(first.parentElement, 0.4);
+    vi.advanceTimersByTime(150);
+    expect(first).not.toHaveAttribute('src');
+    scroll();
+    touch('touchend', []);
+    document.documentElement.classList.add('marketing-scrolling');
+    try {
+        vi.advanceTimersByTime(200);
+        expect(first).not.toHaveAttribute('src');
+    } finally {
+        document.documentElement.classList.remove('marketing-scrolling');
+    }
+    vi.advanceTimersByTime(80);
+    scroll();
+    report([{ target: first, isIntersecting: false }, { target: second, isIntersecting: true }]);
+    vi.advanceTimersByTime(80);
+    expect(first).not.toHaveAttribute('src');
+    expect(second).not.toHaveAttribute('src');
+    vi.advanceTimersByTime(20);
+    expect(first).not.toHaveAttribute('src');
+    expect(second).toHaveAttribute('src', '/qr');
+    const loaded = second.contentWindow;
+    scroll();
+    report([{ target: first, isIntersecting: true }, { target: second, isIntersecting: false }]);
+    report([{ target: second, isIntersecting: true }]);
+    expect(second.contentWindow).toBe(loaded);
+    previews.dispose();
+    vi.advanceTimersByTime(8000);
+    expect(first).not.toHaveAttribute('src');
+    expect(second.dataset.previewFailed).toBeUndefined();
+});
+
 it('보이는 기기의 크기를 먼저 맞추고 응답이 없으면 같은 미리보기를 다시 열 수 있어요', () => {
     vi.useFakeTimers();
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
@@ -212,6 +394,26 @@ it('보이는 기기의 크기를 먼저 맞추고 응답이 없으면 같은 �
     vi.advanceTimersByTime(8000);
     expect(iframe.dataset.previewReady).toBe('true');
     expect(iframe.dataset.previewFailed).toBeUndefined();
+});
+
+it('탐색 시연이 끝나도 보기·지도 도구가 있는 첫 줄을 유지하고 직접 스크롤을 우선해요', () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 2000 });
+    cleanups.push(() => { delete document.documentElement.scrollHeight; });
+    let draw;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { draw = callback; return 1; });
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const playback = createPreviewPlayback(window, { scene: 'explore' });
+    cleanups.push(playback.dispose);
+    playback.setActive(true);
+    playback.setProgress(1);
+    draw();
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'instant' });
+
+    window.dispatchEvent(new Event('wheel'));
+    playback.setProgress(0.5);
+    draw();
+    expect(scroll).toHaveBeenCalledTimes(1);
 });
 
 it('글꼴과 예약 폼의 시작 위치를 맞춘 뒤에만 실제 그리기 신호를 보내요', async () => {

@@ -1,0 +1,125 @@
+.reserve-mail-files {
+    min-inline-size: 0;
+    display: grid;
+    gap: 8px;
+}
+.reserve-mail-files__title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--c-text-secondary);
+    font-size: 13px;
+}
+.reserve-mail-files__list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 212px), 1fr));
+    gap: 8px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+.reserve-mail-file {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    padding-inline-end: 4px;
+    background: var(--c-bg-subtle);
+    border: 1px solid var(--c-border-default);
+    border-radius: var(--radius-md, 10px);
+}
+.reserve-mail-file__preview {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    min-inline-size: 0;
+    min-block-size: var(--reserve-icon-target-size);
+    padding: 8px 4px 8px 12px;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: var(--c-text-secondary);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+.reserve-mail-file__preview:disabled { cursor: default; }
+.reserve-mail-file__preview:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 2px; }
+.reserve-mail-file__preview > .anticon { font-size: var(--reserve-icon-glyph-size); }
+.reserve-mail-photo-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.reserve-mail-file:has(.reserve-mail-file__preview > img) {
+    background: transparent;
+    border-color: transparent;
+    border-radius: 0;
+}
+.reserve-mail-file__name {
+    display: grid;
+    min-inline-size: 0;
+    gap: 2px;
+    font-size: 13px;
+    color: var(--c-text-primary);
+}
+.reserve-mail-file__name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reserve-mail-file__name > small { color: var(--c-text-secondary); }
+.reserve-mail-files--detail .reserve-mail-files__list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+}
+.reserve-mail-files--detail .reserve-mail-file {
+    gap: 6px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+}
+.reserve-mail-files--detail .reserve-mail-file__preview,
+.reserve-mail-photo-strip .reserve-mail-file__preview {
+    flex: 0 0 var(--reserve-icon-target-size);
+    justify-content: center;
+    padding: 0;
+}
+.reserve-mail-files--detail .reserve-mail-file__name {
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    line-height: 20px;
+}
+.reserve-mail-file__download {
+    justify-self: start;
+    max-inline-size: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    line-height: inherit;
+    text-align: start;
+}
+.reserve-mail-files--detail .reserve-mail-file__preview:enabled:not(:has(> img)):is(:hover, :focus-visible) {
+    color: var(--c-text-primary);
+    background: var(--c-bg-subtle);
+}
+.reserve-mail-files__filename { overflow-wrap: anywhere; }
+.reserve-mail-files__text {
+    margin: 0;
+    padding: 16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--c-bg-subtle);
+    color: var(--c-text-primary);
+    border-radius: var(--radius-md, 10px);
+    font: inherit;
+}
+.reserve-mail-files__loading { display: grid; place-items: center; min-height: 96px; }
+.reserve-mail-pdf { display: grid; justify-items: center; gap: 12px; }
+.reserve-mail-pdf canvas { width: 100%; max-height: 64dvh; object-fit: contain; }
+@media (hover: hover) and (pointer: fine) {
+    .reserve-mail-files:not(.reserve-mail-files--detail) .reserve-mail-file:has(.reserve-mail-file__preview:hover:not(:disabled)):not(:has(img)) {
+        background: var(--c-bg-paper);
+        border-color: var(--c-gray-400);
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .reserve-mail-file { transition: border-color 150ms ease, background-color 150ms ease; }
+}

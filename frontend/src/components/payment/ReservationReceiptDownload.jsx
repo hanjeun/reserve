@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { currentSession, isCurrentSession } from '../../api/sessionScope';
-import paymentService from '../../services/paymentService';
+import paymentResultService from '../../services/paymentResultService';
 import downloadBlob from '../../utils/downloadBlob';
 import UnderlinedTextButton from '../common/UnderlinedTextButton';
 
@@ -21,7 +21,7 @@ export default function ReservationReceiptDownload({ merchantUid, reservationCod
         request.current = controller;
         setStatus('loading');
         try {
-            const blob = await paymentService.getReservationReceiptPdf(merchantUid, controller.signal);
+            const blob = await paymentResultService.getReservationReceiptPdf(merchantUid, controller.signal);
             if (!isActive()) return;
             if (!(blob instanceof Blob) || blob.type !== 'application/pdf' || blob.size === 0) {
                 setStatus('error');

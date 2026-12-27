@@ -213,7 +213,8 @@ export default function StoreOnboarding({ mode = 'create', personalRegistration 
                     return <fieldset key={domain.key} disabled={loading} className="reserve-onboarding-step" hidden={current.key !== domain.key}>
                         <Question values={values} change={change} disabled={loading} mode={mode} onEdit={editStep}
                             personalRegistration={personalRegistration}
-                            {...(domain.key === 'identity' ? { mainImage, detailImages, ...images } : {})} />
+                            {...(domain.key === 'identity' ? { mainImage, detailImages,
+                                mainImagePreview: mainImage.length ? imageUrls[0] : null, ...images } : {})} />
                     </fieldset>;
                 })}
                 {last && <div className="reserve-onboarding-review">

@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { Modal } from 'antd';
 import { fillRef } from '@rc-component/util';
 import useReducedMotion from '../../hooks/useReducedMotion';
+import GlassPreviewFace from './GlassPreviewFace';
 import { breakpoints, mq } from '../../styles/tokens';
 import { WorkspaceActivityContext } from '../layout/workspaceActivity';
 
@@ -17,13 +18,18 @@ const subscribeMobile = callback => {
     media.addEventListener('change', callback);
     return () => media.removeEventListener('change', callback);
 };
-
 const clearViewport = surface => {
     surface?.style.removeProperty(VIEWPORT_HEIGHT);
     surface?.style.removeProperty(VIEWPORT_TOP);
 };
 
-/* 포털·포커스 제한·닫힘 수명은 AntD에 맡기고 모바일 표면만 조정한다. */
+/**
+ * 포털·포커스 제한·닫힘 수명은 AntD에 맡기고 모바일 표면만 조정한다.
+ * @param {import('antd').ModalProps & {
+ *   mobileSize?: 'content' | 'tall' | 'form', mobileSheet?: boolean, keepPageLayout?: boolean,
+ *   panelRef?: import('react').Ref<HTMLDivElement>
+ * }} props
+ */
 export default function ResponsiveModal({
     mobileSize = 'content', mobileSheet = true, keepPageLayout = false, open: requestedOpen, title, rootClassName,
     panelRef: forwardedPanelRef, afterOpenChange, transitionName = 'reserve-modal-fade', maskTransitionName,
@@ -143,7 +149,11 @@ export default function ResponsiveModal({
                 } else if (keepPageLayout) clearViewport(panelRef.current?.closest('.ant-modal-root'));
                 afterOpenChange?.(visible);
             }}
-        />
+        >
+            {import.meta.env.VITE_RESERVE_GLASS_PREVIEW
+                ? <>{modalProps.children}<GlassPreviewFace dialog /></>
+                : modalProps.children}
+        </Modal>
     );
 }
 

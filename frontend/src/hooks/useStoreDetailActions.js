@@ -1,7 +1,7 @@
 /*
  * 예약 생성과 수정을 공유한다. 수정 진입은 기존 예약을 조회해 폼에 채우고 생성 대신 수정 API로 제출한다.
  */
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -21,8 +21,31 @@ import { findCachedDuplicateReservation, reservationConflictCode, RESERVATION_CO
 import { currentSession, assertCurrentSession, isCurrentSession } from '../api/sessionScope';
 import { prepareCoreWork } from '../services/serviceAdmissionService';
 import { handleApiError, isResponseUnconfirmed } from '../utils/errorHandler';
+import { normalizeStorePublicId } from '../utils/storePublicAddress';
+import { reservationPaymentDeadline } from '../utils/reservationPayment';
 
-const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message, reservationDate, reservationTime, onReservationSuccess }) => {
+const ENDED = new Set(['CANCELLED', 'REJECTED', 'COMPLETED', 'NO_SHOW', 'UNCONFIRMED']);
+const validReservationId = value => Number.isSafeInteger(value) && value > 0;
+const editableByMember = (reservation, reservationId, memberId, storeId) => reservation?.id === reservationId
+    && reservation.memberId === memberId && reservation.storeId === Number(storeId)
+    && ['PENDING', 'CONFIRMED'].includes(reservation.status) && reservation.depositPaid === false;
+const sameReservationDetails = (reservation, expected) => reservation.reservationDate === expected.reservationDate
+    && formatTime(reservation.reservationTime) === formatTime(expected.reservationTime)
+    && reservation.guestCount === expected.guestCount && (reservation.specialRequest ?? '') === (expected.specialRequest ?? '');
+
+function matchesAssistantBooking(reservation, payload, memberId) {
+    return validReservationId(reservation?.id)
+        && (!payload.zeroDepositOnly || reservation.depositAmount === 0)
+        && (reservation.storeId === undefined || reservation.storeId === payload.storeId)
+        && (reservation.memberId === undefined || reservation.memberId === memberId)
+        && (reservation.reservationDate === undefined && reservation.reservationTime === undefined && reservation.guestCount === undefined
+            || sameReservationDetails(reservation, payload))
+        && (ENDED.has(reservation.status) || ['PENDING', 'CONFIRMED'].includes(reservation.status)
+            && typeof reservation.depositPaid === 'boolean'
+            && Number.isSafeInteger(reservation.depositAmount) && reservation.depositAmount >= 0);
+}
+
+const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message, reservationDate, reservationTime, onReservationSuccess, assistantAction }) => {
     const navigate  = useNavigate();
     const location  = useLocation();
     const [searchParams] = useSearchParams();
@@ -70,7 +93,7 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
             Math.max(0, reservationEntry.expiresAt - Date.now()));
         return () => clearTimeout(timer);
     }, [reservationEntry, lookupScope]);
-    const checkReviewEligibility = Boolean(id && isLoggedIn);
+    const checkReviewEligibility = Boolean(id && isLoggedIn && !assistantAction);
     const completedVisit = useQuery({
         queryKey: [...reservationKeys.my(), 'review', Number(id), user?.id, sessionRevision, requestedReviewReservation],
         enabled: checkReviewEligibility,
@@ -86,7 +109,17 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
     const reviewEligibilityLoading = checkReviewEligibility && completedVisit.isFetching;
 
     // 예약 수정(edit) 모드
-    const editId = searchParams.get('edit');
+    const editId = assistantAction ? assistantAction.reservationId : searchParams.get('edit');
+    const routedBookingDraft = location.state?.aiBookingDraft;
+    const bookingDraft = !assistantAction && !editId && isLoggedIn && location.state?.aiBookingSession === sessionRevision
+        && normalizeStorePublicId(store?.publicId) === routedBookingDraft?.storePublicId ? routedBookingDraft : null;
+    const consumeBookingDraft = useCallback(() => {
+        if (!location.state?.aiBookingDraft) return;
+        const state = { ...location.state };
+        delete state.aiBookingDraft;
+        delete state.aiBookingSession;
+        navigate(location.pathname + location.search + location.hash, { replace: true, state, preventScrollReset: true });
+    }, [location, navigate]);
     const selectedDate = reservationDate ? formatDate(reservationDate) : null;
     const selectedTime = reservationTime ? formatTimeForApi(reservationTime) : null;
     const restoreEntry = admission.restoreEntry;
@@ -119,7 +152,30 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
     const [editLoadError, setEditLoadError] = useState(null);
     const [editRetrying, setEditRetrying] = useState(false);
     const [editLoadAttempt, setEditLoadAttempt] = useState(0);
-    const editScope = `${lookupScope}:${editId ?? ''}`;
+    const zeroDepositOnly = assistantAction?.zeroDepositOnly === true && editId === null;
+    const assistantTargetError = assistantAction && (!validReservationId(user?.id) || !validReservationId(store?.id)
+        || store.id !== Number(id) || editId !== null && !validReservationId(editId))
+        ? '예약 대상을 확인할 수 없어요. 다시 요청해 주세요.' : null;
+    const editScope = `${lookupScope}:${editId ?? ''}:${assistantAction?.expiresAt ?? ''}:${zeroDepositOnly}`;
+    const activeAssistant = useRef(null);
+    useLayoutEffect(() => {
+        activeAssistant.current = editScope;
+        return () => { activeAssistant.current = null; };
+    }, [editScope]);
+    // 입장·본인 확인 대기 중 대상이 바뀌거나 확인 기한이 지나면 새 쓰기를 시작하지 않아요.
+    const canSubmitAssistant = () => {
+        if (!assistantAction) return true;
+        if (activeAssistant.current !== editScope || assistantTargetError) return false;
+        if (zeroDepositOnly && store?.noShowDeposit !== 0) {
+            message.warning('예약금이 없는 조건을 확인할 수 없어 신청하지 않았어요.');
+            return false;
+        }
+        if (!Number.isSafeInteger(assistantAction.expiresAt) || assistantAction.expiresAt <= Date.now()) {
+            message.warning('확인 시간이 지났어요. AI 도우미에게 다시 물어봐주세요.');
+            return false;
+        }
+        return true;
+    };
     const [observedEditScope, setObservedEditScope] = useState(editScope);
     if (observedEditScope !== editScope) {
         setObservedEditScope(editScope);
@@ -135,7 +191,7 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
     // ?edit={id}로 진입 시 그 예약을 불러와 수정 대상으로 설정.
     // 이 가게의 예약이 아니거나(방어), 결제됐거나 종료된 예약이면 수정 불가로 안내 후 내 예약으로 돌려보낸다.
     useEffect(() => {
-        if (!editId || !id) return;
+        if (!editId || !id || assistantTargetError || assistantAction && assistantAction.expiresAt <= Date.now()) return;
         if (!isLoggedIn) {
             message.warning('로그인이 필요한 서비스예요.');
             navigate('/login', { state: { from: { pathname: location.pathname } } });
@@ -148,12 +204,15 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
                 setEditRetrying(false);
                 setEditLoadError(null);
                 if (Number(r.storeId) !== Number(id)) {
+                    if (assistantAction) { setEditLoadError(new Error('이 가게의 예약이 아니에요.')); return; }
                     message.error('이 가게의 예약이 아니에요.');
                     navigate('/my-reservations', { replace: true });
                     return;
                 }
-                const editable = (r.status === 'PENDING' || r.status === 'CONFIRMED') && !r.depositPaid;
+                const editable = assistantAction ? editableByMember(r, editId, user?.id, id)
+                    : (r.status === 'PENDING' || r.status === 'CONFIRMED') && !r.depositPaid;
                 if (!editable) {
+                    if (assistantAction) { setEditLoadError(new Error('현재 상태에서는 예약을 변경할 수 없어요.')); return; }
                     message.warning('결제됐거나 종료된 예약은 변경할 수 없어요. 취소 후 다시 예약해주세요.');
                     navigate('/my-reservations', { replace: true });
                     return;
@@ -165,6 +224,7 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
                 setEditRetrying(false);
                 // 남의 예약(403)·없는 예약(404)은 다시 불러와도 결과가 같다 — 알리고 내 예약으로 돌려보낸다.
                 const status = httpStatusOf(error);
+                if (assistantAction) { setEditLoadError(error); return; }
                 if (status === 403 || status === 404) {
                     message.error(status === 404 ? '예약을 찾을 수 없어요.' : '변경할 수 없는 예약이에요.');
                     navigate('/my-reservations', { replace: true });
@@ -183,16 +243,16 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
         if (!editingReservation) return;
         form.setFieldsValue({
             reservationDate: dayjs(editingReservation.reservationDate),
-            reservationTime: formatTime(editingReservation.reservationTime),
-            guestCount:      editingReservation.guestCount,
+            reservationTime: assistantAction?.time || formatTime(editingReservation.reservationTime),
+            guestCount:      assistantAction?.guests ?? editingReservation.guestCount,
             specialRequest:  editingReservation.specialRequest ?? undefined,
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [editingReservation]);
 
     useEffect(() => {
-        if (!store || !editingReservation) return undefined;
-        const key = lookupScope + ':' + editingReservation.id;
+        if (assistantAction || !store || (!editingReservation && !bookingDraft)) return undefined;
+        const key = lookupScope + ':' + (editingReservation?.id ?? bookingDraft.expiresAt);
         if (scrolledEdit.current === key) return undefined;
         const frame = requestAnimationFrame(() => {
             if (!bookingSectionRef.current) return;
@@ -200,7 +260,7 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
             bookingSectionRef.current.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
         });
         return () => cancelAnimationFrame(frame);
-    }, [store, editingReservation, lookupScope, reducedMotion]);
+    }, [store, editingReservation, bookingDraft, lookupScope, reducedMotion, assistantAction]);
 
 
     // 예약 결과 처리 (onFinish에서 분리해 중첩 제거)
@@ -208,6 +268,25 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
         // 목록으로 넘어가기 전에 무효화한다 — 결제 분기로 빠지는 경우까지 포함해
         // 모든 경로가 한 번은 지나가는 지점이라 여기 한 곳에 두면 빠뜨릴 일이 없다.
         void invalidateReservations();
+        if (assistantAction) {
+            // 닫힌 대화에는 결과를 쓰지 않고 다음 확인에 사용할 신청 키를 유지해요.
+            if (activeAssistant.current !== editScope) return false;
+            if (ENDED.has(reservation.status)) {
+                onReservationSuccess('이용 시간이 지났거나 종료된 예약이에요. 내 예약에서 상태를 확인해주세요.');
+                return true;
+            }
+            const unpaid = !reservation.depositPaid && reservation.depositAmount > 0;
+            const deadline = reservationPaymentDeadline(reservation);
+            if (unpaid && reservation.paymentDeadline != null && (deadline == null || deadline <= Date.now())) {
+                onReservationSuccess('결제 기한을 다시 확인해야 해요. 내 예약에서 상태를 확인해주세요.');
+                return false;
+            }
+            const text = recovered ? '기존 예약을 확인했어요. 내 예약에서 ' + (unpaid ? '예약금을 결제해주세요.' : '상태를 확인할 수 있어요.')
+                : unpaid ? '예약을 신청했어요. 내 예약에서 예약금을 결제해주세요.'
+                : reservation.status === 'CONFIRMED' ? '예약이 확정됐어요.' : '예약을 신청했어요. 내 예약에서 상태를 확인할 수 있어요.';
+            onReservationSuccess(text);
+            return !unpaid;
+        }
         if (reservation?.depositPaid || ['CANCELLED', 'REJECTED', 'COMPLETED', 'NO_SHOW'].includes(reservation?.status)) {
             navigate('/my-reservations');
             return true;
@@ -238,17 +317,38 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
         if (!editingReservation) return;
         try {
             assertCurrentSession(session);
-            await reservationService.updateReservation(editingReservation.id, {
+            const changes = {
                 reservationDate: formatDate(values.reservationDate),
                 reservationTime: formatTimeForApi(values.reservationTime),
                 guestCount:      values.guestCount,
                 specialRequest:  values.specialRequest ?? null,
-            });
+            };
+            if (assistantAction) {
+                const current = await reservationService.getReservation(editId);
+                assertCurrentSession(session);
+                if (!canSubmitAssistant()) return;
+                if (!editableByMember(current, editId, user.id, id) || current.status !== editingReservation.status
+                    || current.depositAmount !== editingReservation.depositAmount || !sameReservationDetails(current, editingReservation)) {
+                    setEditingReservation(null);
+                    setEditLoadError(new Error('예약 조건이 바뀌었어요. 예약을 다시 확인해 주세요.'));
+                    return;
+                }
+            }
+            const changed = await reservationService.updateReservation(editingReservation.id, changes);
             assertCurrentSession(session);
-            message.success('예약이 변경됐어요.');
             // 예약 캐시를 무효화하고 호출 화면의 새로고침도 유지한다.
             void invalidateReservations();
-            navigate('/my-reservations', { state: { refetch: true } });
+            if (assistantAction) {
+                if (activeAssistant.current !== editScope) return;
+                if (!editableByMember(changed, editId, user.id, id) || !sameReservationDetails(changed, changes)) {
+                    message.warning('예약 변경 결과를 확인하지 못했어요. 내 예약에서 먼저 확인해주세요.');
+                    return;
+                }
+                onReservationSuccess('예약을 변경했어요.');
+            } else {
+                message.success('예약이 변경됐어요.');
+                navigate('/my-reservations', { state: { refetch: true } });
+            }
         } catch (err) {
             if (!isCurrentSession(session) || err?.name === 'AbortError') return;
             if (isResponseUnconfirmed(err)) {
@@ -263,6 +363,7 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
 
     // 예약 제출
     const onFinish = async (values) => {
+        if (!canSubmitAssistant()) return;
         if (!isLoggedIn) {
             message.warning('로그인이 필요한 서비스예요.');
             navigate('/login', { state: { from: { pathname: location.pathname } } });
@@ -301,6 +402,7 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
                 assertCurrentSession(submissionSession.epoch);
             }
             let reservation;
+            if (!canSubmitAssistant()) throw new DOMException('예약 확인이 끝났어요.', 'AbortError');
             try {
                 reservation = await reservationService.createReservation(data);
             } catch (error) {
@@ -312,6 +414,7 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
                 const token = await challenge.solve(required, submissionSession.signal);
                 if (!token) throw new DOMException('예약 확인을 취소했어요.', 'AbortError');
                 assertCurrentSession(submissionSession.epoch);
+                if (!canSubmitAssistant()) throw new DOMException('예약 확인이 끝났어요.', 'AbortError');
                 reservation = await reservationService.createReservation(data, {
                     headers: { 'X-Reserve-Turnstile': token }, signal: submissionSession.signal,
                 }).catch(failure => {
@@ -320,7 +423,8 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
                 });
             }
             assertCurrentSession(submissionSession.epoch);
-            if (!Number.isSafeInteger(reservation?.id) || reservation.id <= 0) {
+            if (!validReservationId(reservation?.id) || assistantAction && !matchesAssistantBooking(reservation, data, user.id)) {
+                creationUnconfirmed = Boolean(assistantAction);
                 throw new Error('예약 결과를 확인하지 못했어요. 내 예약에서 확인해주세요.');
             }
             return reservation;
@@ -354,6 +458,7 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
                 reservationDate: formatDate(values.reservationDate),
                 reservationTime: formatTimeForApi(values.reservationTime),
                 ...(skipPayment && { skipPayment: true }),
+                ...(zeroDepositOnly && { zeroDepositOnly: true }),
             };
             const admissionScope = { storeId: payload.storeId, date: payload.reservationDate, time: payload.reservationTime };
             const cachedDuplicate = store?.allowDuplicateReservation === false && findCachedDuplicateReservation(
@@ -394,12 +499,17 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
                 assertCurrentSession(submissionSession.epoch);
             } else if (recovered?.outcome === 'RESERVED') {
                 reservation = recovered.reservation;
+                if (assistantAction && !matchesAssistantBooking(reservation, payload, user.id)) {
+                    message.warning('기존 예약 정보를 확인하지 못했어요. 내 예약에서 먼저 확인해주세요.');
+                    return;
+                }
             }
             if (!reservation) {
+                if (!canSubmitAssistant()) return;
                 const ready = await prepareCoreWork({ method: 'post', url: '/api/reservations',
                     epoch: submissionSession.epoch, signal: submissionSession.signal });
                 assertCurrentSession(submissionSession.epoch);
-                if (!ready) return;
+                if (!ready || !canSubmitAssistant()) return;
                 if (attempt) {
                     try { reservation = await createForThisSession({ ...payload, admissionTicket: attempt.ticket, requestId: attempt.requestId }); }
                     catch (error) {
@@ -407,6 +517,7 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
                     }
                 }
                 if (!reservation) {
+                    if (!canSubmitAssistant()) return;
                     setReservationEntry(null);
                     attempt = await admission.enter(admissionScope);
                     assertCurrentSession(submissionSession.epoch);
@@ -462,7 +573,10 @@ const useStoreDetailActions = ({ id, store, isLoggedIn, user, form, pay, message
         stateOpenReviewId,
         reviewNavigationKey: location.key,
         bookingSectionRef,
+        bookingDraft,
+        consumeBookingDraft,
         onFinish,
+        assistantTargetError,
         isEditMode: !!editId,
         editingReservation,
         editLoadError,

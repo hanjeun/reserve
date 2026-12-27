@@ -244,6 +244,29 @@ class AccountProtectionFlowTest {
         assertThat(current(owner).isAccountRecoveryMfaRequired()).isTrue();
     }
 
+    @Test
+    void enablingMfaRenewsOnlyThisBrowserAndChallengesASeparateLogin() throws Exception {
+        var owner = account(Role.USER, true);
+        var access = new Cookie("access_token", tokens.issueSession(owner.member(), null).accessToken());
+        var other = tokens.issueSession(owner.member(), null);
+        String path = "/api/member/mfa/login-policy";
+        String id = owner.member().getId().toString();
+        var confirm = http.perform(write("/api/member/login-methods/confirm", Map.of("action", "MFAON"), access)
+                        .header("X-Reserve-Member-Id", id))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.verified").value(false)).andReturn().getResponse();
+        var proof = cookie(confirm, "mfa_ticket");
+        http.perform(write(path, Map.of("required", true), access, proof).header("X-Reserve-Member-Id", id))
+                .andExpect(status().isUnauthorized());
+        http.perform(write("/api/auth/mfa/verify", Map.of("kind", "TOTP", "proof", code(owner.secret())), access, proof))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.verified").value(true));
+        var result = http.perform(write(path, Map.of("required", true), access, proof).header("X-Reserve-Member-Id", id))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.sessionRenewed").value(true)).andReturn().getResponse();
+        assertThat(tokens.verifyAuthentication(cookie(result, "access_token").getValue()).loginMethod()).isEqualTo("PASSWORD_MFA");
+        assertThatThrownBy(() -> tokens.verifyAuthentication(other.accessToken())).isInstanceOf(AuthException.class);
+        http.perform(write("/api/auth/login", Map.of("email", owner.member().getEmail(), "password", "synthetic-password")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.mfaRequired").value(true));
+    }
+
     private Cookie verifyAdmin(Fixture admin, Cookie access, String path, boolean resend) throws Exception {
         var started = http.perform(write(path + "/confirm", Map.of("resend", resend), access))
                 .andExpect(status().isOk()).andReturn().getResponse();

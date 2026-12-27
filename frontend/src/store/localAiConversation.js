@@ -2,15 +2,17 @@ import { createStore } from 'zustand/vanilla';
 import api from '../api/axios';
 import { streamLocalAiTurn } from '../api/localAiStream';
 import { newClientMessageId } from '../hooks/useChatThread';
-import { deleteAiHistory, readAiHistory, writeAiSearchContext, writeAiTurn } from '../utils/localAiHistory';
+import { deleteAiHistory, persistableAiTurn, readAiHistory, threadKey, writeAiSearchContext, writeAiTurn } from '../utils/localAiHistory';
 import { normalizeStorePublicId } from '../utils/storePublicAddress';
 import { readAiBookingDraft, readAiReservationAction } from '../utils/aiBookingDraft';
+import { currentTask, planAssistantTask, recentResult } from '../utils/assistantTasks';
+import { explainOnDevice } from '../utils/deviceText';
 import useAuthStore from './useAuthStore';
 
 const empty = {
-    turns: [], draft: '', effort: 'medium', historyLoading: true, hasOlder: false, loadingOlder: false,
+    turns: [], draft: '', effort: 'medium', localOnly: false, historyLoading: true, hasOlder: false, loadingOlder: false,
     pendingId: null, phase: null, sentId: null, arrivedId: null, searchContext: null,
-    error: '', storageWarning: false, clearing: false,
+    error: '', storageWarning: false, clearing: false, appearanceGrant: null,
 };
 const efforts = ['low', 'medium', 'high'];
 const MAX_PARTIAL_CHARS = 32_768;
@@ -27,14 +29,24 @@ const rejectedBeforeLookup = new Set([
 const limitReasons = new Set([
     ...rejectedBeforeLookup, 'TURN_RUNNING', 'TURN_DUPLICATE', 'TURN_STOPPED',
     'PROVIDER_RATE', 'PROVIDER_CREDITS', 'PROVIDER_QUOTA', 'CREDIT_PAUSED',
-    'CREDIT_WINDOW_CLOSED', 'CREDIT_GRANT_LIMIT', 'CREDIT_GRANT_UNAVAILABLE',
+    'CREDIT_FIVE_HOURS', 'CREDIT_WEEK', 'CREDIT_WINDOW_CLOSED', 'CREDIT_GRANT_LIMIT', 'CREDIT_GRANT_UNAVAILABLE',
 ]);
 function chronological(left, right) {
     if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
     if (left.id === right.id) return 0;
     return left.id < right.id ? -1 : 1;
 }
+const sessions = new Map();
 let current;
+export const memorySizes = { short: 2, balanced: 8, wide: 16 };
+const speeds = ['normal', 'fast'];
+
+function readOption(key, values, fallback) {
+    try {
+        const value = localStorage.getItem(key);
+        return values.includes(value) ? value : fallback;
+    } catch { return fallback; }
+}
 
 function readEffort(key) {
     try {
@@ -43,9 +55,9 @@ function readEffort(key) {
     } catch { return empty.effort; }
 }
 
-function previousContext(turns) {
+function previousContext(turns, localOnly = false) {
     const last = turns.findLast(turn => turn.answer && !turn.standalone && !turn.stopped && !turn.error);
-    if (!last || last.answer.privateData) return undefined;
+    if (!last || last.answer.privateData || (last.localOnly && !localOnly)) return undefined;
     // 모델에 돌려줄 수 있는 공개 목록만 골라서 개인 예약 행과 이미지를 제외한다.
     const stores = last.answer.stores ?? [];
     const entries = [
@@ -60,6 +72,13 @@ function previousContext(turns) {
         ? '예약 가능 시간을 조회했어요.' : (last.answer.message ?? '').slice(0, entries.length ? 280 : 800);
     const answer = [message, ...entries].filter(Boolean).join('\n').slice(0, 800).trim();
     return answer ? { question: last.question.slice(0, 500), answer, ...(availabilityLookup && { availabilityLookup: true }) } : undefined;
+}
+
+// 로컬 답변 원문은 직전 문답을 보낼 때만 메모리에서 읽고 재시도용 저장 데이터에 넣지 않아요.
+function localExplanationContext(turns, current) {
+    const last = turns.findLast(item => chronological(item, current) < 0 && item.answer && !item.stopped && !item.error);
+    if (!last?.answer.localExplanation || !last.answer.privateData || last.standalone) return undefined;
+    return { question: last.question.slice(0, 500), answer: last.answer.message.slice(0, 500) };
 }
 
 function readSupportOffer(value) {
@@ -87,7 +106,14 @@ function normalizeSearchContext(value) {
     return Object.keys(context).length ? context : null;
 }
 
-function createConversation(memberId) {
+function createConversation(memberId, threadId) {
+    const storageId = threadId === 'legacy' ? memberId : threadKey(memberId, threadId);
+    const speedKey = `reserve:local-ai-speed:${memberId}`;
+    const rangeKey = `reserve:local-ai-memory:${memberId}`;
+    const preferences = () => ({
+        speed: readOption(speedKey, speeds, 'normal'),
+        memory: readOption(rangeKey, Object.keys(memorySizes), 'balanced'),
+    });
     const effortKey = `reserve:local-ai-effort:${memberId}`;
     const contextKey = `reserve:local-ai-context:${memberId}`;
     let sessionContextPreference;
@@ -96,7 +122,7 @@ function createConversation(memberId) {
         try { return localStorage.getItem(contextKey) !== 'false'; }
         catch { return false; }
     }
-    const state = createStore(() => ({ ...empty, effort: readEffort(effortKey), contextEnabled: contextEnabled() }));
+    const state = createStore(() => ({ ...empty, ...preferences(), effort: readEffort(effortKey), contextEnabled: contextEnabled() }));
     const unsaved = new Map();
     let active = true;
     let readVersion = 0;
@@ -117,10 +143,10 @@ function createConversation(memberId) {
     let channel;
 
     function syncContextPreference(event) {
-        if (event.key !== null && event.key !== contextKey) return;
+        if (![null, contextKey, rangeKey, speedKey, effortKey].includes(event.key)) return;
         try { if (event.storageArea !== localStorage) return; } catch { return; }
         sessionContextPreference = undefined;
-        state.setState({ contextEnabled: contextEnabled() });
+        state.setState({ ...preferences(), effort: readEffort(effortKey), contextEnabled: contextEnabled(), appearanceGrant: null });
     }
     window.addEventListener('storage', syncContextPreference);
 
@@ -140,6 +166,7 @@ function createConversation(memberId) {
         const edits = new Map();
         editsDuringRead = edits;
         if (cleared) {
+            state.setState({ appearanceGrant: null });
             deletedElsewhere = new Set(state.getState().turns.map(turn => turn.id));
             ++pageGeneration;
             extended = false;
@@ -150,7 +177,7 @@ function createConversation(memberId) {
         let page;
         let readFailed = false;
         try {
-            page = await readAiHistory(memberId, undefined, checkedRequest?.turn.id);
+            page = await readAiHistory(storageId, undefined, checkedRequest?.turn.id);
         } catch {
             if (!active || version !== readVersion) return;
             readFailed = true;
@@ -222,7 +249,7 @@ function createConversation(memberId) {
         const before = olderCursor;
         state.setState({ loadingOlder: true });
         try {
-            const page = await readAiHistory(memberId, { createdAt: before.createdAt, id: before.id });
+            const page = await readAiHistory(storageId, { createdAt: before.createdAt, id: before.id });
             if (!active || generation !== pageGeneration) return;
             extended = true;
             olderCursor = page.turns[0] ?? before;
@@ -246,7 +273,7 @@ function createConversation(memberId) {
         state.setState({ searchContext: normalized });
         if (memoryOnly) return;
         try {
-            const saved = await writeAiSearchContext(memberId, turnId, { value: normalized, revision, expiresAt }, expectedRevision);
+            const saved = await writeAiSearchContext(storageId, turnId, { value: normalized, revision, expiresAt }, expectedRevision);
             if (!active || contextRevision !== revision) return;
             if (!saved && unsaved.has(turnId) && expectedRevision === undefined) {
                 state.setState({ storageWarning: true });
@@ -295,7 +322,7 @@ function createConversation(memberId) {
     async function persist(turn, create, memoryOnly) {
         if (memoryOnly) return 'memory';
         try {
-            const saved = await writeAiTurn(memberId, turn, create);
+            const saved = await writeAiTurn(storageId, turn, create);
             if (active && unsaved.get(turn.id) === turn) {
                 unsaved.delete(turn.id);
                 if (saved) {
@@ -338,6 +365,7 @@ function createConversation(memberId) {
         if (!active || !question || flight || clearing) return;
         const previous = !restarting && retry && turns.find(turn => turn.id === retry.id && turn.question === question);
         const original = resumed ?? (previous || null);
+        const localOnly = state.getState().localOnly || original?.localOnly === true;
         // 거절이 확인된 요청만 새 실행 ID로 재시도하고 응답을 잃은 요청은 같은 ID로 보호한다.
         const requestId = (previous && retry.requestId) || newClientMessageId()?.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
         if (!requestId) { state.setState({ error: '이 브라우저에서는 질문을 보낼 수 없어요.' }); return; }
@@ -349,22 +377,43 @@ function createConversation(memberId) {
         const prefix = resumed?.partialText ?? '';
         const resumeText = prefix.slice(-MAX_RESUME_CHARS).replace(/^[\uDC00-\uDFFF]/u, '');
         const standalone = !contextEnabled() || original?.standalone === true;
+        const now = Date.now();
+        // 같은 밀리초에 접수한 질문도 표시 순서와 실제 조회 시각을 구분해요.
+        const createdAt = original?.createdAt ?? Math.max(now, (last?.createdAt ?? 0) + 1);
+        const timestamp = { createdAt, ...(createdAt > now && { askedAt: now }) };
+        const memorySize = memorySizes[state.getState().memory];
+        const recentSelection = !standalone && !original && recentResult(turns, question, now, memorySize);
+        const task = useAuthStore.getState().user?.role === 'ADMIN' && !original && !offer && planAssistantTask(question, standalone ? null : {
+            turns, memorySize, current: currentStorePublicId, selected: contextExpiresAt > now && state.getState().searchContext?.storePublicId,
+        }, now);
+        if (task) {
+            const auth = useAuthStore.getState();
+            if (!auth.isLoggedIn || auth.user?.id !== memberId || auth.user.role !== 'ADMIN' || auth.isLoggingOut || auth.authRestoring) return;
+            retry = null;
+            stoppedAttempt = null;
+            const entry = { id, question, ...timestamp, standalone, answer: task };
+            show(entry, { draft: '', error: '', sentId: id, arrivedId: id });
+            await persist(entry, true, false);
+            return;
+        }
         const scopeForQuestion = () => {
             if (standalone) return {};
             const expiresAt = originalScope ? (originalScope.expiresAt ?? 0) : contextExpiresAt;
             const fresh = expiresAt > Date.now();
+            const selected = recentSelection && { ...recentSelection.conditions, storePublicId: recentSelection.storePublicId };
             return {
                 currentStorePublicId: normalizeStorePublicId(originalScope ? originalScope.currentStorePublicId : currentStorePublicId),
-                searchContext: fresh
+                searchContext: selected ? normalizeSearchContext(selected) : fresh
                     ? normalizeSearchContext(originalScope ? originalScope.searchContext : state.getState().searchContext) : null,
-                expiresAt,
+                expiresAt: selected ? now + SEARCH_CONTEXT_MS : expiresAt,
                 revision: originalScope ? (originalScope.revision ?? null) : contextRevision,
+                ...(selected && { previous: previousContext([recentSelection.source], localOnly) ?? null }),
                 ...(originalScope && Object.hasOwn(originalScope, 'previous') ? {
                     previous: !fresh && originalScope.previous?.availabilityLookup ? undefined : originalScope.previous,
                 } : {}),
             };
         };
-        const turn = { id, question, createdAt: original?.createdAt ?? Math.max(Date.now(), (last?.createdAt ?? 0) + 1),
+        const turn = { id, question, ...timestamp, ...(localOnly && { localOnly: true }),
             ...(standalone ? { standalone: true } : {}) };
         const controller = new AbortController();
         const memoryOnly = previous && retry.memoryOnly;
@@ -380,7 +429,7 @@ function createConversation(memberId) {
             if (!standalone) {
                 const scope = interrupted?.request.turn.requestScope ?? (ready && !originalScope ? scopeForQuestion() : request.turn.requestScope);
                 const prior = Object.hasOwn(scope, 'previous') ? scope.previous : previousContext(
-                    state.getState().turns.filter(item => chronological(item, turn) < 0),
+                    state.getState().turns.filter(item => chronological(item, turn) < 0).slice(-memorySize), localOnly,
                 ) ?? null;
                 const requestScope = { ...scope, previous: prior };
                 request.turn = { ...request.turn, requestScope };
@@ -410,9 +459,12 @@ function createConversation(memberId) {
                 request.turn = { ...request.turn, standalone: true, requestScope: {} };
             }
             const { currentStorePublicId: publicId, searchContext, revision: startingRevision, previous: context } = request.turn.requestScope;
+            const prior = context ?? (includeContext && localOnly && !recentSelection
+                ? localExplanationContext(state.getState().turns, turn) : undefined);
             request.awaitingResponse = true;
             const result = await streamLocalAiTurn(
-                { requestId, question, reasoningEffort: effort, shareWithAi: true, ...(context ? { previous: context } : {}),
+                { requestId, question, reasoningEffort: effort, shareWithAi: true,
+                    ...(localOnly && { localOnly: true }), ...(prior && { previous: prior }),
                     ...(offer ? { supportOfferId: offer.id } : {}),
                     ...(resumeText ? { resumeText } : {}),
                     ...(publicId ? { currentStorePublicId: publicId } : {}), ...(searchContext ? { searchContext } : {}) },
@@ -432,6 +484,8 @@ function createConversation(memberId) {
                         paint();
                         request.paintTimer = window.setTimeout(() => { request.paintTimer = undefined; paint(); }, 32);
                     } });
+            const explanation = result.deviceExplanation && !localOnly && !resumed
+                ? await explainOnDevice(question, controller.signal) : null;
             request.awaitingResponse = false;
             if (controller.signal.aborted) return;
             retry = null;
@@ -443,10 +497,11 @@ function createConversation(memberId) {
             const inlineAvailability = stores?.length === 1 && stores[0].availability
                 && result.searchContext?.storePublicId === stores[0].publicId;
             const answerContext = includeContext ? normalizeSearchContext(result.searchContext ?? searchContext) : null;
-            const completed = { ...turn, ...(!includeContext && { standalone: true }), answer: { message: (prefix + message).slice(0, MAX_PARTIAL_CHARS),
+            const completed = { ...turn, ...(!includeContext && { standalone: true }), answer: { message: (prefix + (explanation ?? message)).slice(0, MAX_PARTIAL_CHARS),
                 needsCondition, stores, posts, reservations, sources, searchContext: answerContext,
                 ...(inlineAvailability && { inlineAvailability: true }),
                 ...(controls && privateData === true && { controls }),
+                ...(result.localExplanation && privateData === true && { localExplanation: true }),
                 ...((privateData === true || reservationAction) && { privateData: true }), ...(bookingDraft && { bookingDraft }),
                 ...(reservationAction && { reservationAction }), ...(supportOffer && { supportOffer }) } };
             flight = null;
@@ -481,12 +536,12 @@ function createConversation(memberId) {
     }
 
     return {
-        memberId, state, ask: currentStorePublicId => send(currentStorePublicId),
+        memberId, threadId, state, ask: currentStorePublicId => send(currentStorePublicId),
         restart: currentStorePublicId => send(currentStorePublicId, true), cancel, loadOlder, selectStore,
         open() {
             if (!active) return;
             if (!channel && typeof window.BroadcastChannel === 'function') {
-                channel = new window.BroadcastChannel(`reserve-local-ai:${memberId}`);
+                channel = new window.BroadcastChannel(`reserve-local-ai:${storageId}`);
                 channel.onmessage = event => { void refresh(event.data === 'cleared'); };
             }
             state.setState({ sentId: null, arrivedId: null });
@@ -495,11 +550,19 @@ function createConversation(memberId) {
         },
         setDraft(draft) { if (active) state.setState({ draft }); },
         setEffort(effort) {
-            if (!active || !efforts.includes(effort)) return;
-            state.setState({ effort });
+            if (!active || flight || state.getState().clearing) return;
+            // 로컬 선택은 현재 대화에서만 유지하고 다른 대화의 응답 설정을 바꾸지 않아요.
+            if (import.meta.env.DEV && effort === 'local') {
+                state.setState({ localOnly: true });
+                return;
+            }
+            if (!efforts.includes(effort)) return;
+            state.setState({ localOnly: false });
+            for (const session of sessions.values()) session.state.setState({ effort });
             try { localStorage.setItem(effortKey, effort); } catch { /* 저장이 차단된 기기에서는 현재 대화에서만 기억한다. */ }
         },
-        resolveControls(turnId, controls, text, apply) {
+        revokeAppearanceGrant() { state.setState({ appearanceGrant: null }); },
+        resolveControls(turnId, controls, text, apply, option) {
             const { turns, pendingId, clearing } = state.getState();
             const turn = turns.at(-1);
             const auth = useAuthStore.getState();
@@ -507,8 +570,30 @@ function createConversation(memberId) {
                 || auth.user?.id !== memberId || auth.user?.role !== 'ADMIN'
                 || turn?.id !== turnId || !turn.answer?.privateData || turn.answer.controls !== controls) return;
             if (apply && (controls.kind !== 'change' || !(controls.expiresAt > Date.now()))) return;
+            const { appearanceGrant, arrivedId } = state.getState();
+            const eligible = contextEnabled() && ['theme', 'surface', 'season', 'bubble', 'background', 'font'].includes(controls.setting);
+            if (option === 'use' && (!eligible || appearanceGrant?.setting !== controls.setting || arrivedId !== turnId
+                || appearanceGrant.turnId === turnId || appearanceGrant.expiresAt <= Date.now())) return;
             apply?.();
-            state.setState({ turns: [...turns.slice(0, -1), { ...turn, answer: { message: text, privateData: true } }] });
+            const grant = eligible && apply && option === 'allow-next'
+                ? { setting: controls.setting, expiresAt: Date.now() + 600000, turnId } : null;
+            state.setState({ appearanceGrant: grant,
+                turns: [...turns.slice(0, -1), { ...turn, answer: { message: text, privateData: true } }] });
+        },
+        reviewWatchedSlot(turnId, task, time) {
+            const { turns, clearing, pendingId } = state.getState();
+            const last = turns.at(-1);
+            const auth = useAuthStore.getState();
+            if (!active || clearing || pendingId || !contextEnabled() || !auth.isLoggedIn || auth.user?.id !== memberId
+                || auth.user.role !== 'ADMIN' || auth.isLoggingOut || auth.authRestoring || last?.id !== turnId
+                || last.answer?.task !== task || !currentTask(task) || task.kind !== 'watch') return;
+            const { date, guests, from, until } = task.watch;
+            if (time < from || time >= until) return;
+            const draft = readAiBookingDraft({ storePublicId: task.storePublicId, date, guests, time, expiresAt: task.expiresAt });
+            if (!draft) return;
+            const answer = { privateData: true, message: '예약금 0원 조건으로 신청 내용을 확인해 주세요.',
+                bookingDraft: { ...draft, zeroDepositOnly: true } };
+            state.setState({ turns: [...turns.slice(0, -1), { ...last, answer }] });
         },
         completeReservationAction(turnId, text) {
             if (!active) return;
@@ -524,20 +609,34 @@ function createConversation(memberId) {
                 draft: draft.trim() === question ? '' : draft,
             }));
         },
+        setSpeed(speed) {
+            if (!active || !speeds.includes(speed)) return;
+            try { localStorage.setItem(speedKey, speed); } catch { /* 현재 세션에서만 유지해요. */ }
+            for (const session of sessions.values()) session.state.setState({ speed });
+        },
+        setMemory(memory) {
+            if (!active || !Object.hasOwn(memorySizes, memory)) return;
+            try { localStorage.setItem(rangeKey, memory); } catch { /* 현재 세션에서만 유지해요. */ }
+            for (const session of sessions.values()) session.state.setState({ memory });
+        },
         setContextEnabled(enabled) {
             if (!active || typeof enabled !== 'boolean') return;
             try {
                 localStorage.setItem(contextKey, String(enabled));
                 sessionContextPreference = undefined;
             } catch { sessionContextPreference = enabled; }
-            state.setState({ contextEnabled: enabled });
+            for (const session of sessions.values()) session.syncContext(sessionContextPreference, enabled);
+        },
+        syncContext(preference, enabled) {
+            sessionContextPreference = preference;
+            state.setState({ contextEnabled: enabled, appearanceGrant: null });
         },
         async clear() {
             if (!active || state.getState().clearing) return;
             void cancel();
             state.setState({ clearing: true, pendingId: null });
             try {
-                if (typeof indexedDB !== 'undefined') await deleteAiHistory(memberId);
+                if (typeof indexedDB !== 'undefined') await deleteAiHistory(storageId);
                 if (!active) return;
                 ++readVersion;
                 editsDuringRead = null;
@@ -552,7 +651,7 @@ function createConversation(memberId) {
                 localContext = false;
                 stoppedAttempt = null;
                 retry = null;
-                state.setState(({ draft, effort }) => ({ ...empty, draft, effort, historyLoading: false, contextEnabled: contextEnabled() }));
+                state.setState(({ draft, effort, speed, memory, localOnly }) => ({ ...empty, draft, effort, speed, memory, localOnly, historyLoading: false, contextEnabled: contextEnabled() }));
                 finishFirstRead?.();
                 channel?.postMessage('cleared');
             } finally {
@@ -577,15 +676,39 @@ function createConversation(memberId) {
 useAuthStore.subscribe((next, before) => {
     if (next.sessionRevision !== before.sessionRevision || next.user?.id !== before.user?.id
         || next.user?.role !== before.user?.role || next.isLoggingOut) {
-        current?.dispose();
-        current = undefined;
+        endSession();
     }
 });
 
-export function getLocalAiConversation(memberId) {
-    if (current?.memberId !== memberId) {
-        current?.dispose();
-        current = createConversation(memberId);
+function endSession() {
+    for (const session of sessions.values()) session.dispose();
+    sessions.clear();
+    current = undefined;
+}
+
+export function activeAiThreads(memberId) {
+    const rows = [];
+    for (const session of sessions.values()) {
+        if (session.memberId !== memberId) continue;
+        const last = session.state.getState().turns.at(-1);
+        if (last) {
+            const { question, createdAt } = persistableAiTurn(last);
+            rows.push({ threadId: session.threadId, question, createdAt });
+        }
     }
+    return rows;
+}
+
+export function getLocalAiConversation(memberId, threadId) {
+    if (current?.memberId !== memberId) endSession();
+    const key = threadId ?? current?.threadId ?? 'legacy';
+    for (const [id, session] of sessions) {
+        const { pendingId, clearing, draft, storageWarning } = session.state.getState();
+        if (id === key || pendingId || clearing || draft || storageWarning) continue;
+        session.dispose();
+        sessions.delete(id);
+    }
+    if (!sessions.has(key)) sessions.set(key, createConversation(memberId, key));
+    current = sessions.get(key);
     return current;
 }

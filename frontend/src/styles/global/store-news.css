@@ -7,8 +7,8 @@
 .reserve-benefit-heading-row .reserve-benefit-detail-actions { margin-inline-start: auto; }
 .reserve-benefit-heading-row .reserve-feed-interactions { margin: 0; }
 .reserve-benefit-byline .reserve-benefits-text-link { padding-inline: 8px; min-height: 32px; margin-inline-start: -8px; border-radius: 10px; font-size: 14px; line-height: 22px; max-width: 100%; overflow-wrap: anywhere; }
-.reserve-benefit-byline time { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--c-text-secondary); font-size: 14px; line-height: 22px; white-space: nowrap; }
-.reserve-benefit-byline .reserve-ui-icon { flex-shrink: 0; font-size: 14px; color: var(--c-text-tertiary); }
+.reserve-benefit-byline :is(time, .reserve-benefit-byline-date-skeleton) { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--c-text-secondary); font-size: 14px; line-height: 22px; white-space: nowrap; }
+.reserve-benefit-byline :is(.reserve-benefits-text-link, time) > .reserve-ui-icon { flex-shrink: 0; font-size: 14px; color: var(--c-text-tertiary); }
 .reserve-benefit-review-status { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 8px; border-radius: 6px; background: var(--c-gray-100); color: var(--c-text-secondary); font-size: 12px; line-height: 20px; }
 .reserve-benefit-detail .reserve-store-news-meta { margin: 8px 0 0; }
 .reserve-benefit-detail .reserve-benefit-detail-content { margin: 0; font-size: 16px; line-height: 1.7; }
@@ -25,25 +25,28 @@
 .reserve-benefit-detail--compact { gap: 16px; }
 .reserve-benefit-row { overflow: hidden; border: 0; background-clip: padding-box; }
 .reserve-benefit-row--standard .reserve-benefit-media { inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); }
+.reserve-benefit-row--standard .reserve-benefit-store .reserve-store-verified { color: inherit; }
 .reserve-benefit-row .reserve-store-news-meta { margin: 4px 0 0; font-size: 12px; color: inherit; opacity: .85; }
 .reserve-benefit-list { align-items: start; }
-.reserve-benefit-entry { position: relative; min-width: 0; border-radius: 16px; background: var(--c-bg-paper); }
+.reserve-benefit-entry { position: relative; min-width: 0; border-radius: 16px; }
 .reserve-benefit-entry--compact,
 .reserve-benefit-list > .reserve-benefit-row--compact { grid-column: 1 / -1; }
 .reserve-benefit-entry > .reserve-benefit-row { flex: 1; min-width: 0; width: 0; }
 .reserve-benefit-entry-actions .reserve-feed-interaction { margin: 0; }
-.reserve-benefit-row--photo { display: flex; align-items: stretch; background: var(--c-bg-paper); color: var(--c-text-primary); }
+.reserve-benefit-row--photo { display: flex; align-items: stretch; }
 .reserve-benefit-row--photo::before, .reserve-benefit-row--compact::before { display: none; }
 .reserve-benefit-row--photo .reserve-benefit-media { position: relative; inset: auto; z-index: auto; flex: 0 0 42%; width: 42%; height: auto; aspect-ratio: 1; align-self: flex-start; background: transparent; }
-.reserve-benefit-row--photo .reserve-benefit-thumbnail { object-position: center; }
 .reserve-benefit-row--photo .reserve-benefit-media::after, .reserve-benefit-row--compact .reserve-benefit-media::after { display: none; }
 .reserve-benefit-row--photo .reserve-benefit-row-copy { flex: 1; width: auto; padding: 20px; gap: 8px; }
 .reserve-benefit-row--photo .reserve-benefit-store, .reserve-benefit-row--compact .reserve-benefit-store { color: var(--c-text-primary); font-size: 20px; white-space: normal; }
 .reserve-benefit-row:is(.reserve-benefit-row--photo, .reserve-benefit-row--compact) .reserve-benefit-description { color: var(--c-text-secondary); }
 .reserve-benefit-row--photo .reserve-benefit-title-badge, .reserve-benefit-row--compact .reserve-benefit-title-badge { background: transparent; color: var(--c-text-primary); font-size: 16px; padding: 0; border-radius: 0; }
-.reserve-benefit-row--compact { display: flex; align-items: center; gap: 16px; padding: 16px; min-height: 132px; background: var(--c-bg-paper); color: var(--c-text-primary); }
+.reserve-benefit-row--compact { display: flex; align-items: center; gap: 16px; padding: 16px; min-height: 132px; }
+.reserve-benefit-row:is(.reserve-benefit-row--photo, .reserve-benefit-row--compact) { background: transparent; color: var(--c-text-primary); }
 .reserve-benefit-row--compact .reserve-benefit-media { position: relative; inset: auto; z-index: auto; flex: 0 0 100px; width: 100px; height: 100px; border-radius: 12px; background: transparent; }
-.reserve-benefit-row--compact .reserve-benefit-thumbnail { object-position: center; }
+.reserve-benefit-row:is(.reserve-benefit-row--photo, .reserve-benefit-row--compact) .reserve-benefit-thumbnail { object-fit: contain; object-position: center; }
+.reserve-benefit-row:is(.reserve-benefit-row--photo, .reserve-benefit-row--compact) .reserve-benefit-media--placeholder { padding-right: 0; justify-content: center; }
+.reserve-benefit-row:is(.reserve-benefit-row--photo, .reserve-benefit-row--compact):hover .reserve-benefit-media .reserve-benefit-thumbnail { transform: none; }
 .reserve-benefit-row--compact .reserve-benefit-row-copy { padding: 0; flex: 1; width: auto; }
 .reserve-benefit-row:is(.reserve-benefit-row--photo, .reserve-benefit-row--compact):is(:hover, :active) { color: var(--c-text-primary); }
 .reserve-store-news-modal .reserve-benefit-detail { margin: 0; padding: 0; max-width: none; }
@@ -62,7 +65,6 @@
 .reserve-store-news-toolbar { gap: 8px 12px; }
 .reserve-store-news-actions { display: inline-flex; align-items: center; flex-shrink: 0; gap: 8px; }
 .reserve-store-news-manage-toolbar > .reserve-store-news-actions { max-width: 100%; flex-wrap: wrap; }
-.reserve-store-news-manage-toolbar .reserve-filter-menu { max-width: min(240px, 60vw); }
 .reserve-store-news-management .reserve-store-news-meta { margin: 0; }
 .reserve-store-news-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; font-size: 12px; color: var(--c-text-secondary); }
 .reserve-store-news-meta .is-ended { font-weight: 600; }

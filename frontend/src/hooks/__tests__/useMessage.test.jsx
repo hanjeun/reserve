@@ -85,6 +85,9 @@ describe('real AntD confirmation structure', () => {
         const submit = within(dialog).getByRole('button', { name: '접수 취소' });
         fireEvent.click(submit);
         await waitFor(() => expect(submit.querySelector('svg.reserve-arc-spinner')).not.toBeNull());
+        expect(submit).toHaveClass('ant-btn-loading');
+        expect(submit.querySelector(':scope > .ant-btn-icon svg.reserve-arc-spinner')).toBeInTheDocument();
+        expect(submit).toHaveAccessibleName('접수 취소');
         expect(submit.querySelector('.anticon-loading')).toBeNull();
         fireEvent.click(submit);
         expect(onOk).toHaveBeenCalledOnce();

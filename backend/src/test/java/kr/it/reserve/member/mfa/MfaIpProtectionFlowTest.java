@@ -62,6 +62,9 @@ class MfaIpProtectionFlowTest {
                     .role(Role.USER).termsAgreed(true).build();
             em.persist(value); return value;
         });
+        // 실제 주소 판별기처럼 직접 연결한 테스트 피어를 사용해요. 검증 실패(null)는 모든 요청이 한 제한 키를 공유해요.
+        when(protection.clientAddress(any())).thenAnswer(call ->
+                call.getArgument(0, jakarta.servlet.http.HttpServletRequest.class).getRemoteAddr());
         when(protection.beforeSession(any(), anyBoolean())).thenReturn(() -> { });
         when(protection.needsStepUp(any())).thenReturn(true);
         when(email.sendRiskLoginVerificationEmail(anyString(), anyString())).thenReturn(java.util.concurrent.CompletableFuture.completedFuture(null));
@@ -283,6 +286,7 @@ class MfaIpProtectionFlowTest {
         verify(protection).forgetRegisteredBrowser(any(), eq(localId));
         assertThat(tokens.verifyAuthentication(local.accessToken()).sessionId()).isEqualTo(localSid);
         http.perform(deviceRequest(post(path), member, localAccess, proof)).andExpect(status().isOk());
+        http.perform(deviceRequest(post(path), member, localAccess, proof)).andExpect(status().isTooManyRequests());
         verify(protection).registerCurrentBrowser(any(), eq(localSid), eq(proof.getValue()));
         http.perform(deviceRequest(get(path), member, localAccess, proof)).andExpect(status().isOk());
     }
@@ -463,9 +467,11 @@ class MfaIpProtectionFlowTest {
     }
 
     private MockHttpServletRequestBuilder deviceRequest(MockHttpServletRequestBuilder request, Member owner, Cookie... cookies) {
+        // 같은 시나리오의 여러 기기와 회원은 한 IP 제한을 공유해요.
+        String address = "192.0.2." + (1 + member.getId() % 254);
         return request.header("Referer", "https://reserve.it.kr/my-page")
                 .header("X-Reserve-Member-Id", owner.getId().toString()).cookie(cookies)
-                .with(incoming -> { incoming.setRemoteAddr("192.0.2.37"); return incoming; });
+                .with(incoming -> { incoming.setRemoteAddr(address); return incoming; });
     }
 
     @Test void trustedBrowserStillNeedsFreshPrimaryAndCannotReuseTheProofForAnotherActionOrSession() throws Exception {

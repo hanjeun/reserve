@@ -7,7 +7,7 @@ import { CommentOutlined } from '../common/icons';
 import ContentLikeButton from './ContentLikeButton';
 import FeedItemMenu from './FeedItemMenu';
 import FeedMediaStrip from './FeedMediaStrip';
-import { authorPath, feedDate, feedMediaUrl, feedRelativeDate } from '../../utils/feed';
+import { authorPath, feedDate, feedGalleryImages, feedRelativeDate } from '../../utils/feed';
 import { normalizePublicId } from '../../utils/publicAddress';
 
 export default function FeedCommentRow({ item, actions, onAction, children, replies, threadPath }) {
@@ -56,7 +56,7 @@ FeedCommentRow.propTypes = { item: PropTypes.object.isRequired, actions: PropTyp
 
 export function FeedCommentContent({ item, threadPath, onReply }) {
     return <>
-        <FeedMediaStrip label="댓글" images={(item.images || []).map(image => ({ ...image, src: feedMediaUrl(image.url) })).filter(image => image.src)} />
+        <FeedMediaStrip label="댓글" images={feedGalleryImages(item.images || [])} />
         <div className="reserve-feed-comment-actions">
             {item.id != null && <ContentLikeButton type="COMMENT" targetId={item.id}
                 initialStatus={{ liked: Boolean(item.liked), likeCount: item.likeCount || 0, commentCount: 0 }} />}

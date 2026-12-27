@@ -3,15 +3,22 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { WorkspaceActivityContext } from '../components/layout/workspaceActivity';
 import { VIEW_MODES } from '../utils/viewMode';
 import { readQuerySelection, writeQuerySelection } from '../utils/querySelection';
+import { workspaceHandoff } from '../utils/workspaceHandoff';
 
 /*
  * 함께 바뀌는 URL 값은 한 번에 갱신해 이전 스냅샷의 덮어쓰기를 막는다. 비활성 워크스페이스는 자신의 스냅샷만 유지한다.
  */
 const isEmptySelection = key => writeQuerySelection(key, '') === 'all' || /Store$/.test(key);
 
+/**
+ * @template {Record<string, string>} T
+ * @param {T} defaults
+ * @param {string[] | { keys?: string[], privateKeys?: string[], normalize?: boolean }} [options]
+ * @returns {[{ [K in keyof T]: string }, (patch: Partial<Record<keyof T, string | null>>, options?: import('react-router-dom').NavigateOptions) => void]}
+ */
 export const useQueryParamsState = (defaults, options = Object.keys(defaults)) => {
     const activeKeys = Array.isArray(options) ? options : options.keys ?? Object.keys(defaults);
-    const privateKeys = Array.isArray(options) ? [] : options.privateKeys ?? [];
+    const configuredKeys = Array.isArray(options) ? [] : options.privateKeys ?? [];
     const normalize = Array.isArray(options) || options.normalize !== false;
     const [searchParams] = useSearchParams();
     const location = useLocation();
@@ -20,6 +27,14 @@ export const useQueryParamsState = (defaults, options = Object.keys(defaults)) =
     const locationRef = useRef(location);
     useLayoutEffect(() => { locationRef.current = location; }, [location]);
     const active = useContext(WorkspaceActivityContext);
+    // 업무 검색은 선택한 탭의 첫 조회에만 전달하고 주소 정규화나 페이지 변경으로 되살리지 않아요.
+    const [handoff] = useState(() => {
+        if (!active || !state?.workspaceSearch) return null;
+        const entry = workspaceHandoff(location);
+        const field = entry?.item?.field;
+        return field && Object.hasOwn(defaults, field) ? { field, term: entry.term } : null;
+    });
+    const privateKeys = handoff && !configuredKeys.includes(handoff.field) ? [...configuredKeys, handoff.field] : configuredKeys;
     const activeRef = useRef(active);
     useLayoutEffect(() => { activeRef.current = active; return () => { activeRef.current = false; }; }, [active]);
     const [snapshot, setSnapshot] = useState(searchParams);
@@ -27,7 +42,7 @@ export const useQueryParamsState = (defaults, options = Object.keys(defaults)) =
     const defaultsKey = JSON.stringify(defaults);
     const activeKeysKey = JSON.stringify(activeKeys);
     const privateKeysKey = JSON.stringify(privateKeys);
-    const [memory, setMemory] = useState({ values: {}, pending: null });
+    const [memory, setMemory] = useState(() => ({ values: handoff ? { [handoff.field]: handoff.term } : {}, pending: null }));
     const current = active ? memory.pending?.from === location.key
         ? new URLSearchParams(memory.pending.search) : searchParams : snapshot;
     if (memory.pending && memory.pending.from !== location.key) setMemory({ ...memory, pending: null });

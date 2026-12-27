@@ -5,6 +5,7 @@ import { act, render as renderUi, screen, waitFor } from '@testing-library/react
 import { ConfigProvider, theme } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { feedKeys } from '../../hooks/feedQueries';
+import useAuthStore from '../../store/useAuthStore';
 import { field, fieldPx } from '../../styles/tokens';
 import { ADMIN_WORKSPACE_GROUPS, BUSINESS_WORKSPACE_GROUPS } from '../../constants/workspaces';
 import { MemoryRouter } from 'react-router-dom';
@@ -126,18 +127,39 @@ describe('route chunk loading patterns', () => {
     it('mirrors profile, account editing, login security and app settings cards', () => {
         const { container } = render(<RouteSkeletonPreview pathname="/my-page" />);
         expect(container.querySelector('.reserve-page-container')).toHaveStyle({ maxWidth: '1000px', padding: '48px 24px 80px' });
-        expect(container.querySelectorAll('.reserve-my-page-skeleton-card')).toHaveLength(6);
-        expect(screen.getByText('요금제 관리')).toBeInTheDocument();
+        expect(container.querySelectorAll('.reserve-my-page-skeleton-card')).toHaveLength(5);
         expect(screen.getByText('로그인 및 보안')).toBeInTheDocument();
         expect(container.querySelector('.reserve-my-page-skeleton-grid')).toHaveStyle({ flexDirection: 'row' });
         expect(container.querySelector('input,button,a')).toBeNull();
+    });
+    it.each([
+        ['USER', 5, false],
+        ['BUSINESS', 5, true],
+        ['ADMIN', 4, true],
+    ])('keeps the selected settings panel and the account-specific controls together for %s', (role, count, canSaveDrafts) => {
+        const previous = useAuthStore.getState().user;
+        useAuthStore.setState({ user: { role } });
+        try {
+            const { container } = render(<RouteSkeletonPreview pathname="/my-page" search="?tab=settings" />);
+            const panel = container.querySelector('.reserve-my-page-skeleton-card:has(.reserve-route-panel-tabs)');
+            expect(panel.querySelectorAll('.reserve-route-panel-tab')).toHaveLength(count);
+            expect(panel.querySelector('.reserve-route-panel-tab.is-active')).toHaveTextContent('설정');
+            expect(panel).toHaveTextContent('예약 알림 메일');
+            expect(panel).toHaveTextContent('이메일 마케팅 수신');
+            expect(panel.textContent.includes('가게 자동 임시저장')).toBe(canSaveDrafts);
+            expect(container.querySelectorAll('.reserve-my-page-skeleton-card')).toHaveLength(5);
+            expect(screen.getByText('요금제 관리')).toBeInTheDocument();
+            expect(screen.getByText('모달 등장 효과')).toBeInTheDocument();
+            expect(container.querySelector('input,button,a')).toBeNull();
+        } finally {
+            act(() => useAuthStore.setState({ user: previous }));
+        }
     });
     it('places the mobile security skeleton after all settings without adding a duplicate card', () => {
         setWidth(390);
         const { container } = render(<RouteSkeletonPreview pathname="/my-page" />);
         const cards = container.querySelectorAll('.reserve-my-page-skeleton-card');
-        expect(cards).toHaveLength(6);
-        expect(cards[2]).toContainElement(screen.getByText('요금제 관리'));
+        expect(cards).toHaveLength(5);
         expect(cards[cards.length - 1]).toContainElement(screen.getByText('로그인 및 보안'));
         expect(container.querySelector('.reserve-my-page-skeleton-grid')).toHaveStyle({ flexDirection: 'column' });
         expect(container.querySelector('input,button,a')).toBeNull();
@@ -180,6 +202,14 @@ describe('route chunk loading patterns', () => {
                 'reserve-store-card-skeleton-rating',
             ]);
         }
+    });
+
+    it.each([
+        ['list', '.reserve-draft-row'],
+        ['cards', '.reserve-draft-list--cards > div'],
+    ])('loads draft placeholders in the requested %s view', (view, selector) => {
+        const { container } = render(<RouteSkeletonPreview pathname="/drafts" search={`?view=${view}`} />);
+        expect(container.querySelectorAll(selector)).toHaveLength(3);
     });
 
     it('mirrors the full home structure while its route chunk loads', () => {
@@ -299,9 +329,9 @@ describe('route chunk loading patterns', () => {
 
     it.each([
         ['/guide/user', '사용자 이용안내', 6],
-        ['/guide/business', '사업자 이용안내', 7],
-        ['/guide/common', '공통 이용안내', 4],
-        ['/operation-guide', '공통 이용안내', 4],
+        ['/guide/business', '사업자 이용안내', 8],
+        ['/guide/common', '공통 이용안내', 5],
+        ['/operation-guide', '공통 이용안내', 5],
     ])('uses the guide frame and section count for %s', (path, title, sections) => {
         const { container } = render(<RouteSkeletonPreview pathname={path} />);
         expect(container.querySelector('.reserve-page-container')).toHaveStyle({ maxWidth: '700px', padding: '60px 24px 80px' });
@@ -313,7 +343,10 @@ describe('route chunk loading patterns', () => {
 
     it('reuses benefit detail and shows the waiting directory frame', () => {
         const { container, rerender } = render(<RouteSkeletonPreview pathname="/benefits/3" />);
-        expect(container.querySelector('.reserve-benefits-page.reserve-benefit-detail .reserve-route-skeleton-copy')).toBeInTheDocument();
+        const detail = container.querySelector('.reserve-benefits-page.reserve-benefit-detail');
+        expect(detail.querySelector('.reserve-benefits-heading .reserve-benefit-byline')).toBeInTheDocument();
+        expect(detail.querySelector('.reserve-benefit-detail-image')).toBeInTheDocument();
+        expect(detail.querySelector('.reserve-benefit-detail-content')).toBeInTheDocument();
         expect(screen.getAllByRole('status')).toHaveLength(1);
         expect(screen.getByRole('status').tagName).toBe('OUTPUT');
         rerender(<RouteSkeletonPreview pathname="/waiting" />);
@@ -329,6 +362,15 @@ describe('route chunk loading patterns', () => {
         expect(container.querySelector('.reserve-payment-result__hint')).toBeNull();
     });
 
+    it.each(['mailbox', 'inquiries'])('관리자 %s 직접 진입 때 목록과 상세 골격을 함께 표시해요', tab => {
+        const { container } = render(<RouteSkeletonPreview pathname="/admin" search={`?tab=${tab}&mailFolder=sent`} />);
+        expect(container.querySelector('.reserve-filter-toolbar .reserve-list-search')).toBeInTheDocument();
+        expect(container.querySelectorAll('.reserve-mail-list-panel .reserve-mail-row-skeleton')).toHaveLength(4);
+        expect(container.querySelector('.reserve-mail-detail-panel .reserve-skeleton-block')).toBeInTheDocument();
+        expect(Boolean(container.querySelector('.reserve-mail-folder-row'))).toBe(tab === 'mailbox');
+        if (tab === 'mailbox') expect(container.querySelector('.reserve-segmented-btn--active')).toHaveTextContent('보낸 메일');
+    });
+
     it('draws the admin workspace menu, search toolbar and verification table', () => {
         const { container } = render(<RouteSkeletonPreview pathname="/admin" />);
         expect(container.querySelector('h1')).toHaveTextContent('인증 대기');
@@ -340,6 +382,25 @@ describe('route chunk loading patterns', () => {
         expect(container.querySelectorAll('.reserve-workspace-menu-group')).toHaveLength(4);
         expect(container.querySelector('.reserve-filter-toolbar')).toBeInTheDocument();
         expect(container.textContent).toContain('사업자번호');
+    });
+
+    it.each([
+        ['/business', 'customers', true], ['/business', 'settlements', false],
+        ['/business', 'no-show&noShowSection=members', true], ['/business', 'analytics', false],
+        ['/admin', 'reports', false], ['/admin', 'withdrawal-recovery', false],
+        ['/admin', 'trash', false], ['/admin', 'audit-logs', false],
+    ])('처음부터 필터 한 자리와 갱신 도구를 표시해요 (%s %s)', (pathname, tab, search) => {
+        const { container } = render(<RouteSkeletonPreview pathname={pathname} search={`?tab=${tab}`} />);
+        const toolbar = container.querySelector('.reserve-filter-toolbar');
+        expect(toolbar.querySelectorAll('.reserve-filter-toolbar-controls .reserve-icon-tool--skeleton')).toHaveLength(1);
+        expect(toolbar.querySelector('.reserve-filter-toolbar-refresh .reserve-icon-tool--skeleton')).toBeInTheDocument();
+        expect(toolbar.querySelector('.reserve-filter-menu')).toBeNull();
+        expect(Boolean(toolbar.querySelector('.reserve-list-search'))).toBe(search);
+    });
+
+    it.each(['chat-intro', 'ai-support'])('편집 대상은 선택 메뉴 자리를 보존해요 (%s)', tab => {
+        const { container } = render(<RouteSkeletonPreview pathname="/business" search={`?tab=${tab}`} />);
+        expect(container.querySelector('.reserve-filter-toolbar-controls .reserve-filter-menu')).toBeInTheDocument();
     });
 
     it('draws the partner functions including settlement and the selected reservations or statistics body', () => {

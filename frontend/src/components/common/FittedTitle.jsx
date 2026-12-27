@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 
+/** @param {{ children: string, badge?: import('react').ReactNode }} props */
 export default function FittedTitle({ children, badge }) {
     const titleRef = useRef(null);
     const hasBadge = Boolean(badge);

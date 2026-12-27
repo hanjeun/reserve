@@ -1,0 +1,305 @@
+@import 'tailwindcss/theme.css' layer(reserve-glass-theme);
+@source '../../vendor/liquid-glass/v3.1';
+@custom-variant dark (&:where(html[data-theme="dark"], html[data-theme="dark"] *));
+
+.reserve-liquid-glass {
+    position: fixed;
+    z-index: 2100;
+    pointer-events: none;
+    max-width: none;
+    visibility: hidden;
+}
+.reserve-liquid-glass[data-glass-ready] { visibility: visible; }
+
+/* UI SDK가 방향을 정한 뒤 목록만 스크롤한다. --available-height는 자식에 상속되지 않는다. */
+[data-glass-popup][data-side] {
+    --reserve-select-room: var(--available-height);
+    box-sizing: border-box;
+    width: var(--anchor-width);
+    max-width: var(--available-width);
+    transform-origin: var(--transform-origin);
+}
+[data-glass-popup][data-side] [role="listbox"] {
+    /* v3.1의 max-h-72와 바깥 p-1.5에 맞춰 양쪽 여백을 남긴다. */
+    max-height: min(18rem, max(0px, var(--reserve-select-room) - .75rem));
+    overscroll-behavior: contain;
+}
+[data-glass-popup] [role="option"]:focus-visible {
+    outline: var(--reserve-focus-ring);
+    outline-offset: -2px;
+}
+.reserve-glass-beta-select [role="combobox"] > svg { transform: rotate(0deg); }
+.reserve-glass-beta-select [role="combobox"][aria-expanded="true"] > svg { transform: rotate(180deg); }
+
+/* 좁은 두 열에서도 글꼴 이름과 색상 점, 선택 표시가 함께 들어가야 한다. */
+@media (max-width: 420px) {
+    [data-glass-popup] [role="option"] { padding-inline: 8px; }
+}
+@media (max-width: 379px) {
+    .reserve-appearance-section .reserve-glass-beta-select [role="combobox"] {
+        padding-inline: 6px 4px;
+        gap: 2px;
+    }
+    .reserve-glass-beta-select [role="combobox"] > svg { width: 14px; }
+    [data-glass-popup] [role="option"] { padding-inline: 4px; }
+}
+@media (max-width: 359px) {
+    .reserve-glass-beta-select [role="combobox"], [data-glass-popup] [role="option"] { font-size: 13px; }
+    .reserve-glass-beta-select [role="combobox"] > span > span:has(> [aria-hidden]),
+    [data-glass-popup] [role="option"] > span:has(> [aria-hidden]) { gap: 4px !important; }
+}
+
+/* 메뉴가 열리는 첫 프레임부터 뒤쪽 글자와 선택지가 겹치지 않게 해요. */
+html[data-surface="glass"] [data-glass-popup][data-side] {
+    background: var(--reserve-glass-pane), var(--reserve-glass-frost);
+    color: var(--c-text-primary);
+}
+html[data-surface="glass"] [data-glass-popup][data-glass-off][data-side] [role="listbox"] {
+    opacity: 1;
+    transition: none;
+}
+
+@media not ((prefers-reduced-transparency: reduce) or (forced-colors: active)) {
+    :where(html[data-surface="glass"]) [data-glass-popup] [role="option"] {
+        border-radius: 14px !important;
+    }
+    :where(html[data-surface="glass"]) [data-glass-popup] [role="option"][data-highlighted]:not([data-disabled]) {
+        background: var(--reserve-glass-reflection), var(--reserve-glass-track) !important;
+    }
+    :where(html[data-surface="glass"]) [data-glass-popup] [role="option"][data-selected]:not([data-disabled]) {
+        color: var(--c-text-primary);
+        background: var(--reserve-glass-option) !important;
+        box-shadow: var(--reserve-glass-rim);
+    }
+    :where(html[data-surface="glass"]) [data-glass-popup] [role="option"][data-selected]::after {
+        content: '';
+        flex: none;
+        width: 6px;
+        height: 10px;
+        margin-inline: auto 2px;
+        border: solid var(--c-primary);
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+    }
+
+    /* 메뉴로 이동한 캔버스 대신 원래 위치에 선택값과 윤곽을 남긴다. */
+    html[data-surface="glass"] .reserve-glass-beta-select [role="combobox"][data-glass-morphing] {
+        --glass-label: 1 !important;
+        --glass-label-blur: 0px !important;
+        background: var(--reserve-glass-lens), var(--reserve-glass-field) !important;
+        box-shadow: var(--reserve-glass-control-edge) !important;
+    }
+    html[data-surface="glass"] .reserve-glass-beta-select [role="combobox"][data-glass-morphing]:focus-visible {
+        box-shadow: var(--reserve-glass-focus), var(--reserve-glass-control-edge) !important;
+    }
+    .reserve-glass-beta-select [role="combobox"][data-glass-morphing] > svg { opacity: 1 !important; }
+}
+
+@media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    .reserve-glass-beta-select [role="combobox"] > svg { transition: transform .2s; }
+    [data-glass-popup][data-side="top"] { --reserve-glass-lift: 4px; }
+    [data-glass-popup][data-side="bottom"] { --reserve-glass-lift: -4px; }
+
+    [data-glass-popup][data-glass-off][data-side][data-open]:not([data-ending-style]) {
+        animation: reserve-glass-select-in .18s cubic-bezier(.22, 1, .36, 1) both !important;
+    }
+    [data-glass-popup][data-glass-off][data-side][data-ending-style] {
+        animation: reserve-glass-select-out .16s ease-out both !important;
+    }
+}
+
+/* 원본의 유틸리티를 글래스 컨트롤과 포털에만 적용한다. */
+@scope (:has(> :is(.reserve-glass-beta-control, [data-glass-popup]))) to (:scope > :not(.reserve-glass-beta-control, [data-glass-popup])) {
+    @tailwind utilities source(none);
+}
+
+.reserve-btn.reserve-glass-beta-button { position: relative; }
+html[data-surface="glass"] .reserve-btn.reserve-glass-beta-button[data-glass-ready] {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+html[data-surface="glass"] .reserve-btn.reserve-glass-beta-button:focus-visible { outline: none !important; box-shadow: var(--reserve-glass-focus) !important; }
+
+.reserve-glass-beta-icon-face {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    z-index: -1;
+    isolation: isolate;
+    box-sizing: border-box;
+    width: var(--reserve-icon-surface-size);
+    height: var(--reserve-icon-surface-size);
+    border-radius: 50%;
+    background-color: color-mix(in srgb, var(--c-bg-paper) 82%, var(--c-text-primary));
+    overflow: clip;
+    pointer-events: none;
+}
+.reserve-glass-beta-icon-face[data-glass-ready] { background-color: transparent; }
+:has(> .reserve-glass-beta-icon-face[data-glass-ready])::before { opacity: 0 !important; }
+:is(:disabled, [aria-disabled="true"]) > .reserve-glass-beta-icon-face { visibility: hidden; }
+
+.reserve-glass-beta-tabs[data-glass-host] {
+    max-width: 100%;
+    touch-action: pan-y pinch-zoom !important;
+}
+/* 렌즈의 그림자 여백은 이동할 때만 필요하다. 정지한 탭의 스크롤 폭에 포함하지 않는다. */
+:is(.reserve-glass-beta-tabs, .reserve-pill-tabs .ant-tabs-nav-list)[data-glass-host]:not([data-glass-moving]) > canvas {
+    display: none;
+}
+.reserve-glass-beta-tabs[data-glass-host] > .reserve-segmented-btn {
+    position: relative;
+    isolation: isolate;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+@media (max-width: 420px) {
+    .reserve-glass-beta-tabs [role="radio"] { padding-inline: 9px; }
+}
+
+/* 탭의 클릭·키보드·패널 연결은 기존 role=tab에 남긴다. */
+.reserve-pill-tabs .ant-tabs-nav-list:has(.reserve-glass-beta-tab-anchor) {
+    position: relative;
+    isolation: isolate;
+    --reserve-edit-tab-padding: 15px;
+}
+.reserve-pill-tabs .ant-tabs-nav-list[data-glass-host]:has(> canvas) { touch-action: pan-y pinch-zoom !important; }
+.reserve-pill-tabs .ant-tabs-nav-list:has(.reserve-glass-beta-tab-anchor) .ant-tabs-tab {
+    padding: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+.reserve-pill-tabs .ant-tabs-nav-list:has(.reserve-glass-beta-tab-anchor) .ant-tabs-tab-btn {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-height: 42px;
+    padding: 9px var(--reserve-edit-tab-padding);
+    border-radius: inherit;
+}
+.reserve-pill-tabs [role="tab"] > [data-glass-highlight],
+.reserve-glass-beta-tabs > [role="radio"] > [data-glass-highlight] {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--reserve-glass-lens), var(--reserve-glass-choice-face);
+    box-shadow: var(--reserve-glass-choice-shadow);
+    pointer-events: none;
+}
+[data-glass-moving] [data-glass-highlight] { opacity: 0; }
+@media (max-width: 479px) {
+    .reserve-member-edit-tabs .ant-tabs-nav-list:has(.reserve-glass-beta-tab-anchor) { --reserve-edit-tab-padding: 9px; }
+}
+@media (max-width: 359px) {
+    .reserve-member-edit-tabs .ant-tabs-nav-list:has(.reserve-glass-beta-tab-anchor) { --reserve-edit-tab-padding: 6px; }
+}
+
+/* 기존 카드와 모달이 크기·스크롤을 소유하고 유리 면만 아래에 놓는다. */
+:is(.reserve-settings-card, .reserve-plan-management, .reserve-appearance-section, .reserve-plan-card, .ant-modal-container):has(> .reserve-glass-beta-pane) {
+    position: relative;
+    isolation: isolate;
+    --glass-tint: var(--c-bg-paper);
+    background: var(--reserve-glass-pane), var(--reserve-glass-paper) !important;
+    box-shadow: var(--reserve-glass-edge) !important;
+}
+.ant-modal-container:has(> .reserve-glass-beta-pane) {
+    background-color: var(--reserve-glass-frost) !important;
+    box-shadow: inset 0 1px 1px var(--reserve-glass-light), var(--reserve-glass-panel) !important;
+}
+.reserve-glass-beta-pane[data-glass-host] {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit !important;
+    overflow: clip;
+    pointer-events: none;
+    mask-image: linear-gradient(to right, black, transparent 10px, transparent calc(100% - 10px), black),
+        linear-gradient(to bottom, black, transparent 10px, transparent calc(100% - 10px), black);
+}
+.reserve-glass-beta-options {
+    position: relative;
+    isolation: isolate;
+    border-radius: var(--reserve-glass-menu-radius);
+}
+.reserve-glass-beta-options:has(> .reserve-glass-beta-pane[data-glass-ready]) > .reserve-filter-menu-options {
+    backdrop-filter: none;
+}
+.reserve-glass-beta-pane[data-glass-host]:not([data-glass-ready]) {
+    background: transparent;
+    border-color: transparent;
+    backdrop-filter: none;
+}
+.reserve-glass-beta-pane--tinted[data-glass-host]:not([data-glass-ready]) {
+    background-color: var(--reserve-glass-paper);
+}
+.reserve-glass-beta-pane:not([data-glass-ready]) > :is(canvas, [aria-hidden]) { visibility: hidden; }
+.reserve-glass-beta-glint {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+    background: linear-gradient(138deg, rgb(255 255 255 / .58), transparent 35%, transparent 80%, rgb(255 255 255 / .18));
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .reserve-glass-beta-glint { transition: opacity 200ms ease-out; }
+    :hover > .reserve-glass-beta-pane .reserve-glass-beta-glint { opacity: .55; }
+}
+
+.reserve-glass-beta-input { height: 54px !important; }
+.reserve-glass-beta-input:has(input:focus-visible) { box-shadow: var(--reserve-glass-focus); }
+.reserve-glass-beta-input:has(input[aria-invalid="true"]) { outline: 2px solid var(--c-error); }
+.reserve-glass-beta-input input { border: 0; color: inherit; }
+/* 원본 w-64보다 해당 설정 열이 우선하고, 설명이 줄바꿈돼도 두 필드의 아래쪽을 맞춘다. */
+.reserve-appearance-section .reserve-glass-beta-select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    gap: 0;
+    justify-content: space-between;
+}
+.reserve-glass-beta-select [role="combobox"] {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 54px;
+    padding-inline: clamp(10px, 3vw, 16px);
+    gap: 6px;
+    border: 0;
+    text-align: start;
+}
+.reserve-glass-beta-select [role="combobox"] > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* 네이티브 popover의 기본 테두리와 유리 재질을 분리한다. */
+:where(html[data-surface="glass"]) [data-glass-popup] { border: 0 !important; outline: none !important; }
+.reserve-glass-beta-select [role="combobox"]:focus-visible {
+    outline: none;
+    box-shadow: var(--reserve-glass-focus);
+}
+
+.reserve-glass-beta-switch label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.reserve-glass-beta-switch [role="switch"] {
+    background: transparent;
+    border: 0;
+    padding: 0;
+}
+.reserve-glass-beta-switch [role="switch"]:focus-visible {
+    outline: var(--reserve-focus-ring);
+    outline-offset: 2px;
+}

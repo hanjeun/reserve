@@ -12,6 +12,8 @@ import kr.it.reserve.global.error.BizVerificationException;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.repository.MemberRepository;
+import kr.it.reserve.file.service.UploadTransactions;
+import org.mockito.Spy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,6 +46,7 @@ class BusinessVerificationMissingMemberContractTest {
     @Mock private EmailService emailService;
     @Mock private AuditLogService auditLogService;
 
+    @Spy private UploadTransactions uploads = new UploadTransactions(null);
     @InjectMocks private BusinessVerificationService service;
 
     @ParameterizedTest(name = "{0}")

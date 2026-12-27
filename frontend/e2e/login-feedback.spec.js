@@ -49,6 +49,63 @@ async function capture(page, info, label) {
     await page.screenshot({ path: path.join(folder, `${label}-${info.project.name}.png`) });
 }
 
+test('keeps the QR login window in place while loading, retrying and changing QR contrast', async ({ page }) => {
+    await mockAuth(page);
+    await page.addInitScript(() => localStorage.setItem('reserve:theme', 'dark'));
+    await page.route('**/api/auth/login-policy', route => route.fulfill({
+        json: { success: true, data: { qrLoginEnabled: true } },
+    }));
+    await page.route('**/api/auth/qr-login/exchange', route => route.fulfill({ json: { success: true, data: { state: 'PENDING' } } }));
+    const firstResponse = Promise.withResolvers();
+    const retryResponse = Promise.withResolvers();
+    let attempts = 0;
+    await page.route('**/api/auth/qr-login/requests', async route => {
+        if (++attempts === 1) {
+            await firstResponse.promise;
+            return route.fulfill({ status: 400, json: { success: false, message: 'QR을 불러오지 못했어요.' } });
+        }
+        await retryResponse.promise;
+        return route.fulfill({ json: { success: true, data: {
+            id: 'c2b0970b-055e-4cdb-96d2-2d85bde03982', code: '123456', interval: 5, expiresIn: 120,
+        } } });
+    });
+    try {
+        await page.goto('/login');
+        const trigger = page.getByRole('button', { name: 'QR로 로그인', exact: true });
+        await expect(trigger).toBeEnabled();
+        await trigger.click();
+        const dialog = page.getByRole('dialog', { name: 'QR로 로그인', exact: true });
+        await expect(dialog.getByText('QR을 불러오는 중이에요')).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        const originalBounds = await dialog.boundingBox();
+        const checkBounds = async () => {
+            const bounds = await dialog.boundingBox();
+            for (const axis of ['x', 'y', 'width', 'height']) expect(bounds[axis]).toBeCloseTo(originalBounds[axis], 0);
+        };
+        firstResponse.resolve();
+        await expect(dialog.getByText('QR을 불러오지 못했어요.')).toBeVisible();
+        await expect(dialog.getByText('QR을 불러오는 중이에요')).toHaveCount(0);
+        await checkBounds();
+        await dialog.getByRole('button', { name: '새로고침', exact: true }).click();
+        await expect(dialog.getByText('QR을 불러오는 중이에요')).toBeVisible();
+        await checkBounds();
+        retryResponse.resolve();
+        const code = dialog.locator('.reserve-qr-symbol');
+        await expect(code.locator('svg')).toBeVisible();
+        await checkBounds();
+        await code.getByRole('button', { name: '밝은 QR로 보기' }).click();
+        await expect(code).toHaveAttribute('data-qr-light', 'true');
+        await checkBounds();
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+        await expect(trigger).toBeFocused();
+        expect(attempts).toBe(2);
+    } finally {
+        firstResponse.resolve();
+        retryResponse.resolve();
+    }
+});
+
 test('login restores the Google circle and keeps error and login notices readable', async ({ page }, info) => {
     await mockAuth(page);
     await page.goto('/login');

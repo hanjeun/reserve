@@ -117,6 +117,28 @@ describe('StoreForm responsive layout contract', () => {
         expect(screen.getByTestId('address-detail')).toHaveTextContent('2층');
     });
 
+    it('rounds and crops the same list photo immediately when the square option is selected', () => {
+        const mainImage = [{ uid: '1', name: 'landscape.jpg', status: 'done', url: 'https://example.test/landscape.jpg' }];
+        render(<Harness mode="edit" initialValues={{ squareListImage: false }} mainImage={mainImage} />);
+        const original = screen.getByRole('radio', { name: '원본 비율' });
+        const square = screen.getByRole('radio', { name: '1:1 둥근 네모' });
+        const preview = screen.getByRole('img', { name: '목록 사진 미리보기' });
+        const originalShape = '.reserve-store-list-image-choice > .reserve-store-list-row-image:not(:has(> [data-square]))';
+        let originalRule;
+        postcss.parse(layoutCss).walkRules(originalShape, rule => { originalRule = rule; });
+        expect(originalRule.nodes).toEqual(expect.arrayContaining([expect.objectContaining({ prop: 'border-radius', value: '0' })]));
+        expect(preview.parentElement.matches(originalShape)).toBe(true);
+
+        fireEvent.keyDown(original, { key: 'ArrowRight' });
+        expect(square).toBeChecked();
+        expect(preview).toHaveAttribute('data-square', 'true');
+        expect(preview.parentElement.matches(originalShape)).toBe(false);
+
+        fireEvent.click(original);
+        expect(original).toBeChecked();
+        expect(preview.parentElement.matches(originalShape)).toBe(true);
+    });
+
     it('retains the existing pending submit and draft disable states', () => {
         render(<Harness mode="edit" loading />);
         expect(screen.getByRole('button', { name: '임시저장' })).toBeDisabled();
@@ -134,8 +156,8 @@ describe('StoreForm responsive layout contract', () => {
         });
         const declarations = Object.fromEntries(selectRule.nodes.map(node => [node.prop, node.value]));
         expect(declarations['--ant-select-height']).toBe('var(--reserve-store-form-control-height, 44px)');
+        expect(declarations['--ant-select-font-size']).toBe('16px');
         expect(declarations['--ant-select-font-height']).toBe('24px');
-        expect(declarations['--ant-select-border-size']).toBe('0px');
         expect(selectRule.parent.params).toBe('(max-width: 767px)');
     });
 

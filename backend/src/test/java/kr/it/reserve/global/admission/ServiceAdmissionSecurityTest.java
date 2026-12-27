@@ -8,6 +8,7 @@ import kr.it.reserve.config.oauth2.CustomOAuth2UserService;
 import kr.it.reserve.config.oauth2.OAuth2AuthenticationFailureHandler;
 import kr.it.reserve.config.oauth2.OAuth2AuthenticationSuccessHandler;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.security.ip.IpProtectionConfiguration;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.service.LoginMethodService;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -40,8 +42,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
 /** 실제 SecurityConfig·MVC 경로를 사용하고 계정·대기열·제공자·호출 제한 의존성은 메모리 대역으로 둔다. */
-@SpringJUnitWebConfig(classes = {SecurityConfig.class, ServiceAdmissionSecurityTest.Fixture.class})
+@SpringJUnitWebConfig(classes = {SecurityConfig.class, IpProtectionConfiguration.class, ServiceAdmissionSecurityTest.Fixture.class})
 @TestPropertySource(properties = {"reserve.service-admission.enabled=true", "server.env=prod",
+        "reserve.security.ip-protection.enabled=false", "server.tomcat.remoteip.internal-proxies=192.0.2.1/32",
         "cors.allowed-origins=https://reserve.it.kr"})
 class ServiceAdmissionSecurityTest {
     private static final String ORIGIN = "https://reserve.it.kr";
@@ -77,7 +80,7 @@ class ServiceAdmissionSecurityTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Access-Control-Allow-Origin", ORIGIN))
                 .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
-                .andExpect(header().string("Access-Control-Expose-Headers", "Retry-After"))
+                .andExpect(header().string("Access-Control-Expose-Headers", "Retry-After, X-Chat-Cache-Key"))
                 .andExpect(jsonPath("$.data.code").value("SERVICE_ADMISSION_REQUIRED"));
         verifyNoInteractions(tokens);
     }
@@ -89,10 +92,23 @@ class ServiceAdmissionSecurityTest {
         mvc.perform(get("/api/stores").header("Origin", ORIGIN).cookie(access()))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "10"))
-                .andExpect(header().string("Access-Control-Expose-Headers", "Retry-After"))
+                .andExpect(header().string("Access-Control-Expose-Headers", "Retry-After, X-Chat-Cache-Key"))
                 .andExpect(jsonPath("$.data.code").value("SERVICE_ADMISSION_THROTTLED"));
         verifyNoInteractions(tokens);
         verify(admission, never()).admitted(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"192.0.2.1,198.51.100.7", "192.0.2.2,192.0.2.2"})
+    void emergencyQuotaUsesVerifiedPeerBeforeAuthenticationEvenWithoutLoginProtection(String peer, String client) throws Exception {
+        when(admission.currentMode()).thenReturn(ServiceAdmissionService.Mode.EMERGENCY);
+        when(limiter.tryConsume(anyString(), eq(RateLimiter.Policy.SERVICE_EMERGENCY_IP))).thenReturn(false);
+        mvc.perform(get("/api/v1/stores").header("Origin", ORIGIN).cookie(access())
+                        .with(request -> { request.setRemoteAddr(peer); return request; })
+                        .header("X-Real-IP", "198.51.100.7").header("X-Forwarded-For", "203.0.113.7"))
+                .andExpect(status().isTooManyRequests());
+        verify(limiter).tryConsume("service-entry:emergency:ip:" + client, RateLimiter.Policy.SERVICE_EMERGENCY_IP);
+        verifyNoInteractions(tokens);
     }
 
     @Test

@@ -22,11 +22,24 @@ beforeEach(() => {
 });
 const show = () => render(<MemoryRouter><Privacy /></MemoryRouter>);
 
+it('distinguishes renewable photo copies from document and server retention', () => {
+    show();
+    const cache = screen.getByText(/사진은 최대 90일, 문서는 최대 7일/);
+    expect(cache).toHaveTextContent('권한을 확인하고 사진을 복호화하면');
+    expect(cache).toHaveTextContent('문서의 기한과 서버 원본의 보관 기간은 연장되지 않습니다');
+});
+
 it('uses the verified dispute committee, prosecution and police contact destinations', () => {
     show();
     expect(screen.getByRole('link', { name: 'kopico.go.kr' })).toHaveAttribute('href', 'https://kopico.go.kr/main/main.do');
     expect(screen.getByText('공소청')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '1301' })).toHaveAttribute('href', 'tel:1301');
+    for (const number of ['118', '1833-6972', '1301', '182']) {
+        const phone = screen.getByRole('link', { name: number });
+        expect(phone).toHaveAttribute('href', `tel:${number}`);
+        expect(phone).toHaveAttribute('data-tone', 'accent');
+        expect(phone.style.color).toBe('');
+    }
+    expect(screen.getByRole('link', { name: 'privacy.kisa.or.kr' })).not.toHaveAttribute('data-tone');
     expect(screen.getByRole('link', { name: 'ecrm.police.go.kr' })).toHaveAttribute('href', 'https://ecrm.police.go.kr/');
     expect(screen.queryByText('대검찰청 사이버범죄수사단')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'koprc.go.kr' })).not.toBeInTheDocument();

@@ -42,6 +42,7 @@ import java.util.regex.Pattern;
 @Slf4j
 @Service
 public class FileStorageService {
+    @Autowired private FileDeletionOutboxService uploadRecovery;
 
     private static final Set<String> MANAGED_ROOTS = Set.of("users", "notices", "system");
     private static final String HTTPS_PREFIX = "https://";
@@ -84,14 +85,33 @@ public class FileStorageService {
             new ChatImageCiphertextCache(4L * 1024 * 1024, 128, Duration.ofMinutes(2), System::nanoTime);
     private final ChatImageCiphertextCache reviewDisplayCache =
             new ChatImageCiphertextCache(8L * 1024 * 1024, 128, Duration.ofMinutes(15), System::nanoTime);
+    private final ChatImageCiphertextCache publicFeedImageCache =
+            new ChatImageCiphertextCache(8L * 1024 * 1024, 64, Duration.ofMinutes(2), System::nanoTime);
+    private final ChatImageCiphertextCache feedThumbnailCache =
+            new ChatImageCiphertextCache(8L * 1024 * 1024, 128, Duration.ofMinutes(15), System::nanoTime);
     private Counter chatImageOriginRequests;
     private DistributionSummary chatImageOriginBytes;
 
+    private S3TransferMetrics originalUploads;
+    private S3TransferMetrics thumbnailUploads;
+    private S3TransferMetrics storageDownloads;
+
+    private record S3TransferMetrics(Counter requests, DistributionSummary bytes) {
+        static S3TransferMetrics register(MeterRegistry registry, String operation, String variant) {
+            return new S3TransferMetrics(registry.counter("reserve.storage.s3.requests", "operation", operation, "variant", variant),
+                    registry.summary("reserve.storage.s3.bytes", "operation", operation, "variant", variant));
+        }
+    }
+
     @Autowired
-    void bindChatImageMetrics(MeterRegistry registry) {
+    void bindMetrics(MeterRegistry registry) {
         chatImageCache.bindMetrics(registry);
+        publicFeedImageCache.bindMetrics(registry, "reserve.feed.image.cache");
         chatImageOriginRequests = registry.counter("reserve.chat.image.s3.requests");
         chatImageOriginBytes = registry.summary("reserve.chat.image.s3.bytes");
+        originalUploads = S3TransferMetrics.register(registry, "put", "original");
+        thumbnailUploads = S3TransferMetrics.register(registry, "put", "thumbnail");
+        storageDownloads = S3TransferMetrics.register(registry, "get", "all");
     }
 
     private S3Client s3Client;
@@ -127,6 +147,38 @@ public class FileStorageService {
      * - Private 파일: getPresignedUrl(key, minutes) 로 임시 URL 생성
      */
     public String storeFile(MultipartFile file, String prefixPath) {
+        return storeFile(file, prefixPath, false);
+    }
+
+    public String stageStoreImage(MultipartFile file, String prefix) {
+        if (!FileStoragePaths.isStoreImagePrefix(prefix) || file == null || file.isEmpty()) {
+            throw FileException.invalid("올바른 가게 사진이 아니에요.");
+        }
+        return storeFile(file, prefix, true);
+    }
+
+    public String stageBanner(MultipartFile file, Long ownerId, Long storeId) {
+        if (ownerId == null || ownerId <= 0 || storeId == null || storeId <= 0 || file == null || file.isEmpty()) {
+            throw FileException.invalid("올바른 배너 사진이 아니에요.");
+        }
+        return storeFile(file, FileStoragePaths.advertisement(ownerId, storeId), true);
+    }
+
+    public String stageBusinessLicense(MultipartFile file, Long memberId) {
+        if (memberId == null || memberId <= 0 || file == null || file.isEmpty()) {
+            throw FileException.invalid("올바른 사업자 등록증 사진이 아니에요.");
+        }
+        return storeFile(file, FileStoragePaths.business(memberId), true);
+    }
+
+    public String stageProfileImage(MultipartFile file, String prefixPath) {
+        if (prefixPath == null || !prefixPath.matches("users/\\d+/(feed/)?profiles")) {
+            throw FileException.invalid("올바른 프로필 사진 경로가 아니에요.");
+        }
+        return storeFile(file, prefixPath, true);
+    }
+
+    private String storeFile(MultipartFile file, String prefixPath, boolean staged) {
         if (file == null || file.isEmpty()) return null;
         ImageFileValidator.ValidatedImage image = ImageFileValidator.inspect(file);
         StoreCoverVariants variants = storeCoverVariantsEnabled && FileStoragePaths.isStoreThumbnailPrefix(prefixPath)
@@ -134,11 +186,12 @@ public class FileStorageService {
         String fullPrefix = (envPrefix == null || envPrefix.isEmpty()) ? prefixPath : envPrefix + "/" + prefixPath;
         String stem = fullPrefix + "/" + UUID.randomUUID();
         String originalKey = stem + image.extension();
-        String key = variants == null ? originalKey : putStoreCoverVariants(stem, image.extension(), variants);
+        String key = variants == null ? originalKey : putStoreCoverVariants(stem, image.extension(), variants, staged);
+        if (staged && key.equals(originalKey)) uploadRecovery.reserveUpload(key);
         try {
             var cacheControl = prefixPath.matches("users/\\d+/(businesses|profiles|feed/profiles)") ? "no-store" : PUBLIC_IMAGE_CACHE;
-            putImage(key, image.bytes(), image.contentType(), cacheControl);
-            registerRollbackCleanup(key);
+            putImage(key, image.bytes(), image.contentType(), cacheControl, originalUploads);
+            if (!staged) registerRollbackCleanup(key);
             log.info("S3 upload success: {}", key);
             return key;
         } catch (RuntimeException exception) {
@@ -148,8 +201,9 @@ public class FileStorageService {
         }
     }
 
-    private String putStoreCoverVariants(String stem, String extension, StoreCoverVariants variants) {
+    private String putStoreCoverVariants(String stem, String extension, StoreCoverVariants variants, boolean staged) {
         String key = stem + FileStoragePaths.STORE_COVER_MARKER + extension;
+        if (staged) uploadRecovery.reserveUpload(key);
         try {
             putStoreCoverVariant(key, StoreCoverVariants.COMPACT_SIDE, variants.compact());
             putStoreCoverVariant(key, StoreCoverVariants.CARD_SIDE, variants.card());
@@ -174,13 +228,13 @@ public class FileStorageService {
 
     private void putStoreCoverVariant(String originalKey, int side, byte[] bytes) {
         var key = FileStoragePaths.storeCoverVariantKey(originalKey, side);
-        putImage(key, bytes, StoreCoverVariants.contentType(bytes), PUBLIC_IMAGE_CACHE);
+        putImage(key, bytes, StoreCoverVariants.contentType(bytes), PUBLIC_IMAGE_CACHE, thumbnailUploads);
     }
 
-    private void putImage(String key, byte[] bytes, String contentType, String cacheControl) {
+    private void putImage(String key, byte[] bytes, String contentType, String cacheControl, S3TransferMetrics metrics) {
         PutObjectRequest request = PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType)
                 .contentLength((long) bytes.length).cacheControl(cacheControl).build();
-        s3Client.putObject(request, RequestBody.fromBytes(bytes));
+        putObject(request, bytes, metrics);
     }
 
     /** 대화 사진 암호문 전용. 일반 이미지 업로드/공개 URL 경로와 섞지 않는다. */
@@ -189,30 +243,49 @@ public class FileStorageService {
     }
 
     public String storeEncryptedChatImage(byte[] encrypted, byte[] thumbnail, String prefixPath) {
+        return storeEncryptedChatImage(encrypted, thumbnail, prefixPath, false);
+    }
+
+    public String stageEncryptedChatImage(byte[] encrypted, byte[] thumbnail, String prefixPath) {
+        return storeEncryptedChatImage(encrypted, thumbnail, prefixPath, true);
+    }
+
+    private String storeEncryptedChatImage(byte[] encrypted, byte[] thumbnail, String prefixPath, boolean staged) {
         if (encrypted == null || encrypted.length == 0
                 || encrypted.length > ImageFileValidator.MAX_FILE_BYTES + 28
                 || (thumbnail != null && (thumbnail.length < 28 || thumbnail.length > CHAT_THUMB_MAX_BYTES))
                 || prefixPath == null || !prefixPath.matches("users/\\d+/chat/\\d+")) {
             throw FileException.invalid("올바른 대화 사진이 아니에요.");
         }
-        return storeChatAttachment(encrypted, thumbnail, prefixPath);
+        return storeChatAttachment(encrypted, thumbnail, prefixPath, staged);
     }
 
     public String storeEncryptedChatDocument(byte[] encrypted, String prefixPath) {
+        return storeEncryptedChatDocument(encrypted, prefixPath, false);
+    }
+
+    public String stageEncryptedChatDocument(byte[] encrypted, String prefixPath) {
+        return storeEncryptedChatDocument(encrypted, prefixPath, true);
+    }
+
+    private String storeEncryptedChatDocument(byte[] encrypted, String prefixPath, boolean staged) {
         if (encrypted == null || encrypted.length <= 28 || encrypted.length > ChatDocumentValidator.MAX_BYTES + 28
                 || !isChatDocumentPrefix(prefixPath)) {
             throw FileException.invalid("올바른 대화 첨부 파일이 아니에요.");
         }
-        return storeChatAttachment(encrypted, null, prefixPath);
+        String key = storeChatAttachment(encrypted, null, prefixPath, staged);
+        chatImageCache.rememberUpload(key, encrypted);
+        return key;
     }
 
-    private String storeChatAttachment(byte[] encrypted, byte[] thumbnail, String prefixPath) {
+    private String storeChatAttachment(byte[] encrypted, byte[] thumbnail, String prefixPath, boolean staged) {
         String key = withEnvironmentPrefix(prefixPath) + "/" + UUID.randomUUID()
                 + (thumbnail == null ? ".bin" : CHAT_VARIANT_MARKER);
+        if (staged) uploadRecovery.reserveUpload(key);
         try {
-            if (thumbnail != null) putEncryptedMedia(chatThumbnailKey(key), thumbnail);
+            if (thumbnail != null) putEncryptedMedia(chatThumbnailKey(key), thumbnail, thumbnailUploads);
             putEncryptedMedia(key, encrypted);
-            registerRollbackCleanup(key);
+            if (!staged) registerRollbackCleanup(key);
             return key;
         } catch (RuntimeException exception) {
             deleteFile(key);
@@ -222,9 +295,25 @@ public class FileStorageService {
     }
 
     private void putEncryptedMedia(String key, byte[] encrypted) {
-        s3Client.putObject(PutObjectRequest.builder().bucket(bucket).key(key)
+        putEncryptedMedia(key, encrypted, originalUploads);
+    }
+
+    private void putEncryptedMedia(String key, byte[] encrypted, S3TransferMetrics metrics) {
+        PutObjectRequest request = PutObjectRequest.builder().bucket(bucket).key(key)
                 .contentType("application/octet-stream").cacheControl("no-store")
-                .contentLength((long) encrypted.length).build(), RequestBody.fromBytes(encrypted));
+                .contentLength((long) encrypted.length).build();
+        putObject(request, encrypted, metrics);
+    }
+
+    private void putObject(PutObjectRequest request, byte[] bytes, S3TransferMetrics metrics) {
+        s3Client.putObject(request, RequestBody.fromBytes(bytes));
+        recordTransfer(metrics, bytes.length);
+    }
+
+    private static void recordTransfer(S3TransferMetrics metrics, int length) {
+        if (metrics == null) return;
+        metrics.requests().increment();
+        metrics.bytes().record(length);
     }
 
     /** 객체를 읽기 전에 현재 환경·발신자·방 경계를 검증하고, 8 MiB + GCM overhead에서 중단한다. */
@@ -244,7 +333,7 @@ public class FileStorageService {
         if (!isChatDocumentPrefix(prefixPath) || !isManagedFileUnderPrefix(key, prefixPath)) {
             throw FileException.invalid("올바른 대화 첨부 파일이 아니에요.");
         }
-        return readChatImageOrigin(key, ChatDocumentValidator.MAX_BYTES + 28, null);
+        return chatImageCache.read(key, () -> readChatImageOrigin(key, ChatDocumentValidator.MAX_BYTES + 28, null));
     }
 
     private static boolean isChatDocumentPrefix(String prefixPath) {
@@ -275,6 +364,7 @@ public class FileStorageService {
                 throw FileException.invalid("첨부 파일 크기가 허용 범위를 초과했어요.");
             }
             if (chatImageOriginBytes != null) chatImageOriginBytes.record(bytes.length);
+            recordTransfer(storageDownloads, bytes.length);
             return bytes;
         } catch (S3Exception failure) {
             if (failure.statusCode() == 404 && ifMissing != null) return ifMissing.get();
@@ -291,65 +381,94 @@ public class FileStorageService {
 
     /** 피드 암호문 전용. 기존 공개 사진·채팅 사진의 키와 저장 관문은 사용하지 않는다. */
     public String storeEncryptedFeedImage(byte[] encrypted, String prefixPath) {
+        return storeEncryptedFeedImage(encrypted, null, prefixPath);
+    }
+
+    public String storeEncryptedFeedImage(byte[] encrypted, byte[] thumbnail, String prefixPath) {
+        return storeFeedMedia(encrypted, thumbnail, prefixPath, false);
+    }
+
+    public String stageEncryptedFeedImage(byte[] encrypted, byte[] thumbnail, String prefixPath) {
+        return storeFeedMedia(encrypted, thumbnail, prefixPath, true);
+    }
+
+    private String storeFeedMedia(byte[] encrypted, byte[] thumbnail, String prefixPath, boolean staged) {
         if (prefixPath == null || !prefixPath.matches("users/\\d+/feed/images")) {
             throw FileException.invalid("올바른 피드 사진이 아니에요.");
         }
-        return storeEncryptedMedia(encrypted, prefixPath);
+        return storeEncryptedMedia(encrypted, thumbnail, prefixPath, staged);
     }
 
     public String storeEncryptedReviewImage(byte[] encrypted, byte[] thumbnail, String prefixPath) {
+        return storeReviewMedia(encrypted, thumbnail, prefixPath, false);
+    }
+
+    public String stageEncryptedReviewImage(byte[] encrypted, byte[] thumbnail, String prefixPath) {
+        return storeReviewMedia(encrypted, thumbnail, prefixPath, true);
+    }
+
+    private String storeReviewMedia(byte[] encrypted, byte[] thumbnail, String prefixPath, boolean staged) {
         if (prefixPath == null || !prefixPath.matches("users/\\d+/reviews/images") || !validEncryptedImage(encrypted)
                 || thumbnail == null || thumbnail.length < 28 || thumbnail.length > REVIEW_THUMB_MAX_BYTES) {
             throw FileException.invalid("올바른 리뷰 사진이 아니에요.");
         }
-        if (localFeedImages != null && localFeedImages.isEnabled()) {
-            String key = localFeedImages.store(encrypted, prefixPath, thumbnail);
-            registerRollbackCleanup(key);
-            return key;
-        }
-        String key = withEnvironmentPrefix(prefixPath) + "/" + UUID.randomUUID() + FileStoragePaths.REVIEW_IMAGE_WITH_THUMBNAIL;
-        try {
-            putEncryptedMedia(FileStoragePaths.reviewThumbnailKey(key), thumbnail);
-            putEncryptedMedia(key, encrypted);
-            registerRollbackCleanup(key);
-            return key;
-        } catch (RuntimeException exception) {
-            deleteFile(key);
-            log.error("Encrypted review image upload failed: errorType={}", exception.getClass().getSimpleName());
-            throw FileException.uploadFailed();
-        }
+        return storeEncryptedMedia(encrypted, thumbnail, prefixPath, staged);
     }
 
     private static boolean validEncryptedImage(byte[] encrypted) {
         return encrypted != null && encrypted.length >= 28 && encrypted.length <= ImageFileValidator.MAX_FILE_BYTES + 28;
     }
 
-    private String storeEncryptedMedia(byte[] encrypted, String prefixPath) {
-        if (!validEncryptedImage(encrypted)) {
-            throw FileException.invalid("올바른 사진이 아니에요.");
+    private String storeEncryptedMedia(byte[] encrypted, byte[] thumbnail, String prefixPath, boolean staged) {
+        if (thumbnail != null && (!validEncryptedImage(encrypted) || thumbnail.length < 28 || thumbnail.length > REVIEW_THUMB_MAX_BYTES)) {
+            throw FileException.invalid("올바른 축소 사진이 아니에요.");
         }
+        if (!validEncryptedImage(encrypted)) throw FileException.invalid("올바른 사진이 아니에요.");
         if (localFeedImages != null && localFeedImages.isEnabled()) {
-            String key = localFeedImages.store(encrypted, prefixPath);
+            if (staged) return localFeedImages.store(encrypted, prefixPath, thumbnail, uploadRecovery::reserveUpload);
+            String key = thumbnail == null ? localFeedImages.store(encrypted, prefixPath)
+                    : localFeedImages.store(encrypted, prefixPath, thumbnail);
             registerRollbackCleanup(key);
             return key;
         }
-        String key = withEnvironmentPrefix(prefixPath) + "/" + UUID.randomUUID() + ".bin";
+        String key = withEnvironmentPrefix(prefixPath) + "/" + UUID.randomUUID()
+                + (thumbnail == null ? ".bin" : FileStoragePaths.ENCRYPTED_IMAGE_WITH_THUMBNAIL);
+        if (staged) uploadRecovery.reserveUpload(key);
         try {
+            if (thumbnail != null) putEncryptedMedia(FileStoragePaths.encryptedImageThumbnailKey(key), thumbnail, thumbnailUploads);
             putEncryptedMedia(key, encrypted);
-            registerRollbackCleanup(key);
+            if (!staged) registerRollbackCleanup(key);
             return key;
         } catch (RuntimeException exception) {
+            if (thumbnail != null) deleteFile(key);
             log.error("Encrypted image upload failed: errorType={}", exception.getClass().getSimpleName());
             throw FileException.uploadFailed();
         }
     }
 
     public byte[] readEncryptedFeedImage(String key, String prefixPath) {
+        requireFeedImageKey(key, prefixPath);
+        return readEncryptedMedia(key, prefixPath);
+    }
+
+    public byte[] readPublicFeedImage(String key, String prefixPath) {
+        requireFeedImageKey(key, prefixPath);
+        if (LocalFeedImageStore.isLocalKey(key)) return readEncryptedMedia(key, prefixPath);
+        return publicFeedImageCache.read(key, () -> readEncryptedMedia(key, prefixPath), 512 * 1024);
+    }
+
+    public byte[] readEncryptedFeedThumbnail(String key, String prefixPath, Supplier<byte[]> fromOriginal) {
+        requireFeedImageKey(key, prefixPath);
+        String thumbnail = FileStoragePaths.encryptedImageThumbnailKey(key);
+        return feedThumbnailCache.read(key, () -> thumbnail == null ? fromOriginal.get()
+                : readEncryptedMedia(thumbnail, prefixPath, REVIEW_THUMB_MAX_BYTES, fromOriginal), REVIEW_THUMB_MAX_BYTES);
+    }
+
+    private void requireFeedImageKey(String key, String prefixPath) {
         if (prefixPath == null || !prefixPath.matches("users/\\d+/feed/images")
                 || !isManagedFileUnderPrefix(key, prefixPath)) {
             throw FileException.invalid("올바른 피드 사진이 아니에요.");
         }
-        return readEncryptedMedia(key, prefixPath);
     }
 
     public byte[] readEncryptedReviewImage(String key, String prefixPath) {
@@ -359,7 +478,7 @@ public class FileStorageService {
 
     public byte[] readEncryptedReviewThumbnail(String key, String prefixPath, Supplier<byte[]> fromLegacy) {
         requireReviewImageKey(key, prefixPath);
-        String thumbnail = FileStoragePaths.reviewThumbnailKey(key);
+        String thumbnail = FileStoragePaths.encryptedImageThumbnailKey(key);
         if (thumbnail == null) return reviewThumbnailCache.read(key + "#thumbnail", fromLegacy);
         return reviewThumbnailCache.read(thumbnail, () -> readEncryptedMedia(thumbnail, prefixPath, REVIEW_THUMB_MAX_BYTES, fromLegacy));
     }
@@ -367,6 +486,15 @@ public class FileStorageService {
     public byte[] readEncryptedReviewDisplay(String key, String prefixPath, Supplier<byte[]> createDisplay) {
         requireReviewImageKey(key, prefixPath);
         return reviewDisplayCache.read(key, createDisplay);
+    }
+
+    public byte[] readBusinessLicense(String key, Long memberId) {
+        String objectKey = resolveManagedKey(key);
+        String prefix = memberId == null ? null : FileStoragePaths.business(memberId);
+        if (objectKey == null || prefix == null || !objectKey.startsWith(withEnvironmentPrefix(prefix) + "/")) {
+            throw FileException.invalid("사업자등록증 경로를 확인할 수 없어요.");
+        }
+        return readEncryptedMedia(objectKey, prefix, (int) ImageFileValidator.MAX_FILE_BYTES, null);
     }
 
     private void requireReviewImageKey(String key, String prefixPath) {
@@ -387,6 +515,7 @@ public class FileStorageService {
             }
             byte[] bytes = stream.readNBytes(limit + 1);
             if (bytes.length > limit) { stream.abort(); throw FileException.invalid("사진 크기가 허용 범위를 초과했어요."); }
+            recordTransfer(storageDownloads, bytes.length);
             return bytes;
         } catch (S3Exception failure) {
             if (failure.statusCode() == 404 && ifMissing != null) return ifMissing.get();
@@ -483,7 +612,7 @@ public class FileStorageService {
             if (localFeedImages == null || !localFeedImages.isEnabled()) {
                 throw new FileException("로컬 피드 사진 저장소를 사용할 수 없어요.");
             }
-            String thumbnail = FileStoragePaths.reviewThumbnailKey(fileUrlOrKey);
+            String thumbnail = FileStoragePaths.encryptedImageThumbnailKey(fileUrlOrKey);
             try {
                 if (thumbnail != null) localFeedImages.delete(thumbnail);
                 localFeedImages.delete(fileUrlOrKey);
@@ -491,6 +620,7 @@ public class FileStorageService {
                 if (thumbnail != null) reviewThumbnailCache.invalidate(thumbnail);
                 reviewThumbnailCache.invalidate(fileUrlOrKey + "#thumbnail");
                 reviewDisplayCache.invalidate(fileUrlOrKey);
+                feedThumbnailCache.invalidate(fileUrlOrKey);
             }
             return;
         }
@@ -503,25 +633,29 @@ public class FileStorageService {
 
         String thumbnail = chatThumbnailKey(key);
         if (thumbnail != null) deleteObject(thumbnail);
-        String reviewThumbnail = FileStoragePaths.reviewThumbnailKey(key);
-        if (reviewThumbnail != null) deleteObject(reviewThumbnail);
-        String compact = FileStoragePaths.storeCompactCoverKey(key);
-        if (compact != null) {
-            deleteObject(compact);
-            deleteObject(FileStoragePaths.storeCoverVariantKey(key, StoreCoverVariants.CARD_SIDE));
-        }
+        String encryptedThumbnail = FileStoragePaths.encryptedImageThumbnailKey(key);
         chatImageCache.invalidate(key + "#thumbnail");
-        try { deleteObject(key); }
-        finally {
+        try {
+            if (encryptedThumbnail != null) deleteObject(encryptedThumbnail);
+            String compact = FileStoragePaths.storeCompactCoverKey(key);
+            if (compact != null) {
+                deleteObject(compact);
+                deleteObject(FileStoragePaths.storeCoverVariantKey(key, StoreCoverVariants.CARD_SIDE));
+            }
+            deleteObject(key);
+        } finally {
             chatImageCache.invalidate(key + "#thumbnail");
+            if (encryptedThumbnail != null) reviewThumbnailCache.invalidate(encryptedThumbnail);
             reviewThumbnailCache.invalidate(key + "#thumbnail");
             reviewDisplayCache.invalidate(key);
+            feedThumbnailCache.invalidate(key);
         }
         log.info("S3 delete success");
     }
 
     private void deleteObject(String key) {
         chatImageCache.invalidate(key);
+        publicFeedImageCache.invalidate(key);
         try {
             s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
         } catch (S3Exception failure) {
@@ -531,6 +665,7 @@ public class FileStorageService {
             if (failure.statusCode() != 404 || !missingKey) throw failure;
         } finally {
             chatImageCache.invalidate(key);
+            publicFeedImageCache.invalidate(key);
             reviewThumbnailCache.invalidate(key);
         }
     }

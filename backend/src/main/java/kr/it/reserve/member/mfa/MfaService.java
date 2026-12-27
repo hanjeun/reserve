@@ -63,9 +63,9 @@ public class MfaService {
     }
     public record CredentialView(String id, String kind, String name, LocalDateTime createdAt, LocalDateTime lastUsedAt) { }
     public record Settings(boolean available, boolean enabled, boolean required, List<CredentialView> credentials, long recoveryCodes,
-                           boolean localAdminResetAvailable) {
+                           boolean localAdminResetAvailable, boolean loginRequired) {
         public Settings(boolean available, boolean enabled, boolean required, List<CredentialView> credentials, long recoveryCodes) {
-            this(available, enabled, required, credentials, recoveryCodes, false);
+            this(available, enabled, required, credentials, recoveryCodes, false, required);
         }
     }
     public record RecoveryRenewal(List<String> codes, TokenProvider.IssuedSession session) {
@@ -144,11 +144,15 @@ public class MfaService {
         int expectedVersion = authenticated.getAuthVersion();
         Member member = lock(authenticated.getId());
         boolean enrolled = enabled(member);
+        boolean loginPolicy = action != null && action.loginPolicy();
+        if (loginPolicy && (!enrolled || MfaPolicy.fixed(member))) throw expired();
         if (action == null && !enrolled) requireAvailable();
+        if (action == SensitiveAction.SETTLEMENT && !enrolled)
+            throw AuthException.badRequest("정산 계좌를 등록하려면 로그인 및 보안에서 패스키나 인증 앱을 먼저 등록해주세요.");
         if (member.getAuthVersion() != expectedVersion) throw expired();
         var session = sessions.findBySessionIdForUpdate(sessionId, member.getId()).filter(value -> value.isLiveAt(now()))
                 .orElseThrow(MfaService::expired);
-        if (action == SensitiveAction.DEVICES && !validDeviceSession(member, session)) throw expired();
+        if (requiresLiveDevice(action) && !validDeviceSession(member, session)) throw expired();
         boolean passwordAttempt = password != null && !password.isBlank();
         String limitKey = "mfa-manage-member:" + member.getId();
         if (passwordAttempt && !limiter.tryConsume(limitKey, kr.it.reserve.global.ratelimit.RateLimiter.Policy.CODE_VERIFY_ACCOUNT))
@@ -159,14 +163,14 @@ public class MfaService {
         boolean social = oauthAt != null && oauthAt.isAfter(now().minusMinutes(5)) && !oauthAt.isAfter(now().plusSeconds(30))
                 && tokens.isPrimaryLoginCurrent(member, oauthAt, "OAUTH");
         boolean protectedSession = enrolled && MfaPolicy.strong(session.getLoginMethod());
-        boolean deviceFactor = action == SensitiveAction.DEVICES && enrolled && !passwordAttempt;
+        boolean deviceFactor = requiresLiveDevice(action) && enrolled && !passwordAttempt;
         if (passwordAttempt && !local || !local && !social && !protectedSession && !deviceFactor)
             throw AuthException.badRequest("비밀번호 또는 연결한 소셜 계정으로 다시 확인해주세요.");
         String method = local ? "PASSWORD" : social ? "OAUTH"
                 : "PASSKEY".equals(session.getLoginMethod()) ? "PASSKEY"
                 : session.getLoginMethod().startsWith("OAUTH") ? "OAUTH" : "PASSWORD";
         // 선택 등록 계정은 기본 인증으로 관리하되 MFA 완료 세션으로 승격하지 않아요.
-        if (!requiresStrongManagement(member) && (local || social)) {
+        if (!policy.requires(member) && (local || social)) {
             boolean recheck = action == null && ipProtection != null && ipProtection.needsStepUp(member);
             method += recheck ? "_CHECK" : "_MANAGE";
         }
@@ -374,11 +378,14 @@ public class MfaService {
         return AuthException.unauthorized("복구 링크가 만료됐어요. 최근에 받은 메일을 열거나 RESERVE에 문의해주세요.");
     }
 
-    public enum SensitiveAction { LINK, UNLINK, CHANGE, REMOVE, SET, DEVICES, WITHDRAW }
+    public enum SensitiveAction {
+        LINK, UNLINK, CHANGE, REMOVE, SET, DEVICES, SETTLEMENT, WITHDRAW, MFAON, MFAOFF;
+        boolean loginPolicy() { return this == MFAON || this == MFAOFF; }
+    }
     public boolean deviceFactorAvailable(Member member, String loginMethod) {
         if (loginMethod == null || !enabled(member)) return false;
         boolean strong = MfaPolicy.strong(loginMethod);
-        return strong || Set.of("PASSWORD", "OAUTH").contains(loginMethod) && !policy.mandatory(member, true);
+        return strong || Set.of("PASSWORD", "OAUTH").contains(loginMethod) && !policy.requires(member);
     }
     private boolean validDeviceSession(Member member, RefreshToken session) {
         return session.getAuthVersion() == member.getAuthVersion() && tokens.isSessionLive(member, session, now())
@@ -396,7 +403,7 @@ public class MfaService {
         Ticket pending = started.ticket();
         Bound bound = bound(pending.value(), authenticated, sid, null);
         // 현재 세션만으로 확인을 끝내지 않고, 기기 관리에서는 방금 확인한 로그인 수단도 인정해요.
-        boolean extra = !started.primaryVerified() || action != SensitiveAction.DEVICES && requiresStrongManagement(bound.member())
+        boolean extra = !started.primaryVerified() || requiresStrongSensitive(bound.member(), action)
                 || ipProtection != null && ipProtection.needsStepUp(bound.member());
         bound.challenge().sensitive(primaryMethod(bound.challenge()) + "_" + action.name(), !extra);
         return pending;
@@ -430,12 +437,15 @@ public class MfaService {
                 instanceof org.springframework.web.context.request.ServletRequestAttributes attributes)) throw expired();
         String ticket = kr.it.reserve.config.util.CookieUtil.getCookie(attributes.getRequest(), "mfa_ticket");
         String sid = kr.it.reserve.config.util.SecurityUtil.getSessionId();
+        return verifiedSensitive(member, action, ticket, sid);
+    }
+    private Bound verifiedSensitive(Member member, SensitiveAction action, String ticket, String sid) {
         Bound bound = bound(ticket, member, sid, null);
         MfaChallenge challenge = bound.challenge();
         if (!sensitive(challenge) || !sensitiveAction(challenge).equals(action.name()) || !challenge.isFactorVerified()) throw expired();
         boolean strong = challenge.getPrimaryMethod().endsWith("_MFA");
         boolean email = challenge.getPrimaryMethod().endsWith("_MAIL");
-        if (action != SensitiveAction.DEVICES && requiresStrongManagement(bound.member()) && !strong
+        if (requiresStrongSensitive(bound.member(), action) && !strong
                 || !strong && !email && ipProtection != null && ipProtection.needsStepUp(bound.member())) throw expired();
         return bound;
     }
@@ -472,8 +482,8 @@ public class MfaService {
         Member member = members.findByIdAndDeletedAtIsNull(authenticated.getId()).orElseThrow(MfaService::expired);
         List<CredentialView> result = credentials.findByMemberIdOrderByCreatedAtAsc(member.getId()).stream()
                 .map(value -> new CredentialView(value.getId(), value.getKind().name(), value.getName(), value.getCreatedAt(), value.getLastUsedAt())).toList();
-        return new Settings(properties.isEnabled(), enabled(member), requiresStrongManagement(member), result, recovery.countByMemberId(member.getId()),
-                member.isAdmin() && localAdminReset != null && localAdminReset.available());
+        return new Settings(properties.isEnabled(), enabled(member), MfaPolicy.fixed(member), result, recovery.countByMemberId(member.getId()),
+                member.isAdmin() && localAdminReset != null && localAdminReset.available(), policy.requires(member));
     }
     @Transactional
     public View status(String ticket, Member authenticated, String sid) {
@@ -482,7 +492,7 @@ public class MfaService {
     }
     private View view(Member member, MfaChallenge challenge) {
         List<MfaCredential> values = member == null ? List.of() : credentials.findByMemberIdOrderByCreatedAtAsc(member.getId());
-        boolean isolated = challenge.getPurpose().adminProtection();
+        boolean isolated = registeredFactorOnly(challenge);
         boolean risk = riskLogin(challenge) || sensitive(challenge) || riskManagement(challenge);
         boolean registered = member != null && enabled(member);
         boolean passkeyOnly = deviceKeyOnly(challenge);
@@ -493,7 +503,7 @@ public class MfaService {
                 !passkeyOnly && values.stream().anyMatch(value -> value.getKind() == MfaCredential.Kind.TOTP),
                 riskLogin(challenge) ? "RISK_LOGIN" : challenge.getPurpose().adminProtection() ? "MANAGE" : challenge.getPurpose().name(),
                 challenge.getExpiresAt(), canDefer(member, challenge),
-                risk && !passkeyOnly && member != null && !registered && !member.isAdmin(), challenge.getId(),
+                risk && !isolated && !passkeyOnly && member != null && !registered && !member.isAdmin(), challenge.getId(),
                 !isolated && member != null && "REMEMBERED".equals(browserStatus(member)), passkeyOnly, recoveryCodeAvailable);
     }
     @Transactional
@@ -509,6 +519,10 @@ public class MfaService {
     }
     @Transactional(noRollbackFor = RejectedProof.class)
     public Enrollment confirmTotp(String ticket, Member authenticated, String sid, String code) {
+        return confirmTotp(ticket, authenticated, sid, code, null);
+    }
+    @Transactional(noRollbackFor = RejectedProof.class)
+    public Enrollment confirmTotp(String ticket, Member authenticated, String sid, String code, Boolean loginRequired) {
         Bound bound = bound(ticket, authenticated, sid, null);
         requireEnrollment(bound);
         String secret = bound.challenge().getPendingSecret();
@@ -518,7 +532,7 @@ public class MfaService {
         if (credentials.existsByMemberIdAndKind(bound.member().getId(), MfaCredential.Kind.TOTP))
             throw AuthException.badRequest("이미 인증 앱이 연결돼 있어요.");
         credentials.save(MfaCredential.totp(bound.member().getId(), secret, step, now()));
-        return enrolled(bound, ticket);
+        return enrolled(bound, ticket, loginRequired);
     }
     @Transactional
     public String beginPasskey(String ticket, Member authenticated, String sid, boolean registration) {
@@ -535,6 +549,10 @@ public class MfaService {
     }
     @Transactional(noRollbackFor = RejectedProof.class)
     public Enrollment confirmPasskey(String ticket, Member authenticated, String sid, String response, String name) {
+        return confirmPasskey(ticket, authenticated, sid, response, name, null);
+    }
+    @Transactional(noRollbackFor = RejectedProof.class)
+    public Enrollment confirmPasskey(String ticket, Member authenticated, String sid, String response, String name, Boolean loginRequired) {
         Bound bound = bound(ticket, authenticated, sid, null);
         requireEnrollment(bound);
         if (response == null || response.length() > 65_536) throw rejected(bound.challenge());
@@ -548,7 +566,7 @@ public class MfaService {
         credentials.save(MfaCredential.passkey(bound.member().getId(), label, id, MfaCrypto.digest(id),
                 result.getPublicKeyCose().getBase64Url(), result.getSignatureCount(), null,
                 result.isBackupEligible(), result.isBackedUp(), now()));
-        return enrolled(bound, ticket);
+        return enrolled(bound, ticket, loginRequired);
     }
     @Transactional(noRollbackFor = RejectedProof.class)
     public Verification verify(String ticket, Member authenticated, String sid, String kind, String proof) {
@@ -563,7 +581,7 @@ public class MfaService {
         if (member == null || !enabled(member) && !emailProof) throw rejected(bound.challenge());
         limitRegisteredFactor("mfa-member:", member);
         if (deviceKeyOnly(bound.challenge()) && !"PASSKEY".equals(kind)
-                || bound.challenge().getPurpose().adminProtection() && !Set.of("PASSKEY", "TOTP").contains(kind))
+                || registeredFactorOnly(bound.challenge()) && !Set.of("PASSKEY", "TOTP").contains(kind))
             throw rejected(bound.challenge());
         if (emailProof) {
             if (!ipProtection.verifyEmailCode(ticket, member, proof)) throw rejected(bound.challenge());
@@ -784,6 +802,18 @@ public class MfaService {
         return new Completion(replacement);
     }
     @Transactional
+    public Completion changeLoginPolicy(String ticket, Member authenticated, String sid, boolean required) {
+        SensitiveAction action = required ? SensitiveAction.MFAON : SensitiveAction.MFAOFF;
+        Bound bound = verifiedSensitive(authenticated, action, ticket, sid);
+        Member member = bound.member();
+        if (MfaPolicy.fixed(member) || !enabled(member) || member.isLoginMfaRequired() == required) throw expired();
+        applyLoginRequirement(member, required);
+        changed(member, bound.challenge());
+        var replacement = continueSession(member, bound.challenge(), ticket, false);
+        bound.challenge().consume(now());
+        return new Completion(replacement);
+    }
+    @Transactional
     public Completion disable(String ticket, Member authenticated, String sid) {
         return disable(ticket, authenticated, sid, false);
     }
@@ -804,15 +834,29 @@ public class MfaService {
         return new Completion(tokens.issueReplacementSession(bound.member(), bound.challenge().getOauthAt(), null, new Ticket(ticket).persistent()));
     }
     private void clearFactors(Bound bound) {
+        bound.member().setLoginMfaRequired(false);
         credentials.deleteByMemberId(bound.member().getId());
         recovery.deleteByMemberId(bound.member().getId());
         account(bound.member()).disable();
         changed(bound.member(), bound.challenge());
         bound.challenge().consume(now());
     }
-    private Enrollment enrolled(Bound bound, String ticket) {
+    private void applyLoginRequirement(Member member, boolean required) {
+        // 이전 버전으로 자동 복구할 수 있는 동안에는 새 로그인 의무를 저장하지 않는다.
+        var marker = properties.getLoginPolicyMarker();
+        if (required && marker != null && !java.nio.file.Files.isRegularFile(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            throw new AuthException("잠시 후 다시 설정해 주세요.", org.springframework.http.HttpStatus.CONFLICT);
+        member.setLoginMfaRequired(required);
+    }
+    private Enrollment enrolled(Bound bound, String ticket, Boolean loginRequired) {
         boolean managing = bound.challenge().getPurpose() == MfaChallenge.Purpose.MANAGE;
         boolean first = !enabled(bound.member());
+        if (loginRequired != null) {
+            if (!managing || !first || MfaPolicy.fixed(bound.member())) throw expired();
+            applyLoginRequirement(bound.member(), loginRequired);
+            // 최초 등록을 방금 증명한 요청만 현재 브라우저의 강한 세션으로 이어간다.
+            if (loginRequired) bound.challenge().sensitive(primaryMethod(bound.challenge()), true);
+        }
         account(bound.member()).enable();
         bound.challenge().verified();
         changed(bound.member(), bound.challenge());
@@ -861,7 +905,7 @@ public class MfaService {
         } else if ((managing || primaryManagement(challenge))
                 && ipProtection != null && ipProtection.enabled()) ipProtection.requireBinding(raw, member);
         if (member != null && challenge.getMemberId() != null && (member.getAuthVersion() != challenge.getAuthVersion()
-                || member.isAdmin() && primaryManagement(challenge)
+                || policy.requires(member) && primaryManagement(challenge)
                 || !tokens.isPrimaryLoginCurrent(member, challenge.getOauthAt(), primaryMethod(challenge)))) throw expired();
         if (!managing && authenticated != null && member != null
                 && !authenticated.getId().equals(member.getId())) throw expired();
@@ -869,7 +913,7 @@ public class MfaService {
                 || !member.getId().equals(authenticated.getId()) || member.getAuthVersion() != authenticated.getAuthVersion()
                 || challenge.getBoundSessionId() == null || !challenge.getBoundSessionId().equals(sid)
                 || sessions.findBySessionIdForUpdate(sid, member.getId()).filter(value -> value.isLiveAt(now())
-                        && (!sensitive(challenge) || !sensitiveAction(challenge).equals(SensitiveAction.DEVICES.name())
+                        && (!sensitive(challenge) || !requiresLiveDevice(SensitiveAction.valueOf(sensitiveAction(challenge)))
                             || validDeviceSession(member, value))).isEmpty())) throw expired();
         if (challenge.getPurpose() == MfaChallenge.Purpose.PASSKEY_LOGIN && challenge.getMemberId() == null && member != null)
             challenge.bindMember(member.getId(), member.getAuthVersion());
@@ -915,8 +959,18 @@ public class MfaService {
     private void requireVerifiedManage(Bound bound) {
         if (sensitive(bound.challenge()) || bound.challenge().getPurpose() != MfaChallenge.Purpose.MANAGE || !bound.challenge().isFactorVerified()) throw expired();
     }
-    private static boolean requiresStrongManagement(Member member) {
-        return member.isAdmin() || member.isAccountRecoveryMfaRequired();
+    private boolean requiresStrongSensitive(Member member, SensitiveAction action) {
+        return action.loginPolicy() || action == SensitiveAction.SETTLEMENT || action != SensitiveAction.DEVICES && policy.requires(member);
+    }
+
+    private static boolean requiresLiveDevice(SensitiveAction action) {
+        return action == SensitiveAction.DEVICES || action != null && action.loginPolicy();
+    }
+    private static boolean registeredFactorOnly(MfaChallenge challenge) {
+        if (challenge.getPurpose().adminProtection()) return true;
+        if (!sensitive(challenge)) return false;
+        SensitiveAction action = SensitiveAction.valueOf(sensitiveAction(challenge));
+        return action == SensitiveAction.SETTLEMENT || action.loginPolicy();
     }
 
     private static boolean riskManagement(MfaChallenge challenge) {
@@ -927,7 +981,7 @@ public class MfaService {
     }
     private static boolean sensitive(MfaChallenge challenge) {
         return challenge.getPurpose() == MfaChallenge.Purpose.MANAGE && challenge.getPrimaryMethod() != null
-                && challenge.getPrimaryMethod().matches("(?:PASSWORD|OAUTH|PASSKEY)_(?:LINK|UNLINK|CHANGE|REMOVE|SET|DEVICES|DEVKEY|WITHDRAW)(?:_MFA|_MAIL)?");
+                && challenge.getPrimaryMethod().matches("(?:PASSWORD|OAUTH|PASSKEY)_(?:LINK|UNLINK|CHANGE|REMOVE|SET|DEVICES|DEVKEY|SETTLEMENT|WITHDRAW|MFAON|MFAOFF)(?:_MFA|_MAIL)?");
     }
     private static boolean deviceKeyOnly(MfaChallenge challenge) {
         return sensitive(challenge) && "DEVKEY".equals(challenge.getPrimaryMethod().split("_")[1]);
@@ -944,7 +998,10 @@ public class MfaService {
             default -> challenge.getPrimaryMethod();
         };
     }
-    private static boolean riskLogin(MfaChallenge challenge) { return "PASSWORD_RISK".equals(challenge.getPrimaryMethod()) || "OAUTH_RISK".equals(challenge.getPrimaryMethod()) || "QR_RISK".equals(challenge.getPrimaryMethod()); }
+    private static boolean riskLogin(MfaChallenge challenge) {
+        String primary = challenge.getPrimaryMethod();
+        return "PASSWORD_RISK".equals(primary) || "OAUTH_RISK".equals(primary) || "QR_RISK".equals(primary);
+    }
     private RejectedProof rejected(MfaChallenge challenge) { challenge.failed(); challenge.clearCeremony(); return new RejectedProof(); }
     private static AuthException expired() { return new AuthException("인증을 다시 시작해주세요."); }
 }

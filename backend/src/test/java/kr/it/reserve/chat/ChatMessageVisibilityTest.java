@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.*;
 @DataJpaTest(showSql = false, properties = "spring.datasource.driver-class-name=org.h2.Driver")
 @Import({ChatService.class, ChatMessageVisibilityService.class, ChatRetractionService.class})
 class ChatMessageVisibilityTest {
+    @MockitoBean kr.it.reserve.file.service.UploadTransactions uploads;
     @Autowired ChatService chats;
     @MockitoBean ChatIntroService intro;
     @MockitoBean FeedService profiles;

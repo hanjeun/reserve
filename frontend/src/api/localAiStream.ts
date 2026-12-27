@@ -12,6 +12,7 @@ type AiTurnRequest = {
     requestId: string;
     question: string;
     shareWithAi: boolean;
+    localOnly?: boolean;
     reasoningEffort?: 'low' | 'medium' | 'high';
     previous?: { question: string; answer: string; availabilityLookup?: boolean };
     supportOfferId?: string;
@@ -53,7 +54,13 @@ async function* frames(reader: ReadableStreamDefaultReader<unknown>, signal: Abo
 
 export async function streamLocalAiTurn(payload: AiTurnRequest, { signal, onPhase, onDelta }: AiStreamCallbacks) {
     const scoped = AbortSignal.any([currentSession().signal, signal]);
-    const stream = await api.post<unknown>('/api/ai/turns/stream', { ...payload, supportsChatPreferences: true }, {
+    const { localOnly, ...turn } = payload;
+    let path = '/api/ai/turns/stream';
+    if (localOnly) {
+        if (!import.meta.env.DEV) throw new Error('로컬 모델을 사용할 수 없어요.');
+        path = '/api/ai/turns/local/stream';
+    }
+    const stream = await api.post<unknown>(path, { ...turn, supportsChatPreferences: true }, {
         adapter: 'fetch', responseType: 'stream', signal: scoped, headers: { Accept: 'application/x-ndjson, application/json;q=0.9' },
         maxContentLength: 512 * 1024, timeout: 45000,
     });

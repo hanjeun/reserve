@@ -26,6 +26,7 @@ public class PaymentOperationsMonitorScheduler {
     private final PaymentRepository paymentRepository;
     private final PaymentWebhookInboxRepository inboxRepository;
 
+    @kr.it.reserve.global.scheduling.SharedSweep("payment-operations-monitor")
     @Scheduled(fixedDelay = 15 * 60 * 1000)
     public void reportUnresolvedPaymentOperations() {
         long openIssues = issueRepository.countByStatus(

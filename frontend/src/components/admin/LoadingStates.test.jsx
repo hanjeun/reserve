@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { finishModalClose } from '../../test/finishModalClose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminAdsTab from './AdminAdsTab';
 import AuditLogTab from './AuditLogTab';
@@ -23,12 +24,13 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('@tanstack/react-query', () => ({
+    useInfiniteQuery: () => ({ isPending: true, isFetching: true }),
     useQuery: (options) => {
         state.queryOptions = options;
         return state.query;
     },
-    useIsFetching: () => 0,
     useQueryClient: () => ({ invalidateQueries: vi.fn(), setQueriesData: vi.fn(), setQueryData: vi.fn() }),
+    useIsFetching: () => 0,
     useMutation: () => ({ isPending: false, mutate: vi.fn(), mutateAsync: vi.fn() }),
     keepPreviousData: (value) => value,
 }));
@@ -220,13 +222,55 @@ it('opens the admin reservation detail from the table and clears it after loss o
     expect(screen.queryByRole('dialog', { name: '예약 상세' })).toBeNull();
 });
 
+it('관리자 예약 필터는 검색어와 보기를 유지하며 상태와 정렬을 함께 반영해요', async () => {
+    state.queryParams = { search: '합성 검색', status: 'ALL', sort: 'recent', view: 'list', page: '3' };
+    render(<ReservationsAllTab />);
+    fireEvent.click(screen.getByRole('button', { name: '관리자 예약 목록 필터' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '취소됨' }));
+    fireEvent.click(screen.getByRole('radio', { name: '오래된 예약순' }));
+    expect(state.setQueryParams).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    expect(state.setQueryParams).toHaveBeenCalledExactlyOnceWith({ status: 'CANCELLED', sort: 'oldest', page: '1' });
+});
+
+it('첫 페이지에서 예약 상태를 바꾼 결과만 한 번 전환하고 상세와 배경 갱신은 유지해요', () => {
+    state.renderReservationNames = true;
+    const data = { content: [{
+        id: 71, storeName: '합성 가게', reservationCode: 'DEMO-71', status: 'CANCELLED',
+        reservationDate: '2026-01-02', reservationTime: '12:00', guestCount: 2, depositAmount: 0,
+    }], totalElements: 1 };
+    state.query.data = data;
+    state.queryParams = { search: '', status: 'ALL', sort: 'recent', view: 'list', page: '1' };
+    const { rerender } = render(<ReservationsAllTab />);
+    const list = screen.getByTestId('data-table').parentElement;
+    const transition = vi.fn(() => ({ cancel: vi.fn() }));
+    list.parentElement.animate = transition;
+    list.animate = vi.fn();
+    state.queryParams = { ...state.queryParams, status: 'CANCELLED', sort: 'oldest' };
+    Object.assign(state.query, { data: undefined, isLoading: true, isFetching: true });
+    rerender(<ReservationsAllTab />);
+    expect(screen.getByTestId('table-skeleton')).toBeInTheDocument();
+    expect(transition).not.toHaveBeenCalled();
+    Object.assign(state.query, { data, isLoading: false, isFetching: false });
+    rerender(<ReservationsAllTab />);
+    expect(transition).toHaveBeenCalledOnce();
+    state.query.isFetching = true;
+    rerender(<ReservationsAllTab />);
+    state.query.isFetching = false;
+    rerender(<ReservationsAllTab />);
+    fireEvent.click(screen.getByRole('button', { name: '합성 가게 예약 상세 보기' }));
+    expect(screen.getByRole('dialog', { name: '예약 상세' })).toBeInTheDocument();
+    expect(transition).toHaveBeenCalledOnce();
+    expect(list.animate).not.toHaveBeenCalled();
+});
+
 it('관리자 예약은 같은 범위의 정렬만 유지하고 다른 상태에서는 골격을 보여요', () => {
     const data = { content: [{ id: 1 }, { id: 2 }], totalElements: 24 };
     state.query.data = data;
     state.queryParams = { search: '', status: 'ALL', sort: 'recent', view: 'list', page: '2' };
     const view = render(<ReservationsAllTab />);
     const originalKey = state.queryOptions.queryKey;
-    const sort = screen.getByRole('button', { name: '예약 정렬' });
+    const sort = screen.getByRole('button', { name: '관리자 예약 목록 필터' });
     sort.focus();
     state.queryParams = { ...state.queryParams, sort: 'oldest', page: '1' };
     view.rerender(<ReservationsAllTab />);
@@ -257,7 +301,9 @@ it('keeps a mail lookup failure separate from the empty mailbox', () => {
     expect(screen.queryByText('보낸 메일이 없어요')).not.toBeInTheDocument();
 });
 
-it('keeps the mailbox trash action in the selected detail only', () => {
+it('keeps the mailbox trash action in the selected detail only', ({ onTestFinished }) => {
+    vi.stubGlobal('innerWidth', state.width);
+    onTestFinished(() => vi.unstubAllGlobals());
     state.queryParams = { search: '', page: '1', mailFolder: 'sent' };
     state.query.data = {
         mails: [{
@@ -275,6 +321,9 @@ it('keeps the mailbox trash action in the selected detail only', () => {
 
     expect(screen.queryByRole('button', { name: /메일을 휴지통으로/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('테스트 메일'));
+    const actions = screen.getByRole('group', { name: '선택한 메일 작업' });
+    expect(actions.previousElementSibling).toHaveClass('reserve-detail-info-rows');
+    expect(actions).not.toContainElement(screen.getByRole('button', { name: '목록으로' }));
     expect(screen.getByRole('button', { name: /휴지통$/ })).toBeInTheDocument();
 });
 
@@ -303,6 +352,7 @@ it('keeps ads visible and retries the failed store filter from the result area',
     render(<AdManageTab />);
 
     expect(screen.getByRole('alert')).toHaveTextContent('가게 필터 목록을 불러오지 못했어요');
+    expect(screen.getByRole('button', { name: '광고 가게 필터' })).toBeDisabled();
     expect(screen.getByTestId('data-table')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
     expect(refetchStores).toHaveBeenCalledOnce();
@@ -332,6 +382,20 @@ it('requests the paged business ad contract and wires Spring Boot page metadata 
     expect(state.dataTableProps.pagination).toMatchObject({ current: 1, pageSize: 20, total: 41 });
     state.dataTableProps.pagination.onChange(2);
     expect(state.setQueryParams).toHaveBeenCalledWith({ advertisementPage: '1' });
+});
+
+it('광고 가게 필터를 적용하면 검색어는 유지하고 페이지를 처음으로 돌려요', async () => {
+    state.queryParams = { advertisementSearch: '스튜디오', advertisementStore: 'ALL', advertisementPage: '1' };
+    state.stores.stores = [{ id: 42, name: '합성 광고 가게' }];
+    state.query.data = { ads: [], totalElements: 41 };
+    render(<AdManageTab />);
+    const filter = screen.getByRole('button', { name: '광고 가게 필터' });
+    expect(filter.querySelector('svg')).toBeInTheDocument();
+    fireEvent.click(filter);
+    fireEvent.click(await screen.findByRole('radio', { name: '합성 광고 가게' }));
+    expect(state.setQueryParams).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    expect(state.setQueryParams).toHaveBeenCalledExactlyOnceWith({ advertisementStore: '42', advertisementPage: '0' });
 });
 
 it('sends business ad filters to the server page query', async () => {
@@ -390,24 +454,34 @@ it.each([false, true])('combines failed statistics and store refreshes without l
     expect(refetchStores).toHaveBeenCalledOnce();
 });
 
-it('keeps the partner filter skeleton noninteractive until its shared lookup is ready', () => {
+it('keeps the partner filter skeleton noninteractive until its shared lookup is ready', async () => {
     state.stores = { stores: [], loading: true, error: null, refetch: vi.fn() };
     const { container, rerender } = render(<MemoryRouter><BusinessPanel /></MemoryRouter>);
-    expect(screen.queryByRole('button', { name: '가게 필터' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '사업자 예약 목록 필터' })).toBeNull();
     const skeleton = container.querySelector('.reserve-reservation-filters[aria-hidden="true"]');
     expect(skeleton).not.toBeNull();
     expect(skeleton.querySelectorAll('.reserve-skeleton-block').length).toBeGreaterThan(1);
     state.stores = { stores: [], loading: false, error: null, refetch: vi.fn() };
     rerender(<MemoryRouter><BusinessPanel /></MemoryRouter>);
-    expect(screen.getByRole('button', { name: '가게 필터' })).toBeEnabled();
+    const trigger = screen.getByRole('button', { name: '사업자 예약 목록 필터' });
+    expect(trigger).toBeEnabled();
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('radio', { name: '전체 가게' })).toBeEnabled();
 });
 
-it('offers an explicit retry when the shared partner store lookup fails', () => {
+it('offers an explicit retry when the shared partner store lookup fails', async () => {
     const refetchStores = vi.fn();
     state.stores = { stores: [], loading: false, error: new Error('offline'), refetch: refetchStores };
     const { rerender } = render(<MemoryRouter><BusinessPanel /></MemoryRouter>);
     expect(screen.getByRole('alert')).toHaveTextContent('가게별 필터');
-    expect(screen.getByRole('button', { name: '가게 필터' })).toBeDisabled();
+    const trigger = screen.getByRole('button', { name: '사업자 예약 목록 필터' });
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('radio', { name: '전체 가게' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: '전체 상태' })).toBeEnabled();
+    const dialog = screen.getByRole('dialog', { name: '필터' });
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    await finishModalClose(dialog);
+    await waitFor(() => expect(screen.queryByRole('radiogroup', { name: '가게 필터' })).toBeNull());
     // 필터용 가게 조회 오류로 예약 목록을 숨기지 않는다.
     expect(screen.getByText('예약 내역이 없어요.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
@@ -415,7 +489,8 @@ it('offers an explicit retry when the shared partner store lookup fails', () => 
     state.stores = { stores: [], loading: false, error: null, refetch: refetchStores };
     rerender(<MemoryRouter><BusinessPanel /></MemoryRouter>);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '가게 필터' })).toBeEnabled();
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('radio', { name: '전체 가게' })).toBeEnabled();
 });
 
 it('keeps a failed business verification detail open and retries only that item', async () => {

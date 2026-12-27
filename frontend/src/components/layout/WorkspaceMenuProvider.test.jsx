@@ -43,6 +43,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 describe('workspace header menu and work preservation', () => {
     it.each([['smooth', false], ['instant', true]])('uses %s for the heading and clipped sidebar link', async (behavior, reducedMotion) => {
         viewport.reducedMotion = reducedMotion;
+        vi.spyOn(window, 'scrollY', 'get').mockReturnValue(240);
         setup();
         const link = screen.getByRole('link', { name: '댓글 신고' });
         const sidebar = link.closest('.reserve-workspace-sider-viewport');
@@ -53,7 +54,21 @@ describe('workspace header menu and work preservation', () => {
         fireEvent.click(link);
         await waitFor(() => expect(screen.getByRole('heading', { name: '댓글 신고' })).toHaveFocus());
         expect(scrollSidebar).toHaveBeenCalledExactlyOnceWith({ top: 46, behavior });
-        expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: expect.any(Number), behavior });
+        expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior });
+    });
+
+    it('첫 진입 높이에서 섹션을 바꿔도 제목으로 초점만 옮겨요', () => {
+        viewport.reducedMotion = false;
+        setup();
+        const heading = screen.getByRole('heading', { name: '피드 신고' });
+        vi.spyOn(heading, 'getBoundingClientRect').mockReturnValue({ top: 96, bottom: 140 });
+        const next = screen.getByRole('link', { name: '댓글 신고' });
+        fireEvent.click(next);
+        expect(screen.getByRole('heading', { name: '댓글 신고' })).toHaveFocus();
+        fireEvent.click(next);
+        fireEvent.click(screen.getByRole('link', { name: '피드 신고' }));
+        expect(heading).toHaveFocus();
+        expect(window.scrollTo).not.toHaveBeenCalled();
     });
 
     it('창을 스크롤하면 고정 위치를 양방향으로 부드럽게 따라가고 메뉴를 접을 때 모션을 끝내요', () => {
@@ -97,6 +112,63 @@ describe('workspace header menu and work preservation', () => {
         expect(translation()).toBe('');
         moveTo(100);
         expect(translation()).toBe('');
+    });
+
+    it('설정 창 잠금·복원과 목록 높이 변경에는 메뉴가 튀지 않고 실제 스크롤은 계속 따라가요', () => {
+        viewport.reducedMotion = false;
+        vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+        let scroll = 640;
+        let height = 2400;
+        vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => scroll);
+        vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockImplementation(() => height);
+        setup();
+        const sidebar = screen.getByRole('link', { name: '피드 신고' }).closest('.reserve-workspace-sider-viewport');
+        const shift = () => sidebar.style.getPropertyValue('--workspace-sider-translate');
+        const move = top => {
+            scroll = top;
+            fireEvent.scroll(window);
+            act(() => vi.advanceTimersToNextFrame());
+        };
+        try {
+            document.documentElement.dataset.reserveModalOpen = 'true';
+            move(0);
+            expect(shift()).toBe('');
+            delete document.documentElement.dataset.reserveModalOpen;
+            scroll = 640;
+            fireEvent(document, new CustomEvent('reserve:modal-unlocked'));
+            move(640);
+            expect(shift()).toBe('');
+            height = 1200;
+            move(432);
+            expect(shift()).toBe('');
+            move(350);
+            expect(shift()).not.toBe('');
+        } finally {
+            delete document.documentElement.dataset.reserveModalOpen;
+        }
+    });
+
+    it('제목으로 자동 이동할 때는 별도 추종 모션을 겹치지 않고 소수점 단위의 메뉴 위치를 유지해요', () => {
+        viewport.reducedMotion = false;
+        vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+        let scroll = 450;
+        vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => scroll);
+        setup();
+        const link = screen.getByRole('link', { name: '댓글 신고' });
+        const sidebar = link.closest('.reserve-workspace-sider-viewport');
+        sidebar.scrollBy = vi.fn();
+        vi.spyOn(sidebar, 'getBoundingClientRect').mockReturnValue({ top: 80, bottom: 340 });
+        vi.spyOn(link, 'getBoundingClientRect').mockReturnValue({ top: 296.25, bottom: 340.25 });
+        fireEvent.click(link);
+        expect(sidebar.scrollBy).not.toHaveBeenCalled();
+        const { top } = window.scrollTo.mock.calls.at(-1)[0];
+        expect(top).toBeLessThan(scroll);
+        for (const y of [(top + scroll) / 2, top]) {
+            scroll = y;
+            fireEvent.scroll(window);
+            act(() => vi.advanceTimersToNextFrame());
+            expect(sidebar.style.getPropertyValue('--workspace-sider-translate')).toBe('');
+        }
     });
 
     it('collapses only desktop navigation and retains the current input through reopening', async () => {

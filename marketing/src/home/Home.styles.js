@@ -1,4 +1,4 @@
-import { colors, fontWeight, radius, heights, fontSize } from '../../../frontend/src/styles/tokens/index.js';
+import { colors, fontWeight, radius, heights, fontSize } from '../../../frontend/src/styles/tokens/index.ts';
 
 export const styles = {
     homeWrapper: {

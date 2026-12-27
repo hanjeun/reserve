@@ -1,4 +1,4 @@
-import { previewDocumentPath } from '../../../service-preview/navigation';
+import { PREVIEW_POSTER_IMAGES, previewDocumentPath } from '../../../service-preview/navigation';
 
 export default function MarketingPhone({ scene, label }) {
     return <figure className="marketing-device" data-marketing-scroll-stop aria-label={`${label} 시연`}>
@@ -16,8 +16,9 @@ export default function MarketingPhone({ scene, label }) {
                     <div className="marketing-phone-content">
                         <iframe className="marketing-phone-webview" title={`${label} 실제 화면 미리보기`}
                             data-service-preview={scene} data-preview-src={previewDocumentPath(scene)}
-                            sandbox="allow-scripts allow-forms" loading="lazy" referrerPolicy="same-origin" width="402" height="780" />
-                        <div className="marketing-phone-loading" aria-hidden="true"><span /><span /><span /></div>
+                            sandbox="allow-scripts allow-forms" loading="lazy" referrerPolicy="same-origin" width="402" height="780" tabIndex={-1} />
+                        <img className="marketing-phone-poster" src={`/marketing-images/${PREVIEW_POSTER_IMAGES[scene]}`} alt=""
+                            loading="lazy" decoding="async" width="402" height="780" aria-hidden="true" />
                         <div className="marketing-phone-error">
                             <p role="status">미리보기를 불러오지 못했어요.</p>
                             <button type="button" className="reserve-text-link" data-service-preview-retry>다시 불러오기</button>

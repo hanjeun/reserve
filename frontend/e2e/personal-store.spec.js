@@ -129,8 +129,10 @@ test('일반 회원은 무료 공간 한 곳만 등록하고 사업자 기능 �
     const rows = page.locator('.reserve-space-table tbody tr.ant-table-row');
     await expect(rows.first()).toContainText('09:00');
     await expect(rows.first().locator('td').last()).toHaveCSS('text-align', 'center');
-    await page.getByRole('button', { name: '예약 현황 정렬' }).click();
-    await page.getByRole('menuitemradio', { name: '예약 많은 순' }).click();
+    await page.getByRole('button', { name: '예약 현황 필터' }).click();
+    await page.getByRole('radiogroup', { name: '예약 현황 정렬' }).getByRole('radio', { name: '예약 많은 순' }).click();
+    await expect(rows.first()).toContainText('09:00');
+    await page.getByRole('dialog', { name: '필터' }).getByRole('button', { name: '적용' }).click();
     await expect(rows.first()).toContainText('10:00');
     await expect(rows.first()).toContainText('마감');
     expect(reads).toEqual(['77']);

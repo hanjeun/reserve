@@ -1,12 +1,13 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import { Input } from 'antd';
-import { colors, field } from '../../styles/tokens';
+import { field } from '../../styles/tokens';
 
 const { TextArea } = Input;
 
 const TEXTAREA_PADDING = `10px ${field.paddingInline}`;
 
+/** @param {import('react').ComponentProps<typeof Input.TextArea>} props */
 const FormTextArea = ({
     rows = 4,
     placeholder,
@@ -18,8 +19,7 @@ const FormTextArea = ({
 }) => {
     const wrapperStyle = {
         borderRadius: field.radius,
-        backgroundColor: disabled ? colors.gray[100] : field.bg,
-        border: 'none',
+        backgroundColor: disabled ? field.bgDisabled : field.bg,
         // AntD의 외부 카운터가 다음 필드와 겹치지 않도록 공간을 확보한다.
 
         marginBottom: showCount ? 22 : 0,

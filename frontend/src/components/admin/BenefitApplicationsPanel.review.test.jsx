@@ -18,7 +18,6 @@ vi.mock('../common', async () => ({
     Card: (await import('../common/Card')).default,
     Button: ({ children, onClick, disabled }) => <button onClick={onClick} disabled={disabled}>{children}</button>,
     DataState: ({ title, onRetry }) => <div>{title}{onRetry && <button onClick={onRetry}>다시 조회</button>}</div>,
-    FilterMenu: () => null,
     RefreshButton: ({ onReload, 'aria-label': label }) => <button onClick={onReload} aria-label={label}>새로고침</button>,
     FormModal: ({ open, children, footer }) => open && <section role="dialog">{children}{footer}</section>,
     FormTextArea: props => <textarea {...props} />,
@@ -49,6 +48,23 @@ beforeEach(() => {
 });
 
 describe('benefit review snapshot boundary', () => {
+    it('승인 상태 변경은 적용 후에 목록만 조회하고 비공개 검토 자료는 열지 않아요', async () => {
+        const user = userEvent.setup();
+        setup();
+        const filter = await screen.findByRole('button', { name: '혜택 신청 필터' });
+        await user.click(filter);
+        expect(await screen.findByRole('radio', { name: '승인 대기' })).toBeChecked();
+        await user.click(screen.getByRole('radio', { name: '반려' }));
+        expect(api.applications).toHaveBeenCalledTimes(1);
+        await user.click(screen.getByRole('button', { name: '적용' }));
+        await waitFor(() => expect(api.applications).toHaveBeenLastCalledWith(
+            expect.objectContaining({ state: 'REJECTED', page: 0 }), expect.any(AbortSignal),
+        ));
+        expect(screen.getByRole('button', { name: '혜택 신청 필터' })).toBe(filter);
+        expect(api.application).not.toHaveBeenCalled();
+        expect(api.review).not.toHaveBeenCalled();
+    });
+
     it('keeps private photos out of both list layouts until review opens', async () => {
         const user = userEvent.setup(); setup();
         const listButton = await screen.findByRole('button', { name: '검토', exact: true });

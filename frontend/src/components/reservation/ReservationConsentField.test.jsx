@@ -73,6 +73,9 @@ describe('예약 동의 경계', () => {
         expect(screen.queryByRole('button', { name: '예약 및 개인정보 제공 안내' })).toBeNull();
         const conditions = screen.getByRole('link', { name: '예약·취소·환불 조건' });
         const sharing = screen.getByRole('link', { name: '가게에 예약 정보를 제공' });
+        const required = screen.getAllByText('필수', { exact: true });
+        expect(required).toHaveLength(2);
+        required.forEach(marker => expect(marker).toHaveAttribute('data-required'));
         expect(conditions).toHaveAttribute('href', '/reservation-notice/7#conditions');
         expect(sharing).toHaveAttribute('href', '/reservation-notice/7#sharing');
         expect(conditions).not.toHaveAttribute('target'); expect(sharing).not.toHaveAttribute('target');

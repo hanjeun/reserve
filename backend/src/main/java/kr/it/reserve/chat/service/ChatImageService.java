@@ -50,7 +50,7 @@ public class ChatImageService {
                     String prefix = FileStoragePaths.chatImage(member.getId(), roomId);
                     int orientation = JpegOrientation.read(image.bytes());
                     byte[] thumbnail = ChatImageThumbnail.create(image.bytes(), orientation);
-                    String key = storage.storeEncryptedChatImage(cipher.encrypt(image.bytes(), prefix),
+                    String key = storage.stageEncryptedChatImage(cipher.encrypt(image.bytes(), prefix),
                             cipher.encrypt(thumbnail, thumbnailContext(prefix)), prefix);
                     int width = orientation >= 5 ? image.height() : image.width();
                     int height = orientation >= 5 ? image.width() : image.height();
@@ -65,7 +65,7 @@ public class ChatImageService {
                 () -> storeNewAttachment(member, file, () -> {
                     var document = ChatDocumentValidator.inspect(file);
                     String prefix = FileStoragePaths.chatDocument(member.getId(), roomId);
-                    String key = storage.storeEncryptedChatDocument(cipher.encrypt(document.bytes(), prefix), prefix);
+                    String key = storage.stageEncryptedChatDocument(cipher.encrypt(document.bytes(), prefix), prefix);
                     return new ChatAttachmentPayload(key, document.contentType(), null, null, document.bytes().length, file.getOriginalFilename());
                 })));
     }

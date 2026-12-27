@@ -30,7 +30,7 @@ describe('FilterToolbar', () => {
         expect(screen.getByRole('button', { name: '새로고침' })).toBeEnabled();
     });
 
-    it('reuses the compact menu toolbar for filtered list pages', () => {
+    it('shows one filter tool alongside count, search and refresh', () => {
         const { container } = render(
             <FilterToolbar
                 selects={[select]}
@@ -41,17 +41,44 @@ describe('FilterToolbar', () => {
         );
 
         expect(container.querySelector('.reserve-explore-filters')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: '상태 필터' })).toHaveTextContent('전체 상태');
+        const filter = screen.getByRole('button', { name: '목록 필터' });
+        expect(filter).toHaveAttribute('aria-description', '상태 필터 전체 상태');
+        expect(filter).toHaveAttribute('aria-haspopup', 'dialog');
+        expect(filter.querySelector('svg')).toBeInTheDocument();
         expect(screen.getByText('12건')).toBeInTheDocument();
         expect(screen.getByPlaceholderText('이름으로 검색')).toBeEnabled();
         expect(screen.getByRole('button', { name: '새로고침' })).toBeEnabled();
 
         const controls = container.querySelector('.reserve-filter-toolbar-controls');
         expect(controls).toContainElement(screen.getByText('12건'));
-        expect(screen.getByRole('button', { name: '상태 필터' })).toHaveStyle({ width: 'fit-content' });
+        expect(controls).toContainElement(filter);
+        expect(controls.querySelectorAll('.reserve-icon-tool')).toHaveLength(1);
     });
 
-    it('keeps menus, search and the last count usable during background reads', () => {
+    it('reserves one filter slot even with multiple groups and a separate refresh action', () => {
+        const selects = [select, { ...select, key: 'store', ariaLabel: '가게' }];
+        const { container, rerender } = render(<FilterToolbar selects={selects} onReload={vi.fn()} initialLoading />);
+        const row = () => container.querySelector('.reserve-filter-toolbar-primary');
+        expect(row().querySelectorAll('.reserve-icon-tool--skeleton')).toHaveLength(2);
+        expect(row().querySelector('.reserve-filter-menu')).toBeNull();
+        rerender(<FilterToolbar selects={selects} onReload={vi.fn()} filterLabel="예약 필터" />);
+        expect(row().querySelectorAll('button')).toHaveLength(2);
+        expect(row().querySelector('.reserve-filter-toolbar-refresh')).toContainElement(screen.getByRole('button', { name: '새로고침' }));
+        expect(screen.getByRole('button', { name: '예약 필터' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('keeps direct selection menus and their original skeletons for editing targets', () => {
+        const props = { selectorMode: 'menu', selects: [select], count: 1 };
+        const { container, rerender } = render(<FilterToolbar {...props} initialLoading />);
+        expect(container.querySelector('.reserve-filter-menu')).toHaveTextContent('전체 상태');
+        rerender(<FilterToolbar {...props} />);
+        const menu = screen.getByRole('button', { name: '상태 필터' });
+        expect(menu).toHaveTextContent('전체 상태');
+        expect(menu).toHaveStyle({ width: 'fit-content' });
+        expect(screen.queryByRole('button', { name: '목록 필터' })).toBeNull();
+    });
+
+    it('keeps filters, search and the last count usable during background reads', () => {
         render(
             <FilterToolbar
                 selects={[select]}
@@ -62,7 +89,7 @@ describe('FilterToolbar', () => {
             />,
         );
 
-        expect(screen.getByRole('button', { name: '상태 필터' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: '목록 필터' })).toBeEnabled();
         expect(screen.getByPlaceholderText('이름으로 검색')).toBeEnabled();
         expect(screen.getByText('12건')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '새로고침' })).toBeDisabled();
@@ -93,7 +120,7 @@ describe('FilterToolbar', () => {
         expect(screen.getByDisplayValue('카페')).toBeEnabled();
     });
 
-    it('keeps an adjacent period control beside the store menu', () => {
+    it('keeps an adjacent period control beside the filter', () => {
         const { container } = render(
             <FilterToolbar
                 selects={[select]}
@@ -103,7 +130,7 @@ describe('FilterToolbar', () => {
         );
 
         const controls = container.querySelector('.reserve-filter-toolbar-controls');
-        expect(controls).toContainElement(screen.getByRole('button', { name: '상태 필터' }));
+        expect(controls).toContainElement(screen.getByRole('button', { name: '목록 필터' }));
         expect(controls).toContainElement(screen.getByRole('radiogroup', { name: '조회 기간' }));
     });
 

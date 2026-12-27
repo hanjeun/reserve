@@ -32,6 +32,7 @@ describe('chat list automatic refetch policy', () => {
         expect(shouldRetryChatList(0, { status: 500 })).toBe(true);
         expect(shouldRetryChatList(1, { status: 500 })).toBe(false);
         expect(shouldRetryChatList(0, { status: 404 })).toBe(false);
+        expect(shouldRetryChatList(0, { status: 429 })).toBe(false);
     });
 
     it.each([400, 401, 403, 404, 409, 410, 422])('stops automatic requests after HTTP %i without changing the error', status => {

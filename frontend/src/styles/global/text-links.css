@@ -22,9 +22,16 @@ button.reserve-search-recent-clear:enabled:not([aria-disabled="true"]):is(:hover
     text-decoration: underline;
 }
 
-/* 아이콘과 함께 표시하는 동작은 포인터에서 색만 바꾸고 키보드 초점과 현재 위치 표시는 유지한다. */
-:is(a, button).reserve-text-link:hover:not(:focus-visible, [aria-current="page"]):has(.anticon, svg) {
+/* 텍스트 재시도를 제외한 아이콘 동작은 포인터에서 색만 바꾼다. */
+:is(a, button).reserve-text-link:hover:not(:focus-visible, [aria-current="page"], .reserve-retry-button):has(.anticon, svg) {
     text-decoration: none;
+}
+
+button.reserve-text-link.reserve-retry-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 44px;
 }
 
 button.reserve-btn.reserve-text-link:enabled:not([aria-disabled="true"]):is(:hover, :focus-visible, :active) {

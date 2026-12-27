@@ -2,6 +2,7 @@ import React, { useId } from 'react';
 import PropTypes from 'prop-types';
 import { SpinIndicator } from './Loading';
 import Tooltip from './Tooltip';
+import { useGlassPreview } from './glassPreviewContext';
 import { colors, radius, heights, fontWeight, fontSize, shadows, transitions } from '../../styles/tokens';
 
 const VARIANTS = {
@@ -126,6 +127,13 @@ function resolvePadding(variant, size) {
     return undefined;
 }
 
+/**
+ * @param {import('react').ComponentPropsWithRef<'button'> & {
+ *   variant?: keyof typeof VARIANTS, size?: string, block?: boolean, loading?: boolean,
+ *   unavailableReason?: string, onUnavailable?: (reason: string) => void, htmlType?: 'button' | 'submit' | 'reset',
+ *   icon?: import('react').ReactNode, loadingIcon?: import('react').ReactNode
+ * }} props
+ */
 const Button = ({
     variant = 'primary',
     size = 'lg',
@@ -144,6 +152,9 @@ const Button = ({
     ...rest
 }) => {
     const reasonId = useId();
+    const GlassLayer = useGlassPreview()?.ButtonLayer;
+    const showGlass = import.meta.env.VITE_RESERVE_GLASS_PREVIEW && GlassLayer && !disabled && !loading && !unavailableReason
+        && ['primary', 'hero', 'danger', 'outline', 'secondary'].includes(variant);
     const isGhostSm = variant.startsWith('ghost-sm');
     const iconOnly = icon != null && React.Children.count(children) === 0;
     const hasTextLabel = React.Children.toArray(children)
@@ -200,13 +211,16 @@ const Button = ({
             onClick={handleClick}
             className={['reserve-btn', `reserve-btn--${variant}`, iconOnly && 'reserve-btn--icon-only',
                 icon && !iconOnly && hasTextLabel && 'reserve-btn--icon-label', neutralText && 'reserve-text-link',
-                loading && 'reserve-btn--center-loading', className].filter(Boolean).join(' ')}
+                loading && 'reserve-btn--center-loading', showGlass && 'reserve-glass-beta-button', className].filter(Boolean).join(' ')}
             style={baseStyle}
             {...rest}
+            data-glass-host={showGlass ? '' : rest['data-glass-host']}
             aria-disabled={unavailableReason ? true : rest['aria-disabled']}
             aria-describedby={[rest['aria-describedby'], unavailableReason && reasonId].filter(Boolean).join(' ') || undefined}
             title={iconOnly ? undefined : rest.title}
         >
+            {showGlass && <GlassLayer material={['primary', 'hero', 'danger'].includes(variant) ? 'tinted' : 'clear'}
+                tint={0} pull={false} swell={false} />}
             {loading ? <>
                 <span className="reserve-btn__loading-label">{leadingIcon}{children}</span>
                 <span className="reserve-btn__center-spinner" aria-hidden="true">{loadingIcon ?? <SpinIndicator />}</span>

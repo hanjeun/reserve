@@ -1,8 +1,8 @@
 package kr.it.reserve.business.controller;
 
+import kr.it.reserve.business.dto.BusinessVerificationRequest;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.ratelimit.UploadRateLimit;
-import kr.it.reserve.business.dto.BusinessVerificationRequest;
 import kr.it.reserve.business.dto.BusinessVerificationResponse;
 import kr.it.reserve.business.entity.BusinessVerification.VerificationStatus;
 import kr.it.reserve.business.service.BusinessVerificationService;
@@ -15,6 +15,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -87,6 +90,17 @@ public class BusinessVerificationApiController {
     @GetMapping("/admin/{id}")
     public ApiResponse<BusinessVerificationResponse> getDetail(@PathVariable Long id) {
         return ApiResponse.success(verificationService.getVerificationDetail(id), "상세 조회 성공");
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/admin/{id}/license")
+    public ResponseEntity<byte[]> getLicense(@PathVariable Long id, @RequestParam(defaultValue = "false") boolean thumbnail) {
+        var photo = verificationService.getLicensePhoto(id, thumbnail);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "sandbox; default-src 'none'")
+                .contentType(MediaType.parseMediaType(photo.contentType()))
+                .body(photo.bytes());
     }
 
     /**

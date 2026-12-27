@@ -4,8 +4,15 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { Input, InputNumber } from 'antd';
 import { SpinIndicator } from './Loading';
-import { colors, radius, heights, fontSize } from '../../styles/tokens';
+import { useGlassPreview } from './glassPreviewContext';
+import { colors, field, radius, heights, fontSize } from '../../styles/tokens';
 
+const useNativeEditing = import.meta.env.VITE_RESERVE_GLASS_PREVIEW ? React.useState : () => [false];
+
+/**
+ * @param {({ type?: 'text' | 'email' | 'password' } & import('antd').InputProps
+ *   | { type: 'number' } & import('antd').InputNumberProps<number>) & { glassPreview?: boolean }} props
+ */
 const FormInput = ({
     type = 'text',
     placeholder,
@@ -16,13 +23,23 @@ const FormInput = ({
     showCount = false,
     id,
     style,
+    glassPreview = false,
     ...rest
 }) => {
+    const GlassInput = useGlassPreview()?.Input;
+    const [editingNative, setEditingNative] = useNativeEditing(false);
+    const previewText = import.meta.env.VITE_RESERVE_GLASS_PREVIEW && glassPreview && type === 'text' && !prefix && !suffix && !showCount;
+    if (previewText && GlassInput && !editingNative) {
+        const { onChange, ...inputProps } = rest;
+        // 폼에는 처리 시점의 DOM 값 대신 SDK가 전달한 새 값을 넘긴다.
+        return <GlassInput {...inputProps} onValueChange={onChange} id={id} placeholder={placeholder} disabled={disabled} maxLength={maxLength}
+            size="lg" clearable={false} tint={0} className="w-full reserve-glass-beta-control reserve-glass-beta-input" style={style} />;
+    }
+
     const baseStyle = {
         borderRadius: radius.lg,
         height: heights.input,
-        backgroundColor: disabled ? colors.gray[100] : colors.gray[50],
-        border: 'none',
+        backgroundColor: disabled ? field.bgDisabled : field.bg,
         paddingLeft: 12,
         paddingRight: 12,
         fontSize: fontSize.lg,  // 입력 텍스트·placeholder 크기 고정(16px) — 호출부 size prop과 무관하게 항상 동일
@@ -79,6 +96,11 @@ const FormInput = ({
             maxLength={maxLength}
             showCount={showCount}
             {...rest}
+            {...(previewText && {
+                // 글래스가 늦게 준비돼도 조합 중인 한글과 커서는 포커스를 떠날 때까지 같은 입력에 둔다.
+                onFocus: event => { setEditingNative(true); rest.onFocus?.(event); },
+                onBlur: event => { setEditingNative(false); rest.onBlur?.(event); },
+            })}
         />
     );
 };
@@ -98,13 +120,13 @@ FormInput.WithButton = ({
     id,
     className,
     buttonAriaLabel,
+    buttonWidthLabel,
     ...rest
 }) => {
     const inputStyle = {
         borderRadius: `${radius.lg} 0 0 ${radius.lg}`,
         height: heights.input,
-        backgroundColor: disabled ? colors.gray[100] : colors.gray[50],
-        border: 'none',
+        backgroundColor: disabled || verified ? field.bgDisabled : field.bg,
         flex: 1,
         ...style,
     };
@@ -145,14 +167,13 @@ FormInput.WithButton = ({
                 onClick={onButtonClick}
                 disabled={buttonDisabled || buttonLoading || verified}
                 className="reserve-form-field-button"
+                data-width-label={buttonWidthLabel}
                 aria-label={buttonLabel}
                 aria-busy={buttonLoading || undefined}
                 style={btnStyle}
             >
-                {buttonLoading ? <>
-                    <span className="reserve-btn__loading-label">{buttonText}</span>
-                    <span className="reserve-btn__center-spinner" aria-hidden="true"><SpinIndicator /></span>
-                </> : buttonText}
+                <span className={buttonLoading ? 'reserve-btn__loading-label' : undefined}>{buttonText}</span>
+                {buttonLoading && <span className="reserve-btn__center-spinner" aria-hidden="true"><SpinIndicator /></span>}
             </button>
         </div>
     );
@@ -168,6 +189,7 @@ FormInput.propTypes = {
     showCount: PropTypes.bool,
     id: PropTypes.string,
     style: PropTypes.object,
+    glassPreview: PropTypes.bool,
 };
 
 FormInput.WithButton.propTypes = {
@@ -185,6 +207,7 @@ FormInput.WithButton.propTypes = {
     id: PropTypes.string,
     className: PropTypes.string,
     buttonAriaLabel: PropTypes.string,
+    buttonWidthLabel: PropTypes.string,
 };
 
 export default FormInput;

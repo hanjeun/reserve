@@ -238,6 +238,20 @@ class EntityUpdateStreamTest {
     }
 
     @Test
+    void heartbeatReleasesDisconnectedSessionsButKeepsTheActiveConnectionLimit() throws Exception {
+        var member = member(11, Role.USER);
+        when(access.current(any())).thenReturn(true);
+        var identity = UpdateStreamAccess.identity(member, null, null, "active");
+        when(access.currentForHeartbeat(any())).thenReturn(Set.of(identity));
+        for (int i = 0; i < EntityUpdateStream.MAX_PER_SCOPE; i++) stream.subscribe(member, null, null, "active");
+        assertThatThrownBy(() -> stream.subscribe(member, null, null, "active")).isInstanceOf(MemberException.class);
+        doThrow(new java.io.IOException("closed")).when(emitted.getFirst()).send(any(SseEmitter.SseEventBuilder.class));
+        stream.heartbeat();
+        assertThatCode(() -> stream.subscribe(member, null, null, "active")).doesNotThrowAnyException();
+        assertThatThrownBy(() -> stream.subscribe(member, null, null, "active")).isInstanceOf(MemberException.class);
+    }
+
+    @Test
     void pendingSignupCannotSubscribeAndPerAccountAndAddressLimitsAreBounded() {
         when(access.current(any())).thenReturn(true);
         Member pending = member(1, Role.USER);

@@ -1,6 +1,6 @@
 import { Flex } from '../../../primitives.jsx';
 import { CalendarOutlined, ClockCircleOutlined, PlusOutlined, MinusOutlined } from '../../../../../frontend/src/components/common/icons.js';
-import { colors, shadows, radius, fontWeight, fontSize } from '../../../../../frontend/src/styles/tokens/index.js';
+import { colors, shadows, radius, fontWeight, fontSize } from '../../../../../frontend/src/styles/tokens/index.ts';
 import Button from '../../../../../frontend/src/components/common/Button.jsx';
 import { mockInputBase, mockFormLabel } from '../../Home.styles';
 

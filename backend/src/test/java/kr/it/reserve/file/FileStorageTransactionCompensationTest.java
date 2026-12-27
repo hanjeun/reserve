@@ -1,7 +1,9 @@
 package kr.it.reserve.file;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import kr.it.reserve.file.service.FileStorageService;
 import kr.it.reserve.file.util.FileStoragePaths;
+import kr.it.reserve.global.error.FileException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -12,17 +14,22 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.core.sync.RequestBody;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.Map;
 import java.util.Random;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -61,10 +68,12 @@ class FileStorageTransactionCompensationTest {
         }
     }
 
-    @Test
-    void reviewThumbnailAndOriginalAreBothRemovedOnRollback() {
-        String key = fileStorageService.storeEncryptedReviewImage(new byte[36], new byte[33], "users/1/reviews/images");
-        String thumbnail = FileStoragePaths.reviewThumbnailKey(key);
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void encryptedThumbnailAndOriginalAreBothRemovedOnRollback(boolean news) {
+        String key = news ? fileStorageService.storeEncryptedFeedImage(new byte[36], new byte[33], "users/1/feed/images")
+                : fileStorageService.storeEncryptedReviewImage(new byte[36], new byte[33], "users/1/reviews/images");
+        String thumbnail = FileStoragePaths.encryptedImageThumbnailKey(key);
         assertThat(thumbnail).isNotNull();
         verify(s3Client).putObject(argThat((PutObjectRequest request) -> thumbnail.equals(request.key())), any(RequestBody.class));
         verify(s3Client).putObject(argThat((PutObjectRequest request) -> key.equals(request.key())), any(RequestBody.class));
@@ -180,6 +189,69 @@ class FileStorageTransactionCompensationTest {
             ImageIO.write(bitmap, "png", output);
             return new MockMultipartFile("mainImage", "cover.png", "image/png", output.toByteArray());
         } finally { bitmap.flush(); }
+    }
+
+    @Test
+    void displayReadReusesItsCiphertextAndEvictsItWhenThePhotoIsDeleted() {
+        String prefix = "users/1/reviews/images";
+        String key = "test/" + prefix + "/00000000-0000-4000-8000-000000000012.with-thumb.bin";
+        @SuppressWarnings("unchecked")
+        Supplier<byte[]> create = mock(Supplier.class);
+        byte[] ciphertext = new byte[36];
+        when(create.get()).thenReturn(ciphertext);
+        assertThat(fileStorageService.readEncryptedReviewDisplay(key, prefix, create)).isEqualTo(ciphertext);
+        assertThat(fileStorageService.readEncryptedReviewDisplay(key, prefix, create)).isEqualTo(ciphertext);
+        verify(create).get();
+        verify(s3Client, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+
+        fileStorageService.deleteFileRequired(key);
+
+        byte[] afterEviction = new byte[37];
+        assertThat(fileStorageService.readEncryptedReviewDisplay(key, prefix, () -> afterEviction)).isEqualTo(afterEviction);
+    }
+
+    @Test
+    void publicFeedReadsShareSmallCiphertextAndEvictItOnDeletion() {
+        var meters = new SimpleMeterRegistry();
+        ReflectionTestUtils.invokeMethod(fileStorageService, "bindMetrics", meters);
+        String prefix = FileStoragePaths.feedImage(7L);
+        String key = "test/" + prefix + "/public.bin";
+        byte[] ciphertext = {1, 2, 3};
+        when(s3Client.getObject(any(GetObjectRequest.class))).thenAnswer(ignored -> encryptedBody(ciphertext));
+
+        assertThat(fileStorageService.readPublicFeedImage(key, prefix)).isEqualTo(ciphertext);
+        assertThat(fileStorageService.readPublicFeedImage(key, prefix)).isEqualTo(ciphertext);
+        assertThatThrownBy(() -> fileStorageService.readPublicFeedImage(key, FileStoragePaths.feedImage(8L)))
+                .isInstanceOf(FileException.class);
+        verify(s3Client, times(1)).getObject(any(GetObjectRequest.class));
+        assertThat(meters.get("reserve.feed.image.cache.reads").tag("result", "hit").counter().count()).isEqualTo(1);
+
+        fileStorageService.deleteFileRequired(key);
+        assertThat(meters.get("reserve.feed.image.cache.bytes").gauge().value()).isZero();
+        assertThat(fileStorageService.readPublicFeedImage(key, prefix)).isEqualTo(ciphertext);
+        verify(s3Client, times(2)).getObject(any(GetObjectRequest.class));
+    }
+
+    @Test
+    void largePublicFeedPhotosAndPrivateReadsUseTheirOrigin() {
+        String prefix = FileStoragePaths.feedImage(7L);
+        String largeKey = "test/" + prefix + "/large.bin";
+        String privateKey = "test/" + prefix + "/private.bin";
+        when(s3Client.getObject(any(GetObjectRequest.class))).thenAnswer(invocation -> {
+            GetObjectRequest request = invocation.getArgument(0);
+            return encryptedBody(new byte[request.key().equals(largeKey) ? 512 * 1024 + 1 : 3]);
+        });
+
+        fileStorageService.readPublicFeedImage(largeKey, prefix);
+        fileStorageService.readPublicFeedImage(largeKey, prefix);
+        fileStorageService.readEncryptedFeedImage(privateKey, prefix);
+        fileStorageService.readEncryptedFeedImage(privateKey, prefix);
+        verify(s3Client, times(4)).getObject(any(GetObjectRequest.class));
+    }
+
+    private static ResponseInputStream<GetObjectResponse> encryptedBody(byte[] bytes) {
+        return new ResponseInputStream<>(GetObjectResponse.builder().contentLength((long) bytes.length).build(),
+                new ByteArrayInputStream(bytes));
     }
 
     @Test

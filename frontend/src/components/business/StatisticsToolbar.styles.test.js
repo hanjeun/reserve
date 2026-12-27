@@ -23,8 +23,7 @@ function styleAtWidth(selector, width) {
 
 describe('business statistics toolbar source contract', () => {
     it('keeps the refresh slot mounted during the first store-list fetch', () => {
-        expect(statisticsTabSource).toContain('const reloadStoreStatistics = storeId ? refetch : refetchStores;');
-        expect(statisticsTabSource).toContain('const handleReload = comparing ? reloadComparison : reloadStoreStatistics;');
+        expect(statisticsTabSource).toContain('const handleReload = comparing ? reloadComparison : storeId ? refetch : refetchStores;');
         expect(statisticsTabSource).toContain('onReload={handleReload}');
         expect(statisticsTabSource).not.toContain('onReload={storeId ? refetch : undefined}');
     });
@@ -37,13 +36,17 @@ describe('business statistics toolbar source contract', () => {
         expect(styleAtWidth('.reserve-statistics-tab .reserve-filter-toolbar-extra', 768)['margin-left']).toBeUndefined();
     });
 
-    it('gives the store menu a separate row on narrow screens', () => {
+    it('keeps filter and refresh flanking the range and wraps only the range on the smallest screens', () => {
         const toolbar = '.reserve-filter-toolbar-primary:has(.reserve-filter-toolbar-extra)';
         const controls = '.reserve-filter-toolbar-controls:has(> .reserve-filter-toolbar-extra)';
 
-        expect(styleAtWidth(toolbar, 390)['grid-template-columns']).toBe('minmax(0, 1fr) auto');
+        expect(styleAtWidth(toolbar, 390)['grid-template-columns']).toBe('auto minmax(0, 1fr) auto');
         expect(styleAtWidth(controls, 390).display).toBe('contents');
-        expect(styleAtWidth(controls + ' > .reserve-filter-menu', 390)['grid-column']).toBe('1 / -1');
+        expect(styleAtWidth('.reserve-statistics-tab ' + toolbar, 359)['grid-template-columns']).toBe('minmax(0, 1fr) auto');
+        expect(styleAtWidth('.reserve-statistics-tab .reserve-filter-toolbar-extra', 359)).toMatchObject({
+            'grid-row': '2', 'grid-column': '1 / -1',
+        });
+        expect(styleAtWidth('.reserve-statistics-tab .reserve-filter-toolbar-extra', 360)['grid-row']).toBeUndefined();
         expect(styleAtWidth(toolbar + ' .reserve-filter-toolbar-refresh', 390)['padding-left']).toBe('0');
         expect(styleAtWidth(toolbar, 768).display).toBeUndefined();
     });

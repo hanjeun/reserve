@@ -2,6 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { Typography } from 'antd';
 import FilterMenu from './FilterMenu';
+import ListFilter from './ListFilter';
 import RefreshButton from './RefreshButton';
 import FilterToolbarSkeleton from './FilterToolbarSkeleton';
 import { fontSize } from '../../styles/tokens';
@@ -10,14 +11,33 @@ import useInitialLoading from '../../hooks/useInitialLoading';
 
 const { Text } = Typography;
 
-/*
+/**
  * 검색·선택·새로고침은 같은 목록 도구줄 배치를 공유한다.
+ * @typedef {{
+ *   selects?: readonly object[], selectorMode?: 'filter' | 'menu', count?: number | null,
+ *   search?: { value?: string, onSubmit?: (text: string) => void, onChange?: import('react').ChangeEventHandler<HTMLInputElement>,
+ *     disabled?: boolean, loading?: boolean, placeholder?: string, maxLength?: number },
+ *   extra?: import('react').ReactNode, extraSkeleton?: import('react').ReactNode,
+ *   spread?: boolean, style?: import('react').CSSProperties
+ * }} ToolbarLayout
+ */
+/**
+ * @param {ToolbarLayout & {
+ *   filterLabel?: string, onApply?: (changes: Record<string, unknown>, values: Record<string, unknown>) => void,
+ *   loading?: boolean, initialLoading?: boolean, onReload?: () => void, reloadDisabled?: boolean, reloadLabel?: string,
+ *   autoRefreshDomain?: string
+ * }} props
  */
 const FilterToolbar = ({
     selects = [],
+    selectorMode = 'filter',
+    filterLabel = '목록 필터',
+    onApply,
     count = null,
     search,
     onReload,
+    reloadDisabled = false,
+    reloadLabel,
     loading = false,
     initialLoading = false,
     extra,
@@ -27,21 +47,20 @@ const FilterToolbar = ({
 }) => {
     const firstLoading = useInitialLoading(initialLoading);
     const showRefresh = Boolean(onReload);
-    if (firstLoading) return <FilterToolbarSkeleton selects={selects} count={count} search={search} extra={extra} extraSkeleton={extraSkeleton} spread={spread} style={style} showRefresh={showRefresh} />;
+    if (firstLoading) return <FilterToolbarSkeleton selects={selects} selectorMode={selectorMode} count={count} search={search} extra={extra} extraSkeleton={extraSkeleton} spread={spread} style={style} showRefresh={showRefresh} />;
     /*
      * 새로고침 대기·스피너 수명은 RefreshButton에서 관리한다.
      */
-    const reloadBtn = showRefresh ? <RefreshButton onReload={onReload} loading={loading} /> : null;
+    const reloadBtn = showRefresh ? <RefreshButton onReload={onReload} loading={loading} disabled={reloadDisabled} aria-label={reloadLabel} /> : null;
 
     if (selects.length > 0) {
-        // 건수는 선택값·꺾쇠 바로 옆에 두고 선택 도구는 내용 너비로 맞춘다.
-
-        // 지정 너비는 긴 선택값을 제한하는 최대 폭으로만 사용한다.
+        // 편집 대상을 바꾸는 메뉴는 목록의 필터와 구분해요.
         const keepCountAdjacent = count != null;
         const menuRow = (
             <div className="reserve-explore-filters reserve-filter-toolbar-primary" aria-label="목록 필터">
                 <div className="reserve-explore-filter-controls reserve-filter-toolbar-controls">
-                    {selects.map((select, index) => (
+                    {selectorMode === 'filter' ? <ListFilter selects={selects} label={filterLabel} onApply={onApply} />
+                        : selects.map((select, index) => (
                         <FilterMenu
                             key={select.key ?? select.placeholder ?? select.ariaLabel ?? index}
                             appearance="plain"
@@ -107,8 +126,14 @@ const FilterToolbar = ({
 };
 
 FilterToolbar.propTypes = {
+    selectorMode: PropTypes.oneOf(['filter', 'menu']),
+    filterLabel: PropTypes.string,
+    onApply: PropTypes.func,
     selects: PropTypes.arrayOf(PropTypes.shape({
         value: PropTypes.any,
+        defaultValue: PropTypes.any,
+        icon: PropTypes.node,
+        extra: PropTypes.node,
         onChange: PropTypes.func,
         onSubmit: PropTypes.func,
         maxLength: PropTypes.number,
@@ -131,6 +156,8 @@ FilterToolbar.propTypes = {
         disabled: PropTypes.bool,
     }),
     onReload: PropTypes.func,
+    reloadDisabled: PropTypes.bool,
+    reloadLabel: PropTypes.string,
     loading: PropTypes.bool,
     initialLoading: PropTypes.bool,
     autoRefreshDomain: PropTypes.string,

@@ -1,6 +1,6 @@
 import { StarFilled, HeartOutlined, HeartFilled } from '../../../../../frontend/src/components/common/icons.js';
 import StoreIdentityText from '../../../../../frontend/src/components/store/StoreIdentityText.jsx';
-import { colors, fontSize, fontWeight } from '../../../../../frontend/src/styles/tokens/index.js';
+import { colors, fontSize, fontWeight } from '../../../../../frontend/src/styles/tokens/index.ts';
 
 export default function MarketingStoreCard({ store }) {
     return <div className="reserve-card ant-card-hoverable marketing-store-card" style={{

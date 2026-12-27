@@ -4,6 +4,7 @@ import { useMessage } from '../../hooks';
 import { memberService } from '../../services';
 import { handleApiError } from '../../utils/errorHandler';
 import ProfilePhotoPicker from '../common/ProfilePhotoPicker';
+import { profilePhotoPreviewUrl } from '../../utils/imageUploadPolicy';
 import ProfilePhotoResetButton from '../common/ProfilePhotoResetButton';
 import useAuthStore from '../../store/useAuthStore';
 import useExitAnimation from '../../hooks/useExitAnimation';
@@ -50,7 +51,8 @@ const ProfileImageTab = ({ user }) => {
     }, [pending?.previewUrl]);
 
     const handleFileChange = file => {
-        setPending({ file, previewUrl: URL.createObjectURL(file) });
+        const previewUrl = profilePhotoPreviewUrl(file);
+        if (previewUrl) setPending({ file, previewUrl });
     };
 
     const handleCancel = () => {

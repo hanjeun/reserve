@@ -5,6 +5,11 @@
  */
 
 :root {
+    --reserve-font-pretendard: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --reserve-font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+    --reserve-font-suite: 'SUITE Variable', 'Pretendard Variable', Pretendard, -apple-system, system-ui, sans-serif;
+    --reserve-font-serif: 'Nanum Myeongjo', 'Noto Serif KR', 'Apple Myungjo', AppleMyungjo, Batang, '바탕', Gungsuh, Georgia, serif;
+
     --c-primary: #3182f6;
     --c-primary-light: #e8f3ff;
     --c-primary-dark: #2272eb;
@@ -34,6 +39,8 @@
     --c-error-fg: #ffffff;
     --c-warning: #ffb800;
     --c-warning-light: #fff8e6;
+    --c-info-solid: #1b64da;
+    --c-info-fg: #ffffff;
 
     --c-bg-default: #ffffff;
     --c-bg-subtle: #f8f9fa;
@@ -69,6 +76,11 @@
 
     color-scheme: light;
 }
+
+:root[data-font="pretendard"] { --app-font: var(--reserve-font-pretendard); }
+:root[data-font="system"] { --app-font: var(--reserve-font-system); }
+:root[data-font="suite"] { --app-font: var(--reserve-font-suite); }
+:root[data-font="serif"] { --app-font: var(--reserve-font-serif); }
 
 [data-theme='dark'] {
     /* 초기 파랑은 useTheme의 다크 기본값과 맞춰 첫 렌더와 설정 적용 사이의 색 변화를 줄인다. */

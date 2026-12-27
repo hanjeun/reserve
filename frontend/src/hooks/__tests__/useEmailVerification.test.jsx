@@ -2,6 +2,7 @@ import React from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import useEmailVerification from '../useEmailVerification';
+import { expirePendingEmail } from '../../utils/pendingEmail';
 
 const api = vi.hoisted(() => ({ post: vi.fn() }));
 const feedback = vi.hoisted(() => ({ message: { success: vi.fn(), error: vi.fn() } }));
@@ -31,6 +32,40 @@ describe('email verification restoration and expiry', () => {
     const show = options => renderHook(() => useEmailVerification({
         form, sendEndpoint: '/send', verifyEndpoint: '/verify', ...options,
     }), { wrapper: ({ children }) => <React.StrictMode>{children}</React.StrictMode> });
+
+    it('clears the restored address even after leaving the signup page', async () => {
+        const { result, unmount } = show();
+        await act(async () => { await result.current.sendCode(); });
+        unmount();
+        expect(JSON.parse(localStorage.getItem(storageKey))).toEqual({
+            endTime: Date.now() + 300000, email: 'member@example.com',
+        });
+        vi.advanceTimersByTime(300000);
+        expect(localStorage.getItem(storageKey)).toBeNull();
+    });
+
+    it('preserves a later issuance in a different tab when the first timer expires', () => {
+        localStorage.setItem(storageKey, JSON.stringify({ endTime: Date.now() + 2000, email: 'first@example.com' }));
+        show();
+        const next = { endTime: Date.now() + 4000, email: 'next@example.com' };
+        localStorage.setItem(storageKey, JSON.stringify(next));
+        act(() => vi.advanceTimersByTime(2000));
+        expect(JSON.parse(localStorage.getItem(storageKey))).toEqual(next);
+        act(() => vi.advanceTimersByTime(2000));
+        expect(localStorage.getItem(storageKey)).toBeNull();
+    });
+
+    it('keeps only the address and deadline on app startup and removes invalid residual data', () => {
+        const saved = { endTime: Date.now() + 120000, email: 'active@example.com' };
+        localStorage.setItem(storageKey, JSON.stringify({ ...saved, code: 'unused', verificationTicket: 'unused' }));
+        expirePendingEmail();
+        expect(JSON.parse(localStorage.getItem(storageKey))).toEqual(saved);
+        for (const value of ['{', 'null', 'false', JSON.stringify({ ...saved, endTime: Date.now() - 1 })]) {
+            localStorage.setItem(storageKey, value);
+            expirePendingEmail();
+            expect(localStorage.getItem(storageKey)).toBeNull();
+        }
+    });
 
     it('restores the pending email and timer immediately without sending another code', () => {
         localStorage.setItem(storageKey, JSON.stringify({ endTime: Date.now() + 120000, email: 'pending@example.com' }));

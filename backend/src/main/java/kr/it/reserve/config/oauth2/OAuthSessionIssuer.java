@@ -69,7 +69,7 @@ public class OAuthSessionIssuer {
                     : tokens.reauthenticateOAuth(current, currentAccessToken, authentication.authenticatedAt());
         } catch (kr.it.reserve.global.security.ip.IpLoginProtection.Unavailable unavailable) {
             throw new OAuth2AuthenticationException("ip_verification_unavailable");
-        } catch (kr.it.reserve.global.error.AuthException | io.jsonwebtoken.JwtException exception) {
+        } catch (kr.it.reserve.global.error.AuthException | org.springframework.security.oauth2.jwt.JwtException exception) {
             throw reauthenticate();
         }
         SessionTokens pair = new SessionTokens(issued.accessToken(), issued.refreshToken(), issued.refreshMaxAge(), null, issued.persistent());

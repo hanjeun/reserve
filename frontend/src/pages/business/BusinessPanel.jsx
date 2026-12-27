@@ -2,7 +2,9 @@ import React, { lazy, Suspense, useEffect } from 'react';
 import { isBlockingListReadError } from '../../hooks/liveUpdateQueries';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import Pagination from '../../components/common/Pagination';
-import { AdminTableSkeleton, ReservationCardSkeleton, ReservationSummaryCardSkeleton, DataState, FilterToolbar } from '../../components/common';
+import { ReservationCardSkeleton, ReservationSummaryCardSkeleton, DataState, FilterToolbar } from '../../components/common';
+import FilteredTableSkeleton from '../../components/common/FilteredTableSkeleton';
+import BusinessAiSupportSkeleton from '../../components/business/BusinessAiSupportSkeleton';
 import { AnimatedListingContent } from '../../components/common/AnimatedContent';
 import WorkspaceLayout from '../../components/layout/WorkspaceLayout';
 import WorkspacePanels from '../../components/layout/WorkspacePanels';
@@ -11,6 +13,7 @@ import { BUSINESS_WORKSPACE_GROUPS, resolveBusinessTab } from '../../constants/w
 import ReservationCard from '../../components/reservation/ReservationCard';
 import NotificationReservationDetail from '../../components/reservation/NotificationReservationDetail';
 import ReservationListingToolbar from '../../components/reservation/ReservationListingToolbar';
+import NoShowTabSkeleton from '../../components/reservation/NoShowTabSkeleton';
 import QrScannerSheet from '../../components/reservation/QrScannerSheet';
 import AdManageTab from '../../components/advertisement/AdManageTab';
 import TestSettlementTab from '../../components/business/TestSettlementTab';
@@ -106,7 +109,7 @@ const ReservationListBody = ({ loading, view, reservations, statusFilter, keywor
 };
 
 // 가게·예약 조회가 함께 실패하면 하나로 안내하고 개별 오류는 해당 목록에만 표시한다.
-const renderMainContent = ({ view, resultsLoading, total, error, blockingError, myStoresError, myStoresLoading, busy, retryAll, refetch, retryStores, listBody }) => {
+const renderMainContent = ({ motionKey, resultsLoading, total, error, blockingError, myStoresError, myStoresLoading, busy, retryAll, refetch, retryStores, listBody }) => {
     let content = listBody;
     if (blockingError && myStoresError) {
         content = (
@@ -121,7 +124,7 @@ const renderMainContent = ({ view, resultsLoading, total, error, blockingError, 
         );
     }
     return (
-        <AnimatedListingContent motionKey={view} ready={!resultsLoading} keepResultsHeight={total > DEFAULT_PAGE_SIZE} notice={!blockingError && <>
+        <AnimatedListingContent motionKey={motionKey} ready={!resultsLoading} keepResultsHeight={total > DEFAULT_PAGE_SIZE} notice={!blockingError && <>
             {error && <DataState state="error" kind="reservation" subject="예약 목록" error={error}
                 title="최신 예약을 확인하지 못해 이전 목록을 보여드리고 있어요."
                 onRetry={myStoresError ? retryAll : refetch} retrying={busy || myStoresLoading} compact />}
@@ -155,9 +158,10 @@ const ReservationTab = () => {
     const initialLoading = useInitialLoading(loading || myStoresLoading);
     const blockingError = isBlockingListReadError(error, reservations);
     const listRef = React.useRef(null);
+    const motionKey = JSON.stringify([view, keyword.trim(), statusFilter, storeFilter]);
     useListRefreshAnchor(listRef, JSON.stringify([view, page, keyword, statusFilter, storeFilter, sort]), refetching, hasData ? reservations : null);
     useListSelectionMotion(listRef, {
-        selection: resultSort, view, ids: reservations.map(item => item.id), ready: !loading && !blockingError,
+        selection: resultSort, view: motionKey, ids: reservations.map(item => item.id), ready: !loading && !blockingError,
     });
     const retryStores = () => refetchStores();
     const retryAll = () => {
@@ -204,7 +208,7 @@ const ReservationTab = () => {
         }} />;
 
     const mainContent = renderMainContent({
-        view, resultsLoading, total, error, blockingError, myStoresError, myStoresLoading, busy: loading || refetching,
+        motionKey, resultsLoading, total, error, blockingError, myStoresError, myStoresLoading, busy: loading || refetching,
         retryAll, refetch, retryStores, listBody,
     });
 
@@ -214,7 +218,9 @@ const ReservationTab = () => {
                 view={view}
                 onViewChange={setView}
                 store={storeFilter}
-                onStoreChange={value => changeFilter({ reservationStore: value })}
+                onApply={(_, values) => changeFilter({
+                    reservationStore: values.store, reservationStatus: values.status, reservationSort: values.sort,
+                })}
                 storeOptions={[
                     { value: 'ALL', label: '전체 가게' },
                     ...myStores.map(s => ({ value: String(s.id), label: s.name })),
@@ -222,10 +228,8 @@ const ReservationTab = () => {
                 storeDisabled={myStoresLoading || Boolean(myStoresError) && !hasMyStoresData}
                 storeLoading={myStoresLoading}
                 status={statusFilter}
-                onStatusChange={value => changeFilter({ reservationStatus: value })}
                 statusOptions={STATUS_OPTIONS}
                 sort={sort}
-                onSortChange={value => changeFilter({ reservationSort: value })}
                 sortOptions={SORT_OPTIONS}
                 sortLoading={sorting}
                 count={hasData && !blockingError ? total : undefined}
@@ -282,15 +286,15 @@ const BusinessPanel = () => {
 
     const tabItems = [
         { key: 'reservations', label: '예약 관리', children: <ReservationTab /> },
-        { key: 'customers', label: '고객 관리', children: <Suspense fallback={<AdminTableSkeleton />}><CustomersTab /></Suspense> },
-        { key: 'no-show', label: '노쇼 관리', children: <Suspense fallback={<ReservationCardSkeleton count={5} />}><NoShowTab /></Suspense> },
+        { key: 'customers', label: '고객 관리', children: <Suspense fallback={<FilteredTableSkeleton search />}><CustomersTab /></Suspense> },
+        { key: 'no-show', label: '노쇼 관리', children: <Suspense fallback={<NoShowTabSkeleton params={params} />}><NoShowTab /></Suspense> },
         { key: 'waiting', label: '웨이팅', children: <Suspense fallback={<WaitingTabSkeleton view={resolveViewMode('/business', params, 'list')} />}><WaitingTab /></Suspense> },
         { key: 'news', label: '가게 소식', children: <Suspense fallback={<StoreNewsSkeleton view={params.get('view') === 'cards' ? 'cards' : 'list'} />}><StoreNewsTab /></Suspense> },
         { key: 'ads', label: '광고 관리', children: <AdManageTab /> },
         { key: 'analytics', label: '통계 · 분석', children: <StatisticsTab /> },
         { key: 'settlements', label: 'TEST 가상 정산', children: <TestSettlementTab /> },
         { key: 'chat-intro', label: '채팅 관리', children: <ChatIntroTab /> },
-        { key: 'ai-support', label: '가게 AI 답변', children: <Suspense fallback={<AdminTableSkeleton />}><BusinessAiSupportTab /></Suspense> },
+        { key: 'ai-support', label: '가게 AI 답변', children: <Suspense fallback={<BusinessAiSupportSkeleton />}><BusinessAiSupportTab /></Suspense> },
     ];
 
     return <WorkspaceLayout title="사업자 파트너 패널"

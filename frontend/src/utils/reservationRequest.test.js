@@ -6,6 +6,15 @@ const payload = { storeId: 10, reservationDate: '2030-01-01', reservationTime: '
 beforeEach(() => { sessionStorage.clear(); vi.stubGlobal('crypto', webcrypto); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+it('keeps legacy booking keys but separates explicit zero-deposit requests', async () => {
+    const id = await reservationRequestId('free-slot', payload);
+    expect(await reservationRequestId('free-slot', { ...payload, zeroDepositOnly: false })).toBe(id);
+    const free = { ...payload, zeroDepositOnly: true };
+    const restricted = await reservationRequestId('free-slot', free);
+    expect(restricted).not.toBe(id);
+    expect(await reservationRequestId('free-slot', free)).toBe(restricted);
+});
+
 it('recovers the same request after a module reload without storing form content', async () => {
     const id = await reservationRequestId('reload-user', payload);
     const stored = sessionStorage.getItem('reserve:reservation-request:reload-user');

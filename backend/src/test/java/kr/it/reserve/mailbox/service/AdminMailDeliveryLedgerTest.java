@@ -4,7 +4,7 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import kr.it.reserve.audit.service.AuditLogService;
 import kr.it.reserve.file.service.SupportMailPhotos;
-import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.mailbox.repository.AdminSentMailRepository;
 import kr.it.reserve.member.repository.MemberRepository;
 import org.springframework.mail.MailSendException;
@@ -90,10 +90,9 @@ class AdminMailDeliveryLedgerTest {
         var message = new MimeMessage((Session) null);
         when(sender.createMimeMessage()).thenReturn(message);
         doThrow(new MailSendException("Synthetic transport interruption")).when(sender).send(message);
-        var limits = mock(RateLimiter.class);
-        when(limits.tryConsume("42", RateLimiter.Policy.ADMIN_MAIL_SEND)).thenReturn(true);
+        var limits = mock(ResourceRateLimiter.class);
         var service = new AdminMailService(mock(AdminSentMailRepository.class), sender, mock(MemberRepository.class),
-                mock(AuditLogService.class), limits, mock(SupportMailPhotos.class), ledger);
+                mock(AuditLogService.class), limits, mock(SupportMailPhotos.class), ledger, mock(AdminMailArchive.class));
         ReflectionTestUtils.setField(service, "fromEmail", "support@example.test");
         ReflectionTestUtils.setField(service, "fromName", "RESERVE");
         Runnable send = () -> request.executeWithoutResult(status -> service.sendInquiryReply(42L, 11L,
@@ -104,7 +103,7 @@ class AdminMailDeliveryLedgerTest {
                 .isEqualTo("UNCERTAIN");
         assertConflict(send);
         verify(sender).send(message);
-        verify(limits).tryConsume("42", RateLimiter.Policy.ADMIN_MAIL_SEND);
+        verify(limits).adminMail(42L);
     }
 
     @Test

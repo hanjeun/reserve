@@ -11,6 +11,8 @@
 @import './styles/global/icons.css';
 @import './styles/global/interactions.css';
 @import './styles/global/feature-surfaces.css';
+@import './styles/global/mail-thread.css';
+@import './styles/global/mail-attachments.css';
 @import './styles/global/chat-intro.css';
 @import './styles/global/waiting.css';
 @import './styles/global/discovery-motion.css';
@@ -26,3 +28,4 @@
 @import './styles/global/workspace.css';
 @import './styles/global/liquid-glass.css';
 @import './styles/global/liquid-glass-select.css';
+@import './styles/global/liquid-glass-beta.css';

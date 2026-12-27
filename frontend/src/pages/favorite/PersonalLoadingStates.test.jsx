@@ -168,7 +168,7 @@ describe('personal page loading presentation', () => {
         expect(screen.getByRole('status', { name: '결제 상태를 확인하는 중' })).toBeInTheDocument();
         expect(screen.getByText('결제 처리 중')).toBeInTheDocument();
         expect(screen.getByText('결제 내역을 확인하고 있어요. 잠시 기다려주세요.')).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: '내 예약' })).toHaveAttribute('href', '/my-reservations');
+        expect(screen.getByRole('link', { name: '내 예약에서 확인' })).toHaveAttribute('href', '/my-reservations');
         expect(screen.queryByText('결제 완료')).toBeNull();
     });
 
@@ -194,7 +194,7 @@ describe('personal page loading presentation', () => {
             isError: false,
         };
         show(<PaymentResult />, '/payment/result?type=reservation&merchant_uid=order-1');
-        expect(screen.getByText('결제가 완료되지 않았어요')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: '결제 미완료' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '내 예약' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: '다시 확인' })).toBeNull();
     });
@@ -208,9 +208,10 @@ describe('personal page loading presentation', () => {
             refetch: state.refetch,
         };
         show(<PaymentResult />, '/payment/result?type=reservation&merchant_uid=order-1');
-        expect(screen.getByText('결제 상태를 확인하고 있어요')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: '결제 확인 중' })).toBeInTheDocument();
+        expect(screen.getByText(/같은 주문을 다시 결제하지 마세요/)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '다시 확인' })).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: '내 예약' })).toHaveClass('reserve-text-link');
+        expect(screen.getByRole('link', { name: '내 예약에서 확인' })).toHaveClass('reserve-text-link');
         expect(screen.queryByRole('button', { name: '내 예약에서 다시 결제' })).toBeNull();
     });
 });

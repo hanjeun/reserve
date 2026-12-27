@@ -7,6 +7,7 @@ import { clearMemberChatAttachments, readChatAttachmentUsage } from '../../utils
 import { formatChatFileSize } from '../../utils/chatAttachments';
 import { clearChatImageCache } from '../../utils/chatImageCache';
 import Button from '../common/Button';
+import AnimatedContent from '../common/AnimatedContent';
 import Disclosure from '../common/Disclosure';
 
 const memberType = PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired;
@@ -54,17 +55,15 @@ function AttachmentCache({ memberId, revision }) {
             afterClose: () => { dialog.current = null; },
         });
     };
+    const summary = usage === undefined ? '저장 용량을 확인하고 있어요.'
+        : usage === null ? '저장 용량을 확인하지 못했어요.'
+            : `이 브라우저에 저장한 사진·문서 ${usage.count}개 · ${formatChatFileSize(usage.bytes)}`;
     return <>
         {holder}
-        {usage === undefined && <p role="status">저장 용량을 확인하고 있어요.</p>}
-        {usage === null && <>
-            <p role="status">저장 용량을 확인하지 못했어요.</p>
-            <Button variant="ghost-sm" size="sm" onClick={() => { setUsage(undefined); setAttempt(value => value + 1); }}>다시 확인</Button>
-        </>}
-        {usage && <>
-            <p role="status">이 브라우저에 저장한 사진·문서 {usage.count}개 · {formatChatFileSize(usage.bytes)}</p>
-            <Button variant="ghost-sm-danger" size="sm" disabled={!usage.count} onClick={clear}>캐시 비우기</Button>
-        </>}
+        <AnimatedContent as="p" role="status" motionKey={summary}>{summary}</AnimatedContent>
+        {usage === null && <Button variant="ghost-sm" size="sm"
+            onClick={() => { setUsage(undefined); setAttempt(value => value + 1); }}>다시 확인</Button>}
+        {usage && <Button variant="ghost-sm-danger" size="sm" disabled={!usage.count} onClick={clear}>캐시 비우기</Button>}
     </>;
 }
 AttachmentCache.propTypes = { memberId: memberType, revision: PropTypes.number };

@@ -145,6 +145,22 @@ describe('benefits-only query integration; general store pagination remains on /
         expect(screen.getByRole('heading', { level: 2, name: '소식 가게' })).toBeInTheDocument();
     });
 
+    it('submits a news keyword from page one and refreshes it without discarding filters', async () => {
+        renderPage('/benefits?page=2&newsType=EVENT&period=ALL');
+        await newsLink(2);
+        const input = screen.getByPlaceholderText('가게 소식 검색');
+        fireEvent.change(input, { target: { value: '  가게 이름  ' } });
+        expect(benefitService.getList).toHaveBeenCalledTimes(1);
+        fireEvent.submit(input.closest('form'));
+        await newsLink(1);
+        const filtered = { page: 0, size: 12, newsType: 'EVENT', period: 'ALL', keyword: '가게 이름' };
+        expect(params()).toMatchObject({ page: '1', newsType: 'EVENT', period: 'all', keyword: '가게 이름' });
+        expect(benefitService.getList).toHaveBeenLastCalledWith(filtered, expect.any(AbortSignal));
+        fireEvent.click(screen.getByRole('button', { name: '혜택 새로고침' }));
+        await waitFor(() => expect(benefitService.getList).toHaveBeenCalledTimes(3));
+        expect(benefitService.getList).toHaveBeenLastCalledWith(filtered, expect.any(AbortSignal));
+    });
+
     it('keeps a valid page through failure and explicitly retries the same news request without manufacturing zero', async () => {
         benefitService.getList.mockRejectedValueOnce(new Error('news offline')).mockResolvedValueOnce(newsPage(1));
         renderPage('/benefits?page=2&storePage=3&domain=FOOD&sort=reviews&utm_source=campaign');

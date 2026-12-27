@@ -25,7 +25,8 @@ record PublicFaqQuery(String text, PublicHelp.Article direct, PublicHelp.Article
             + "(?:까지|기간|며칠|얼마|걸[려리]|인가요|예요|에요|[이가은는나요죠])*+$");
     private static final Pattern SPECIFIC_TERMS = Pattern.compile(
             "위약금|수수료|전액|입금일|영수증|삭제|수정|지우|기프트카드|상품권|현금|할부|무이자|계좌이체|"
-            + "동영상|첨부|사업자등록|서류|비밀번호|홈페이지|식사시간|대기명단|당일승인|"
+            + "동영상|첨부|사업자등록|서류|비밀번호|홈페이지|식사시간|대기명단|당일승인|변경|바꾸|옮기|"
+            + "적립|쿠폰|포인트|보상|할인|환불기간|환불일|몇명까지|최대인원|"
             + "심사기간|승인기간|처리기한|입점비|가입비|연회비|보장|자동환불|[0-9]+(?:만원|원|퍼센트|시간|일이내)");
 
     static Optional<PublicFaqQuery> parse(String input, PublicHelp help) {

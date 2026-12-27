@@ -1,6 +1,6 @@
 .reserve-glass-choice-lens { display: none; }
 
-/* 마이페이지의 오른쪽 열은 데스크톱에서도 휴대폰보다 좁아질 수 있다. */
+/* 좁은 설정 열에서는 세 가지 모양과 두 표면 선택을 한 줄에 유지한다. */
 .reserve-appearance-section { container-type: inline-size; }
 @container (max-width: 300px) {
     .reserve-appearance-section .reserve-segmented { gap: 4px !important; }
@@ -36,10 +36,12 @@
         --reserve-glass-panel: 0 12px 36px rgb(0 0 0 / .13);
         --reserve-glass-reflection: linear-gradient(172deg, var(--reserve-glass-light), transparent 70%);
         --reserve-glass-pane: linear-gradient(136deg, var(--reserve-glass-light), transparent 46%, var(--reserve-glass-track));
+        --reserve-glass-edge: inset 0 1px 1px var(--reserve-glass-light), var(--reserve-glass-depth);
     }
     :where(html[data-surface="glass"][data-theme="dark"]) {
         --reserve-glass-track: rgb(255 255 255 / .1);
         --reserve-glass-selection: rgb(255 255 255 / .16);
+        /* GlassLens는 선택 면의 RGB를 읽으므로 어두운 배경에 합성한 불투명 색을 줘요. */
         --reserve-glass-choice-face: color-mix(in srgb, var(--c-bg-paper) 84%, var(--c-text-primary));
         --reserve-glass-light: rgb(255 255 255 / .08);
         --reserve-glass-glint: rgb(255 255 255 / .22);

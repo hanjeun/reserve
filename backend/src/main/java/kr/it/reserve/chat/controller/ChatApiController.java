@@ -1,11 +1,11 @@
 package kr.it.reserve.chat.controller;
 
-import kr.it.reserve.chat.dto.StoreInquiryReplyState;
-import kr.it.reserve.chat.service.ChatIntroService;
-import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.chat.dto.ReplyDraftResponse;
+import kr.it.reserve.chat.dto.StoreInquiryReplyState;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.chat.dto.ChatMessageResponse;
 import kr.it.reserve.chat.dto.ChatHistoryResponse;
 import kr.it.reserve.chat.dto.SendMessageRequest;
@@ -16,13 +16,14 @@ import kr.it.reserve.chat.dto.ChatReportResponse;
 import kr.it.reserve.chat.dto.ConversationModerationStateResponse;
 import kr.it.reserve.chat.dto.CreateChatReportRequest;
 import kr.it.reserve.chat.entity.ChatRoom;
+import kr.it.reserve.chat.service.ChatIntroService;
 import kr.it.reserve.chat.service.ChatModerationService;
 import kr.it.reserve.chat.service.ChatService;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.error.ChatException;
-import kr.it.reserve.global.ratelimit.ResourceLimitException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.ratelimit.ResourceLimitException;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.notification.service.ReservationNotificationService;
@@ -60,7 +61,7 @@ public class ChatApiController {
     public ResponseEntity<ApiResponse<Page<ConversationSummaryResponse>>> conversations(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "false") boolean hidden) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return ResponseEntity.ok(ApiResponse.success(
                 chatService.listMyConversations(me, page, hidden), "대화 목록 조회 성공"));
     }
@@ -68,14 +69,14 @@ public class ChatApiController {
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/support")
     public ResponseEntity<ApiResponse<ConversationThreadResponse>> support() {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return ResponseEntity.ok(ApiResponse.success(chatService.getSupportConversation(me), "고객지원 대화 조회 성공"));
     }
 
     @PreAuthorize("isAuthenticated()")
     @PostMapping("/support/open")
     public ResponseEntity<ApiResponse<ConversationThreadResponse>> openSupport() {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return ResponseEntity.ok(ApiResponse.success(
                 chatService.openSupportConversation(me), "고객지원 대화 조회 성공"));
     }
@@ -105,14 +106,14 @@ public class ChatApiController {
     @GetMapping("/stores/{storeId}")
     public ResponseEntity<ApiResponse<ConversationThreadResponse>> storeConversation(
             @PathVariable Long storeId) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return ResponseEntity.ok(ApiResponse.success(chatService.getStoreConversation(me, storeId), "가게 대화 조회 성공"));
     }
 
     @PreAuthorize("isAuthenticated()")
     @PostMapping("/stores/{storeId}/open")
     public ResponseEntity<ApiResponse<ConversationThreadResponse>> openStoreConversation(@PathVariable Long storeId) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return ResponseEntity.ok(ApiResponse.success(
                 chatService.openStoreConversation(me, storeId), "가게 대화 조회 성공"));
     }
@@ -158,7 +159,7 @@ public class ChatApiController {
     @PreAuthorize("isAuthenticated()")
     @PostMapping("/direct/rooms/{roomId}/open")
     public ResponseEntity<ApiResponse<ConversationThreadResponse>> directConversation(@PathVariable Long roomId) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(
                 chatService.readDirectConversation(me, roomId), QUERY_SUCCESS_MESSAGE));
     }
@@ -179,7 +180,7 @@ public class ChatApiController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "false") boolean hidden,
             @RequestParam(required = false) StoreInquiryReplyState replyState) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return ResponseEntity.ok(ApiResponse.success(
                 chatService.listStoreInbox(me, page, hidden, replyState), "가게 받은 문의 조회 성공"));
     }
@@ -188,14 +189,14 @@ public class ChatApiController {
     @GetMapping("/store-inbox/{roomId}")
     public ResponseEntity<ApiResponse<ConversationThreadResponse>> openStoreInbox(
             @PathVariable Long roomId) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return ResponseEntity.ok(ApiResponse.success(chatService.getRoomAsOwner(me, roomId), "가게 문의 조회 성공"));
     }
 
     @PreAuthorize("hasRole('BUSINESS') and @memberPlanService.enabled()")
     @GetMapping("/store-inbox/{roomId}/reply-draft")
     public ResponseEntity<ApiResponse<ReplyDraftResponse>> storeReplyDraft(@PathVariable Long roomId) {
-        Member owner = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member owner = readMember();
         var message = chatService.getStoreReplyQuestion(owner, roomId);
         var source = message.question() == null ? null : introService.draftStoreReply(owner, message.storeId(), message.question());
         var draft = source == null ? new ReplyDraftResponse(null, null, null, message.messageId())
@@ -207,7 +208,7 @@ public class ChatApiController {
     @PreAuthorize("isAuthenticated()")
     @PostMapping("/store-inbox/{roomId}/open")
     public ResponseEntity<ApiResponse<ConversationThreadResponse>> markStoreInboxOpened(@PathVariable Long roomId) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return ResponseEntity.ok(ApiResponse.success(
                 chatService.readRoomAsOwner(me, roomId), "가게 문의 조회 성공"));
     }
@@ -230,7 +231,7 @@ public class ChatApiController {
     public ResponseEntity<ApiResponse<List<ChatMessageResponse>>> pollConversation(
             @PathVariable Long roomId,
             @RequestParam(required = false) Long afterId) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         chatService.assertParticipant(roomId, me);
         return ResponseEntity.ok(ApiResponse.success(
                 chatService.getNewMessages(roomId, afterId, me.getId()), QUERY_SUCCESS_MESSAGE));
@@ -242,7 +243,7 @@ public class ChatApiController {
             @PathVariable Long roomId,
             @RequestParam Long beforeId,
             @RequestParam(defaultValue = "50") int size) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         chatService.assertHistoryAccess(roomId, me);
         return ResponseEntity.ok(ApiResponse.success(
                 chatService.getOlderMessages(roomId, beforeId, size, me.getId()), "이전 대화 조회 성공"));
@@ -254,7 +255,7 @@ public class ChatApiController {
             @PathVariable Long roomId,
             @RequestParam(defaultValue = "MEMBER") String viewerRole,
             @RequestParam(required = false) Long readThroughId) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         chatService.markReadAsParticipant(roomId, me, viewerRole, readThroughId);
         return ResponseEntity.ok(ApiResponse.success(Map.of("read", true), "읽음 처리 성공"));
     }
@@ -317,7 +318,7 @@ public class ChatApiController {
     }
 
     private UnreadCounts unreadCounts() {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return new UnreadCounts(chatService.totalUnreadCount(me), reservationNotifications.unread(me));
     }
 
@@ -327,7 +328,7 @@ public class ChatApiController {
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/my")
     public ResponseEntity<ApiResponse<Map<String, Object>>> openMy() {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         ChatRoom room = chatService.openMyRoom(me);
         List<ChatMessageResponse> messages = chatService.readMyMessages(me);
         return ResponseEntity.ok(ApiResponse.success(
@@ -361,7 +362,7 @@ public class ChatApiController {
     public ResponseEntity<ApiResponse<List<ChatMessageResponse>>> poll(
             @RequestParam Long roomId,
             @RequestParam(required = false) Long afterId) {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         chatService.assertOwnedBy(roomId, me);
         return ResponseEntity.ok(ApiResponse.success(
                 chatService.getNewMessages(roomId, afterId, me.getId()), QUERY_SUCCESS_MESSAGE));
@@ -371,8 +372,17 @@ public class ChatApiController {
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/my/unread")
     public ResponseEntity<ApiResponse<Long>> unread() {
-        Member me = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        Member me = readMember();
         return ResponseEntity.ok(ApiResponse.success(chatService.myUnreadCount(me), QUERY_SUCCESS_MESSAGE));
+    }
+
+    private Member readMember() {
+        Member member = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        var policy = RateLimiter.Policy.CHAT_READ;
+        if (!rateLimiter.tryConsume("member:" + member.getId(), policy)) {
+            throw ResourceLimitException.exceeded("대화 조회", policy.refillDuration().toMillis());
+        }
+        return member;
     }
 
     private boolean canSend(Member member, HttpServletRequest request) {

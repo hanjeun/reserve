@@ -77,6 +77,27 @@ class PublicPromotionRepositoryTest {
     }
 
     @Test
+    void keywordFiltersTheWholePublicPageAndTreatsWildcardsAsText() {
+        Long title = promotion(StoreStatus.ACTIVE, false);
+        Long content = promotion(StoreStatus.ACTIVE, false);
+        Long unapproved = promotion(StoreStatus.ACTIVE, false);
+        Long other = promotion(StoreStatus.ACTIVE, false);
+        em.find(Promotion.class, title).setTitle("Tea 25% 안내");
+        em.find(Promotion.class, content).setContent("이번 주 Tea 25% 혜택");
+        em.find(Promotion.class, unapproved).setTitle("Tea 25% 심사 중");
+        em.find(Promotion.class, unapproved).setBenefitState(Promotion.BenefitState.PENDING);
+        em.find(Promotion.class, other).setTitle("Tea 25석");
+        em.flush();
+
+        var keyword = StoreNewsPolicy.publicSpecification(null, null, false, "tea 25%");
+        var first = repository.findAll(keyword, PageRequest.of(0, 1).withSort(org.springframework.data.domain.Sort.by("id")));
+        var second = repository.findAll(keyword, PageRequest.of(1, 1).withSort(org.springframework.data.domain.Sort.by("id")));
+        assertThat(first.getTotalElements()).isEqualTo(2);
+        assertThat(first.getContent()).extracting(Promotion::getId).containsExactly(title);
+        assertThat(second.getContent()).extracting(Promotion::getId).containsExactly(content);
+    }
+
+    @Test
     void publicContentCountAndDetailExcludePersonalDeletedSuspendedAndBannedStores() {
         Long activeOne = promotion(StoreStatus.ACTIVE, false);
         Long activeTwo = promotion(StoreStatus.ACTIVE, false);

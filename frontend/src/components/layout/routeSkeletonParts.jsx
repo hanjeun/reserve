@@ -25,6 +25,7 @@ export function ListingToolbarSkeleton({ filters = RESERVATION_FILTERS, count = 
 }
 ListingToolbarSkeleton.propTypes = { filters: PropTypes.array, count: PropTypes.number, region: PropTypes.bool, className: PropTypes.string };
 
+/** @param {{ search?: boolean, viewControl?: boolean, autoRefreshDomain?: string }} props */
 export function RefreshToolbarSkeleton({ search = false, viewControl = false, autoRefreshDomain }) {
     const live = useLiveUpdatesStatus();
     return <FilterToolbarSkeleton search={search ? {} : undefined}

@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { isSearchResultPath, normalizeSearchResponse, parseSearchMessageTarget, positiveSearchId } from '../searchResults';
 
+import { storeCoverUrl } from '../storeImages';
+
 const publicId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const store = { id: 12, type: 'STORE', title: '공개 가게', description: '안산', path: '/store/' + publicId };
 const group = (key = 'stores', items = [{ ...store, publicId }]) => ({ key, items, error: null, hasMore: false });
 
 describe('unified search navigation boundary', () => {
+    it.each(['12', publicId])('같은 가게의 %s 사진만 검색과 축소본에 사용해요', folder => {
+        const thumbnail = 'https://cdn.reserve.it.kr/users/3/stores/' + folder + '/thumbnails/' + publicId + '.cover-v2.jpg';
+        const find = thumbnailUrl => normalizeSearchResponse({
+            keyword: '카페', groups: [group('stores', [{ ...store, publicId, thumbnailUrl }])],
+        }, '카페', ['stores']).groups[0].items[0].thumbnailUrl;
+        expect(find(thumbnail)).toBe(thumbnail);
+        expect(storeCoverUrl(find(thumbnail), 'compact')).toBe(thumbnail + '.512');
+        expect(storeCoverUrl(find(thumbnail), 'card')).toBe(thumbnail + '.768');
+        expect(find(thumbnail + '?private=1')).toBeUndefined();
+        expect(find(thumbnail.replace('/stores/' + folder, '/stores/ffffffff-bbbb-4ccc-8ddd-eeeeeeeeeeee'))).toBeUndefined();
+        expect(find(thumbnail.replace('/stores/' + folder, '/businesses'))).toBeUndefined();
+    });
+
     it('allows only the UUID address belonging to the returned public ID', () => {
         const item = { ...store, publicId, path: '/store/' + publicId };
         expect(isSearchResultPath('stores', item)).toBe(true);

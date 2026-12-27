@@ -57,6 +57,102 @@ beforeEach(() => {
 });
 afterEach(() => { login(99); vi.unstubAllGlobals(); });
 
+it('로컬 선택은 초안과 일반 문맥을 이어가고 로컬 답변은 외부 전송이나 재시도 저장에 섞지 않아요', async () => {
+    const chat = getLocalAiConversation(7);
+    const ask = async (question, result) => {
+        chat.setDraft(question);
+        streamLocalAiTurn.mockResolvedValueOnce(result);
+        await chat.ask();
+        return streamLocalAiTurn.mock.calls.at(-1)[0];
+    };
+    const first = await ask('얼음은 왜 떠?', { message: '물보다 밀도가 작아요.' });
+    expect(first.localOnly).toBeUndefined();
+    const followUp = '더 쉽게 설명해줘';
+    chat.setDraft(followUp);
+    chat.setEffort('local');
+    expect(chat.state.getState()).toMatchObject({ draft: followUp, localOnly: true });
+    expect(streamLocalAiTurn).toHaveBeenCalledTimes(1);
+    const local = { message: '같은 크기라면 얼음이 가벼워요.', localExplanation: true, privateData: true };
+    expect(await ask(followUp, local)).toMatchObject({
+        localOnly: true, previous: { question: first.question, answer: '물보다 밀도가 작아요.' },
+    });
+    expect(await ask('다른 예시도 있어?', local)).toMatchObject({
+        localOnly: true, previous: { question: followUp, answer: local.message },
+    });
+    for (const [, entry] of history.writeAiTurn.mock.calls) {
+        expect(JSON.stringify(entry.requestScope ?? {})).not.toContain(local.message);
+    }
+    chat.setEffort('medium');
+    const normal = await ask('새 질문', { message: '공개 정보' });
+    expect(normal.localOnly).toBeUndefined();
+    expect(normal.previous).toBeUndefined();
+});
+
+it('로컬 문맥은 회원과 문맥 설정을 지키고 개인 조회 및 중단된 요청의 모델을 보호해요', async () => {
+    const chat = getLocalAiConversation(7);
+    chat.setEffort('local');
+    const ask = async (question, data) => {
+        chat.setDraft(question);
+        streamLocalAiTurn.mockResolvedValueOnce(data);
+        await chat.ask();
+        return streamLocalAiTurn.mock.calls.at(-1)[0];
+    };
+    const answer = { privateData: true, localExplanation: true, message: '가벼워서 떠요.' };
+    await ask('내 예약', { privateData: true, message: '개인 예약 정보' });
+    expect((await ask('얼음은 왜 떠?', answer)).previous).toBeUndefined();
+    chat.setContextEnabled(false);
+    expect((await ask('더 쉽게', answer)).previous).toBeUndefined();
+    chat.setContextEnabled(true);
+    chat.setDraft('로컬에서만 답해줘');
+    streamLocalAiTurn.mockImplementationOnce((_request, { signal }) => new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(new Error('중단')))));
+    const pending = chat.ask();
+    await vi.waitFor(() => expect(streamLocalAiTurn).toHaveBeenCalledTimes(4));
+    expect(streamLocalAiTurn.mock.calls.at(-1)[0].previous).toBeUndefined();
+    chat.setEffort('high');
+    expect(chat.state.getState().localOnly).toBe(true);
+    await chat.cancel();
+    await pending;
+    chat.setEffort('medium');
+    streamLocalAiTurn.mockResolvedValueOnce(answer);
+    await chat.restart();
+    expect(streamLocalAiTurn.mock.calls.at(-1)[0].localOnly).toBe(true);
+    login(8);
+    const other = getLocalAiConversation(8);
+    expect(other.state.getState().localOnly).toBe(false);
+    expect(other.state.getState().turns).toEqual([]);
+});
+
+it('uses only the current general question on-device and never forwards its answer as context', async () => {
+    const prompt = vi.fn().mockResolvedValue('물이 증발하면서 주변의 열을 흡수해요.');
+    const destroy = vi.fn();
+    vi.stubGlobal('LanguageModel', { availability: async () => 'available', create: async () => ({ prompt, destroy }) });
+    const chat = getLocalAiConversation(7);
+    const ask = async (question, result) => {
+        chat.setDraft(question);
+        streamLocalAiTurn.mockResolvedValueOnce(result);
+        await chat.ask();
+        return chat.state.getState().turns.at(-1).answer;
+    };
+    await ask('내 예약', { privateData: true, message: '개인 예약' });
+    const question = '물이 증발하면 시원해지는 이유를 설명해줘.';
+    const fallback = { message: '기기 모델이 필요해요.', deviceExplanation: true, privateData: true };
+    expect((await ask(question, fallback)).message).toContain('열을 흡수');
+    expect(prompt.mock.calls[0][0]).toBe(question);
+    expect(destroy).toHaveBeenCalledOnce();
+    await ask('가게 검색', { message: '검색 결과' });
+    expect(streamLocalAiTurn.mock.calls.at(-1)[0].previous).toBeUndefined();
+    prompt.mockResolvedValueOnce('예약을 완료했어요.');
+    expect((await ask(question, fallback)).message).toBe(fallback.message);
+    for (const reply of ['원리를 알려 줄 수 있습니다.', '컵에 흡수되어 물이 컵에 흡수되어 물이 ', '열이 이동해요. 그래서 녹아요.']) {
+        prompt.mockResolvedValueOnce(reply);
+        expect((await ask(question + ' 한 문장으로.', fallback)).message).toBe(fallback.message);
+    }
+    vi.stubGlobal('LanguageModel', { availability: async () => 'downloadable', create: vi.fn() });
+    expect((await ask(question, fallback)).message).toBe(fallback.message);
+    expect(globalThis.LanguageModel.create).not.toHaveBeenCalled();
+});
+
 it('runs only the current confirmed setting once and rejects old, expired and signed-out actions', async () => {
     const chat = getLocalAiConversation(7);
     const apply = vi.fn();
@@ -85,6 +181,87 @@ it('runs only the current confirmed setting once and rejects old, expired and si
     login(8);
     previousUser();
     expect(apply).toHaveBeenCalledTimes(1);
+});
+
+it('finds a watched slot locally, accepts one review and never creates a reservation by itself', async () => {
+    const chat = getLocalAiConversation(7);
+    chat.setDraft('내일 오후 7시부터 8시 사이에 이 가게 두 자리 나면 예약해줘. 예약금 없는 경우만.');
+    await chat.ask(shopB.publicId);
+    const current = () => chat.state.getState().turns.at(-1);
+    const { id, answer: { task } } = current();
+    expect(task?.kind).toBe('watch');
+    chat.reviewWatchedSlot(id, { ...task }, '19:00');
+    chat.reviewWatchedSlot(id, task, '20:00');
+    expect(current().answer.bookingDraft).toBeUndefined();
+    chat.reviewWatchedSlot(id, task, '19:30');
+    chat.reviewWatchedSlot(id, task, '19:00');
+    expect(current().answer.bookingDraft).toMatchObject({
+        storePublicId: shopB.publicId, guests: 2, time: '19:30', zeroDepositOnly: true,
+    });
+    expect(api.post).not.toHaveBeenCalled();
+    expect(streamLocalAiTurn).not.toHaveBeenCalled();
+});
+
+it('keeps a design permission bound to the same account and field for exactly one more request', async () => {
+    const chat = getLocalAiConversation(7);
+    const apply = vi.fn();
+    const ask = async setting => {
+        const controls = { kind: 'change', setting, value: 'dark', expiresAt: Date.now() + 40000 };
+        streamLocalAiTurn.mockResolvedValueOnce({ message: '모양 변경', controls, privateData: true });
+        chat.setDraft('다크 모드로 바꿔줘');
+        await chat.ask();
+        const id = chat.state.getState().turns.at(-1).id;
+        return option => chat.resolveControls(id, controls, '적용했어요.', apply, option);
+    };
+    (await ask('theme'))('allow-next');
+    (await ask('surface'))('use');
+    expect(apply).toHaveBeenCalledTimes(1);
+    (await ask('theme'))('use');
+    (await ask('theme'))('use');
+    expect(apply).toHaveBeenCalledTimes(2);
+    (await ask('theme'))('allow-next');
+    chat.revokeAppearanceGrant();
+    (await ask('theme'))('use');
+    expect(apply).toHaveBeenCalledTimes(3);
+    (await ask('preview'))('allow-next');
+    expect(chat.state.getState().appearanceGrant).toBeNull();
+});
+
+it('예약 인원만 답해도 가게와 방문일, 시각을 유지하고 오전과 오후를 구분해요', async () => {
+    const chat = getLocalAiConversation(7);
+    const question = '내일 reserve에 7시 반으로 예약해줘';
+    const first = { keyword: 'reserve에', date: '2030-01-08', fromTime: '07:30' };
+    const selected = { storePublicId: shopA.publicId, date: first.date, guests: 1, fromTime: '07:30', untilTime: '07:30' };
+    streamLocalAiTurn.mockResolvedValueOnce({ message: '몇 명이 방문하시나요?', searchContext: first })
+        .mockResolvedValueOnce({ message: '오전과 오후 중 언제 예약할까요?', searchContext: selected })
+        .mockResolvedValueOnce({ message: '조건을 확인해 주세요.' });
+    for (const text of [question, '1명', '오후']) {
+        chat.setDraft(text);
+        await chat.ask();
+    }
+    expect(streamLocalAiTurn.mock.calls[1][0]).toMatchObject({
+        question: '1명', previous: { question, answer: '몇 명이 방문하시나요?' }, searchContext: first,
+    });
+    expect(streamLocalAiTurn.mock.calls[2][0]).toMatchObject({
+        question: '오후', previous: { question: '1명', answer: '오전과 오후 중 언제 예약할까요?' }, searchContext: selected,
+    });
+});
+
+it('resolves a previous public result without carrying over unrelated answers', async () => {
+    const chat = getLocalAiConversation(7);
+    streamLocalAiTurn.mockResolvedValueOnce({ message: '가게 두 곳', stores: [shopA, shopB], searchContext: conditions })
+        .mockResolvedValueOnce({ message: '공개 안내' }).mockResolvedValueOnce({ message: '선택한 가게' });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+        for (const question of ['성수 카페 찾아줘', '영업시간은?', '두 번째 가게는?']) {
+            chat.setDraft(question);
+            await chat.ask();
+        }
+    } finally { clock.mockRestore(); }
+    const request = streamLocalAiTurn.mock.calls[2][0];
+    expect(request.searchContext.storePublicId).toBe(shopB.publicId);
+    expect(request.previous.answer).toContain(shopB.publicId);
+    expect(request.previous.answer).not.toContain('공개 안내');
 });
 
 it('keeps standalone questions out of later context and applies the preference only to that member', async () => {

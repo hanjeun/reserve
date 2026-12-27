@@ -78,7 +78,7 @@ export default function CustomersTab() {
             </Typography.Paragraph>
             <Button variant="ghost-sm" onClick={() => setReportsOpen(true)}><FlagOutlined aria-hidden="true" /> 내 신고</Button>
         </div>
-        <FilterToolbar selects={[{ value: storeId == null ? 'ALL' : String(storeId), ariaLabel: '고객 관리 가게', fitContent: true,
+        <FilterToolbar filterLabel="고객 관리 필터" selects={[{ key: 'customerStore', value: storeId == null ? 'ALL' : String(storeId), ariaLabel: '고객 관리 가게',
             loading: storesLoading, options: [{ value: 'ALL', label: '전체 가게' }, ...stores.map(store => ({ value: String(store.id), label: store.name }))],
             onChange: value => setFilters({ customerStore: value, customerPage: '1' }) }]}
             count={list.data && !blocking ? total : null} search={{ value: filters.customerSearch, disabled: !stores.length,
@@ -89,7 +89,7 @@ export default function CustomersTab() {
             {storesLoading ? <AdminTableSkeleton /> : storesError || blocking
                 ? <DataState state="error" error={storesError ?? list.error} title="고객 내역을 불러오지 못했어요." onRetry={reload} />
                 : !stores.length ? <DataState state="empty" kind="reservation" title="관리할 가게가 없어요." />
-                : <PagedDataTable columns={columns} dataSource={list.data?.content ?? []} stickyFirstColumn
+                : <PagedDataTable motionKey={`${storeId ?? 'ALL'}:${search ?? ''}`} columns={columns} dataSource={list.data?.content ?? []} stickyFirstColumn
                     rowKey={row => `${row.storeId}:${row.memberId}`} locale={{ emptyText: '조건에 맞는 고객이 없어요.' }}
                     placeholder={list.isPending || list.isPlaceholderData ? <AdminTableSkeleton cols={columns.map(col => col.width)} /> : null}
                     pagination={{ current: page, total, hideOnSinglePage: true, pageSize: DEFAULT_PAGE_SIZE,

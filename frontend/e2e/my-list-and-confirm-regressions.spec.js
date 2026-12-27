@@ -73,42 +73,47 @@ test.beforeEach(async ({ page }) => {
 test('owned stores hide only the region control; reservations reuse view, status and sort menus', async ({ page }) => {
     await page.goto('/my-stores');
     await expect(page.getByRole('heading', { name: '내 가게 관리' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '서비스 분야' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '가게 정렬' })).toBeVisible();
+    await page.getByRole('button', { name: '내 가게 목록 필터', exact: true }).click();
+    await expect(page.getByRole('radiogroup', { name: '서비스 분야' })).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: '가게 정렬' })).toBeVisible();
+    await page.getByRole('button', { name: '취소', exact: true }).click();
     await expect(page.getByRole('button', { name: /전체 지역/ })).toHaveCount(0);
     await page.goto('/stores');
     await expect(page.getByRole('button', { name: /전체 지역/ })).toBeVisible();
 
     await page.goto('/my-reservations');
     await expect(page.getByRole('heading', { name: '내 예약 확인' })).toBeVisible();
-    const status = page.getByRole('button', { name: '예약 상태' });
-    const sort = page.getByRole('button', { name: '예약 정렬' });
-    await expect(status).toBeVisible();
-    await expect(sort).toBeVisible();
+    const filter = page.getByRole('button', { name: '예약 목록 필터' });
+    await expect(filter).toBeVisible();
     const viewToggle = page.getByRole('button', { name: '사진형 보기로 전환' });
     await expect(viewToggle).toBeVisible();
-    await expect(status).toBeEnabled();
-    await expect(sort).toBeEnabled();
+    await expect(filter).toBeEnabled();
     await expect(viewToggle).toBeEnabled();
-    const statusWidth = await status.evaluate(element => element.getBoundingClientRect().width);
-    const sortWidth = await sort.evaluate(element => element.getBoundingClientRect().width);
-    expect(await status.locator('.anticon').count()).toBe(1);
-    expect(await sort.locator('.anticon').count()).toBe(1);
-    expect(await status.evaluate(element => element.classList.contains('reserve-explore-domain-filter'))).toBe(true);
-    expect(await sort.evaluate(element => element.classList.contains('reserve-explore-sort-filter'))).toBe(true);
-    expect(statusWidth).toBeLessThan(132);
-    expect(sortWidth).toBeLessThan(148);
-    expect(sortWidth).toBeGreaterThan(statusWidth);
+    await expect(filter.locator('svg')).toHaveCount(1);
+    await expect(filter).toHaveCSS('width', '44px');
+    await expect(filter).toHaveCSS('height', '44px');
+    await expect(filter).toHaveAttribute('aria-haspopup', 'dialog');
 
     await viewToggle.click();
     const cards = page.locator('.reserve-reservation-summary-card');
     await expect(cards).toHaveCount(2);
     await expect(page).toHaveURL(/view=cards/);
-    await sort.click();
-    await page.locator('.reserve-filter-menu-options .ant-dropdown-menu-item').filter({ hasText: '오래된 예약순' }).click();
+    await filter.click();
+    const reservationFilter = page.getByRole('dialog', { name: '필터' });
+    const status = reservationFilter.getByRole('radiogroup', { name: '예약 상태' });
+    const sort = reservationFilter.getByRole('radiogroup', { name: '예약 정렬' });
+    await expect(status.getByRole('radio', { name: '전체 상태' })).toBeChecked();
+    await sort.getByRole('radio', { name: '오래된 예약순' }).click();
+    await expect(cards.first()).toContainText('첫 가게');
+    await reservationFilter.getByRole('button', { name: '적용' }).click();
+    await expect(reservationFilter).toBeHidden();
     await expect(cards.first()).toContainText('둘째 가게');
-    await status.click();
-    await page.locator('.reserve-filter-menu-options .ant-dropdown-menu-item').filter({ hasText: '승인 대기' }).click();
+    await expect(filter).toBeFocused();
+    await filter.click();
+    await expect(sort.getByRole('radio', { name: '오래된 예약순' })).toBeChecked();
+    await status.getByRole('radio', { name: '승인 대기' }).click();
+    await reservationFilter.getByRole('button', { name: '적용' }).click();
+    await expect(reservationFilter).toBeHidden();
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toContainText('첫 가게');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
@@ -131,7 +136,7 @@ test('a selected list presentation survives a return to the same reservation pag
 
 test('confirmation buttons have their former compact height and creating a new draft deletes the old one', async ({ page }) => {
     await page.goto('/my-reservations');
-    await expect(page.getByRole('button', { name: '예약 정렬' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '예약 목록 필터' })).toBeVisible();
     await page.locator('.reserve-myreservation-row').first().getByRole('button', { name: '취소' }).click();
     const confirm = page.getByRole('dialog').filter({ hasText: '예약 취소' });
     await expect(confirm).toBeVisible();

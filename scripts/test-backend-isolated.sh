@@ -6,10 +6,14 @@ set -euo pipefail
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 gradle_filters=()
 measure_search=false
+mysql84=0
+streams=0
 while (($#)); do
+    if [[ "$1" == --mysql84 ]]; then mysql84=1; shift; continue; fi
+    if [[ "$1" == --streams ]]; then streams=1; shift; continue; fi
     if [[ "$1" == --search-cost ]]; then measure_search=true; shift; continue; fi
     if [[ "$1" != --tests || $# -lt 2 || ! "$2" =~ ^[A-Za-z0-9_.*?$]+$ ]]; then
-        printf 'Only --search-cost and pairs of --tests and Java test patterns are accepted\n' >&2
+        printf 'Only --mysql84, --streams, --search-cost and pairs of --tests and Java test patterns are accepted\n' >&2
         exit 2
     fi
     gradle_filters+=(--tests "$2")
@@ -28,6 +32,9 @@ case "$fixture_endpoint" in
 esac
 
 mysql_image='mysql@sha256:4af1f8815716546f5b12410f7621f37f93db8dd11a184706ef59111930b8c2ff'
+if [[ "$mysql84" == 1 ]]; then
+    mysql_image='mysql@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac'
+fi
 redis_image='redis@sha256:5f2e6a105b2a8cc721911d5d29aadb032c25fe55b43e829e3d03413753ff47c2'
 for fixture_image in "$mysql_image" "$redis_image"; do
     if ! docker --context default image inspect "$fixture_image" >/dev/null 2>&1; then
@@ -37,6 +44,7 @@ done
 
 random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 fixture_suffix=$(random_hex 4)
+stream_password=$(random_hex 32)
 fixture_owner=$(random_hex 16)
 fixture_root_password=$(random_hex 32)
 fixture_login_password=$(random_hex 32)
@@ -111,6 +119,7 @@ fixture_port=${BASH_REMATCH[1]}
 fixture_login_db="reserve_release_login_$fixture_suffix"
 fixture_admission_db="reserve_release_admission_$fixture_suffix"
 fixture_capacity_db="reserve_release_capacity_$fixture_suffix"
+fixture_upload_db="reserve_release_upload_$fixture_suffix"
 fixture_oauth_db="reserve_release_oauth_$fixture_suffix"
 fixture_mfa_db="reserve_release_mfa_$fixture_suffix"
 fixture_signup_db="reserve_release_signup_$fixture_suffix"
@@ -136,6 +145,7 @@ if ! docker --context default exec -i "$fixture_id" sh -c \
 CREATE DATABASE $fixture_login_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE $fixture_admission_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE $fixture_capacity_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE $fixture_upload_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE $fixture_oauth_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE $fixture_mfa_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE $fixture_signup_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -158,6 +168,7 @@ CREATE USER 'reserve_app'@'%' IDENTIFIED BY '$fixture_mfa_password';
 GRANT ALL PRIVILEGES ON $fixture_login_db.* TO '$fixture_login_user'@'%';
 GRANT ALL PRIVILEGES ON $fixture_admission_db.* TO '$fixture_admission_user'@'%';
 GRANT ALL PRIVILEGES ON $fixture_capacity_db.* TO '$fixture_capacity_user'@'%';
+GRANT ALL PRIVILEGES ON $fixture_upload_db.* TO '$fixture_capacity_user'@'%';
 GRANT ALL PRIVILEGES ON $fixture_oauth_db.* TO '$fixture_oauth_user'@'%';
 GRANT ALL PRIVILEGES ON $fixture_mfa_db.* TO '$fixture_mfa_user'@'%';
 GRANT ALL PRIVILEGES ON $fixture_signup_db.* TO '$fixture_signup_user'@'%';
@@ -191,6 +202,7 @@ if [[ -n "${RESERVE_CI_JAVA_CACHE_DIR:-}" ]]; then
     gradle_cache_options+=(--build-cache)
 fi
 fixture_environment=(
+    "RESERVE_TEST_MYSQL84=$mysql84"
     "RESERVE_SEARCH_COST_TEST=$measure_search"
     "DOCKER_CONTEXT=default" "DOCKER_CONFIG=$HOME/.docker" "MSYS_NO_PATHCONV=1" "AWS_EC2_METADATA_DISABLED=true"
     "RESERVE_MYSQL_LOGIN_TEST_ISOLATED=1" "RESERVE_ADMISSION_MYSQL_TEST=1" "RESERVE_CAPACITY_MYSQL_TEST=1" "RESERVE_MYSQL_OAUTH_TEST_ISOLATED=1"
@@ -220,10 +232,36 @@ fixture_environment=(
     "RESERVE_MYSQL_FEED_STATE_TEST_URL=jdbc:mysql://127.0.0.1:$fixture_port/$fixture_feed_state_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
     "RESERVE_MYSQL_FEED_STATE_TEST_USER=$fixture_feed_state_user" "RESERVE_MYSQL_FEED_STATE_TEST_PASSWORD=$fixture_feed_state_password"
 )
+if [[ "$streams" == 1 ]]; then
+    # 앱의 6379 포트와 분리하고 이 실행에서 생성한 테스트 키만 사용해요.
+    stream_id=$(docker --context default run --detach --rm --pull=never --read-only \
+        --label "kr.it.reserve.isolated-test-owner=$fixture_owner" --user 999:999 \
+        --cap-drop=ALL --security-opt=no-new-privileges --memory=128m --pids-limit=64 \
+        --tmpfs /tmp:rw,noexec,nosuid,size=8m,uid=999,gid=999 --tmpfs /data:rw,noexec,nosuid,size=8m,uid=999,gid=999 \
+        --publish 127.0.0.1::6379 "$redis_image" sh -c \
+        'while [ ! -f /tmp/test.conf ]; do sleep 0.1; done; exec redis-server /tmp/test.conf')
+    [[ "$stream_id" =~ ^[0-9a-f]{64}$ ]] || { printf 'Invalid stream fixture identity\n' >&2; exit 1; }
+    printf 'bind 0.0.0.0\nprotected-mode yes\nrequirepass %s\nsave ""\nappendonly no\nmaxmemory 64mb\nmaxmemory-policy noeviction\n' "$stream_password" \
+        | docker --context default exec -i "$stream_id" sh -c 'umask 077; cat > /tmp/test.next && mv /tmp/test.next /tmp/test.conf'
+    stream_bound=$(docker --context default port "$stream_id" 6379/tcp)
+    [[ "$stream_bound" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]] || { printf 'Invalid stream fixture port\n' >&2; exit 1; }
+    fixture_environment+=("RESERVE_TEST_STREAMS_PORT=${BASH_REMATCH[1]}" "RESERVE_TEST_OUTBOX_MYSQL=1"
+        "RESERVE_TEST_OUTBOX_REDIS=1" "RESERVE_TEST_OUTBOX_PASSWORD=$stream_password"
+        "RESERVE_TEST_MAIL_REDIS=1" "RESERVE_TEST_MAIL_PASSWORD=$stream_password")
+    stream_ready=false
+    for ((attempt=0; attempt<30; attempt++)); do
+        if [[ "$(REDISCLI_AUTH="$stream_password" docker --context default exec -e REDISCLI_AUTH "$stream_id" redis-cli ping 2>/dev/null)" == PONG ]]; then
+            stream_ready=true
+            break
+        fi
+        sleep 1
+    done
+    [[ "$stream_ready" == true ]] || { printf 'Isolated stream fixture unavailable\n' >&2; exit 1; }
+fi
 (
     cd -- "$repo_root/backend"
     env -i "${runtime_environment[@]}" "${fixture_environment[@]}" bash ./gradlew test --rerun --no-daemon --console=plain "${gradle_cache_options[@]}" "${gradle_filters[@]}"
 ) 2>&1 | env -i "${runtime_environment[@]}" \
-    RESERVE_ISOLATED_REDACT_SECRETS="$fixture_root_password:$fixture_login_password:$fixture_admission_password:$fixture_capacity_password:$fixture_oauth_password:$fixture_mfa_password:$fixture_signup_password:$fixture_review_password:$fixture_financial_password:$fixture_auth_state_password:$fixture_feed_state_password" \
+    RESERVE_ISOLATED_REDACT_SECRETS="$stream_password:$fixture_root_password:$fixture_login_password:$fixture_admission_password:$fixture_capacity_password:$fixture_oauth_password:$fixture_mfa_password:$fixture_signup_password:$fixture_review_password:$fixture_financial_password:$fixture_auth_state_password:$fixture_feed_state_password" \
     awk 'BEGIN { n = split(ENVIRON["RESERVE_ISOLATED_REDACT_SECRETS"], secrets, ":") }
          { for (i = 1; i <= n; i++) gsub(secrets[i], "[redacted]"); print; fflush() }'

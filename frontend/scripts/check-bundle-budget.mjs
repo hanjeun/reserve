@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const distRoot = path.join(frontendRoot, 'dist');
+const distRoot = path.join(frontendRoot, process.argv.includes('--rolldown') ? 'node_modules/.cache/reserve-vite8' : 'dist');
 const assetsRoot = path.join(distRoot, 'assets');
 const maxChunkBytes = 600 * 1024;
 const maxInitialGzipBytes = 350 * 1024;
@@ -38,6 +38,9 @@ const initialAssets = javascriptFiles.filter((asset) => initialAssetNames.has(as
 const initialGzipBytes = initialAssets.reduce((total, asset) => total + asset.gzipBytes, 0);
 
 const failures = [];
+if (!initialAssets.length || initialAssets.length !== initialAssetNames.size) {
+  failures.push('initial JavaScript could not be verified');
+}
 if (oversizedChunks.length > 0) {
   failures.push(
     `chunks over ${formatKiB(maxChunkBytes)}: ${oversizedChunks

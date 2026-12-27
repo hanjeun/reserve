@@ -7,7 +7,6 @@ import {
     Button,
     DataState,
     PagedDataTable,
-    FilterMenu,
     FormField,
     FormModal,
     FormSelect,
@@ -15,6 +14,7 @@ import {
     ModalLoading,
     RefreshButton,
 } from '../common';
+import ListFilter from '../common/ListFilter';
 import { useMessage } from '../../hooks';
 import { adminKeys } from '../../hooks/queryKeys';
 import { chatService } from '../../services';
@@ -204,6 +204,7 @@ const ChatReportsPanel = ({ initialContextId = null }) => {
         }
         return (
             <PagedDataTable
+                motionKey={filter}
                 columns={columns}
                 dataSource={rows}
                 rowKey="id"
@@ -263,8 +264,10 @@ const ChatReportsPanel = ({ initialContextId = null }) => {
     return (
         <section aria-label="신고">
             <ManagementListToolbar leading={<span className="reserve-management-count"><SkeletonText loading={query.isPending}>{total.toLocaleString('ko-KR')}건</SkeletonText></span>}
-                trailing={<><FilterMenu value={filter} options={FILTERS} aria-label="채팅 신고 상태"
-                    onChange={value => setQuery({ chatReportStatus: value, chatReportPage: '1' })} />
+                trailing={<><ListFilter label="채팅 신고 필터" selects={[{
+                    key: 'chatReportStatus', value: filter, options: FILTERS, ariaLabel: '채팅 신고 상태',
+                    onChange: value => setQuery({ chatReportStatus: value, chatReportPage: '1' }),
+                }]} />
                     <RefreshButton onReload={query.refetch} loading={query.isFetching} /></>} />
             <ListingContent notice={query.error && !blocking && <DataState state="error" compact error={query.error}
                 title="최신 신고를 확인하지 못했어요." onRetry={query.refetch} retrying={query.isFetching} />}>

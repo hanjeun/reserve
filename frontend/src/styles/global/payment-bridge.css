@@ -1,6 +1,6 @@
 .reserve-payment-bridge { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; color: var(--c-text-primary); }
 .reserve-payment-section { min-width: 0; }
-.reserve-payment-bridge h3 { margin: 0 0 16px; font-size: 16px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.reserve-payment-bridge h3, .reserve-payment-selection h3 { margin: 0 0 16px; font-size: 16px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
 .reserve-payment-overview { --reserve-info-label-width: 72px; }
 .reserve-payment-selection { grid-column: 1 / -1; border-top: 1px solid var(--c-border-light); padding-top: 24px; }
 .reserve-payment-methods, .reserve-payment-card-companies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }

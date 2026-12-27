@@ -262,9 +262,20 @@ class SecurityConfigAuthorizationTest {
         mockMvc.perform(get("/api/stores/1/waiting")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/stores/1/waiting")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/chat/images/1")).andExpect(status().isUnauthorized());
+        mockMvc.perform(head("/api/chat/images/1")).andExpect(status().isUnauthorized());
+        mockMvc.perform(head("/api/chat/files/1")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/admin/chat/reports/1/images/1")).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/chat/support/open")).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/notices/999999/view")).andExpect(status().isOk());
+    }
+
+    @Test
+    void missingPublicProfileAndStoresUseTheSameReadBoundaryUnderBothUrls() throws Exception {
+        String fixture = "/00000000-0000-4000-8000-000000000077";
+        for (String path : new String[]{"/api/profiles", "/api/v1/profiles", "/api/feed/authors"}) {
+            mockMvc.perform(get(path + fixture)).andExpect(status().isNotFound());
+        }
+        mockMvc.perform(get("/api/profiles" + fixture + "/stores")).andExpect(status().isNotFound());
     }
 
     @Test

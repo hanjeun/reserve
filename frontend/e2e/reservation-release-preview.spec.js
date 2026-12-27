@@ -38,13 +38,15 @@ async function selectReservation(page, { navigate = true } = {}) {
         const future = new Date(); future.setDate(future.getDate() + 1);
         return { nextMonth: future.getMonth() !== new Date().getMonth(), label: `${future.getMonth() + 1}월 ${future.getDate()}일` };
     });
-    await page.getByRole('button', { name: '날짜 선택', exact: true }).click();
+    await page.locator('.reserve-cal-trigger').click();
     const calendar = page.getByRole('dialog', { name: '예약 날짜 선택' });
     if (date.nextMonth) await calendar.getByRole('button', { name: '다음 달', exact: true }).click();
     await calendar.getByRole('button', { name: date.label, exact: true }).click();
     await expect(calendar).toBeHidden();
     await page.locator('.rsv-time-pill').filter({ hasText: '14:00' }).click();
     await page.getByPlaceholder('요청 사항을 입력하세요.').fill('처음 방문해요. 수업 안내 부탁드려요.');
+    await page.getByRole('checkbox', { name: /예약·취소·환불 조건/ }).check();
+    await page.getByRole('checkbox', { name: /가게에 예약 정보를 제공/ }).check();
     await page.getByRole('button', { name: '예약 신청하기', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '예약 입장 대기' });
     await expect(dialog.getByText('3번째')).toBeVisible();

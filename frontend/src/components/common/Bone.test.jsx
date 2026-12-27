@@ -30,7 +30,9 @@ it('인증과 지역 선택을 포함해 보이는 골격이 같은 강조선을
             if (decl.prop === 'background-image') backgrounds.push(decl);
         });
     });
-    expect(animated.map(rule => rule.selector)).toEqual([':root:has(.reserve-skeleton-block:not([hidden], [hidden] *))']);
+    expect(animated.map(rule => rule.selector)).toEqual([
+        ':root:has(.reserve-skeleton-block:not([hidden], [hidden] *, [data-skeleton-offscreen]))',
+    ]);
     expect(animated[0].parent.params).toBe('(prefers-reduced-motion: no-preference)');
     expect(backgrounds).toHaveLength(1);
     expect(backgrounds[0].value).toContain('linear-gradient(110deg');

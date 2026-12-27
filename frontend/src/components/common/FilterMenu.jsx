@@ -6,18 +6,16 @@ import { CheckOutlined, DownOutlined } from './icons';
 import { SpinIndicator } from './Loading';
 import { renderRollingChoiceLabel } from './rollingChoiceLabel';
 import useReducedMotion from '../../hooks/useReducedMotion';
-
-const renderFilterPopup = (menu, popupRef) => <div ref={popupRef}>{menu}</div>;
+import { useGlassPreview } from './glassPreviewContext';
 
 /** 입력 없는 목록 조작 메뉴. 모바일 키보드와 Select 내부 입력의 포커스 링을 만들지 않는다. */
-export default function FilterMenu({ value, options, onChange, appearance = 'plain', icon, disabled = false, loading = false, className, ...rest }) {
+export default function FilterMenu({ value, options, onChange, appearance = 'plain', placement, icon, disabled = false, loading = false, className, ...rest }) {
     const [open, setOpen] = useState(false);
     const reducedMotion = useReducedMotion();
+    const glass = useGlassPreview();
     const triggerRef = useRef(null);
     const popupRef = useRef(null);
     const selected = options.find(option => option.value === value);
-
-    // 열 때 선택 항목으로 스크롤을 맞추고 첫 항목이면 맨 위에서 시작한다.
 
     useEffect(() => {
         if (!open) return undefined;
@@ -27,6 +25,8 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
             const active = list.querySelector('.ant-dropdown-menu-item-selected');
             const overflow = active ? active.offsetTop + active.offsetHeight - list.clientHeight : 0;
             list.scrollTop = overflow > 0 ? overflow + 4 : 0;
+            const available = '[role="menuitemradio"]:not([aria-disabled="true"])';
+            (active?.matches(available) ? active : list.querySelector(available))?.focus({ preventScroll: true });
         });
         return () => cancelAnimationFrame(frame);
     }, [open]);
@@ -34,6 +34,12 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
     const closeWithFocus = () => {
         setOpen(false);
         triggerRef.current?.focus({ preventScroll: true });
+    };
+    const dismissOnEscape = event => {
+        if (event.key !== 'Escape' || !open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeWithFocus();
     };
 
     const iconContent = loading ? <span aria-hidden="true"><SpinIndicator /></span> : icon;
@@ -51,12 +57,12 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
                 setOpen(true);
-            }
+            } else dismissOnEscape(event);
         }}
     >
         {appearance === 'icon' ? iconContent : <span className="reserve-filter-menu-surface">
             {icon}
-            <span className="reserve-filter-menu-label">{renderRollingChoiceLabel({ value, label: selected?.label ?? '선택' }, { options })}</span>
+            <span className="reserve-filter-menu-label">{renderRollingChoiceLabel({ value, label: selected?.triggerLabel ?? selected?.label ?? '선택' }, { options })}</span>
             {loading ? <span aria-hidden="true"><SpinIndicator /></span> : <DownOutlined className="reserve-filter-menu-chevron" aria-hidden="true" />}
         </span>}
     </button>;
@@ -65,12 +71,12 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
         <Dropdown
             trigger={['click']}
             transitionName={reducedMotion ? '' : undefined}
-            placement={appearance === 'chip' ? 'bottomLeft' : 'bottomRight'}
+            placement={placement ?? (appearance === 'chip' ? 'bottomLeft' : 'bottomRight')}
             autoFocus
             open={open && !disabled}
             disabled={disabled}
             onOpenChange={nextOpen => setOpen(nextOpen)}
-            popupRender={menu => renderFilterPopup(menu, popupRef)}
+            popupRender={menu => <div ref={popupRef}>{glass?.renderSelectMenu?.(menu) ?? menu}</div>}
             menu={{
                 className: 'reserve-filter-menu-options',
                 selectable: true,
@@ -87,18 +93,17 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
                         </span>
                     ),
                 })),
-                onClick: ({ key }) => {
+                onClick: ({ key, domEvent }) => {
+                    // Enter의 기본 클릭이 포커스를 돌려준 버튼을 다시 열 수 있다.
+                    if (domEvent.key === 'Enter') {
+                        domEvent.preventDefault();
+                        domEvent.stopPropagation();
+                    }
                     const option = options.find(item => String(item.value) === key);
                     closeWithFocus();
                     if (option && option.value !== value) onChange(option.value);
                 },
-                onKeyDown: event => {
-                    if (event.key === 'Escape') {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        closeWithFocus();
-                    }
-                },
+                onKeyDown: dismissOnEscape,
             }}
         >
             {appearance === 'icon' ? <Tooltip title={rest['aria-label'] || selected?.label || '필터'} disabled={open}>{trigger}</Tooltip> : trigger}
@@ -108,9 +113,10 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
 
 FilterMenu.propTypes = {
     value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
-    options: PropTypes.arrayOf(PropTypes.shape({ value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired, label: PropTypes.node.isRequired, disabled: PropTypes.bool })).isRequired,
+    options: PropTypes.arrayOf(PropTypes.shape({ value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired, label: PropTypes.node.isRequired, triggerLabel: PropTypes.node, disabled: PropTypes.bool })).isRequired,
     onChange: PropTypes.func.isRequired,
     appearance: PropTypes.oneOf(['chip', 'plain', 'icon']),
+    placement: PropTypes.oneOf(['topLeft', 'topRight', 'bottomLeft', 'bottomRight']),
     icon: PropTypes.node,
     disabled: PropTypes.bool,
     loading: PropTypes.bool,

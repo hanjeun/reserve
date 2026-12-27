@@ -4,6 +4,13 @@ import Tooltip from './Tooltip';
 import ChoiceIllustration from './ChoiceIllustration';
 import RollingFieldValue from './RollingFieldValue';
 
+/**
+ * @param {{
+ *   value?: string, selectedValue?: string, onChange?: (value: string) => void, id?: string,
+ *   label: string, disabled?: boolean, showDescription?: boolean,
+ *   options: ReadonlyArray<{value: string, label: string, shortLabel?: string, description?: string, asset?: string, icon?: import('react').ReactNode}>
+ * }} props
+ */
 export default function IconChoicePicker({ value, selectedValue, onChange, options, id, label, disabled, showDescription = false }) {
     const descriptionId = useId();
     const selected = selectedValue === undefined ? value : selectedValue;

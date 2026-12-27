@@ -1,5 +1,5 @@
 // Actual visual components with inert callbacks. No auth, drafts, saves or withdrawal APIs.
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { App as AntApp, ConfigProvider, Form, theme } from 'antd';
@@ -11,6 +11,7 @@ import { rawColors, field, fieldPx } from '../src/styles/tokens';
 import '../src/index.css';
 
 const noop = () => {};
+const PhotoAttachmentsPreview = lazy(() => import('./PhotoAttachmentsPreview'));
 const withdrawalText = '로그인·연락·위치 정보는 제거되고 계정은 즉시 사용할 수 없게 됩니다. 거래·환불·분쟁 대응에 필요한 기록은 비식별 상태로 보존됩니다. 정말 탈퇴하시겠습니까?';
 const demoValues = {
     name: '예시 공방', bookingType: 'SLOT', serviceDomain: 'PERFORMANCE', category: '공방',
@@ -47,6 +48,7 @@ function Surface() {
 
 export default function Preview() {
     const [dark, setDark] = useState(false);
+    const showPhotos = import.meta.env.DEV && new URLSearchParams(window.location.search).get('mode') === 'photos';
     const config = {
         algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
         token: { colorPrimary: rawColors.primary, borderRadius: fieldPx(field.radius), fontFamily: 'inherit', colorError: dark ? '#ff6b76' : '#f04452' },
@@ -57,7 +59,7 @@ export default function Preview() {
     return <ConfigProvider locale={koKR} theme={config}><AntApp>
         <main style={{ minHeight: '100svh', background: 'var(--c-bg-paper)', color: 'var(--c-text-primary)' }}>
             <button type="button" onClick={() => setDark(value => !value)} style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 20 }}>테마 전환</button>
-            <Surface />
+            {showPhotos ? <Suspense fallback={<p role="status">사진 첨부 시연을 열고 있어요.</p>}><PhotoAttachmentsPreview /></Suspense> : <Surface />}
         </main>
     </AntApp></ConfigProvider>;
 }

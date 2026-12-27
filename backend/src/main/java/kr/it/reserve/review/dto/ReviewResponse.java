@@ -1,8 +1,11 @@
 package kr.it.reserve.review.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import kr.it.reserve.global.common.EditVersion;
 import kr.it.reserve.member.dto.MemberBadges;
 
 import kr.it.reserve.review.entity.Review;
+import kr.it.reserve.review.entity.ReviewPhoto;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -28,6 +31,8 @@ public class ReviewResponse {
     private MemberBadges authorBadges;
     private Long reservationId;
     private boolean mine;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String editVersion;
     private Integer rating;
     private String title;
     private String content;
@@ -63,6 +68,7 @@ public class ReviewResponse {
                 .authorBadges(visibleProfile == null ? null : visibleProfile.badges())
                 .reservationId(mine && review.getReservation() != null ? review.getReservation().getId() : null)
                 .mine(mine)
+                .editVersion(mine ? versionOf(review) : null)
                 .rating(review.getRating())
                 .title(review.getTitle())
                 .content(review.getContent())
@@ -75,6 +81,14 @@ public class ReviewResponse {
                 .createdAtFormatted(review.getCreatedAt() != null ? 
                         review.getCreatedAt().format(formatter) : "")
                 .build();
+    }
+
+    public static String versionOf(Review review) {
+        return EditVersion.of("review", review.getId(), review.getMember().getId(), review.getStore().getId(),
+                review.getReservation() == null ? null : review.getReservation().getId(),
+                review.getRating(), review.getTitle(), review.getContent(), review.getAuthorAlias(),
+                review.isModerationHidden(), review.getOwnerReply(), review.getOwnerRepliedAt(),
+                review.getPhotos().stream().map(ReviewPhoto::getId).toList());
     }
 
     public static List<Photo> photoList(Review review) {

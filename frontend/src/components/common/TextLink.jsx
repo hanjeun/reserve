@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
 
 /* 푸터의 텍스트 링크 상태를 공유한다. */
+/** @param {import('react').AnchorHTMLAttributes<HTMLAnchorElement> & { to?: import('react-router').To, state?: unknown, tone?: 'neutral' | 'accent' }} props */
 export default function TextLink({ to, href, tone = 'neutral', className = '', children, ...props }) {
     const Component = to == null ? 'a' : Link;
     const destination = to == null ? { href } : { to };

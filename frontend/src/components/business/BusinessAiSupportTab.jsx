@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bone, DataState, FilterToolbar, SegmentedControl } from '../common';
+import { DataState, FilterToolbar, SegmentedControl } from '../common';
+import BusinessAiSupportSkeleton, { StoreAiWorkspaceSkeleton } from './BusinessAiSupportSkeleton';
 import PlanDialog, { PlanViewButton } from '../member/PlanDialog';
 import StoreAiConversationPreview from './StoreAiConversationPreview';
 import StoreAiKnowledgeEditor from './StoreAiKnowledgeEditor';
@@ -50,7 +51,7 @@ export default function BusinessAiSupportTab() {
         refetchOnWindowFocus: false, retry: false,
     });
 
-    if (plan.isPending || loading) return <Bone height={150} width="100%" />;
+    if (plan.isPending || loading) return <BusinessAiSupportSkeleton showStore={loading || stores.length > 1} />;
     const planError = plan.isError && <DataState state="error" requestType="detail" subject="요금제" error={plan.error}
         onRetry={plan.refetch} retrying={plan.isFetching} />;
     if (plan.isError && (!canPreview || !store || !knowledge.data)) return planError;
@@ -69,18 +70,12 @@ export default function BusinessAiSupportTab() {
     // 일시적인 갱신 실패 중에는 작성하던 문답을 보존하고 요금제가 확인될 때까지 편집을 막아요.
     const workspace = <div className={plan.isError ? undefined : 'reserve-chat-intro-tab'}
         hidden={plan.isError} inert={plan.isError || undefined}>
-        <FilterToolbar selects={stores.length > 1 ? [{ key: 'store', value: String(store.id),
+        <FilterToolbar selectorMode="menu" selects={stores.length > 1 ? [{ key: 'store', value: String(store.id),
             onChange: value => requestAction(() => setParams({ aiSupportStore: String(value) })), ariaLabel: 'AI 답변을 관리할 가게', width: 200,
             options: stores.map(item => ({ value: String(item.id), label: item.name })),
         }] : []} onReload={() => requestAction(() => Promise.allSettled([refetch(), plan.refetch(), knowledge.refetch()]))}
         loading={plan.isFetching || knowledge.isFetching} />
-        {knowledge.isPending && <output className="reserve-chat-intro-editor reserve-store-ai-workspace"
-            aria-label="답변 자료를 불러오는 중" aria-busy="true">
-            <div className="reserve-chat-intro-switch" aria-hidden="true"><Bone height={40} borderRadius={12} /></div>
-            <div className="reserve-chat-intro-settings" aria-hidden="true"><Bone height={200} borderRadius={16} /></div>
-            <div className="reserve-chat-intro-preview" aria-hidden="true"><Bone height={32} width={160} />
-                <div className="reserve-chat-intro-device"><Bone height="100%" borderRadius={20} /></div></div>
-        </output>}
+        {knowledge.isPending && <StoreAiWorkspaceSkeleton />}
         {knowledge.isError && <DataState state="error" requestType="detail" kind="message" subject="답변 자료"
             error={knowledge.error} onRetry={knowledge.refetch} retrying={knowledge.isFetching} />}
         {knowledge.data && !knowledge.isError && <StoreAiWorkspace key={`${sessionRevision}:${store.id}`}

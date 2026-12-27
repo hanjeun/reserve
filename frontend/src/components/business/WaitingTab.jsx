@@ -2,11 +2,14 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, DataState, FilterMenu, FilterToolbar, FormField, FormInput, FormModal } from '../common';
+import { Button, Card, DataState, FilterToolbar, FormField, FormInput, FormModal } from '../common';
+import ListFilter from '../common/ListFilter';
 import { AnimatedListingContent } from '../common/AnimatedContent';
+import FieldRequirement from '../common/FieldRequirement';
 import StoreListViewToggle from '../store/StoreListViewToggle';
 import { useMyStores, useQueryParamsState } from '../../hooks';
 import useViewModeParam from '../../hooks/useViewModeParam';
+import useInitialLoading from '../../hooks/useInitialLoading';
 import useMessage from '../../hooks/useMessage';
 import useAuthStore from '../../store/useAuthStore';
 import waitingService from '../../services/waitingService';
@@ -40,7 +43,7 @@ function WaitingEntry({ entry, businessDate, view, busy, changing, onChange, onC
     const active = isActive(entry);
     const content = <div className="reserve-waiting-entry-content">
             <div className="reserve-waiting-entry-head">
-                <button type="button" className="reserve-waiting-number reserve-waiting-detail-trigger reserve-tap-card__trigger"
+                <button type="button" className={'reserve-waiting-number reserve-waiting-detail-trigger' + (view === 'cards' ? ' reserve-tap-card__trigger' : '')}
                     aria-label={`${entry.entryNumber}번 웨이팅 상세 보기`} onClick={() => onOpenDetail(entry.id)}>{entry.entryNumber}번</button>
                 <span className="reserve-waiting-status" data-status={entry.status}>{STATUS_LABELS[entry.status] || '상태 확인'}</span>
             </div>
@@ -61,7 +64,7 @@ function WaitingEntry({ entry, businessDate, view, busy, changing, onChange, onC
                 {entry.status === 'WAITING' ? '호출' : '입장'}
             </Button>
         </div>;
-    return <li className={view === 'cards' ? 'reserve-waiting-card-entry' : 'reserve-waiting-entry reserve-tap-card'}
+    return <li className={view === 'cards' ? 'reserve-waiting-card-entry' : 'reserve-waiting-entry'}
         aria-label={`${entry.entryNumber}번 대기 접수`} data-list-item-id={`waiting:${entry.id}`}>
         {view === 'cards' ? <Card className="reserve-waiting-card reserve-tap-card">
             <Card.Body><div className="reserve-waiting-card-body">{content}{actions}</div></Card.Body>
@@ -73,11 +76,9 @@ WaitingEntry.propTypes = { entry: PropTypes.object.isRequired, businessDate: Pro
     busy: PropTypes.bool, changing: PropTypes.bool, onChange: PropTypes.func.isRequired, onCancel: PropTypes.func.isRequired,
     onOpenDetail: PropTypes.func.isRequired };
 
-function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores, onStoreChange,
-    revision, view, onViewChange, search, onSearchChange, status, onStatusChange }) {
+function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores, board, queryKey,
+    revision, view, search, onSearchChange, status }) {
     const storeId = store?.id;
-    const live = useLiveUpdatesStatus();
-    const activeWorkspace = useContext(WorkspaceActivityContext);
     const listRef = useRef(null);
     const queryClient = useQueryClient();
     const { message, confirm } = useMessage();
@@ -88,15 +89,9 @@ function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores
     const [open, setOpen] = useState(false);
     const [qrOpen, setQrOpen] = useState(false);
     const [detailId, setDetailId] = useState(null);
-    useWaitingEvents(Boolean(storeId) && !storesError);
     const [draft, setDraft] = useState({ displayName: '', partySize: 1 });
     const [fieldErrors, setFieldErrors] = useState({});
     const clientRequestId = useRef(null);
-    const queryKey = ['waiting', revision, storeId];
-    const board = useQuery({ queryKey, queryFn: ({ signal }) => waitingService.getBoard(storeId, signal),
-        enabled: activeWorkspace && Boolean(storeId) && (!storesError || stores.length > 0), retry: false, staleTime: 10_000,
-        refetchInterval: live.present ? false : 30_000,
-        refetchIntervalInBackground: false, refetchOnWindowFocus: !live.present, refetchOnReconnect: false });
     const accessLost = isReadAccessDenied(board.error) || isReadAccessDenied(storesError);
     const [previousAccessLost, setPreviousAccessLost] = useState(accessLost);
     if (previousAccessLost !== accessLost) {
@@ -200,7 +195,7 @@ function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores
     const busy = pending !== null || Boolean(storesError) || accessLost;
     const paused = board.data?.waitingPaused === true;
     const intakeMode = board.data?.waitingIntakeMode ?? store?.waitingIntakeMode ?? 'OFF';
-    if (storesLoading || board.isLoading) return <WaitingTabSkeleton view={view}
+    if (storesLoading || board.isLoading) return <WaitingTabSkeleton showFilters={false} view={view}
         intakeMode={store?.waitingIntakeMode ?? 'BOTH'} paused={store?.waitingPaused === true} />;
     let content;
     let notice;
@@ -238,20 +233,7 @@ function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores
                 : status === 'ACTIVE' ? '손님이 오면 대기 접수를 등록해주세요.' : '다른 상태를 선택해 확인해주세요.'} />;
     }
 
-    return <div className="reserve-waiting-tab">
-        <div className="reserve-explore-filters reserve-waiting-filters" aria-label="웨이팅 목록 필터">
-            <div className="reserve-waiting-view-toggle">
-                <StoreListViewToggle view={view} onChange={onViewChange} disabled={storesLoading || board.isLoading} />
-            </div>
-            <div className="reserve-waiting-filter-options">
-                <FilterMenu appearance="plain" aria-label="웨이팅을 관리할 가게"
-                    value={storeId ? String(storeId) : undefined} onChange={onStoreChange}
-                    options={stores.map(item => ({ value: String(item.id), label: item.name }))}
-                    disabled={storesLoading || Boolean(storesError) && !stores.length} loading={storesLoading} />
-                <FilterMenu appearance="plain" aria-label="대기 접수 상태" value={status}
-                    onChange={onStatusChange} options={STATUS_OPTIONS} disabled={storesLoading || Boolean(storesError) && !stores.length} />
-            </div>
-        </div>
+    return <>
         <FilterToolbar search={{ value: search, onChange: onSearchChange, placeholder: '이름, 대기번호로 검색' }}
             onReload={store ? refresh : refetchStores} loading={storesLoading || board.isFetching} autoRefreshDomain="WAITING" />
         <AnimatedListingContent motionKey={view} notice={<>
@@ -264,7 +246,7 @@ function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores
             onClose={() => { if (operation.current === null) setOpen(false); }} onSubmit={submit}
             submitting={pending === 'create'} submitText="접수하기" submitDisabled={busy}>
             <p className="reserve-waiting-form-help">이름 없이 대기번호로도 접수할 수 있어요.</p>
-            <FormField label="표시 이름 (선택)" error={fieldErrors.displayName}>
+            <FormField label={<>표시 이름 <FieldRequirement /></>} error={fieldErrors.displayName}>
                 <FormInput aria-label="대기 표시 이름" value={draft.displayName} maxLength={40} showCount disabled={busy}
                     placeholder="이름 또는 별칭" autoComplete="off" onChange={event => changeDraft('displayName', event.target.value)} />
             </FormField>
@@ -273,13 +255,13 @@ function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores
                     suffix="명" inputMode="numeric" disabled={busy} onChange={value => changeDraft('partySize', value)} />
             </FormField>
         </FormModal>}
-    </div>;
+    </>;
 }
 WaitingBoard.propTypes = { store: PropTypes.object, stores: PropTypes.array.isRequired, storesLoading: PropTypes.bool,
-    storesError: PropTypes.object, refetchStores: PropTypes.func.isRequired, onStoreChange: PropTypes.func.isRequired,
-    revision: PropTypes.number.isRequired, view: PropTypes.string.isRequired, onViewChange: PropTypes.func.isRequired,
+    storesError: PropTypes.object, refetchStores: PropTypes.func.isRequired, board: PropTypes.object.isRequired, queryKey: PropTypes.array.isRequired,
+    revision: PropTypes.number.isRequired, view: PropTypes.string.isRequired,
     search: PropTypes.string.isRequired, onSearchChange: PropTypes.func.isRequired,
-    status: PropTypes.string.isRequired, onStatusChange: PropTypes.func.isRequired };
+    status: PropTypes.string.isRequired };
 
 export default function WaitingTab() {
     const { stores, loading, error, refetch } = useMyStores({ businessOnly: true });
@@ -288,13 +270,40 @@ export default function WaitingTab() {
     const [searchParams] = useSearchParams();
     const [view, setView] = useViewModeParam(searchParams, 'list');
     const store = stores.find(item => String(item.id) === waitingStore) ?? stores[0] ?? null;
+    const storeId = store?.id;
+    const status = STATUS_OPTIONS.some(option => option.value === waitingStatus) ? waitingStatus : 'ACTIVE';
+    const live = useLiveUpdatesStatus();
+    const activeWorkspace = useContext(WorkspaceActivityContext);
+    useWaitingEvents(Boolean(storeId) && !error);
+    const queryKey = ['waiting', revision, storeId];
+    const board = useQuery({ queryKey, queryFn: ({ signal }) => waitingService.getBoard(storeId, signal),
+        enabled: activeWorkspace && Boolean(storeId) && (!error || stores.length > 0), retry: false, staleTime: 10_000,
+        placeholderData: undefined, refetchInterval: live.present ? false : 30_000,
+        refetchIntervalInBackground: false, refetchOnWindowFocus: !live.present, refetchOnReconnect: false });
+    const firstLoading = useInitialLoading(loading || board.isLoading);
     useEffect(() => {
         if (store && waitingStore !== String(store.id)) setParams({ waitingStore: String(store.id) });
     }, [store, waitingStore, setParams]);
-    return <WaitingBoard key={`${revision}:${store?.id ?? 'none'}`} store={store} stores={stores}
-        storesLoading={loading} storesError={error} refetchStores={refetch}
-        onStoreChange={value => setParams({ waitingStore: String(value) })} revision={revision} view={view} onViewChange={setView}
-        search={waitingSearch} onSearchChange={event => setParams({ waitingSearch: event.target.value })}
-        status={STATUS_OPTIONS.some(option => option.value === waitingStatus) ? waitingStatus : 'ACTIVE'}
-        onStatusChange={value => setParams({ waitingStatus: value })} />;
+    if (firstLoading) return <WaitingTabSkeleton view={view}
+        intakeMode={store?.waitingIntakeMode ?? 'BOTH'} paused={store?.waitingPaused === true} />;
+    // 필터의 닫힘 모션은 유지하고, 가게가 바뀌면 이전 가게의 쓰기 요청만 취소해요.
+    return <div className="reserve-waiting-tab" key={revision}>
+        <div className="reserve-explore-filters reserve-waiting-filters" aria-label="웨이팅 목록 필터">
+            <div className="reserve-waiting-view-toggle">
+                <StoreListViewToggle view={view} onChange={setView} disabled={loading || board.isLoading} />
+            </div>
+            <div className="reserve-waiting-filter-options">
+                <ListFilter label="웨이팅 필터" onApply={changes => setParams(changes)}
+                    disabled={loading || Boolean(error) && !stores.length} selects={[
+                        { key: 'waitingStore', ariaLabel: '웨이팅을 관리할 가게', value: storeId ? String(storeId) : undefined,
+                            options: stores.map(item => ({ value: String(item.id), label: item.name })), loading },
+                        { key: 'waitingStatus', ariaLabel: '대기 접수 상태', value: status, options: STATUS_OPTIONS },
+                    ]} />
+            </div>
+        </div>
+        <WaitingBoard key={storeId ?? 'none'} store={store} stores={stores}
+            storesLoading={loading} storesError={error} refetchStores={refetch} board={board} queryKey={queryKey}
+            revision={revision} view={view} status={status}
+            search={waitingSearch} onSearchChange={event => setParams({ waitingSearch: event.target.value })} />
+    </div>;
 }

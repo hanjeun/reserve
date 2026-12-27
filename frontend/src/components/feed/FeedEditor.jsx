@@ -12,7 +12,11 @@ import useAuthStore from '../../store/useAuthStore';
 const FeedComposer = lazy(() => import('./FeedComposer'));
 const FeedProfileForm = lazy(() => import('./FeedProfileForm'));
 
-export default function FeedEditor({ open, post, config, onClose, onSaved }) {
+/**
+ * @param {{ open: boolean, post?: { id: number }, config: object, onClose: () => void,
+ *   onSaved: (post: unknown) => void, guard?: object }} props
+ */
+export default function FeedEditor({ open, post, config, onClose, onSaved, guard }) {
     const business = useAuthStore(state => state.user?.role === 'BUSINESS');
     // 닫힌 AntD 본문은 memo로 갱신을 멈춘다. 본문의 open=false 효과에 초기화를 맡기지 않는다.
     const [selection, setSelection] = useState({ open, id: post?.id, post: null, session: 0 });
@@ -37,11 +41,12 @@ export default function FeedEditor({ open, post, config, onClose, onSaved }) {
     const body = failed
         ? <DataState state="error" title="작성 정보를 불러오지 못했어요." error={failed.error} onRetry={failed.refetch} retrying={failed.isFetching} />
         : profile.isPending || open && current.id && !ready ? loading
-            : !profile.data ? <FeedProfileForm key={`profile:${current.session}`} open={open} onClose={onClose} onSaved={() => {}} />
-                : <FeedComposer key={current.session} open={open} post={current.post} profile={profile.data} config={config} onClose={onClose} onSaved={onSaved} />;
+            : !profile.data ? <FeedProfileForm key={`profile:${current.session}`} open={open} onClose={onClose} onSaved={() => {}} guard={guard?.profile} />
+                : <FeedComposer key={current.session} open={open} post={current.post} profile={profile.data} config={config}
+                    onClose={onClose} onSaved={onSaved} guard={guard} />;
     return <EditorDialog open={open} title={profileStage ? '처음 글쓰기 · 공개 닉네임' : current.id ? '게시물 수정' : '피드 글쓰기'} width={profileStage ? 520 : 680} onClose={onClose}>
         <Suspense fallback={loading}>{body}</Suspense>
     </EditorDialog>;
 }
 FeedEditor.propTypes = { open: PropTypes.bool.isRequired, post: PropTypes.object, config: PropTypes.object.isRequired,
-    onClose: PropTypes.func.isRequired, onSaved: PropTypes.func.isRequired };
+    onClose: PropTypes.func.isRequired, onSaved: PropTypes.func.isRequired, guard: PropTypes.object };

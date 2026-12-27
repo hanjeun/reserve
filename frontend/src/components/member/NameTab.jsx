@@ -32,7 +32,7 @@ const NameTab = ({ user }) => {
                 { required: true, message: '이름을 입력해주세요' },
                 { min: 2, max: 20, message: '2~20자 사이로 입력해주세요' },
             ]}>
-                <FormInput placeholder="새 이름" />
+                <FormInput placeholder="새 이름" glassPreview />
             </Form.Item>
             <Button variant="primary" htmlType="submit" loading={loading} block>저장</Button>
         </Form>

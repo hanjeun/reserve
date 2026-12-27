@@ -272,15 +272,11 @@ const BookingCalendarField = ({ id, storeId, reservationId, value, onChange, sty
 };
 
 const styles = {
-    /*
-     * 채움형 회색 — 이 앱의 입력칸이 전부 이 톤이다(field.bg = gray[50], field.radius).
-     * 테두리는 그리지 않는다 — 다른 입력칸에 선이 없어서 여기만 그리면 또 튄다.
-     */
     trigger: {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         width: '100%', height: field.height, paddingInline: field.paddingInline,
         boxSizing: 'border-box',
-        border: 'none', borderRadius: field.radius, background: field.bg,
+        border: field.border, borderRadius: field.radius, background: field.bg,
         cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
         transition: `all ${transitions.fast} ${transitions.easing}`,
     },

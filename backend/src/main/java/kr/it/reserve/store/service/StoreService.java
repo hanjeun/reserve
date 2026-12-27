@@ -40,7 +40,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.annotation.Isolation;
+import kr.it.reserve.file.service.UploadTransactions;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -72,6 +72,7 @@ public class StoreService {
     private final StoreWaitingCounts waitingCounts;
     private final StoreRegionCache regionCache;
     private final FileStorageService fileStorageService;
+    private final UploadTransactions uploads;
     private final FileDeletionOutboxService fileDeletionOutboxService;
     private final DataLifecycleGuard dataLifecycleGuard;
     private final ReservationRepository reservationRepository;
@@ -100,20 +101,28 @@ public class StoreService {
      * 가게 등록
      * 순서: Store 먼저 저장(ID 획득) → 이미지 업로드(storeId 경로 사용) → 이미지 URL 업데이트
      */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public StoreResponse createStore(StoreCreateRequest request, Member owner) {
+        UUID publicId = UUID.randomUUID();
+        if (!StoreImages.hasFiles(request.getMainImage(), request.getDetailImages())) {
+            return uploads.writeCommitted(() -> saveStore(request, owner, publicId, StoreImages.Staged.EMPTY, null));
+        }
+        int version = uploads.writeCommitted(() -> prepareStore(request, owner, publicId).getOwner().getAuthVersion());
+        var staged = images().forCreation(owner.getId(), publicId, request);
+        return uploads.writeCommitted(() -> saveStore(request, owner, publicId, staged, version));
+    }
+
+    private Store prepareStore(StoreCreateRequest request, Member owner, UUID publicId) {
 
         if (request.getName() == null || request.getName().trim().isEmpty()) {
             throw new StoreException("가게 이름은 필수예요.", HttpStatus.BAD_REQUEST);
         }
-
         Member registeredOwner = memberPlans.ownerForRegistration(owner.getId());
         if (registeredOwner.getRole() != owner.getRole()) {
             throw StoreException.forbidden("계정 권한이 변경됐어요. 다시 로그인해주세요.");
         }
 
-        // 1단계: 이미지 없이 Store 먼저 저장 → storeId 확보
         Store store = Store.builder()
+                .publicId(publicId.toString())
                 .owner(registeredOwner)
                 .personalRegistration(registeredOwner.isUser())
                 .name(request.getName().trim())
@@ -174,10 +183,17 @@ public class StoreService {
         validateBusinessHours(store);
         normalizeDepositPaymentPolicy(store);
 
+        return store;
+    }
+
+    private StoreResponse saveStore(StoreCreateRequest request, Member owner, UUID publicId, StoreImages.Staged staged, Integer version) {
+        // 한도와 권한은 회원 잠금을 다시 얻은 뒤 확인해요. 업로드 중에는 가게 행을 만들지 않아요.
+        Store store = prepareStore(request, owner, publicId);
+        if (version != null && store.getOwner().getAuthVersion() != version) throw StoreException.forbidden(EDIT_FORBIDDEN_MESSAGE);
         Store savedStore = storeRepository.save(store);
         Long storeId = savedStore.getId();
 
-        images().create(savedStore, request, owner.getId());
+        images().create(savedStore, staged);
 
         log.info("Store registered: storeId={}", storeId);
         if (updates != null) updates.changed(savedStore, EntityUpdates.Operation.CREATED, false);
@@ -221,17 +237,47 @@ public class StoreService {
                 .stream().map(StoreResponse::fromPublicEntity).toList();
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
+    public List<StoreResponse> findPublicWithoutDeposit(String addressTerm, int limit) {
+        return directory().searchWithoutDeposit(addressTerm, PageRequests.bounded(0, limit)).getContent();
+    }
+
+    private record EditSnapshot(Long owner, int version, LocalDateTime updated, String main, List<String> details) {
+        static EditSnapshot of(Store store) {
+            return new EditSnapshot(store.getOwner().getId(), store.getOwner().getAuthVersion(), store.getUpdatedAt(),
+                    store.getMainImageUrl(), List.copyOf(store.getDetailImageList()));
+        }
+    }
+
     public StoreResponse updateStore(Long id, StoreUpdateRequest request, Member member) {
         log.info("Store update started: storeId={}", id);
+        if (!StoreImages.hasFiles(request.getMainImage(), request.getDetailImages())) {
+            return uploads.write(() -> saveEdits(id, request, member, StoreImages.Staged.EMPTY, null));
+        }
+        var before = uploads.write(() -> {
+            Store store = lockForEdit(id, member);
+            images().validate(store, request);
+            return EditSnapshot.of(store);
+        });
+        var staged = images().forEdit(before.owner(), id, request);
+        return uploads.write(() -> saveEdits(id, request, member, staged, before));
+    }
 
-        // 전체 엔티티 갱신이 동시 폐업/제재 상태를 예전 값으로 덮어쓰지 않게 같은 행을 잠근다.
+    private Store lockForEdit(Long id, Member member) {
         Store store = storeRepository.findByIdForUpdate(id)
                 .orElseThrow(StoreException::notFound);
         if (store.isDeleted()) throw StoreException.notFound();
 
         requireStoreOwner(store, member, EDIT_FORBIDDEN_MESSAGE);
+        return store;
+    }
 
+    private StoreResponse saveEdits(Long id, StoreUpdateRequest request, Member member,
+                                    StoreImages.Staged staged, EditSnapshot before) {
+        Store store = lockForEdit(id, member);
+        if (before != null && !before.equals(EditSnapshot.of(store))) {
+            throw new StoreException("가게 정보가 변경됐어요. 다시 확인해주세요.", HttpStatus.CONFLICT);
+        }
         try {
             applyStoreDetails(store, request);
             applyRefundPolicy(store, request);
@@ -288,8 +334,7 @@ public class StoreService {
                 store.setKeywordList(request.getKeywords());
             }
 
-            // 메인 이미지 및 상세 이미지 처리 (기존 로직 유지)
-            updateStoreImages(store, request);
+            images().updateStoreImages(store, request, staged);
 
             Store savedStore = storeRepository.save(store);
             log.info("Store updated: storeId={}", savedStore.getId());
@@ -363,11 +408,22 @@ public class StoreService {
      */
     @Transactional
     public StoreResponse toggleAutoApproval(Long id, boolean enabled, Member member) {
-        Store store = storeRepository.findById(id)
+        return toggleAutoApproval(id, enabled, member, null);
+    }
+
+    @Transactional
+    public StoreResponse toggleAutoApproval(Long id, boolean enabled, Member member, Boolean expectedEnabled) {
+        // 가게 수정·영업 종료와 같은 잠금에서 사용자가 확인한 승인 방식을 비교해요.
+        Store store = storeRepository.findByIdForUpdate(id)
                 .orElseThrow(StoreException::notFound);
+        if (store.isDeleted()) throw StoreException.notFound();
         requireStoreOwner(store, member, EDIT_FORBIDDEN_MESSAGE);
         if (store.isPersonalRegistration() && !enabled) {
             throw StoreException.forbidden("무료 공간은 예약을 자동 승인해요.");
+        }
+        if (expectedEnabled != null && (!expectedEnabled.equals(store.getAutoApprovalEnabled())
+                || store.isPersonalRegistration() || store.getStatus() != StoreStatus.ACTIVE || !store.isReservationEnabled())) {
+            throw new StoreException("가게의 예약 설정이 바뀌었어요. 다시 확인해주세요.", HttpStatus.CONFLICT);
         }
         store.setAutoApprovalEnabled(enabled);
         if (updates != null) updates.changed(store, EntityUpdates.Operation.UPDATED, false);
@@ -408,7 +464,7 @@ public class StoreService {
         var plan = memberPlans.get(member.getId());
         if (!plan.business() || !plan.pro()) throw StoreException.forbidden("여러 가게 비교는 프로를 이용하는 사업자만 사용할 수 있어요.");
         var owned = storeRepository.findByOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalseOrderByCreatedAtDescIdDesc(member.getId(),
-                PageRequests.bounded(0, plan.proStoreLimit()));
+                org.springframework.data.domain.PageRequest.of(0, plan.proStoreLimit()));
         return new StoreStatistics(storeRepository, reservationRepository, paymentRepository, advertisementRepository).compare(owned, range);
     }
 
@@ -440,16 +496,9 @@ public class StoreService {
         events.publishEvent(new StoreClosed(id));
 
         Long ownerId = store.getOwner() != null ? store.getOwner().getId() : null;
-        enqueueManagedFileDeletion(
-                store.getMainImageUrl(),
-                ownerId != null ? FileStoragePaths.storeThumbnail(ownerId, id) : null,
-                "STORE_MAIN_IMAGE",
-                id);
-        store.getDetailImageList().forEach(image -> enqueueManagedFileDeletion(
-                image,
-                ownerId != null ? FileStoragePaths.storeImage(ownerId, id) : null,
-                "STORE_DETAIL_IMAGE",
-                id));
+        var photos = images();
+        photos.deletePhoto(store, store.getMainImageUrl(), true);
+        store.getDetailImageList().forEach(image -> photos.deletePhoto(store, image, false));
 
         advertisementRepository.findByStoreId(id).forEach(ad -> {
             ad.getImageUrlList().forEach(image -> enqueueManagedFileDeletion(
@@ -491,10 +540,6 @@ public class StoreService {
 
     private StoreImages images() {
         return new StoreImages(fileStorageService, fileDeletionOutboxService, objectMapper, imageUploadExecutor);
-    }
-
-    private void updateStoreImages(Store store, StoreUpdateRequest request) {
-        images().updateStoreImages(store, request);
     }
 
     private void enqueueManagedFileDeletion(String target, String prefix, String type, Long id) {
@@ -791,7 +836,9 @@ public class StoreService {
     }
 
     public record SearchScope(String domain, String region, String addressTerm) {
-        public SearchScope(String domain, String region) { this(domain, region, null); }
+        public SearchScope(String domain, String region) {
+            this(domain, region, null);
+        }
     }
 
     private Page<StoreResponse> sortedSearch(

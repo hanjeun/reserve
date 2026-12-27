@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installMarketingScroll } from '../../../marketing/src/scroll.js';
+import { MARKETING_PREVIEW_EDITS } from '../../../marketing/src/viewport.js';
 
 let cleanup;
 let motion;
@@ -52,6 +53,7 @@ beforeEach(() => {
 afterEach(() => {
     cleanup();
     document.body.innerHTML = '';
+    document.documentElement.removeAttribute('data-marketing-preview-editing');
     delete document.documentElement.scrollHeight;
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -125,6 +127,52 @@ it('keeps a mobile section tap aligned when the browser bars change height', () 
     frame(420);
     expect(target.getBoundingClientRect().top).toBe(64);
     expect(document.documentElement).not.toHaveClass('marketing-scrolling');
+});
+
+it('finishes a wheel transition while the layout height stays stable', () => {
+    const style = document.documentElement.style;
+    try {
+        style.setProperty('--marketing-layout-height', '764px');
+        wheel(); frame(0); frame(160);
+        vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(712);
+        window.dispatchEvent(new Event('resize'));
+        frame(420);
+        expect(position).toBe(700);
+        expect(document.documentElement).not.toHaveClass('marketing-scrolling');
+    } finally {
+        style.removeProperty('--marketing-layout-height');
+    }
+});
+
+it('moves to the built mobile rail target while the current title is typing', () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
+    main().innerHTML = `
+        <div class="marketing-desktop"><div class="marketing-home">
+            <section class="marketing-scene" id="section-faq" data-index="0"></section>
+        </div></div>
+        <div class="marketing-mobile"><div class="marketing-home">
+            <nav data-marketing-scene-nav><button data-scroll-target="mobile-section-faq"><span></span></button></nav>
+            <section class="marketing-scene" data-index="0"><h2 data-marketing-section-title data-typing-state="typing">미리보기</h2></section>
+            <section class="marketing-scene" id="mobile-section-faq" data-index="2"></section>
+        </div></div>`;
+    const desktop = main().querySelector('.marketing-desktop section');
+    desktop.getClientRects = () => [];
+    main().querySelector('h2').getBoundingClientRect = () => ({ top: 100, bottom: 132, height: 32 });
+    const target = document.getElementById('mobile-section-faq');
+    main().querySelector('nav span').click();
+    frame(0); frame(420);
+    expect(target.getBoundingClientRect().top).toBe(64);
+    expect(position).toBe(1400);
+});
+
+it('cancels scene motion on preview editing and leaves its scroll input native', () => {
+    wheel(); frame(0);
+    document.documentElement.setAttribute('data-marketing-preview-editing', '');
+    document.dispatchEvent(new Event(MARKETING_PREVIEW_EDITS));
+    expect(callbacks.size).toBe(0);
+    expect(wheel().defaultPrevented).toBe(false);
+    document.documentElement.removeAttribute('data-marketing-preview-editing');
+    expect(wheel().defaultPrevented).toBe(true);
 });
 
 it('keeps scrolling native and returns to the top immediately under reduced motion', () => {

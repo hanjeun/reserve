@@ -41,7 +41,8 @@ class ReservationRecoveryControllerTest {
     @BeforeEach
     void prepare() {
         mvc = standaloneSetup(new ReservationApiController(service, limiter,
-                mock(kr.it.reserve.reservation.service.ReservationRemovalService.class), protection)).setControllerAdvice(new GlobalExceptionHandler())
+                mock(kr.it.reserve.reservation.service.ReservationRemovalService.class), protection,
+                mock(kr.it.reserve.reservation.service.ReservationCancellationService.class))).setControllerAdvice(new GlobalExceptionHandler())
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper)).build();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(member, null, List.of()));
         request = new ReservationCreateRequest(10L, LocalDate.now().plusDays(2), LocalTime.NOON, 1, null, false);

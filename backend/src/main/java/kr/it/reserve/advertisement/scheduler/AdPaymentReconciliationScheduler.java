@@ -25,6 +25,7 @@ public class AdPaymentReconciliationScheduler {
     private final AdPaymentLedgerService ledger;
     private final AdPaymentService payments;
 
+    @kr.it.reserve.global.scheduling.SharedSweep("ad-payment-reconciliation")
     @Scheduled(fixedDelayString = "${advertisement.payments.reconcile-delay-ms:300000}", initialDelay = 300000)
     public void reconcile() {
         for (Long id : ads.findWithoutPaymentAttempt(PageRequest.of(0, 10))) {

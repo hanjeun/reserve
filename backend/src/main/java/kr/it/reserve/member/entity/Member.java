@@ -1,9 +1,9 @@
 package kr.it.reserve.member.entity;
 
 import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.Instant;
 import jakarta.persistence.*;
 import lombok.*;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -12,6 +12,7 @@ import kr.it.reserve.global.security.LoginIdentity;
 
 @Entity
 @org.hibernate.annotations.DynamicUpdate
+@org.hibernate.annotations.BatchSize(size = 32)
 @Table(name = "member", indexes = @Index(name = "idx_member_oauth_subject", columnList = "provider,provider_id,deleted_at"))
 @Getter
 @Setter
@@ -56,6 +57,10 @@ public class Member implements LoginIdentity {
 
     @Column(name = "account_recovery_mfa_required", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean accountRecoveryMfaRequired;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "login_mfa_required", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private boolean loginMfaRequired;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false)
@@ -226,6 +231,7 @@ public class Member implements LoginIdentity {
         this.accountRecoveryDigest = null;
         this.accountRecoveryExpiresAt = null;
         this.accountRecoveryMfaRequired = false;
+        this.loginMfaRequired = false;
         this.role = Role.USER;
         this.provider = null;
         this.providerId = null;

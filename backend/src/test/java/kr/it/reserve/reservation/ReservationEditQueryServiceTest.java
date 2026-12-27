@@ -148,12 +148,15 @@ class ReservationEditQueryServiceTest {
         givenReservation();
         store.setDeletedAt(LocalDateTime.now());
         denyEveryRead(member, 10L, HttpStatus.NOT_FOUND);
+        assertLockedStoreRejects(HttpStatus.NOT_FOUND);
         store.setDeletedAt(null);
         store.suspend(null, "synthetic");
         denyEveryRead(member, 10L, HttpStatus.NOT_FOUND);
+        assertLockedStoreRejects(HttpStatus.NOT_FOUND);
         store.setStatus(kr.it.reserve.store.entity.StoreStatus.ACTIVE);
         owner.suspend(null, "synthetic");
         denyEveryRead(member, 10L, HttpStatus.BAD_REQUEST);
+        assertLockedStoreRejects(HttpStatus.BAD_REQUEST);
         verifyNoInteractions(storeService, reservationService);
     }
 
@@ -193,14 +196,29 @@ class ReservationEditQueryServiceTest {
 
     private void assertPatchGuardRejects() {
         StoreRepository stores = mock(StoreRepository.class);
-        PaymentService payments = mock(PaymentService.class);
-        ReservationService mutations = new ReservationService(reservations, stores, mock(HolidayService.class), payments,
-                mock(EmailService.class), mock(MemberRepository.class), mock(AuditLogService.class),
-                mock(QrCheckinTokenProvider.class), mock(ReservationCreationGuard.class), org.mockito.Mockito.mock(kr.it.reserve.reservation.service.ReservationConsentService.class), mock(ReservationNoShowRestriction.class));
+        ReservationService mutations = mutations(stores);
         when(reservations.findByIdForUpdate(23L)).thenReturn(Optional.of(reservation));
         assertThatThrownBy(() -> mutations.updateReservation(23L, new ReservationUpdateRequest(), member))
                 .isInstanceOfSatisfying(ReservationException.class, error -> assertThat(error.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
         verifyNoInteractions(stores, storeService, reservationService);
         verify(reservations, never()).save(any());
+    }
+
+    private void assertLockedStoreRejects(HttpStatus expected) {
+        StoreRepository stores = mock(StoreRepository.class);
+        ReservationService mutations = mutations(stores);
+        when(reservations.findByIdForUpdate(23L)).thenReturn(Optional.of(reservation));
+        when(stores.findByIdForUpdate(10L)).thenReturn(Optional.of(store));
+        assertThatThrownBy(() -> mutations.updateReservation(23L, new ReservationUpdateRequest(), member))
+                .isInstanceOfSatisfying(ReservationException.class, error -> assertThat(error.getStatus()).isEqualTo(expected));
+        verify(stores).findByIdForUpdate(10L);
+        verify(reservations, never()).save(any());
+    }
+
+    private ReservationService mutations(StoreRepository stores) {
+        PaymentService payments = mock(PaymentService.class);
+        return new ReservationService(reservations, stores, mock(HolidayService.class), payments,
+                mock(EmailService.class), mock(MemberRepository.class), mock(AuditLogService.class),
+                mock(QrCheckinTokenProvider.class), mock(ReservationCreationGuard.class), org.mockito.Mockito.mock(kr.it.reserve.reservation.service.ReservationConsentService.class), mock(ReservationNoShowRestriction.class));
     }
 }

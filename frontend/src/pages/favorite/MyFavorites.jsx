@@ -3,7 +3,8 @@ import { PageTitle, PageDescription } from '../../components/common/PageTypograp
 import { useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useListSearchParams } from '../../hooks/useListQueryNormalization';
-import { DataState, FilterMenu, FilterToolbar, PageContainer, StoreCardSkeleton } from '../../components/common';
+import { DataState, FilterToolbar, PageContainer, StoreCardSkeleton } from '../../components/common';
+import ListFilter from '../../components/common/ListFilter';
 import AnimatedContent from '../../components/common/AnimatedContent';
 import ListingContent from '../../components/common/ListingContent';
 import TextLink from '../../components/common/TextLink';
@@ -14,7 +15,7 @@ import { StoreCard } from '../../components/store';
 import StoreListViewToggle from '../../components/store/StoreListViewToggle';
 import StoreListRow from '../../components/store/StoreListRow';
 import StoreListRowSkeleton from '../../components/store/StoreListRowSkeleton';
-import Bone from '../../components/common/Bone';
+import { ProfileStoreToolsSkeleton } from '../../components/feed/FeedSkeleton';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import useViewModeParam from '../../hooks/useViewModeParam';
 import useListRefreshAnchor from '../../hooks/useListRefreshAnchor';
@@ -68,10 +69,10 @@ export const FavoriteListing = ({ embedded = false }) => {
         id:          fav.storeId,
         publicId:    fav.storePublicId,
         name:        fav.storeName,
+        verifiedBusiness: fav.verifiedBusiness,
         category:    fav.storeCategory,
         mainImageUrl: fav.storeMainImageUrl,
         squareListImage: fav.squareListImage,
-        verifiedBusiness: fav.verifiedBusiness,
         rating:      fav.storeRating   ?? 0,
         reviewCount: fav.storeReviewCount ?? 0,
     });
@@ -124,11 +125,11 @@ export const FavoriteListing = ({ embedded = false }) => {
                 client.invalidateQueries({ queryKey: ['feed', 'profile-favorites'] })])}
                 autoRefreshDomain={autoRefreshDomain}
                 loading={showStores && (loading || refetching)} initialLoading={showStores && loading}
-                extraSkeleton={<Bone width={44} height={44} borderRadius={10} />}
+                extraSkeleton={<ProfileStoreToolsSkeleton hasFilter={hasContentLikes} />}
                 extra={showStores || hasContentLikes ? <div className="reserve-favorites-toolbar">
                     <StoreListViewToggle view={view} onChange={setView} disabled={showStores && loading} />
-                    {hasContentLikes && <FilterMenu appearance="plain" value={kind} options={kinds} aria-label="좋아요 종류"
-                        onChange={value => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('kind', value); return next; })} />}
+                    {hasContentLikes && <ListFilter label="좋아요 필터" selects={[{ key: 'kind', ariaLabel: '좋아요 종류', value: kind, options: kinds,
+                        onChange: value => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('kind', value); return next; }) }]} />}
                 </div> : undefined} />
 
             {/* 콘텐츠 상태에 따라 목록과 조회 안내를 표시한다. */}

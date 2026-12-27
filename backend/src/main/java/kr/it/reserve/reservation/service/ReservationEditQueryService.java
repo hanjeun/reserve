@@ -55,12 +55,7 @@ public class ReservationEditQueryService {
         if (!matches.test(store)) {
             throw new ReservationException("이 가게의 예약이 아니에요.", HttpStatus.BAD_REQUEST);
         }
-        if (store.isDeleted() || store.isSuspended()) {
-            throw new ReservationException("가게를 찾을 수 없어요.", HttpStatus.NOT_FOUND);
-        }
-        if (store.getOwner() != null && store.getOwner().isSuspended()) {
-            throw new ReservationException("현재 운영이 중단된 가게예요. 예약을 변경할 수 없어요.", HttpStatus.BAD_REQUEST);
-        }
+        ReservationAccess.editableStore(store);
         return store;
     }
 }

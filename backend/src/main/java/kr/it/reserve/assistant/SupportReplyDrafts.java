@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.Timer;
 import kr.it.reserve.chat.dto.ChatMessageResponse;
 import kr.it.reserve.chat.dto.ReplyDraftResponse;
 import kr.it.reserve.chat.service.ReplyDraftPolicy;
+import kr.it.reserve.chat.service.SupportChatReplyProvider;
 import kr.it.reserve.chat.entity.SenderRole;
 import org.springframework.stereotype.Service;
 
@@ -14,7 +15,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 @Service
-public class SupportReplyDrafts {
+public class SupportReplyDrafts implements SupportChatReplyProvider {
     private static final int MAX_POLICY_QUESTION_LENGTH = 240;
     private static final Pattern POLICY_QUESTION = Pattern.compile("방법|절차|규정|정책|기준|조건|어떻게");
 
@@ -26,6 +27,7 @@ public class SupportReplyDrafts {
         this.metrics = metrics;
     }
 
+    @Override
     public ReplyDraftResponse fromChat(List<ChatMessageResponse> messages) {
         Timer.Sample sample = Timer.start(metrics);
         ReplyDraftResponse draft = ReplyDraftResponse.needsReview(null);

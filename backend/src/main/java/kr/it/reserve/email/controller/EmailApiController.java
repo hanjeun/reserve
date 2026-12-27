@@ -5,6 +5,8 @@ import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.error.EmailException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.ratelimit.ResourceLimitException;
+import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +27,7 @@ public class EmailApiController {
 
     private final EmailVerificationService verificationService;
     private final RateLimiter rateLimiter;
+    private final ResourceRateLimiter resourceLimits;
 
     /** 잠금 충돌이 이 경계에 도달하면 서비스 트랜잭션은 이미 롤백된 상태다. */
     @ExceptionHandler(PessimisticLockingFailureException.class)
@@ -42,8 +45,9 @@ public class EmailApiController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> sendVerificationCode(@RequestBody Map<String, String> request,
                                                                     HttpServletRequest httpRequest) {
         String ip = IpExtractor.extract(httpRequest);
-        if (!rateLimiter.tryConsume(ip, RateLimiter.Policy.EMAIL_SEND)) {
-            throw new EmailException("이메일 발송 요청이 너무 많아요. 잠시 후 다시 시도해주세요.", HttpStatus.TOO_MANY_REQUESTS);
+        var ipPolicy = RateLimiter.Policy.EMAIL_SEND;
+        if (!rateLimiter.tryConsume(ip, ipPolicy)) {
+            throw ResourceLimitException.exceeded("이메일 발송", ipPolicy.refillDuration().toMillis());
         }
 
         String email = request.get("email");
@@ -57,6 +61,7 @@ public class EmailApiController {
             throw new EmailException("올바른 이메일 형식이 아니에요.", HttpStatus.BAD_REQUEST);
         }
 
+        resourceLimits.authEmail(ResourceRateLimiter.AuthEmail.SIGNUP, email);
         var expiresAt = verificationService.sendVerificationCode(email);
 
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(

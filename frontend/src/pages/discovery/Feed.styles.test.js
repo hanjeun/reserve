@@ -43,7 +43,7 @@ const toolbarOffsets = (style, controlHeight) => {
 };
 
 describe('feed directory toolbar alignment source contracts', () => {
-    it('aligns the profile favorites skeleton and results with the profile tabs', () => {
+    it('프로필의 가게와 찜 탭은 골격과 본문의 여백과 카드 열을 맞춰요', () => {
         for (const width of [320, 402, 575, 576, 768, 1280]) {
             const tabs = styleAtWidth(['.reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note)'], width);
             const favorites = styleAtWidth(['.reserve-profile-favorites'], width);
@@ -51,6 +51,9 @@ describe('feed directory toolbar alignment source contracts', () => {
             expect(tabs['margin-inline']).toBe(width <= 575 ? '16px' : '24px');
             expect(favorites['margin-inline']).toBe(tabs['margin-inline']);
             expect(stores['margin-inline']).toBe(tabs['margin-inline']);
+            const storeGrid = styleAtWidth(['.rsv-store-grid', '.reserve-profile-stores .rsv-store-grid'], width);
+            const favoriteGrid = styleAtWidth(['.rsv-fav-grid', '.reserve-profile-favorites .rsv-fav-grid'], width);
+            expect(storeGrid['grid-template-columns']).toBe(favoriteGrid['grid-template-columns']);
         }
     });
 

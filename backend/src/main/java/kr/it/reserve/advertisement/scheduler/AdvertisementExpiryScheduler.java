@@ -19,6 +19,7 @@ public class AdvertisementExpiryScheduler {
      * 일일 cron은 그 시각에 서버가 내려가 있으면 다음 날까지 놓치므로, 재기동 뒤에도 곧바로 따라잡는다.
      * 날짜 판정은 서비스 내부의 {@code ServiceTime.today()}가 KST로 고정한다.
      */
+    @kr.it.reserve.global.scheduling.SharedSweep("ad-expiry")
     @Scheduled(
             fixedDelayString = "${advertisement.expiry-scan-delay-ms:600000}",
             initialDelayString = "${advertisement.expiry-scan-initial-delay-ms:30000}")

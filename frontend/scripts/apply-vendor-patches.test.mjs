@@ -8,7 +8,8 @@ import { applyVendorPatches } from './apply-vendor-patches.mjs';
 
 const frontendRoot = fileURLToPath(new URL('..', import.meta.url));
 const patchFiles = ['@rc-component+tabs+1.13.0.patch', '@rc-component+util+1.13.0.patch', '@rc-component+image+1.10.0.patch',
-    '@rc-component+tabs+2.0.0.patch', '@rc-component+util+1.14.1.patch'];
+    '@rc-component+tabs+2.0.0.patch', '@rc-component+util+1.14.1.patch', '@rc-component+notification+2.1.1.patch',
+    'html5-qrcode+2.3.8.patch', '@rc-component+form+1.8.6.patch', '@react-router+dev+7.18.5.patch'];
 const tabSource = (cjs, modern = false) => [
     cjs ? '  const overlayClassName = (0, _clsx.clsx)(popupClassName, {' : '  const overlayClassName = clsx(popupClassName, {',
     '    [`${dropdownPrefix}-rtl`]: rtl',
@@ -34,9 +35,13 @@ function fixture(run, { externalTabs = false, modern = false } = {}) {
             return source;
         });
         const tabsRoot = externalTabs ? 'external-tabs' : 'node_modules/@rc-component/tabs';
+        write('node_modules/html5-qrcode/package.json', '{"version":"2.3.8"}');
         write(`${tabsRoot}/package.json`, JSON.stringify({ version: modern ? '2.0.0' : '1.13.0' }));
         write('node_modules/@rc-component/util/package.json', JSON.stringify({ version: modern ? '1.14.1' : '1.13.0' }));
         write('node_modules/@rc-component/image/package.json', JSON.stringify({ version: '1.10.0' }));
+        write('node_modules/@rc-component/notification/package.json', JSON.stringify({ version: '2.1.1' }));
+        write('node_modules/@rc-component/form/package.json', JSON.stringify({ version: '1.8.6' }));
+        write('node_modules/@react-router/dev/package.json', JSON.stringify({ version: '7.18.5' }));
         const files = [
             write(`${tabsRoot}/es/TabNavList/OperationNode.js`, tabSource(false, modern)),
             write(`${tabsRoot}/lib/TabNavList/OperationNode.js`, tabSource(true, modern)),
@@ -45,7 +50,7 @@ function fixture(run, { externalTabs = false, modern = false } = {}) {
         ];
         for (const block of patches.slice(1).flatMap(source => source.split(/(?=^diff --git )/m))) {
             const lines = block.split('\n');
-            const target = /^diff --git a\/(node_modules\/@rc-component\/(?:util\/(?:es|lib)\/Dom|image\/(?:es|lib)(?:\/hooks)?)\/[A-Za-z]+\.js) /.exec(lines[0])?.[1];
+            const target = /^diff --git a\/(node_modules\/(?:@react-router\/dev\/dist\/cli\/index\.js|@rc-component\/(?:util\/(?:es|lib)\/Dom|(?:image|notification)\/(?:es|lib)(?:\/(?:hooks|NotificationList))?|form\/es)\/[A-Za-z]+\.js|html5-qrcode\/(?:esm|cjs|es2015)\/zxing-html5-qrcode-decoder\.js)) /.exec(lines[0])?.[1];
             if (!target) continue;
             const start = lines.findIndex(line => line.startsWith('@@ '));
             assert.ok(start > 0);
@@ -64,14 +69,17 @@ function fixture(run, { externalTabs = false, modern = false } = {}) {
 
 test('clean install applies the approved ES/CJS fixes and repeated installation is idempotent', () => fixture(({ root, write, read }) => {
     const unrelated = write('node_modules/unrelated.js', 'keep this file');
-    assert.deepEqual(applyVendorPatches(root), { applied: 16, alreadyApplied: 0 });
+    assert.deepEqual(applyVendorPatches(root), { applied: 27, alreadyApplied: 0 });
     const [tabsEs, tabsCjs, delayEs, delayCjs] = read();
     for (const source of [tabsEs, tabsCjs]) {
         assert.doesNotMatch(source, /moreNode = mobile \? null/);
         assert.match(source, /moreNode = \/\*#__PURE__\*\/React\.createElement/);
     }
     for (const source of [delayEs, delayCjs]) assert.equal(source.match(/React\.useEffect/g)?.length, 1);
-    assert.deepEqual(applyVendorPatches(root), { applied: 0, alreadyApplied: 16 });
+    assert.match(read().at(-2), /\/\*#__PURE__\*\/Object\.assign\(InternalForm, \{ FormProvider, Field, List, useForm, useWatch \}\)/);
+    assert.match(read().at(-1), /envDir: false/);
+    assert.doesNotMatch(read().at(-1), /envFile:/);
+    assert.deepEqual(applyVendorPatches(root), { applied: 0, alreadyApplied: 27 });
     assert.equal(fs.readFileSync(unrelated, 'utf8'), 'keep this file');
 }));
 
@@ -84,7 +92,7 @@ test('changed package version fails before any file is patched', () => fixture((
 
 test('reviewed upgrades preserve the open property and upstream delay cleanup without duplicating it', () => fixture(({ root, read }) => {
     const delayBefore = read().slice(2, 4);
-    assert.deepEqual(applyVendorPatches(root), { applied: 14, alreadyApplied: 0 });
+    assert.deepEqual(applyVendorPatches(root), { applied: 25, alreadyApplied: 0 });
     const [tabsEs, tabsCjs, ...rest] = read();
     for (const source of [tabsEs, tabsCjs]) {
         assert.doesNotMatch(source, /moreNode = mobile \? null/);
@@ -92,7 +100,7 @@ test('reviewed upgrades preserve the open property and upstream delay cleanup wi
     }
     assert.deepEqual(rest.slice(0, 2), delayBefore);
     for (const source of rest.slice(0, 2)) assert.equal(source.match(/React\.useEffect/g)?.length, 1);
-    assert.deepEqual(applyVendorPatches(root), { applied: 0, alreadyApplied: 14 });
+    assert.deepEqual(applyVendorPatches(root), { applied: 0, alreadyApplied: 25 });
 }, { modern: true }));
 
 test('a source mismatch in the final file leaves earlier files untouched', () => fixture(({ root, files, read }) => {

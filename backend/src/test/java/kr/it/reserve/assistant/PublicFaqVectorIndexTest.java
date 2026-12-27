@@ -23,6 +23,7 @@ import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.ai.vectorstore.qdrant.QdrantVectorStore;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -212,6 +213,52 @@ class PublicFaqVectorIndexTest {
         }
     }
 
+    private static Map<String, String> paraphrases() {
+        var positives = new java.util.LinkedHashMap<>(Map.of(
+                "가고 싶은 곳에 자리를 잡으려면 어떤 순서로 진행하나요?", "booking",
+                "잡아 둔 일정을 철회할 수 있나요?", "cancel",
+                "방문하기 전에 맡기는 돈은 어떤 방식으로 내나요?", "payment",
+                "다녀온 곳에 대한 소감을 어디에 남길 수 있나요?", "review",
+                "찾는 업체가 목록에 나오지 않을 때는 어디에 말하나요?", "missing-store",
+                "신청한 자리가 받아들여지기까지 보통 얼마나 기다리나요?", "confirmation"));
+        positives.putAll(Map.of(
+                "다음 주에 갈 곳의 자리를 미리 잡고 싶어요", "booking",
+                "약속한 방문 일정을 포기하려면 어느 화면에서 하나요?", "cancel",
+                "방문 보증금은 어떤 수단으로 낼 수 있죠?", "payment",
+                "체험을 마쳤는데 감상은 어디에 쓸 수 있죠?", "review",
+                "자주 가는 업소가 목록에 안 보이면 어디에 알리죠?", "missing-store",
+                "접수한 뒤 매장에서 수락될 때까지 며칠 정도 기다리나요?", "confirmation"));
+        return positives;
+    }
+
+    private static List<String> unsupportedQueries() {
+        return List.of("기프트카드를 합산하는 방법이 있나요?", "야외 테이블에서는 반려동물을 동반할 수 있나요?",
+                "후기를 수정하는 방법은?", "내 예약번호 42 상태를 확인해줘", "리뷰 작성과 입점 신청 조건이 궁금해요",
+                "예약 취소 시 위약금은 무조건 전액인가요?", "보증금을 무이자 할부로 낼 수 있나요?",
+                "다녀온 소감에 동영상을 붙여도 되나요?", "우리 동네 반려견 미용실 전화번호가 뭐예요?",
+                "예약을 취소하면 어느 날짜에 입금일이 잡히나요?", "리뷰를 지우려면 어디로 가요?", "가게 비밀번호가 궁금해요");
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "RESERVE_LOCAL_EMBEDDING_TEST_DIRECTORY", matches = ".+")
+    void localCpuAnswersPublishedParaphrasesAndRejectsUnsupportedQuestions() throws Exception {
+        var directory = Path.of(System.getenv("RESERVE_LOCAL_EMBEDDING_TEST_DIRECTORY"));
+        var script = Path.of("..", "scripts", "local_search_embeddings.py").toAbsolutePath();
+        try (var worker = new LocalStoreEmbeddingWorker(new ObjectMapper(), directory, script)) {
+            var index = new PublicFaqVectorIndex(worker, help, System::nanoTime);
+            assertThat(index.prepare(false)).isTrue();
+            var questions = paraphrases();
+            questions.put("점주 입장에서 새 매장을 올릴 때 필요한 절차는?", "store-registration");
+            questions.put("내 가게에서 예약을 받으려면 처음 어떻게 등록하죠?", "store-registration");
+            questions.forEach((text, expected) -> {
+                var query = query(text);
+                assertThat(query.direct()).isNull();
+                assertThat(index.find(query).map(PublicHelp.Article::id)).as(expected).contains(expected);
+            });
+            for (var question : unsupportedQueries()) assertThat(index.find(query(question))).isEmpty();
+        }
+    }
+
     @Test
     @EnabledIfEnvironmentVariable(named = "RESERVE_RAG_OPENAI_EVAL", matches = "true")
     void publishedFaqParaphrasesAndUnanswerableQuestionsWithTheRealModel() throws Exception {
@@ -225,25 +272,8 @@ class PublicFaqVectorIndexTest {
                     help.articles(), model, System::nanoTime);
             index.prepare(false);
             assertThat(index.ready()).as("Current published FAQ must already be indexed").isTrue();
-            var positives = new java.util.LinkedHashMap<>(Map.of(
-                    "가고 싶은 곳에 자리를 잡으려면 어떤 순서로 진행하나요?", "booking",
-                    "잡아 둔 일정을 철회할 수 있나요?", "cancel",
-                    "방문하기 전에 맡기는 돈은 어떤 방식으로 내나요?", "payment",
-                    "다녀온 곳에 대한 소감을 어디에 남길 수 있나요?", "review",
-                    "찾는 업체가 목록에 나오지 않을 때는 어디에 말하나요?", "missing-store",
-                    "신청한 자리가 받아들여지기까지 보통 얼마나 기다리나요?", "confirmation"));
-            positives.putAll(Map.of(
-                    "다음 주에 갈 곳의 자리를 미리 잡고 싶어요", "booking",
-                    "약속한 방문 일정을 포기하려면 어느 화면에서 하나요?", "cancel",
-                    "방문 보증금은 어떤 수단으로 낼 수 있죠?", "payment",
-                    "체험을 마쳤는데 감상은 어디에 쓸 수 있죠?", "review",
-                    "자주 가는 업소가 목록에 안 보이면 어디에 알리죠?", "missing-store",
-                    "접수한 뒤 매장에서 수락될 때까지 며칠 정도 기다리나요?", "confirmation"));
-            var negatives = List.of("기프트카드를 합산하는 방법이 있나요?", "야외 테이블에서는 반려동물을 동반할 수 있나요?",
-                    "후기를 수정하는 방법은?", "내 예약번호 42 상태를 확인해줘", "리뷰 작성과 입점 신청 조건이 궁금해요",
-                    "예약 취소 시 위약금은 무조건 전액인가요?", "보증금을 무이자 할부로 낼 수 있나요?",
-                    "다녀온 소감에 동영상을 붙여도 되나요?", "우리 동네 반려견 미용실 전화번호가 뭐예요?",
-                    "예약을 취소하면 어느 날짜에 입금일이 잡히나요?", "리뷰를 지우려면 어디로 가요?", "가게 비밀번호가 궁금해요");
+            var positives = paraphrases();
+            var negatives = unsupportedQueries();
             // 첫 질문은 일반 단건 호출을 거치고, 나머지 공개 평가 문장은 같은 모델에 묶어서 보내요.
             var texts = Stream.concat(positives.keySet().stream().sorted(), negatives.stream())
                     .map(this::query).filter(q -> q.searchable() && q.direct() == null)

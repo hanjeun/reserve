@@ -1,60 +1,133 @@
 import { useEffect } from 'react';
-import { isHorizontalPhotoSwipe } from '../utils/photoPreview';
-
-/*
- * 열린 AntD 미리보기의 탐색 버튼으로 좌우 넘김을 위임한다. 확대 중 드래그는 사진 이동으로 남기고 사진이 한 장이면 넘기지 않는다.
- */
+import { isHorizontalPhotoSwipe, PHOTO_SLIDE_DURATION_MS, PHOTO_SLIDE_EASING, PHOTO_TOUCH_SLOP } from '../utils/photoPreview';
 
 const PREVIEW_ROOT = '.ant-image-preview';
-// 이 배율을 넘으면 확대 상태로 본다 — 그때의 드래그는 넘김이 아니라 팬(이동)이다.
-const ZOOM_THRESHOLD = 1.05;
+const PREVIEW_IMAGE = '.ant-image-preview-img';
+const SWIPE_DISTANCE = 56;
+const DRAG_LIMIT = 72;
+const RETURN_DURATION_MS = 180;
 
-const isZoomed = (root, view) => {
-    const img = root.querySelector('img');
-    if (!img) return false;
-    try {
-        const m = new view.DOMMatrixReadOnly(view.getComputedStyle(img).transform);
-        return Math.hypot(m.a, m.b) > ZOOM_THRESHOLD;
-    } catch {
-        return false;
-    }
+const previewButton = (root, forward) => root.querySelector(`.ant-image-preview-switch-${forward ? 'next' : 'prev'}`);
+
+const isFitted = image => {
+    // AntD가 인라인에 지정한 배율을 읽어 확대 전환 중에도 입력이 섞이지 않게 한다.
+    const scale = /\bscale3d\(([^,]+)/.exec(image.style.transform)?.[1];
+    return scale == null || Math.abs(Number(scale)) === 1;
 };
 
+function swipeTarget(image) {
+    if (!image.matches?.(PREVIEW_IMAGE) || !isFitted(image)) return null;
+    const root = image.closest(PREVIEW_ROOT);
+    const body = image.closest('.ant-image-preview-body');
+    return body && root && previewButton(root, true) ? { image, body, root } : null;
+}
+
 export function stepImagePreview(root, forward) {
-    const direction = forward ? 'next' : 'prev';
-    root.querySelector(`.ant-image-preview-switch-${direction}`)?.click();
+    const button = previewButton(root, forward);
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
 }
 
 const useImagePreviewSwipe = (ownerDocument = globalThis.document) => {
     useEffect(() => {
         const view = ownerDocument?.defaultView;
         if (!view) return undefined;
-        let start = null;
+        let drag = null;
+        let touchImage = null;
+        let motion = null;
+        const reducedMotion = view.matchMedia?.('(prefers-reduced-motion: reduce)');
+
+        const clearDrag = () => {
+            drag?.body.style.removeProperty('translate');
+            drag = null;
+            motion?.cancel();
+            motion = null;
+        };
+
+        const finishDrag = forward => {
+            if (!drag) return;
+            const { body, root, offset } = drag;
+            clearDrag();
+            const advanced = forward !== undefined && root.isConnected && stepImagePreview(root, forward);
+            if ((!advanced && !offset) || !body.isConnected || reducedMotion?.matches) return;
+            const from = advanced ? (forward ? 40 : -40) : offset;
+            motion = body.animate?.([
+                { translate: `${from}px 0px`, opacity: advanced ? 0.85 : 1 },
+                { translate: '0px 0px', opacity: 1 },
+            ], { duration: advanced ? PHOTO_SLIDE_DURATION_MS : RETURN_DURATION_MS, easing: PHOTO_SLIDE_EASING });
+        };
 
         const onDown = (e) => {
-            start = null;
-            if (!e.isPrimary || e.button !== 0 || !e.target.matches?.('img')) return;
-            const el = e.target.closest?.(PREVIEW_ROOT);
-            if (!el || isZoomed(el, view)) return;
-            start = { root: el, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+            clearDrag();
+            if (!e.isPrimary || e.button !== 0) return;
+            const target = swipeTarget(e.target);
+            if (!target) return;
+            drag = { ...target, pointerId: e.pointerId, x: e.clientX, y: e.clientY, axis: null, offset: 0 };
+            if (e.isTrusted && e.pointerType === 'mouse') target.image.setPointerCapture?.(e.pointerId);
+        };
+
+        const onMove = e => {
+            if (!drag || drag.pointerId !== e.pointerId) return;
+            const dx = e.clientX - drag.x;
+            const dy = e.clientY - drag.y;
+            if (!drag.axis && Math.hypot(dx, dy) >= PHOTO_TOUCH_SLOP) {
+                drag.axis = Math.abs(dx) >= Math.abs(dy) * 1.25 ? 'horizontal' : 'vertical';
+            }
+            if (drag.axis !== 'horizontal' || reducedMotion?.matches) return;
+            const resistance = previewButton(drag.root, dx < 0)?.disabled ? 0.2 : 0.65;
+            drag.offset = Math.max(-DRAG_LIMIT, Math.min(DRAG_LIMIT, dx * resistance));
+            // 넘김 미리보기는 부모를 움직여 확대·회전 좌표에 섞이지 않게 한다.
+            drag.body.style.setProperty('translate', `${drag.offset}px 0px`);
         };
 
         const onUp = (e) => {
-            if (!start || start.pointerId !== e.pointerId) return;
-            const { root, x, y } = start;
-            start = null;
-            if (e.type === 'pointercancel' || isZoomed(root, view)) return;
-            const dx = e.clientX - x;
-            if (isHorizontalPhotoSwipe(dx, e.clientY - y)) stepImagePreview(root, dx < 0);
+            if (!drag || drag.pointerId !== e.pointerId) return;
+            const dx = e.clientX - drag.x;
+            const advance = e.type === 'pointerup' && drag.axis !== 'vertical' && isFitted(drag.image)
+                && Math.abs(dx) >= SWIPE_DISTANCE && isHorizontalPhotoSwipe(dx, e.clientY - drag.y);
+            finishDrag(advance ? dx < 0 : undefined);
         };
 
-        // passive: true — preventDefault 를 하지 않는다(핀치 줌·팬을 막으면 안 된다).
+        const onMouseDown = e => {
+            if (e.button !== 0 || e.target !== drag?.image) return;
+            e.preventDefault();
+            e.stopPropagation();
+        };
+
+        const onTouch = e => {
+            if (e.type === 'touchstart') {
+                touchImage = e.touches.length === 1 ? swipeTarget(e.target)?.image : null;
+                // 한 손가락 넘김이 핀치로 바뀌면 AntD가 두 손가락을 받는다.
+                if (e.touches.length > 1) clearDrag();
+            }
+            if (e.target !== touchImage) return;
+            e.stopPropagation();
+            if (e.type === 'touchend' || e.type === 'touchcancel') touchImage = null;
+        };
+
         const controller = new view.AbortController();
-        const opts = { capture: true, passive: true, signal: controller.signal };
+        const opts = { capture: true, signal: controller.signal };
         ownerDocument.addEventListener('pointerdown', onDown, opts);
+        ownerDocument.addEventListener('pointermove', onMove, opts);
         ownerDocument.addEventListener('pointerup', onUp, opts);
         ownerDocument.addEventListener('pointercancel', onUp, opts);
-        return () => controller.abort();
+        ownerDocument.addEventListener('lostpointercapture', onUp, opts);
+        ownerDocument.addEventListener('mousedown', onMouseDown, opts);
+        ownerDocument.addEventListener('wheel', e => {
+            if (e.target.closest?.(PREVIEW_ROOT)) clearDrag();
+        }, { ...opts, passive: true });
+        ownerDocument.addEventListener('keydown', e => {
+            if (['Escape', 'ArrowLeft', 'ArrowRight'].includes(e.key)) clearDrag();
+        }, opts);
+        for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+            ownerDocument.addEventListener(type, onTouch, { ...opts, passive: true });
+        }
+        view.addEventListener('blur', clearDrag, { signal: controller.signal });
+        return () => {
+            controller.abort();
+            clearDrag();
+        };
     }, [ownerDocument]);
 };
 

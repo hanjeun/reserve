@@ -23,6 +23,18 @@ beforeEach(() => {
     fixture.onSend.mockResolvedValue({ challengeId: 'challenge', expiresAt: new Date(Date.now() + 300000).toISOString() });
 });
 
+it('이메일 설정은 같은 줄에서 닫기와 설정을 제공해요', () => {
+    setup();
+    const close = screen.getByRole('button', { name: '닫기' });
+    const submit = screen.getByRole('button', { name: '이메일 로그인 설정' });
+    expect(close.parentElement).toBe(submit.parentElement);
+    expect(close.parentElement).toHaveClass('reserve-login-actions');
+    expect(submit).toHaveTextContent('설정');
+    fireEvent.click(close);
+    expect(fixture.onCancel).toHaveBeenCalledOnce();
+    expect(fixture.onSubmit).not.toHaveBeenCalled();
+});
+
 it('소셜 본인 확인은 목적을 안내하고 폼 제출 없이 선택한 작업만 시작해요', () => {
     show(<form onSubmit={fixture.onSubmit}><LoginMethodSocialProof title="패스키·인증 앱 등록"
         description="본인 확인 후 인증 수단 등록 화면으로 이어져요." provider="naver"

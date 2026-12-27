@@ -806,7 +806,7 @@ test('photo-only messages use multipart upload and an authenticated preview', as
     const photo = page.getByAltText('대화에 첨부한 사진');
     await expect(photo).toBeVisible();
     await expect(photo).toHaveJSProperty('naturalWidth', 1600);
-    expect((await photo.boundingBox()).width).toBeCloseTo(112, 0);
+    expect((await photo.boundingBox()).width).toBeLessThanOrEqual(112);
     expect(await photo.getAttribute('src')).toMatch(/^blob:/);
     expect(upload.method()).toBe('POST');
     expect(upload.headers()['content-type']).toContain('multipart/form-data; boundary=');

@@ -1,6 +1,9 @@
 package kr.it.reserve.chat.controller;
 
+import kr.it.reserve.chat.dto.ReplyDraftResponse;
+
 import jakarta.validation.Valid;
+import kr.it.reserve.chat.service.SupportChatReplyProvider;
 import kr.it.reserve.chat.dto.ChatMessageResponse;
 import kr.it.reserve.chat.dto.ChatRoomResponse;
 import kr.it.reserve.chat.dto.SendMessageRequest;
@@ -18,6 +21,7 @@ import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.member.entity.Member;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -38,6 +42,7 @@ public class AdminChatController {
     private final ChatModerationService moderationService;
     private final ChatImageService imageService;
     private final RateLimiter rateLimiter;
+    private final SupportChatReplyProvider replyDrafts;
 
     /** 방 목록 — 안 읽은 방이 먼저, 그다음 최근 순. */
     @PreAuthorize("hasRole('ADMIN')")
@@ -53,6 +58,14 @@ public class AdminChatController {
     public ResponseEntity<ApiResponse<List<ChatMessageResponse>>> messages(@PathVariable Long roomId) {
         Member admin = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
         return ResponseEntity.ok(ApiResponse.success(chatService.getRoomAsAdmin(roomId, admin.getId()), QUERY_SUCCESS_MESSAGE));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/rooms/{roomId}/reply-draft")
+    public ResponseEntity<ApiResponse<ReplyDraftResponse>> replyDraft(@PathVariable Long roomId) {
+        Member admin = SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE);
+        var draft = replyDrafts.fromChat(chatService.getRoomAsAdmin(roomId, admin.getId()));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(draft, QUERY_SUCCESS_MESSAGE));
     }
 
     @PreAuthorize("hasRole('ADMIN')")

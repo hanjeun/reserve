@@ -18,7 +18,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
-@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "reserve.business-plan.enabled", havingValue = "true")
 @RestController
 @RequestMapping("/api/member/plan")
 @RequiredArgsConstructor

@@ -1,5 +1,7 @@
 package kr.it.reserve.config.oauth2.subject;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import kr.it.reserve.testsupport.IsolatedMySql;
 import jakarta.persistence.EntityManager;
 import kr.it.reserve.config.jwt.JwtProperties;
 import kr.it.reserve.config.jwt.TokenProvider;
@@ -18,7 +20,6 @@ import kr.it.reserve.config.oauth2.events.OAuthSecurityEventTransaction;
 import kr.it.reserve.config.oauth2.events.VerifiedOAuthSecurityEvent;
 import kr.it.reserve.member.entity.AuthProvider;
 import kr.it.reserve.member.entity.Member;
-import kr.it.reserve.member.recovery.WithdrawalRecoveryService;
 import kr.it.reserve.member.repository.MemberRepository;
 import kr.it.reserve.member.service.LoginMethodService;
 import kr.it.reserve.member.service.MemberService;
@@ -30,6 +31,8 @@ import kr.it.reserve.file.service.FileDeletionOutboxService;
 import kr.it.reserve.file.repository.FileDeletionTaskRepository;
 import kr.it.reserve.global.security.PwnedPasswordChecker;
 import kr.it.reserve.lifecycle.service.DataLifecycleGuard;
+import kr.it.reserve.lifecycle.service.WithdrawalStoreSettings;
+import kr.it.reserve.member.recovery.WithdrawalRecoveryService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -91,6 +94,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 @Import({OAuthProviderTokenCipher.class, OAuthProviderTokenConverter.class, CustomOAuth2UserService.class,
         OAuthSessionIssuer.class, TokenProvider.class, OAuthSecurityEventTransaction.class,
         OAuthSecurityEventService.class, LoginMethodService.class, MemberService.class, MemberWithdrawalService.class,
+        WithdrawalRecoveryService.class, WithdrawalStoreSettings.class, kr.it.reserve.file.service.UploadTransactions.class,
         OAuthUnlinkOutboxService.class, OAuthUnlinkTokenCipher.class, FileDeletionOutboxService.class,
         kr.it.reserve.member.mfa.MfaPolicy.class, kr.it.reserve.member.mfa.MfaService.class,
         kr.it.reserve.member.mfa.MfaCrypto.class, kr.it.reserve.member.mfa.MfaPasskeys.class,
@@ -113,7 +117,6 @@ class OAuthSubjectSecurityMySqlReleaseTest {
     @Autowired OAuthUnlinkTaskRepository unlinkTasks;
     @Autowired FileDeletionTaskRepository fileTasks;
     @MockitoSpyBean MemberService core;
-    @MockitoBean WithdrawalRecoveryService withdrawalRecovery;
     @MockitoSpyBean MemberRepository members;
     @MockitoBean BCryptPasswordEncoder passwordEncoder;
     @MockitoBean EmailService email;
@@ -130,6 +133,7 @@ class OAuthSubjectSecurityMySqlReleaseTest {
     @TestConfiguration(proxyBeanMethods = false)
     @EnableConfigurationProperties({JwtProperties.class, kr.it.reserve.member.mfa.MfaProperties.class})
     static class Fixture {
+        @Bean ObjectMapper mapper() { return new ObjectMapper().findAndRegisterModules(); }
         @Bean MutableClock oauthFixtureClock() { return new MutableClock(); }
         @Bean CoordinatedSubjects oauthFixtureSubjects(OAuthSubjectSecurityRepository repository, MutableClock clock) {
             return new CoordinatedSubjects(repository, clock);
@@ -157,7 +161,8 @@ class OAuthSubjectSecurityMySqlReleaseTest {
 
     @BeforeEach
     void setUp() {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.45");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.45");
+        assertThat(withdrawal.recoveryEnabled()).isFalse();
         assertThat(jdbc.queryForObject("SELECT @@transaction_isolation", String.class)).isEqualTo("REPEATABLE-READ");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() "
                 + "AND table_name = 'member' AND index_name = 'idx_member_oauth_subject'", Integer.class)).isEqualTo(3);

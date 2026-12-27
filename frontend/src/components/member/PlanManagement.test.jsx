@@ -249,6 +249,48 @@ it('retains the approved Pro payment and retrieves its receipt on request', asyn
     expect(receipt).toHaveBeenCalledExactlyOnceWith(approvedPayment.merchantUid, expect.any(AbortSignal));
 });
 
+it('카카오페이 테스트 링크를 열지 않아도 일치하는 주문의 결제 확인서를 보여줘요', async () => {
+    const receiptUrl = 'https://mockup-pg-web.kakao.com/v1/confirmation/p/test/fixture';
+    vi.spyOn(memberService, 'getTestPlanReceipt').mockResolvedValue({
+        type: 'PRO_TEST', merchantUid: approvedPayment.merchantUid, receiptUrl,
+    });
+    show({ ...plan, testPayment: approvedPayment, offer: { gatewayTestCheckout: true } });
+    fireEvent.click(screen.getByRole('button', { name: '프로 결제 상세 보기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '영수증 확인' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'TEST 결제 확인서' });
+    const details = within(confirmation);
+    expect(confirmation).toHaveTextContent(approvedPayment.merchantUid);
+    expect(details.getByRole('button', { name: '주문번호 복사' })).toBeInTheDocument();
+    expect(details.getByText('9,900원')).toBeInTheDocument();
+    expect(details.getByText(/증빙용 영수증/)).toBeInTheDocument();
+    expect(details.queryByRole('link', { name: '영수증 보기' })).toBeNull();
+    expect(details.getByRole('link', { name: '카카오페이 테스트 페이지' })).toHaveAttribute('href', receiptUrl);
+});
+
+it('전표를 제공하지 않은 카카오페이 시험 주문은 검증된 승인 내역만 보여줘요', async () => {
+    vi.spyOn(memberService, 'getTestPlanReceipt').mockResolvedValue({
+        type: 'PRO_TEST', merchantUid: approvedPayment.merchantUid, receiptUrl: null,
+    });
+    show({ ...plan, testPayment: approvedPayment, offer: { gatewayTestCheckout: true } });
+    fireEvent.click(screen.getByRole('button', { name: '프로 결제 상세 보기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '영수증 확인' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'TEST 결제 확인서' });
+    expect(confirmation).toHaveTextContent(approvedPayment.merchantUid);
+    expect(within(confirmation).queryByRole('link')).toBeNull();
+});
+
+it('조회한 주문번호와 다른 영수증은 링크와 확인서에 표시하지 않아요', async () => {
+    vi.spyOn(memberService, 'getTestPlanReceipt').mockResolvedValue({
+        type: 'PRO_TEST', merchantUid: 'PRO-other', receiptUrl: 'https://mockup-pg-web.kakao.com/v1/confirmation/p/test/other',
+    });
+    show({ ...plan, testPayment: approvedPayment, offer: { gatewayTestCheckout: true } });
+    fireEvent.click(screen.getByRole('button', { name: '프로 결제 상세 보기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '영수증 확인' }));
+    expect(await screen.findByText('영수증을 확인하지 못했어요.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '카카오페이 테스트 페이지' })).toBeNull();
+    expect(screen.queryByText('TEST 결제 확인서')).toBeNull();
+});
+
 it('이전 결제의 승인 시각과 이용 종료일, 영수증을 해당 주문 기준으로 보여줘요', async () => {
     const receipt = vi.spyOn(memberService, 'getTestPlanReceipt').mockResolvedValue({ receiptUrl: 'https://example.invalid/older' });
     const previous = { ...approvedPayment, merchantUid: 'PROprevious', amount: 12900,

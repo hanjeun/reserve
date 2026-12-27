@@ -46,7 +46,7 @@ export function parseNpm(lock, sourceId, sourceHash) {
     const dependencies = [];
     let excluded = 0;
     for (const [key, entry] of Object.entries(lock.packages)) {
-        if (!key) continue; // The private application name is not a dependency.
+        if (!key) continue; // 비공개 앱 자체의 이름은 의존성으로 전송하지 않는다.
         if (!plain(entry)) { excluded++; continue; }
         const name = entry.name ?? key.split('node_modules/').at(-1);
         let publicRegistry = false;
@@ -55,7 +55,7 @@ export function parseNpm(lock, sourceId, sourceHash) {
             const publicName = decodeURIComponent(url.pathname.split('/-/')[0].slice(1));
             publicRegistry = url.protocol === 'https:' && url.hostname === 'registry.npmjs.org'
                 && !url.username && !url.password && !url.port && publicName === name;
-        } catch { /* Local/workspace/private resolutions are never sent to OSV. */ }
+        } catch { /* 로컬·작업공간·비공개 의존성의 해석 결과는 OSV로 보내지 않는다. */ }
         if (!key.includes('node_modules/') || entry.link || entry.private || !NPM.test(name) || !VERSION.test(entry.version) || !publicRegistry) {
             excluded++;
             continue;

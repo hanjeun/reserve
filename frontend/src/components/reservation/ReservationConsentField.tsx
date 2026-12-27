@@ -13,14 +13,15 @@ import type { ReservationWrite } from '../../utils/reservationIdentity';
 
 type Consent = Partial<NonNullable<ReservationWrite['legalConsent']>>;
 type Notice = { enabled: boolean; version: string; hash: string; details?: { personalRegistration?: boolean } };
-type Props = { storeId: string | number; disabled?: boolean; noticeInNewTab?: boolean; onReadyChange?: (ready: boolean) => void };
+type Props = { storeId: string | number; disabled?: boolean; noticeInNewTab?: boolean; onReadyChange?: (ready: boolean) => void;
+    groupRef?: React.Ref<HTMLDivElement> };
 type FormOwner = { member: number; revision: number };
-type Choice = Pick<Props, 'storeId' | 'noticeInNewTab'> & { value?: Consent; onChange?: (value: Consent) => void;
+type Choice = Pick<Props, 'storeId' | 'noticeInNewTab' | 'groupRef'> & { value?: Consent; onChange?: (value: Consent) => void;
     notice?: Notice; pending: boolean; failed: boolean; retry: () => void; onViewNotice: (event: MouseEvent<HTMLAnchorElement>) => void };
 type Values = Record<string, unknown> & { legalConsent?: Consent };
 let pendingReturn: FormOwner & { key: string; createdAt: number; values: Values } | null = null;
 
-function ConsentChoice({ value, onChange, notice, pending, failed, retry, storeId, onViewNotice, noticeInNewTab }: Choice) {
+function ConsentChoice({ value, onChange, notice, pending, failed, retry, storeId, onViewNotice, noticeInNewTab, groupRef }: Choice) {
     const personal = notice?.details?.personalRegistration;
     const ready = notice?.enabled && !pending && !failed;
     const choice = (key: 'privacyAccepted' | 'conditionsAccepted'): CheckboxProps['onChange'] => event => {
@@ -36,7 +37,7 @@ function ConsentChoice({ value, onChange, notice, pending, failed, retry, storeI
             <Typography.Text type="secondary">{failed ? '예약 안내를 불러오지 못했어요.' : '예약 안내를 확인하고 있어요.'}</Typography.Text>
             {failed && <Button variant="ghost-sm" onClick={retry}>다시 불러오기</Button>}
         </div> : <>
-            <div className="reserve-reservation-consent">
+            <div ref={groupRef} className="reserve-reservation-consent">
                 <Checkbox checked={matches && Boolean(value?.conditionsAccepted)} disabled={!ready} onChange={choice('conditionsAccepted')}>
                     <FieldRequirement required /> <TextLink to={`/reservation-notice/${storeId}#conditions`} onClick={onViewNotice} {...linkProps}>{personal ? '예약·취소 조건' : '예약·취소·환불 조건'}</TextLink>을 확인했어요.
                 </Checkbox>
@@ -48,7 +49,7 @@ function ConsentChoice({ value, onChange, notice, pending, failed, retry, storeI
     </>;
 }
 
-function ConsentQueryField({ storeId, member, revision, noticeInNewTab, onReadyChange }: Props & FormOwner) {
+function ConsentQueryField({ storeId, member, revision, noticeInNewTab, onReadyChange, groupRef }: Props & FormOwner) {
     const form = Form.useFormInstance<Values>();
     const consent: Consent | undefined = Form.useWatch('legalConsent', form);
     const location = useLocation();
@@ -94,12 +95,12 @@ function ConsentQueryField({ storeId, member, revision, noticeInNewTab, onReadyC
         return Promise.resolve();
     } }]}>
         <ConsentChoice notice={query.data} pending={query.isPending} failed={query.isError} retry={() => query.refetch()} storeId={storeId}
-            onViewNotice={viewNotice} noticeInNewTab={noticeInNewTab} />
+            onViewNotice={viewNotice} noticeInNewTab={noticeInNewTab} groupRef={groupRef} />
     </Form.Item>;
 }
-export default function ReservationConsentField({ storeId, disabled = false, noticeInNewTab = false, onReadyChange }: Props) {
+export default function ReservationConsentField({ storeId, disabled = false, noticeInNewTab = false, onReadyChange, groupRef }: Props) {
     const member = useAuthStore(state => state.user?.id);
     const revision = useAuthStore(state => state.sessionRevision);
     return disabled || !member || !storeId ? null : <ConsentQueryField storeId={storeId} member={member} revision={revision}
-        noticeInNewTab={noticeInNewTab} onReadyChange={onReadyChange} />;
+        noticeInNewTab={noticeInNewTab} onReadyChange={onReadyChange} groupRef={groupRef} />;
 }

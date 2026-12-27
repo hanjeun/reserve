@@ -1,10 +1,8 @@
 .reserve-glass-choice-lens { display: none; }
 
-/* 좁은 설정 열에서는 세 가지 모양과 두 표면 선택을 한 줄에 유지한다. */
+/* 글꼴·포인트 색 선택기는 좁은 설정 열에서도 두 칸을 유지해요. */
 .reserve-appearance-section { container-type: inline-size; }
 @container (max-width: 300px) {
-    .reserve-appearance-section .reserve-segmented { gap: 4px !important; }
-    .reserve-appearance-section .reserve-segmented-btn { padding-inline: 6px; }
     .reserve-appearance-section .reserve-form-select {
         --ant-select-font-size: 14px;
         padding-inline: 6px;

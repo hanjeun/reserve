@@ -100,6 +100,7 @@
 .reserve-feed-profile { display: flex; gap: 18px; align-items: center; padding: 20px 24px; margin-bottom: 12px; }
 .reserve-feed-profile > div:has(> h2) { flex: 1; min-width: 0; }
 .reserve-feed-profile h2 { margin: 0 0 8px; font-size: 22px; }
+.reserve-feed-profile h2.reserve-identity-name { display: flex; }
 .reserve-feed-profile p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--c-text-secondary); }
 .reserve-feed-editor-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
 .reserve-feed-editor-photo { min-width: 0; }
@@ -287,6 +288,10 @@
     .reserve-profile-heading :is(.reserve-profile-tabs, .reserve-feed-note),
     .reserve-profile-stores,
     .reserve-profile-favorites { margin-inline: 16px; }
+    /* 고정 스크롤바로 폭이 줄어도 내 프로필 다섯 칸에 필요한 공간을 먼저 남겨요. */
+    .reserve-profile-heading .reserve-profile-tabs:has(:is(.ant-tabs-tab, .reserve-route-panel-tab):nth-child(5)) {
+        margin-inline: clamp(8px, 50% - 144px, 16px);
+    }
     .reserve-feed-media-strip { --feed-media-height: 240px; }
     .reserve-feed-media-strip.is-single { --feed-media-height: 320px; }
     .reserve-feed-post-actions button { min-height: 44px; }

@@ -2,6 +2,7 @@
 .reserve-booking-panel--desktop > h3 { flex: 0 0 auto; }
 .reserve-booking-panel--desktop .reserve-booking-panel-form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .reserve-booking-panel-fields { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
+.reserve-booking-panel-fields:has(.reserve-reservation-consent) { padding-block-end: 8px; }
 .reserve-booking-panel-submit { flex: 0 0 auto; padding-top: 16px; background: var(--c-bg-paper); }
 .reserve-booking-request textarea.ant-input { line-height: 1.5; }
 .reserve-booking-request textarea.ant-input:enabled::placeholder { color: var(--c-text-secondary); opacity: 1; }

@@ -8,6 +8,7 @@ import { isNearby } from '../../utils/distance';
 import { normalizeStoreRating } from '../../utils/storeRating';
 import { storeDetailPath } from '../../utils/storePublicAddress';
 import { storeCoverUrl } from '../../utils/storeImages';
+import { storeRowPhotoSize } from '../../utils/imageDimensions';
 import adService from '../../services/adService';
 import StoreIdentityText from './StoreIdentityText';
 import LoadingImage from '../common/LoadingImage';
@@ -67,6 +68,7 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
     const detailPath = storeDetailPath(store);
     const { rating, reviewCount } = normalizeStoreRating(store.rating, store.reviewCount);
     const nearby = isNearby(userLocation, store.latitude, store.longitude, store.nearbyRadiusKm ?? undefined);
+    const size = storeRowPhotoSize(store);
     const fallbackImage = getThumbnailUrl();
     const originalImage = getThumbnailUrl(store.mainImageUrl);
     const compactImage = getThumbnailUrl(storeCoverUrl(store.mainImageUrl, 'compact'));
@@ -100,6 +102,7 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
         detailPath={preview ? undefined : detailPath} detailLabel={`${name} 상세 보기`}
         actions={actions && <>{actions}{extraTools}</>} trailing={favorite}
         cover={<LoadingImage src={compactImage} alt={`${name} 대표 이미지`} className="reserve-store-list-row-photo"
+            style={size ? { '--row-photo-width': size.width, '--row-photo-height': size.height } : undefined}
             data-square={store.squareListImage === true || undefined} loading={imageLoading} decoding="async" draggable
             onError={handleImageError} onDragStart={handleImageDrag} />}>
         {store.description && <span className="reserve-store-list-row-description">{store.description}</span>}
@@ -124,6 +127,8 @@ StoreListRow.propTypes = {
         category: PropTypes.string,
         description: PropTypes.string,
         mainImageUrl: PropTypes.string,
+        mainImageWidth: PropTypes.number,
+        mainImageHeight: PropTypes.number,
         squareListImage: PropTypes.bool,
         rating: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
         reviewCount: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),

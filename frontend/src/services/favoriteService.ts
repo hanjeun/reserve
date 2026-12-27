@@ -6,6 +6,7 @@ type FavoriteStatus = { isFavorite: boolean; favoriteCount: number };
 type Favorite = {
     id: number; storeId: number; storePublicId: string; storeName: string; verifiedBusiness: boolean;
     storeDescription?: string | null; storeMainImageUrl?: string | null; squareListImage: boolean;
+    storeMainImageWidth?: number | null; storeMainImageHeight?: number | null;
     storeCategory: string; storeRating?: number | null; createdAt: string;
 };
 

@@ -10,16 +10,14 @@ import { storeKeys } from './queryKeys';
 import { rememberImageHints } from '../utils/imageHintCache';
 import { hasDistanceCoordinates } from '../utils/distanceSort';
 import { STORE_LIST_PAGE_SIZE } from '../constants/storeListPageSize';
-import { normalizeListQueryParams } from '../utils/listQueryParams';
+import { readStorePage as readPage, storeListMeta, storeListParams } from '../utils/storeListParams';
 import useDiscoveryRegion from './useDiscoveryRegion';
 import { isListQueryLoading, isReadAccessDenied, queryErrorStatus } from './liveUpdateQueries';
-import { lastQueryPage, readQueryPage, readQuerySelection, writeQuerySelection } from '../utils/querySelection';
+import { writeQuerySelection } from '../utils/querySelection';
 import { keepListForSort } from './listSortPlaceholder';
 
 export { STORE_LIST_PAGE_SIZE };
 const FILTER_KEYS = new Set(['keyword', 'domain', 'region', 'sort', 'lat', 'lng']);
-
-const readPage = value => readQueryPage(value, lastQueryPage(STORE_LIST_PAGE_SIZE));
 
 const readCount = (value, fallback) =>
     Number.isSafeInteger(value) && value >= 0 ? value : fallback;
@@ -28,16 +26,11 @@ const orderKey = ({ sort, lat, lng }) => JSON.stringify(sort === 'distance' ? [s
 
 const useStoreList = () => {
     const [urlSearchParams, setUrlSearchParams] = useListSearchParams();
-    const normalizedParams = normalizeListQueryParams('/stores', urlSearchParams);
-
-    const keyword = (normalizedParams.get('keyword') || '').trim();
-    const sort    = normalizedParams.get('sort')    || 'recommended';
-    const lat     = normalizedParams.get('lat');
-    const lng     = normalizedParams.get('lng');
-    const domain  = readQuerySelection('domain', normalizedParams.get('domain')) || '';
     const [region, rememberRegion] = useDiscoveryRegion(urlSearchParams);
+    const filters = storeListParams(urlSearchParams, region);
+    const { keyword, sort, lat, lng, domain } = filters;
     const rawPage = urlSearchParams.get('page');
-    const page = readPage(rawPage);
+    const page = filters.page + 1;
     const order = orderKey({ sort, lat, lng });
 
     const {
@@ -52,7 +45,8 @@ const useStoreList = () => {
         refetch,
     } = useQuery({
         // 페이지·크기도 키에 포함한다. 늦게 도착한 이전 페이지 응답은 현재 목록을 덮지 않는다.
-        queryKey: storeKeys.list({ keyword, sort, lat, lng, domain, region, page: page - 1, size: STORE_LIST_PAGE_SIZE }),
+        queryKey: storeKeys.list(filters),
+        meta: storeListMeta,
         refetchOnReconnect: false,
         queryFn: ({ signal }) =>
             storeService.getStores({

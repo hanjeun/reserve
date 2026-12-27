@@ -54,6 +54,22 @@ describe('StoreListRow', () => {
         expect(prepared.container.querySelector('.reserve-store-list-row-photo')).toHaveAttribute('loading', 'eager');
     });
 
+    it.each([
+        [1200, 600, false, 'min(1200px, 100%)', 'min(600px, 50%)'],
+        [300, 1200, false, 'min(300px, 25%)', 'min(1200px, 100%)'],
+        [1200, 600, true, '', ''],
+        [1200, 0, false, '', ''],
+    ])('목록 사진 %i × %i의 로딩 영역을 원본과 정사각형 옵션에 맞춰요', (mainImageWidth, mainImageHeight, squareListImage, width, height) => {
+        const { container } = renderRow({ store: { ...store, mainImageWidth, mainImageHeight, squareListImage } });
+        const image = container.querySelector('.reserve-store-list-row-photo');
+        expect(image).toHaveClass('reserve-loading-image');
+        expect(image.style.getPropertyValue('--row-photo-width')).toBe(width);
+        expect(image.style.getPropertyValue('--row-photo-height')).toBe(height);
+        fireEvent.load(image);
+        expect(image).not.toHaveClass('reserve-loading-image');
+        expect(image.draggable).toBe(true);
+    });
+
     it('renders an inert advertised preview without a destination, favorite action, or impression', () => {
         const { container } = renderRow({ isAdvertised: true, adId: 41, preview: true });
         expect(container.querySelector('.reserve-store-list-row')).toHaveTextContent('AD');

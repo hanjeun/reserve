@@ -4,6 +4,7 @@ import Bone from '../common/Bone';
 import SkeletonText from '../common/SkeletonText';
 import PageContainer from '../common/PageContainer';
 import PublicProfileSkeleton from '../member/PublicProfileSkeleton';
+import myPageStyles from '../member/myPageStyles';
 import useWideCard from '../../hooks/useWideCard';
 import useAuthStore from '../../store/useAuthStore';
 import { hasAdminAccess, hasOwnerAccess } from '../../constants/roles';
@@ -78,11 +79,11 @@ export default function MyPageSkeleton({ search = '' }) {
                     <Bone width={56} height={56} borderRadius="50%" />
                     <div style={{ ...gapStyle, gap: 8, flex: 1, minWidth: 0 }}><Bone width="55%" height={22} /><Bone width="85%" /></div>
                 </div>
-                <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, padding: 20 }}>
+                <div className="reserve-my-page-skeleton-card" style={myPageStyles.editCard}>
                     <Bone width={104} height={24} style={{ marginBottom: 16 }} />
                     <div className="reserve-route-panel-tabs reserve-member-edit-tabs" aria-hidden="true">
                         <div className="reserve-route-panel-tabs-list">
-                            {tabs.map(([key, label]) => <span key={key} className={`reserve-route-panel-tab${key === activeTab ? ' is-active' : ''}`}>
+                            {tabs.map(([key, label]) => <span key={key} data-node-key={key} className={`reserve-route-panel-tab${key === activeTab ? ' is-active' : ''}`}>
                                 <SkeletonText>{label}</SkeletonText>
                             </span>)}
                         </div>
@@ -92,13 +93,13 @@ export default function MyPageSkeleton({ search = '' }) {
                 {isPC && securitySection}
             </div>
             <div style={{ ...gapStyle, gap: 32, flex: isPC ? '1 1 300px' : undefined, width: '100%', minWidth: isPC ? 280 : 0, maxWidth: isPC ? 420 : undefined }}>
-                <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, ...gapStyle }}>
+                <div className="reserve-my-page-skeleton-card" style={{ ...myPageStyles.notificationSection, ...gapStyle }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <SkeletonText>요금제 관리</SkeletonText><Bone width={44} height={44} />
                     </div>
                     <Bone height={44} />
                 </div>
-                <div className="reserve-my-page-skeleton-card" style={{ ...cardStyle, ...gapStyle }}>
+                <div className="reserve-my-page-skeleton-card" style={{ ...myPageStyles.notificationSection, ...gapStyle }}>
                     <SkeletonText style={{ alignSelf: 'start' }}>디자인</SkeletonText>
                     <Bone height={44} borderRadius={16} />
                     <Bone height={44} borderRadius={16} />

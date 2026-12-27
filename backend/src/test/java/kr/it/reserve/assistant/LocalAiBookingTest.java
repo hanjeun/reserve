@@ -22,7 +22,7 @@ class LocalAiBookingTest {
             + "\n가게 · " + OTHER, true);
 
     @ParameterizedTest
-    @ValueSource(strings = {"1명", "한 명이요", "1명 내일 7시 반 reserve로"})
+    @ValueSource(strings = {"1명", "한 명이요", "1명 내일 7시 반 reserve로", "네, 한 명이요", "1명이요"})
     void carriesTheMissingPartyForwardAndChecksBothPeriods(String response) {
         String initial = "내일 reserve에 7시 반으로 예약해줘";
         var first = LocalAiBooking.route(turn(initial, null, null), TODAY, name -> null,

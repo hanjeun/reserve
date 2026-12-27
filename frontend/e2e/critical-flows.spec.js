@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { collectBrowserDiagnostics } from './fixtures/browser-diagnostics.js';
+import { expectChoiceSpacing } from './fixtures/choice-spacing.js';
 import { canonicalApiPath } from '../src/api/apiVersion.js';
 
 const diagnosticsByPage = new WeakMap();
@@ -258,6 +259,29 @@ test('admin: admin role can open server-paginated verification and payment opera
     }
 });
 
+test('채팅 검색은 시스템 글꼴에서도 한 줄에 네 범위를 표시하고 가게 결과를 열어요', async ({ page, isMobile }) => {
+    await mockApi(page, business);
+    await page.addInitScript(() => localStorage.setItem('reserve:font', 'system'));
+    await page.route(url => canonicalApiPath(url.pathname) === '/api/stores' && url.searchParams.get('keyword') === '공방',
+        route => ok(route, { content: [{ id: 7, name: '테스트 공방', status: 'ACTIVE' }], page: { totalElements: 1 } }));
+    await page.setViewportSize({ width: 320, height: 820 });
+    await page.goto('/messages');
+    await page.getByRole('navigation', { name: '메신저 화면' }).getByRole('button', { name: '대화', exact: true }).click();
+    await page.getByRole('button', { name: '채팅 검색', exact: true }).click();
+    const group = page.getByRole('radiogroup', { name: '채팅 검색 범위' });
+    const choices = group.getByRole('radio');
+    await expect(page.locator('html')).toHaveAttribute('data-font', 'system');
+    await expect(choices).toHaveText(['전체', '대화 상대', '메시지', '가게']);
+    await expect.poll(() => group.evaluate(row => row.scrollWidth - row.clientWidth)).toBeLessThanOrEqual(1);
+    await expectChoiceSpacing(choices, 10);
+    const stores = group.getByRole('radio', { name: '가게', exact: true });
+    if (isMobile) await stores.tap();
+    else await stores.click();
+    await expect(stores).toBeChecked();
+    await page.getByRole('searchbox', { name: '대화 상대, 메시지, 가게 검색' }).fill('공방');
+    await expect(page.getByRole('region', { name: '가게 검색 결과' })).toContainText('테스트 공방');
+});
+
 test('관리자 신고 유형 다섯 개가 잘리지 않고 마지막 피드·소식까지 전환돼요', async ({ page, isMobile }) => {
     if (isMobile) await page.setViewportSize({ width: 320, height: 720 });
     await mockApi(page, admin);
@@ -277,9 +301,11 @@ test('관리자 신고 유형 다섯 개가 잘리지 않고 마지막 피드·�
             });
     });
     await expect.poll(fits).toBe(true);
+    await expectChoiceSpacing(buttons, isMobile ? 9 : 15);
     await switchChoice(page, '전체', '피드·소식', '/api/admin/feed/reports');
     await expect(page.getByText('접수된 피드·가게 소식 신고가 없어요.')).toBeVisible();
     await expect.poll(fits).toBe(true);
+    await expectChoiceSpacing(buttons, isMobile ? 9 : 15);
 });
 
 test('사업자 패널에서 노쇼 예약과 인원을 전환하면 선택 색과 내역이 함께 바뀌어요', async ({ page, isMobile }) => {

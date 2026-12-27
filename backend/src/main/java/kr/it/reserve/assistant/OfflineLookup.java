@@ -37,9 +37,9 @@ record OfflineLookup(String tool, Map<String, Object> arguments) {
     }
 
     private static final Pattern FREE = Pattern.compile(
-            "(?:예약금|보증금|노쇼방지금)(?:이|은|가)?(?:무료(?:인|인곳)?|없는|없이|안받는|0원(?:인)?)"
+            "(?:예약금|보증금|노쇼방지금)(?:이|은|가|을)?(?:아예)?(?:무료(?:인)?|없는|없이|안받는|안내도되는|내지않아도되는|필요없는|0원(?:인)?)"
             + "(?:가게|매장|곳|업체)(?:들)?(?:리스트|목록)?(?:을|를|만)?(?:좀)?"
-            + "(?:(?:추천|검색)(?:해)?|알려|보여|찾아)?(?:줘요?|주세요|줄래요?|줄수있어(?:요)?)?");
+            + "(?:(?:(?:추천|검색)(?:해)?|알려|보여|찾아)?(?:줘요?|주세요|줄래요?|줄수있어(?:요)?)?|어디(?:야|예요|인가요|있어(?:요)?))");
 
     static OfflineLookup withoutDeposit(String question) {
         String text = question.strip().replaceFirst("[.?!。！？]+$", "").strip();

@@ -247,7 +247,8 @@ class LocalAiAssistantController {
         }
     }
 
-    private TurnResult answer(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
+    private TurnResult answer(Turn submitted, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
+        var turn = submitted.forLookup();
         if (!request.member().isAdmin()) return proLookup(turn, request, active, events);
         boolean offline = request.localModel() || limits.offline();
         // 명시한 공개 FAQ 범위에서만 답하고 개인 조회·문의·일반 모델로 넘기지 않아요.
@@ -264,7 +265,7 @@ class LocalAiAssistantController {
         }
         // 설정·조회로 화제를 바꿔도 이전 접수 제안은 이 세션에서 폐기해요.
         if (supportEnabled(turn)) {
-            var confirmation = supportConfirmation(turn, request, active);
+            var confirmation = supportConfirmation(submitted, request, active);
             if (confirmation != null) return confirmation;
         }
         var intent = turn.continuing() ? null : LocalAiMemberTools.parse(turn.question());
@@ -297,7 +298,7 @@ class LocalAiAssistantController {
             }
         }
         if (supportEnabled(turn)) {
-            var response = supportAnswer(turn, request, active, events);
+            var response = supportAnswer(submitted, request, active, events);
             if (response != null) return response;
         }
         var named = turn.continuing() ? null : LocalAiAvailability.namedBooking(turn.question());
@@ -659,6 +660,13 @@ class LocalAiAssistantController {
         }
 
         boolean continuing() { return resumeText != null && !resumeText.isEmpty(); }
+
+        // 가게 이름 앞의 호칭만 구분하고 문의 원문과 확인 응답은 보존해요.
+        Turn forLookup() {
+            String text = AssistantGuidance.withoutAddress(question);
+            return text.equals(question) ? this : new Turn(requestId, text, shareWithAi, reasoningEffort, previous,
+                    currentStorePublicId, searchContext, resumeText, supportOfferId, supportsChatPreferences);
+        }
     }
 
     record PreviousTurn(@NotBlank @Size(max = MAX_MESSAGE_LENGTH) String question, @NotBlank @Size(max = 800) String answer,

@@ -86,6 +86,7 @@ public Page authorComments(String id,int page,int size,Long viewer){scope(id,vie
 public Page authorReviews(String id,int page,int size,Long viewer){scope(id,viewer);return reviews.findPublished();} }`);
 source('kr.it.reserve.review.service.ReviewAuthorReader', 'import java.util.*; import kr.it.reserve.member.entity.Member; import kr.it.reserve.review.dto.PublicReviewAuthor; public interface ReviewAuthorReader {Map<Long,PublicReviewAuthor> reviewAuthors(Collection<Long> ids,Member viewer);}');
 source('kr.it.reserve.review.service.ReviewPhotos', 'public class ReviewPhotos {}');
+source('kr.it.reserve.file.service.UploadTransactions', 'public class UploadTransactions {}');
 source('kr.it.reserve.review.service.ReviewInteractions', 'public class ReviewInteractions {}');
 source('kr.it.reserve.review.service.ReviewMutationGuard', `import kr.it.reserve.review.repository.ReviewRepository; import kr.it.reserve.reservation.repository.ReservationRepository; import kr.it.reserve.store.repository.StoreRepository; import kr.it.reserve.member.repository.MemberRepository; import kr.it.reserve.reservation.entity.Reservation; import kr.it.reserve.global.error.ReviewException; import org.springframework.http.HttpStatus;
 public class ReviewMutationGuard {private final ReservationRepository reservations; private jakarta.persistence.EntityManager entityManager;
@@ -93,7 +94,7 @@ public ReviewMutationGuard(ReviewRepository reviews,ReservationRepository reserv
 public void consumeVisit(Reservation reservation){if(reservations.consumeReviewVisit(reservation.id)!=1)throw new ReviewException(HttpStatus.CONFLICT);reservation.setReviewWritten(true);} }`);
 source('kr.it.reserve.review.service.ReviewService', `import java.util.*; import kr.it.reserve.review.repository.ReviewRepository; import kr.it.reserve.reservation.repository.ReservationRepository; import kr.it.reserve.review.dto.ReviewCreateRequest; import kr.it.reserve.review.entity.Review; import kr.it.reserve.member.entity.Member; import kr.it.reserve.global.error.ReviewException; import org.springframework.http.HttpStatus;
 public class ReviewService {private final ReviewRepository reviews; private final ReservationRepository reservations; private final ReviewMutationGuard mutations;
-public ReviewService(ReviewRepository reviews,ReservationRepository reservations,ReviewMutationGuard mutations,ReviewPhotos photos,ReviewAuthorReader authors,ReviewInteractions interactions){this.reviews=reviews;this.reservations=reservations;this.mutations=mutations;}
+public ReviewService(ReviewRepository reviews,ReservationRepository reservations,ReviewMutationGuard mutations,ReviewPhotos photos,ReviewAuthorReader authors,ReviewInteractions interactions,kr.it.reserve.file.service.UploadTransactions uploads){Objects.requireNonNull(uploads);this.reviews=reviews;this.reservations=reservations;this.mutations=mutations;}
 public Object createReview(ReviewCreateRequest request,Member member,List<?> files){var reservation=reservations.findById(request.reservationId).orElseThrow();if(reservation.reviewWritten||reviews.existsByReservationId(reservation.id))throw new ReviewException(HttpStatus.CONFLICT);mutations.consumeVisit(reservation);Review review=new Review();review.reservation=reservation;return reviews.saveAndFlush(review);}
 public void deleteReview(Long id,Member member){Review review=reviews.findForUpdate(id).orElseThrow();review.reservation.setReviewWritten(true);reviews.delete(review);}
 public boolean canWriteReview(Long id,Member member){return !reservations.findById(id).orElseThrow().reviewWritten&&!reviews.existsByReservationId(id);} }`);
@@ -160,7 +161,7 @@ test('a nested dependency cannot fall back to extraction or the verifier classpa
     assert.doesNotMatch(result.stdout + result.stderr, /invalid\.jar|PASS:/);
 });
 test('each optional contract rejects a base-only JAR while the base contract still passes', () => {
-    for (const contract of ['business-plan', 'profile-controls', 'plan-badges-v2']) {
+    for (const contract of ['business-plan', 'profile-controls', 'plan-badges-v2', 'login-mfa']) {
         const result = verify(validJar, true, ['--' + contract]);
         assert.notEqual(result.status, 0);
         assert.ok(result.stderr.includes('boundary=' + contract));

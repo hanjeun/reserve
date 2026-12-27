@@ -8,12 +8,19 @@ import org.springframework.http.HttpStatus;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
+import static kr.it.reserve.assistant.LocalAiAssistantController.PreviousTurn;
 import static kr.it.reserve.assistant.LocalAiAssistantController.TurnResult;
 
 record LocalAiSearchContext(String storePublicId, String keyword, String region, String date, Integer guests, String fromTime, String untilTime) {
+    private static final Pattern ORDER = Pattern.compile("(?:([0-9]{1,2})번(?:째)?|"
+            + "(첫|두|세|네|다섯)번째|(첫|둘|셋|넷|다섯)째)(?:가게|매장|곳)?(?:으로|로|이요|요|은|는|을|를)?");
+
     LocalAiSearchContext(String storePublicId, String keyword, String region, String date, Integer guests, String fromTime) {
         this(storePublicId, keyword, region, date, guests, fromTime, null);
     }
@@ -47,6 +54,34 @@ record LocalAiSearchContext(String storePublicId, String keyword, String region,
         return value.strip();
     }
 
+    static int ordinal(String text) {
+        var match = ORDER.matcher(text.replaceAll("\\h+", ""));
+        if (!match.matches()) return -1;
+        if (match.group(1) != null) return Integer.parseInt(match.group(1));
+        return match.group(2) != null ? List.of("첫", "두", "세", "네", "다섯").indexOf(match.group(2)) + 1
+                : List.of("첫", "둘", "셋", "넷", "다섯").indexOf(match.group(3)) + 1;
+    }
+
+    // 표시된 순서를 그대로 유지해요. 잘린 행을 건너뛰면 다른 가게를 고를 수 있어요.
+    static String previousStore(PreviousTurn previous, int number) {
+        if (number < 1 || number > 5) return null;
+        var rows = previousStores(previous);
+        return rows.size() < number ? null : rows.get(number - 1);
+    }
+
+    static List<String> previousStores(PreviousTurn previous) {
+        if (previous == null || previous.answer() == null) return List.of();
+        var rows = new ArrayList<String>(5);
+        for (String line : previous.answer().lines().map(String::strip).toList()) {
+            int split = line.lastIndexOf(" · ");
+            if (split < 0) continue;
+            String id = PublicId.path("", line.substring(split + 3));
+            if (split == 0 || id == null || rows.contains(id) || rows.size() == 5) return List.of();
+            rows.add(id);
+        }
+        return List.copyOf(rows);
+    }
+
     // 공개 가게 ID는 MCP 안에서 해석하고, 모델에는 선택 여부와 검색 조건만 전달한다.
     String modelInput() {
         var fields = JsonNodeFactory.instance.objectNode();
@@ -67,6 +102,10 @@ record LocalAiSearchContext(String storePublicId, String keyword, String region,
             String keyword = queryText((String) args.get("keyword"));
             String region = queryText((String) args.get("region"));
             if (keyword == null && region == null) return null;
+            if (OfflineLookup.WITHOUT_DEPOSIT.equals(keyword)) {
+                String only = result.stores().size() == 1 ? result.stores().getFirst().publicId() : null;
+                return new LocalAiSearchContext(only, keyword, region, null, null, null);
+            }
             String selected = result.stores().size() == 1 ? result.stores().getFirst().publicId()
                     : result.stores().stream().anyMatch(store -> Objects.equals(store.publicId(), prior.storePublicId)) ? prior.storePublicId : null;
             boolean related = selected != null && selected.equals(prior.storePublicId)

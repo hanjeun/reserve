@@ -192,6 +192,31 @@ class LocalAiPilotRedisTest {
         }
     }
 
+    @Test
+    void checksBothTokenWindowsWithIsolatedMembersAndIdempotentCharges() {
+        String prefix = RedisNamespace.LOCAL.prefix() + "{ai-store-search}:";
+        String key = prefix + "member:35:pro-credits:v1";
+        var wallet = new LocalAiCredits(operator, prefix);
+        UUID id = UUID.randomUUID();
+        var initial = wallet.record(35, id, LocalAiCredits.FIVE_HOURS);
+        assertThat(wallet.record(35, id, LocalAiCredits.FIVE_HOURS)).isEqualTo(initial);
+        assertThat(wallet.balance(36).weekUsed()).isZero();
+        rejects(() -> wallet.record(35, UUID.randomUUID(), 1), CREDIT_FIVE_HOURS);
+        rejects(() -> wallet.requireAvailable(35), CREDIT_FIVE_HOURS);
+        rejects(() -> wallet.record(35, id, 1), CREDIT_GRANT_UNAVAILABLE);
+        long earlier = System.currentTimeMillis() - Duration.ofHours(6).toMillis();
+        operator.opsForZSet().add(key, id + ":" + LocalAiCredits.FIVE_HOURS, earlier);
+        assertThat(wallet.balance(35).fiveHoursUsed()).isZero();
+        for (int i = 0; i < 4; i++) {
+            operator.opsForZSet().add(key, UUID.randomUUID() + ":" + LocalAiCredits.FIVE_HOURS, earlier);
+        }
+        rejects(() -> wallet.requireAvailable(35), CREDIT_WEEK);
+        rejects(() -> wallet.record(35, UUID.randomUUID(), 1), CREDIT_WEEK);
+        operator.opsForZSet().add(key, id + ":" + LocalAiCredits.FIVE_HOURS, earlier - Duration.ofDays(7).toMillis());
+        assertThat(wallet.record(35, UUID.randomUUID(), 1).weekUsed()).isEqualByComparingTo("240.000001");
+        assertThat(operator.getExpire(key)).isBetween(604790L, 604800L);
+    }
+
     private static void rejects(Runnable action, LocalAiFailure.Reason reason) {
         assertThatThrownBy(action::run).isInstanceOfSatisfying(LocalAiFailure.class, failure -> assertThat(failure.reason()).isEqualTo(reason));
     }

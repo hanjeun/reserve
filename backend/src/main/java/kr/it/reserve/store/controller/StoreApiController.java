@@ -1,8 +1,8 @@
 package kr.it.reserve.store.controller;
 
+import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.ratelimit.UploadRateLimit;
-import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.error.StoreException;
 import kr.it.reserve.member.entity.Member;
@@ -117,15 +117,20 @@ public class StoreApiController {
         return ApiResponse.success(store, "가게 정보가 수정됐어요.");
     }
 
-    // 자동 승인 토글
+    public ApiResponse<StoreResponse> toggleAutoApproval(Long id, boolean enabled) {
+        return toggleAutoApproval(id, enabled, null);
+    }
+
     @PatchMapping("/{id}/auto-approval")
     public ApiResponse<StoreResponse> toggleAutoApproval(
             @PathVariable Long id,
-            @RequestParam boolean enabled
+            @RequestParam boolean enabled,
+            @RequestParam(required = false) Boolean expectedEnabled
     ) {
         Member member = SecurityUtil.getCurrentMember(EDIT_LOGIN_REQUIRED_MESSAGE);
         validateBusinessAuth(member);
-        StoreResponse store = storeService.toggleAutoApproval(id, enabled, member);
+        StoreResponse store = expectedEnabled == null ? storeService.toggleAutoApproval(id, enabled, member)
+                : storeService.toggleAutoApproval(id, enabled, member, expectedEnabled);
         return ApiResponse.success(store, "자동 승인 설정이 변경됐어요.");
     }
 
@@ -146,13 +151,6 @@ public class StoreApiController {
     }
 
     // 사업자 "통계 · 분석" 탭 — 기간(range=7d|30d|90d, 기본 30d) 통계 조회
-    @GetMapping("/my/statistics")
-    public ApiResponse<List<StoreStatisticsResponse.ComparisonRow>> getMyStoreComparison(@RequestParam(defaultValue = "30d") String range) {
-        Member member = SecurityUtil.getCurrentMember("통계 조회를 위해 로그인이 필요해요.");
-        validateBusinessAuth(member);
-        return ApiResponse.success(storeService.getMyStoreComparison(member, range), "가게 비교 통계를 조회했어요.");
-    }
-
     @GetMapping("/{id}/statistics")
     public ApiResponse<StoreStatisticsResponse> getStoreStatistics(
             @PathVariable Long id,
@@ -162,6 +160,13 @@ public class StoreApiController {
         validateBusinessAuth(member);
         StoreStatisticsResponse stats = storeService.getStoreStatistics(id, member, range);
         return ApiResponse.success(stats, "가게 통계 조회 성공");
+    }
+
+    @GetMapping("/my/statistics")
+    public ApiResponse<List<StoreStatisticsResponse.ComparisonRow>> getMyStoreComparison(@RequestParam(defaultValue = "30d") String range) {
+        Member member = SecurityUtil.getCurrentMember("통계 조회를 위해 로그인이 필요해요.");
+        validateBusinessAuth(member);
+        return ApiResponse.success(storeService.getMyStoreComparison(member, range), "가게 비교 통계를 조회했어요.");
     }
 
     // 가게 영업 종료 (거래 원장은 보존하고 공개 노출만 종료)

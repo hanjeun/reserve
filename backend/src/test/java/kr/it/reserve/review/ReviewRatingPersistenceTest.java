@@ -16,6 +16,7 @@ import kr.it.reserve.reservation.repository.ReservationRepository;
 import kr.it.reserve.review.dto.ReviewCreateRequest;
 import kr.it.reserve.review.dto.ReviewUpdateRequest;
 import kr.it.reserve.review.entity.Review;
+import kr.it.reserve.review.entity.ReviewPhoto;
 import kr.it.reserve.review.repository.ReviewRepository;
 import kr.it.reserve.review.service.ReviewInteractions;
 import kr.it.reserve.review.service.ReviewInteractionSummaries;
@@ -42,6 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -49,12 +51,13 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @DataJpaTest(showSql = false, properties = {
         "spring.datasource.url=jdbc:h2:mem:review-rating;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
         "spring.datasource.driver-class-name=org.h2.Driver"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({ReviewService.class, ReviewMutationGuard.class, ReviewInteractions.class, ReviewInteractionSummaries.class,
+@Import({kr.it.reserve.file.service.UploadTransactions.class, ReviewService.class, ReviewMutationGuard.class, ReviewInteractions.class, ReviewInteractionSummaries.class,
         AuditLogService.class, ReviewRatingPersistenceTest.Json.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class ReviewRatingPersistenceTest {
@@ -68,6 +71,7 @@ class ReviewRatingPersistenceTest {
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean FeedService feeds;
     @MockitoBean ReviewPhotos photos;
+    @MockitoBean kr.it.reserve.file.service.FileDeletionOutboxService deletions;
     @Autowired ReviewInteractions interactions;
     @MockitoBean AuditCleanupWorker cleanup;
     @MockitoBean PaymentService payments;
@@ -95,6 +99,75 @@ class ReviewRatingPersistenceTest {
             Review b = review(customer, store, second);
             return new Fixture(store.getId(), customer.getId(), third.getId(), a.getId(), b.getId());
         });
+    }
+
+    @Test
+    void photoOrderKeepsLegacyIdsUntilPositionsAreSaved() {
+        tx.executeWithoutResult(ignored -> {
+            Review review = reviews.findById(fixture.firstReview()).orElseThrow();
+            review.getPhotos().add(new ReviewPhoto(review, "first.bin", "image/png", 120, 80));
+            review.getPhotos().add(new ReviewPhoto(review, "second.bin", "image/png", 80, 120));
+        });
+        tx.executeWithoutResult(ignored -> {
+            Review review = reviews.findById(fixture.firstReview()).orElseThrow();
+            assertThat(review.getPhotos()).extracting(ReviewPhoto::getObjectKey).containsExactly("first.bin", "second.bin");
+            review.getPhotos().getFirst().moveTo(1);
+        });
+        tx.executeWithoutResult(ignored -> {
+            Review review = reviews.findById(fixture.firstReview()).orElseThrow();
+            assertThat(review.getPhotos()).extracting(ReviewPhoto::getObjectKey).containsExactly("second.bin", "first.bin");
+        });
+    }
+
+    @Test
+    void onlyOneConcurrentEditCanApplyTheVersionReadByBothWriters() throws Exception {
+        Member writer = customerInNewTransaction();
+        Long id = fixture.firstReview();
+        String version = service.getReview(id, writer).getEditVersion();
+        assertThat(version).matches("[0-9a-f]{64}");
+        assertThat(service.getReview(id, null).getEditVersion()).isNull();
+        var rejected = new java.util.concurrent.atomic.AtomicInteger();
+        var request = new ReviewUpdateRequest(5, "합성 수정", "두 창의 합성 후기", null, null, version);
+        concurrently(error -> {
+            assertThat(error).isInstanceOfSatisfying(ReviewException.class,
+                    conflict -> assertThat(conflict.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+            rejected.incrementAndGet();
+        }, () -> service.updateReview(id, request, customer()), () -> service.updateReview(id, request, customer()));
+        assertThat(rejected.get()).isOne();
+        assertStats(3.0, 2);
+        String saved = service.getReview(id, writer).getEditVersion();
+        assertThat(saved).isNotEqualTo(version);
+        service.deleteReview(id, writer, saved);
+        assertStats(1.0, 1);
+    }
+
+    @Test
+    void newPhotoOrderAfterReadingCannotBeOverwrittenOrQueuedForDeletion() {
+        Long id = fixture.firstReview();
+        Member writer = customerInNewTransaction();
+        tx.executeWithoutResult(ignored -> {
+            var review = reviews.findById(id).orElseThrow();
+            review.getPhotos().add(new ReviewPhoto(review, "photo-a.bin", "image/png", 120, 80));
+            review.getPhotos().add(new ReviewPhoto(review, "photo-b.bin", "image/png", 80, 120));
+        });
+        var previous = service.getReview(id, writer);
+        String version = previous.getEditVersion();
+        var separate = new TransactionTemplate(transactions);
+        separate.setPropagationBehavior(Propagation.REQUIRES_NEW.value());
+        assertThatThrownBy(() -> tx.executeWithoutResult(ignored -> {
+            var stale = reviews.findById(id).orElseThrow();
+            assertThat(stale.getPhotos()).hasSize(2);
+            separate.executeWithoutResult(change -> reviews.findById(id).orElseThrow().getPhotos().getFirst().moveTo(1));
+            service.deleteReview(id, writer, version);
+        })).isInstanceOfSatisfying(ReviewException.class, conflict -> assertThat(conflict.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        var request = new ReviewUpdateRequest(2, "제목", "합성 수정", null, null, version);
+        assertThatThrownBy(() -> service.updateReview(id, request, writer, List.of(previous.getPhotos().getFirst().id()), List.of()))
+                .isInstanceOfSatisfying(ReviewException.class, conflict -> assertThat(conflict.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        verifyNoInteractions(photos);
+        var latest = service.getReview(id, writer);
+        assertThat(latest.getEditVersion()).isNotEqualTo(version);
+        assertThat(latest.getPhotos()).containsExactlyElementsOf(previous.getPhotos().reversed());
+        assertStats(1.0, 2);
     }
 
     @Test

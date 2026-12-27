@@ -18,8 +18,9 @@ export function OperationQuestion({ mode = 'create', personalRegistration = fals
             dependencies={['times']} rules={onboardingFieldRules('breakTimes', values)}>
             <FormTimePicker.RangePicker placeholder={['시작 시간', '종료 시간']} />
         </Form.Item>
-        <Form.Item label="정기 휴무" name="closedDays" extra="선택하지 않으면 매일 운영해요.">
-            <Checkbox.Group className="reserve-weekday-group" options={WEEKDAYS.map((label, index) => ({ label, value: index + 1 }))} />
+        <Form.Item htmlFor={null} label="정기 휴무" name="closedDays" extra="선택하지 않으면 매일 운영해요.">
+            <Checkbox.Group role="group" aria-label="정기 휴무" className="reserve-weekday-group"
+                options={WEEKDAYS.map((label, index) => ({ label, value: index + 1 }))} />
         </Form.Item>
         <Form.Item label="운영 기간" name="operatingPeriod" extra="비워두면 계속 운영해요.">
             <FormDatePicker.RangePicker allowEmpty={[true, true]} highlightHolidays />

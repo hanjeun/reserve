@@ -37,7 +37,8 @@ def dependencyNotices = tasks.register('generateDependencyNotices') {
             def archive = new ZipInputStream(new ByteArrayInputStream(contents))
             try {
                 for (def entry = archive.nextEntry; entry != null; entry = archive.nextEntry) {
-                    if (!entry.directory && entry.name.tokenize('/').last() ==~ /(?i)(license|licence|notice|copying)([._-].*)?/) {
+                    if (!entry.directory && !entry.name.endsWith('.class')
+                            && entry.name.tokenize('/').last() ==~ /(?i)(license|licence|notice|copying)([._-].*)?/) {
                         notices.add('--- ' + entry.name + ' ---\n' + new String(archive.readAllBytes(), 'UTF-8'))
                     }
                 }

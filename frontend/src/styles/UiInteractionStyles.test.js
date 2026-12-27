@@ -17,6 +17,38 @@ const findRule = (root, selector, media) => {
 };
 
 describe('scoped UI interaction styles', () => {
+    it('keeps the original dialog zoom on both transitions only when selected and motion is allowed', () => {
+        const css = parse('modal-sheet.css');
+        const zoom = name => css.nodes.find(rule => rule.name === 'keyframes' && rule.params === name).nodes.map(declarations);
+        const small = { opacity: '0', transform: 'scale(0.2)' };
+        const full = { opacity: '1', transform: 'scale(1)' };
+        expect(zoom('reserve-modal-scale-in')).toEqual([small, full]);
+        expect(zoom('reserve-modal-scale-out')).toEqual([full, small]);
+
+        const scope = 'html[data-modal-motion="scale"] ';
+        const selected = selector => findRule(css, scope + selector, '(prefers-reduced-motion: no-preference)');
+        const enter = selected(':is(.reserve-modal-fade-appear-active, .reserve-modal-fade-enter-active)');
+        const leave = selected('.reserve-modal-fade-leave-active');
+        expect(enter.selectors).toContain(scope + '.ant-modal-root .ant-modal:is(.ant-zoom-appear.ant-zoom-appear-active, .ant-zoom-enter.ant-zoom-enter-active)');
+        expect(leave.selectors).toContain(scope + '.ant-modal-root .ant-modal.ant-zoom-leave.ant-zoom-leave-active');
+        expect(declarations(enter).animation).toBe('reserve-modal-scale-in 300ms cubic-bezier(0.08, 0.82, 0.17, 1) both');
+        expect(declarations(leave).animation).toBe('reserve-modal-scale-out 200ms cubic-bezier(0.78, 0.14, 0.15, 0.86) both');
+        expect(declarations(findRule(css, '.reserve-modal-fade-enter-active')).animation).toContain('reserve-modal-fade-in');
+        expect(declarations(findRule(css, '.reserve-modal-fade-leave-active'))).toMatchObject({
+            animation: expect.stringContaining('reserve-modal-fade-out'), 'pointer-events': 'none',
+        });
+        expect(declarations(findRule(css, '.ant-modal-root', '(prefers-reduced-motion: reduce)'))['--reserve-dialog-duration']).toBe('1ms');
+    });
+
+    it('내 계정 메뉴는 화살표를 기준으로 열리고 모션 줄이기를 지켜요', () => {
+        const css = parse('feature-surfaces.css');
+        const popup = '.reserve-header-account-popup.ant-dropdown';
+        const reduced = '(prefers-reduced-motion: reduce)';
+        expect(declarations(findRule(css, '.reserve-header ' + popup))['transform-origin']).toBe('var(--arrow-x, right) var(--arrow-y, top)');
+        expect(declarations(findRule(css, popup, reduced))['--reserve-dialog-duration']).toBe('1ms');
+        expect(declarations(findRule(css, '.reserve-header-account-popup.reserve-modal-fade-leave', reduced)).visibility).toBe('hidden');
+    });
+
     it('keeps text readable during theme switches and menu entry', () => {
         const theme = parse('../theme.css');
         const changes = declarations(theme.nodes.find(rule => rule.selectors?.includes('[data-theme-changing] *')));
@@ -37,13 +69,25 @@ describe('scoped UI interaction styles', () => {
     });
 
     it('keeps focus inside search fields and reserves glass for supported surfaces', () => {
-        for (const [file, focus, hint] of [
-            ['store-listing-toolbar.css', '.reserve-list-search .ant-input-affix-wrapper:focus-within:not(.ant-input-affix-wrapper-disabled, [class*="status-"])', '.reserve-list-search input:not(:disabled)::placeholder'],
-            ['feature-surfaces.css', '.reserve-search-field:focus-within', '.reserve-search-field input::placeholder'],
-        ]) {
-            const css = parse(file);
-            expect(declarations(findRule(css, focus))['box-shadow']).toBe('inset 0 0 0 2px var(--c-text-secondary)');
-            expect(declarations(findRule(css, hint))).toMatchObject({ color: 'var(--c-text-secondary)', opacity: '1' });
+        const surfaces = parse('feature-surfaces.css');
+        const toolbar = parse('store-listing-toolbar.css');
+        const field = '.reserve-list-search .ant-input-affix-wrapper';
+        const ring = findRule(surfaces, field);
+        expect(ring.selectors).toEqual(['.reserve-search-header > .reserve-search-field', '.reserve-list-search .ant-input-affix-wrapper']);
+        expect(declarations(ring)).toMatchObject({
+            '--reserve-search-focus': 'inset 0 0 0 1px var(--c-text-secondary)',
+            '--reserve-glass-focus': 'var(--reserve-search-focus)',
+        });
+        expect(declarations(findRule(toolbar, field + ':focus-within:not(.ant-input-affix-wrapper-disabled, [class*="status-"])')))
+            .toMatchObject({ 'border-color': 'transparent', 'box-shadow': 'var(--reserve-search-focus)' });
+        expect(declarations(findRule(surfaces, '.reserve-search-field:focus-within'))['box-shadow'])
+            .toBe('var(--reserve-search-focus, inset 0 0 0 2px var(--c-text-secondary))');
+        expect(declarations(findRule(toolbar, '.reserve-list-search'))['--reserve-list-search-height']).toBe('44px');
+        expect(declarations(findRule(toolbar, field + ':not(.ant-input-affix-wrapper-disabled)'))['background-color']).toBe('var(--c-gray-50)');
+        expect(declarations(findRule(surfaces, '.reserve-search-field')).background).toBe('var(--c-gray-50, #f9fafb)');
+        for (const hint of [findRule(toolbar, '.reserve-list-search input:not(:disabled)::placeholder'),
+            findRule(surfaces, '.reserve-search-field input::placeholder')]) {
+            expect(declarations(hint)).toMatchObject({ color: 'var(--c-text-secondary)', opacity: '1' });
         }
         const glass = parse('liquid-glass.css');
         const multiline = findRule(glass, 'html[data-surface="glass"] .reserve-form-field:is(textarea, :has(textarea))');
@@ -51,16 +95,16 @@ describe('scoped UI interaction styles', () => {
         const single = multiline.prev();
         expect(single.selector).toContain(':where(.reserve-list-search) .ant-input-affix-wrapper');
         expect(declarations(single)['border-radius']).toBe('999px');
-        let surfaces;
+        let glassFields;
         glass.walkRules(rule => {
-            if (declarations(rule)['box-shadow']?.includes('--reserve-field-edge')) surfaces = rule;
+            if (declarations(rule)['box-shadow']?.includes('--reserve-field-edge')) glassFields = rule;
         });
-        expect(surfaces.parent.params).toContain('prefers-reduced-transparency: reduce');
-        expect(surfaces.parent.params).toContain('forced-colors: active');
-        expect(surfaces.selector).toContain('input:disabled:not([type="file"])');
+        expect(glassFields.parent.params).toContain('prefers-reduced-transparency: reduce');
+        expect(glassFields.parent.params).toContain('forced-colors: active');
+        expect(glassFields.selector).toContain('input:disabled:not([type="file"])');
         for (const condition of ['[data-surface="glass"]', '.reserve-form-field', '.reserve-form-date-trigger',
             '.reserve-search-field', '.reserve-chat-composer', ':disabled', 'status-error', 'status-warning', 'aria-invalid']) {
-            expect(surfaces.selector).toContain(condition);
+            expect(glassFields.selector).toContain(condition);
         }
     });
 
@@ -144,6 +188,8 @@ describe('scoped UI interaction styles', () => {
         expect(pressed.selectors).not.toContain('.rsv-tap-btn:active:not(:disabled)');
         const link = 'a.reserve-store-list-row-link[href]';
         const normalRule = selector => surfaces.nodes.find(node => node.type === 'rule' && node.selectors.includes(selector));
+        const pressOrigin = selector => surfaces.nodes.find(node => node.type === 'rule' && node.selectors.includes(selector)
+            && node.nodes.some(entry => entry.prop === 'transform-origin'));
         const cardSelector = '.reserve-card:has(.reserve-store-card-hit)';
         const cardPressedSelector = '.reserve-card:has(.reserve-store-card-hit:active)';
         const card = declarations(buttons.nodes.find(node => node.type === 'rule' && node.selectors.includes(cardPressedSelector)));
@@ -195,10 +241,18 @@ describe('scoped UI interaction styles', () => {
         expect(declarations(findRule(buttons, cardPressedSelector, '(prefers-reduced-motion: reduce)')).transform).toBe('none');
         expect(declarations(normalRule(`${link}:active`)).opacity).toBe(card.opacity);
         expect(declarations(normalRule(`${link}:active`)).transform).toBe(card.transform);
-        expect(declarations(normalRule(link))).toMatchObject({ transition: 'transform 0.12s ease, opacity 0.12s ease', 'transform-origin': 'left center', '-webkit-tap-highlight-color': 'transparent' });
+        expect(declarations(normalRule(link))).toMatchObject({ transition: 'transform 0.12s ease, opacity 0.12s ease', '-webkit-tap-highlight-color': 'transparent' });
+        expect(declarations(pressOrigin(link))['transform-origin']).toBe('left center');
         expect(declarations(findRule(surfaces, `${link}:active`, '(prefers-reduced-motion: reduce)')).transform).toBe('none');
         expect(declarations(findRule(surfaces, link, '(prefers-reduced-motion: reduce)')).transition).toBe('none');
         expect(declarations(normalRule('.reserve-store-list-row-link:active')).opacity).toBeUndefined();
+        expect(findRule(surfaces, '.reserve-store-list-row:has(> .reserve-store-list-row-link:is(a[href], button:enabled):hover)',
+            '(hover: hover) and (pointer: fine)')).toBeUndefined();
+        const feed = parse('feed.css');
+        expect(findRule(feed, '.reserve-liked-list-row:has(:is(.reserve-liked-hit, .reserve-liked-title-link):hover)')).toBeUndefined();
+        expect(findRule(feed, '.reserve-liked-list-row:has(.reserve-liked-title-link:focus-visible)')).toBeDefined();
+        expect(declarations(normalRule('.reserve-store-list-row-image > .reserve-store-list-row-photo:not(.reserve-loading-image)')))
+            .toMatchObject({ width: 'auto', height: 'auto', 'max-width': '100%', 'max-height': '100%' });
     });
 
     it('sizes reservation cards and row photos with the common store layouts', () => {
@@ -211,6 +265,11 @@ describe('scoped UI interaction styles', () => {
         const photos = findRule(surfaces, '.reserve-store-list-rows', '(min-width: 768px)');
         expect(photos.selectors).toEqual(expect.arrayContaining(['.reserve-reservation-row', '.reserve-reservation-row-skeleton']));
         expect(declarations(photos)['--reserve-store-list-image-size']).toBe('96px');
+        const reservationSpacing = findRule(surfaces, '.reserve-reservation-row', '(min-width: 768px)');
+        expect(reservationSpacing.selectors).toContain('.reserve-reservation-row-skeleton');
+        expect(declarations(reservationSpacing)).toEqual({
+            '--reserve-reservation-row-padding': 'calc(var(--reserve-store-list-row-spacing) / 2)',
+        });
     });
 
     it('fills the mobile message route dynamically without changing the home viewport or removing the safe area', () => {

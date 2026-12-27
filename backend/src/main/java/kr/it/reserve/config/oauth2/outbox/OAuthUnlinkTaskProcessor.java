@@ -1,6 +1,7 @@
 package kr.it.reserve.config.oauth2.outbox;
 
 import kr.it.reserve.config.oauth2.OAuthUnlinkService;
+import kr.it.reserve.global.outbox.OutboxHandlers;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -10,12 +11,13 @@ import java.time.LocalDateTime;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class OAuthUnlinkTaskProcessor {
+public class OAuthUnlinkTaskProcessor implements OutboxHandlers.OAuthUnlink {
 
     private final OAuthUnlinkTaskStateService taskStateService;
     private final OAuthUnlinkTokenCipher tokenCipher;
     private final OAuthUnlinkService unlinkService;
 
+    @Override
     public void process(Long taskId, LocalDateTime now) {
         OAuthUnlinkTaskStateService.Claim claim = taskStateService.claim(taskId, now);
         if (claim == null) return;

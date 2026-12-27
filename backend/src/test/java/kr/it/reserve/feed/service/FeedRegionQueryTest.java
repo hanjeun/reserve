@@ -10,6 +10,9 @@ import kr.it.reserve.feed.entity.FeedComment;
 import kr.it.reserve.feed.entity.FeedPost;
 import kr.it.reserve.feed.entity.FeedProfile;
 import kr.it.reserve.feed.entity.ContentLike;
+import kr.it.reserve.feed.news.StoreNewsAvailability;
+import kr.it.reserve.feed.news.service.StoreNewsService;
+import kr.it.reserve.feed.repository.FeedAuditRepository;
 import kr.it.reserve.feed.repository.FeedMediaRepository;
 import kr.it.reserve.feed.repository.FeedCommentRepository;
 import kr.it.reserve.feed.repository.ContentLikeRepository;
@@ -38,12 +41,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockMultipartFile;
 
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @DataJpaTest(showSql = false, properties = "spring.datasource.driver-class-name=org.h2.Driver")
@@ -62,13 +67,71 @@ class FeedRegionQueryTest {
     @Autowired PromotionRepository promotions;
     @Autowired EntityManager entityManager;
     private FeedService feeds;
+    private final FileStorageService storage = mock(FileStorageService.class);
+    private final FileDeletionOutboxService cleanup = mock(FileDeletionOutboxService.class);
     private final FeedInteractionPolicy interactions = mock(FeedInteractionPolicy.class);
 
     @BeforeEach void configure() {
         var summaries = new ReviewInteractionSummaries(reviewLikes, reviewComments);
         feeds = new FeedService(new FeedPolicy(true), profiles, posts, comments, new FeedProfileReviewReader(reviews, summaries), media, members, stores, promotions,
-                mock(FileStorageService.class), mock(FileDeletionOutboxService.class), interactions, likes);
+                storage, cleanup, interactions, likes, new kr.it.reserve.file.service.UploadTransactions(cleanup));
         ReflectionTestUtils.setField(feeds, "entityManager", entityManager);
+    }
+
+    @Test void firstProfileCannotReplaceAProfileCreatedInAnotherWindowAndOnlyTheOwnerGetsTheNextVersion() {
+        var owner = member("first-profile");
+        var create = new FeedDto.ProfileRequest("첫 닉네임", "첫 소개", null, null,
+                FeedProfile.Visibility.PUBLIC, false, null, null, "new");
+        var saved = feeds.updateProfile(owner.getId(), create);
+        assertThat(saved.editVersion()).matches("[0-9a-f]{64}");
+        assertThat(feeds.publicProfile(saved.publicId()).editVersion()).isNull();
+        assertThat(feeds.myProfile(owner.getId()).editVersion()).isEqualTo(saved.editVersion());
+        assertThatThrownBy(() -> feeds.updateProfile(owner.getId(), create))
+                .isInstanceOfSatisfying(FeedException.class, conflict -> assertThat(conflict.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        var edit = new FeedDto.ProfileRequest("두 번째 이름", "기존 소개", null, null,
+                FeedProfile.Visibility.MEMBERS, false, null, null, saved.editVersion());
+        var result = feeds.updateProfile(owner.getId(), edit);
+        assertThat(result.nickname()).isEqualTo("두 번째 이름");
+        assertThat(result.editVersion()).isNotEqualTo(saved.editVersion());
+    }
+
+    @Test void changingOnlyPrivacyStopsTheOriginalUploadAndPhotoCleanup() {
+        var owner = member("profile-change");
+        var previous = profile(owner);
+        previous.setVisibility(FeedProfile.Visibility.PUBLIC);
+        var version = feeds.myProfile(owner.getId()).editVersion();
+        previous.setAcceptsDirectMessages(true);
+        entityManager.flush();
+        var request = new FeedDto.ProfileRequest("변경 이름", "", null, null, FeedProfile.Visibility.PUBLIC,
+                false, null, null, version);
+        var upload = new MockMultipartFile("image", "test.png", "image/png", new byte[]{1, 2});
+        assertThatThrownBy(() -> feeds.updateProfile(owner.getId(), request, upload))
+                .isInstanceOfSatisfying(FeedException.class, conflict -> assertThat(conflict.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        verifyNoInteractions(storage, cleanup);
+        assertThat(previous.isAcceptsDirectMessages()).isTrue();
+        assertThat(previous.getNickname()).isEqualTo(owner.getName());
+    }
+
+    @Test void deletingNewsRequiresTheConfirmedRevisionBeforeTouchingTheLinkedPost() {
+        var owner = member("news-delete");
+        var store = store(owner, "서울 종로구");
+        var news = promotions.saveAndFlush(Promotion.builder().member(owner).store(store).title("소식")
+                .content("본문").category(Promotion.PromotionCategory.ETC).state(Promotion.State.PUBLISHED).build());
+        var carrier = FeedPost.create(profile(owner), null, NOW);
+        carrier.linkNews(news, "서울", NOW);
+        posts.saveAndFlush(carrier);
+        long revision = news.getRevision();
+        news.setContent("다른 창의 수정");
+        entityManager.flush();
+        var service = new StoreNewsService(new StoreNewsAvailability(true), feeds, promotions, posts, media,
+                members, stores, entityManager, mock(FeedAuditRepository.class), interactions, likes);
+        assertThatThrownBy(() -> service.delete(owner.getId(), news.getId(), null, revision))
+                .isInstanceOfSatisfying(FeedException.class, conflict -> assertThat(conflict.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(news.getState()).isEqualTo(Promotion.State.PUBLISHED);
+        assertThat(carrier.isDeleted()).isFalse();
+        service.delete(owner.getId(), news.getId(), null, news.getRevision());
+        assertThat(news.getState()).isEqualTo(Promotion.State.DELETED);
+        assertThat(carrier.isDeleted()).isTrue();
     }
 
     @Test void directoryAndFiltersCountOnlyPublishedVisiblePostsAndNormalizeStoreAddresses() {

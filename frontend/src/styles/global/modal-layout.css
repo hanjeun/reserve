@@ -1,6 +1,14 @@
 html[data-reserve-modal-open="true"] { overscroll-behavior: none; }
 .ant-modal-wrap, .ant-modal-body { overscroll-behavior: contain; }
 
+@media (max-width: 575px) {
+    .reserve-modal-keep-page-layout:not(.reserve-modal-sheet-root) :is(.ant-modal-wrap, .ant-modal-mask) {
+        top: var(--reserve-modal-viewport-top, 0px);
+        bottom: auto;
+        height: var(--reserve-modal-viewport-height, 100%);
+    }
+}
+
 /* 제목의 첫 줄에 닫기를 맞추고 긴 제목은 클릭 영역 앞에서 줄바꿈한다. */
 .ant-modal-root .ant-modal-close:has(+ .ant-modal-header) {
     inset-block-start: calc(var(--reserve-modal-title-top, 20px) + (24px - var(--reserve-icon-target-size)) / 2);
@@ -188,12 +196,4 @@ html[data-reserve-modal-open="true"] { overscroll-behavior: none; }
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-}
-
-@media (max-width: 575px) {
-    .reserve-modal-keep-page-layout:not(.reserve-modal-sheet-root) :is(.ant-modal-wrap, .ant-modal-mask) {
-        top: var(--reserve-modal-viewport-top, 0px);
-        bottom: auto;
-        height: var(--reserve-modal-viewport-height, 100%);
-    }
 }

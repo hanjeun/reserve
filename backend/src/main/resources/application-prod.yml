@@ -29,6 +29,8 @@ spring:
 
 # 명시적으로 켰을 때만 Redis를 사용하며 내부 서비스 이름이나 RFC1918 주소만 허용한다.
 reserve:
+  mfa:
+    login-policy-marker: /run/reserve/login-mfa-v1
   store:
     personal-registration-marker: /run/reserve/space-privacy-v1
   service-admission:

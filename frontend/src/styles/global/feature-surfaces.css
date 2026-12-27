@@ -254,7 +254,7 @@ button.reserve-date-part-label:focus-visible { outline: none; }
     100% {
         opacity: 1;
         border-radius: 20px;
-        transform: translate3d(0, 0, 0) scale(1);
+        transform: none;
     }
 }
 @keyframes reserve-chat-out {
@@ -295,7 +295,9 @@ button.reserve-date-part-label:focus-visible { outline: none; }
     border-color: var(--c-gray-500, #8b95a1);
     box-shadow: none;
 }
-.reserve-chat-composer textarea::placeholder { color: var(--c-text-tertiary, #8b95a1); }
+.reserve-chat-composer textarea::placeholder,
+.reserve-chat-emoji-picker input::placeholder,
+.reserve-messenger .reserve-search-field input::placeholder { color: var(--c-text-secondary, #4e5968); opacity: 1; }
 
 /* 패널 닫기는 모달 닫기와 같은 hover 면·키보드 링을 사용한다. */
 .reserve-chat-close,
@@ -483,7 +485,7 @@ button.reserve-date-part-label:focus-visible { outline: none; }
 /* 모바일 메시지 화면은 오른쪽 아래를 기준으로 열고 닫는다. */
 @keyframes reserve-messages-route-in {
     from { opacity: 0; transform: translateY(12px) scale(0.93); }
-    to   { opacity: 1; transform: translateY(0)    scale(1); }
+    to   { opacity: 1; transform: none; }
 }
 @keyframes reserve-messages-route-out {
     from { opacity: 1; transform: translateY(0)   scale(1); }
@@ -493,7 +495,7 @@ button.reserve-date-part-label:focus-visible { outline: none; }
     transform-origin: 100% 100%;
 }
 .reserve-messages-route.is-opening {
-    animation: reserve-messages-route-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: reserve-messages-route-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .reserve-messages-route.is-closing {
     pointer-events: none;
@@ -641,13 +643,14 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 .reserve-chat-attachment-surface[data-pending="true"] { opacity: 0.55; }
 
 @media (prefers-reduced-motion: no-preference) {
-    .reserve-chat-bubble-group--sent { animation: reserve-chat-bubble-send 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .reserve-chat-bubble-group--sent { transform-origin: bottom right; animation: reserve-chat-bubble-send 260ms cubic-bezier(.22,.8,.28,1); }
     .reserve-chat-message-exit { flex-shrink: 0; animation: reserve-chat-message-exit 180ms ease-out both; }
 }
 @keyframes reserve-chat-message-exit { to { height: 0; margin-top: 0; } }
 @keyframes reserve-chat-bubble-send {
-    from { transform: translateY(6px); }
-    to { transform: translateY(0); }
+    0% { opacity: 0; transform: translateY(6px) scale(.95); }
+    72% { transform: translateY(-1px) scale(1.012); }
+    100% { opacity: 1; transform: none; }
 }
 @media (pointer: coarse) {
     .reserve-chat-message-row:has(.reserve-chat-message-meta > .reserve-chat-message-actions:enabled)
@@ -669,12 +672,7 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
     font-size: 24px; color: var(--c-text-primary);
     background: color-mix(in srgb, var(--c-bg-paper) 70%, transparent); pointer-events: none;
 }
-.reserve-chat-photo-error {
-    position: absolute; inset: auto 0 0; border-radius: 0 0 10px 10px; padding: 2px 4px;
-    background: var(--c-bg-subtle); color: var(--c-text-primary); font-size: 10px; line-height: 1.4;
-    text-align: center; pointer-events: none;
-}
-.reserve-chat-retention-notice { margin: 0 0 14px; color: var(--c-text-tertiary, #8b95a1); font-size: 12px; line-height: 1.5; }
+.reserve-chat-retention-notice { margin: 0 0 14px; color: var(--c-text-secondary, #4e5968); font-size: 12px; line-height: 1.5; }
 .reserve-chat-retention-notice-wrap {
     display: grid;
     grid-template-rows: 1fr;
@@ -711,6 +709,244 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 .reserve-messenger-primary-action:active { background: var(--c-primary-solid-hover, #1b64da); transform: scale(0.98); }
 .reserve-messenger-primary-action:focus { outline: none; }
 .reserve-messenger-primary-action:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 3px; }
+.reserve-plan-modal .ant-modal-container,
+.reserve-plan-card--pro {
+    position: relative;
+    isolation: isolate;
+}
+.reserve-messenger-primary-action.reserve-messenger-ai-button {
+    position: relative;
+    isolation: isolate;
+    margin-top: 10px;
+    overflow: hidden;
+    border: 0;
+    background: var(--c-bg-paper);
+    color: var(--c-text-primary);
+}
+.reserve-messenger-ai-button::before,
+.reserve-messenger-ai::before,
+.reserve-plan-modal .ant-modal-container::before,
+.reserve-plan-card--pro::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+        radial-gradient(ellipse at 30% 32%, color-mix(in srgb, var(--c-primary) 32%, transparent), transparent 72%),
+        radial-gradient(ellipse at 72% 36%, color-mix(in srgb, color-mix(in srgb, var(--c-primary) 65%, var(--c-error)) 24%, transparent), transparent 72%),
+        radial-gradient(ellipse at 57% 80%, color-mix(in srgb, color-mix(in srgb, var(--c-primary) 40%, var(--c-success)) 23%, transparent), transparent 74%);
+    background-size: 150% 165%, 155% 160%, 145% 160%;
+    background-position: 100% 80%, 0% 85%, 70% 0%;
+    background-repeat: no-repeat;
+}
+.reserve-messenger-ai::before { opacity: .32; }
+.reserve-plan-modal .ant-modal-container::before { opacity: .42; border-radius: inherit; }
+.reserve-plan-card--pro::before { opacity: .78; border-radius: inherit; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .reserve-messenger-ai-button::before,
+    .reserve-messenger-ai::before { animation: reserve-ai-mist 22s ease-in-out infinite alternate; }
+    .reserve-messenger-ai::before { animation-duration: 38s; }
+    .reserve-plan-modal .ant-modal-container::before,
+    .reserve-plan-card--pro::before { animation: reserve-ai-mist 30s ease-in-out infinite alternate; }
+    .reserve-messenger-ai-button::before { transition: transform 420ms ease; }
+    .reserve-messenger-ai-button .anticon { transform: rotate(0deg); transition: transform 280ms ease; }
+    .reserve-messenger-ai-button:focus-visible::before { transform: scale(1.16) translateX(3%); }
+    .reserve-messenger-ai-button:focus-visible .anticon { transform: rotate(12deg); }
+    @media (hover: hover) {
+        .reserve-messenger-ai-button:hover::before { transform: scale(1.16) translateX(3%); }
+        .reserve-messenger-ai-button:hover .anticon { transform: rotate(12deg); }
+    }
+}
+@keyframes reserve-ai-mist {
+    to { background-position: 0% 25%, 100% 5%, 25% 100%; }
+}
+@media (forced-colors: active) {
+    .reserve-messenger-primary-action.reserve-messenger-ai-button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
+    .reserve-messenger-ai-button::before, .reserve-messenger-ai::before,
+    .reserve-plan-modal .ant-modal-container::before, .reserve-plan-card--pro::before { display: none; }
+}
+.reserve-messenger.is-ai-thread { grid-template-rows: minmax(0, 1fr); }
+.reserve-messenger-panel-shell:has(.reserve-messenger.is-ai-thread) > .reserve-messenger-shell-close { display: none; }
+.reserve-messenger-ai {
+    --reserve-messenger-ai-reply-indent: 28px;
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--c-bg-paper);
+}
+.reserve-messenger-ai .reserve-messenger-thread-body { background: transparent; overflow-anchor: none; }
+.reserve-messenger-ai .reserve-messenger-composer-wrap { background: transparent; border-top: 0; }
+.reserve-messenger-ai .reserve-messenger-thread-heading { padding-inline-end: 14px; }
+.reserve-messenger-ai .reserve-messenger-mobile-back { flex: none; }
+.reserve-messenger-ai-heading { display: inline-flex; align-items: center; gap: 7px; margin: 0 auto 0 0; font-size: 15px; }
+.reserve-messenger-ai:has(.reserve-messenger-ai-welcome)::before {
+    opacity: .48;
+    mask-image: linear-gradient(155deg, transparent 3%, #000 45%, transparent 88%);
+}
+.reserve-messenger-ai-welcome {
+    display: flex;
+    box-sizing: border-box;
+    min-height: 100%;
+    padding-block: 20px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    text-align: center;
+    color: var(--c-text-primary);
+    word-break: keep-all;
+}
+.reserve-messenger-ai-welcome:has(+ [role="log"]:not(:empty)) { min-height: 0; padding-block: 16px; }
+.reserve-ai-welcome-mark {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    color: var(--c-primary);
+}
+.reserve-ai-mark stop { stop-color: var(--c-primary); }
+.reserve-ai-mark stop:first-child { stop-color: color-mix(in srgb, var(--c-primary) 40%, var(--c-success)); }
+.reserve-ai-mark stop:last-child { stop-color: color-mix(in srgb, var(--c-primary) 65%, var(--c-error)); }
+@media (forced-colors: active) {
+    .reserve-ai-mark { color: CanvasText; stroke: currentColor; }
+}
+.reserve-messenger-ai-welcome strong {
+    font-size: clamp(21px, 5.8vw, 25px);
+    line-height: 1.35;
+    font-weight: 700;
+    letter-spacing: -.035em;
+}
+.reserve-messenger-ai-welcome .reserve-search-keywords { justify-content: center; margin-top: 8px; }
+.reserve-messenger-ai-welcome .reserve-search-keywords button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding-inline: 12px;
+    border-color: var(--c-border-default);
+    font-size: 13px;
+}
+.reserve-messenger-ai-welcome .reserve-ui-icon { color: var(--c-text-secondary); font-size: 16px; }
+.reserve-messenger-ai-welcome button:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 2px; }
+.reserve-messenger-ai-welcome .reserve-search-keywords button:disabled { cursor: default; opacity: .55; }
+.reserve-messenger-ai-turn { margin-bottom: 24px; }
+.reserve-messenger-ai-question {
+    width: fit-content;
+    max-width: 78%;
+    margin: 0 0 14px auto;
+    border: 1px solid #e5e8eb;
+    border-start-end-radius: 6px;
+    background: #fff;
+    color: #1a1f27;
+    font-size: var(--reserve-chat-font-size, 14px);
+    box-shadow: 0 1px 3px rgb(26 31 39 / 5%);
+    transform-origin: bottom right;
+}
+:where([data-theme='dark']) .reserve-messenger-ai-question {
+    border-color: var(--c-gray-300);
+    background: var(--c-gray-200);
+    color: var(--c-text-primary);
+    box-shadow: none;
+}
+.reserve-ui-icon.reserve-messenger-ai-sparkle {
+    flex: none;
+    font-size: 18px;
+    color: color-mix(in srgb, var(--c-primary) 70%, var(--c-text-primary));
+}
+.reserve-messenger-ai-pending,
+.reserve-messenger-ai-answer:has(> .reserve-messenger-ai-orb) {
+    position: relative;
+    padding-inline-start: var(--reserve-messenger-ai-reply-indent);
+}
+.reserve-messenger-ai-orb {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    color: color-mix(in srgb, var(--c-primary) 70%, var(--c-text-primary));
+}
+.reserve-messenger-ai-orb > .reserve-messenger-ai-sparkle { position: absolute; inset: 0; display: grid; place-items: center; }
+.reserve-messenger-ai-pending > .reserve-messenger-ai-orb,
+.reserve-messenger-ai-answer > .reserve-messenger-ai-orb { position: absolute; inset-inline-start: 0; top: 3px; }
+.reserve-messenger-ai-history-skeleton { display: grid; gap: 14px; }
+.reserve-messenger-ai-history-skeleton > .reserve-skeleton-block { justify-self: end; }
+.reserve-messenger-ai-history-reply { display: grid; grid-template-columns: 18px 1fr; gap: 10px; padding-top: 3px; }
+.reserve-messenger-ai-history-reply > div:last-child { display: grid; gap: 9px; padding-top: 2px; }
+.reserve-messenger a.reserve-messenger-ai-result,
+.reserve-messenger a.reserve-messenger-ai-result:is(:visited, :hover, :focus-visible, :active) { text-decoration: none; color: var(--c-text-primary); }
+.reserve-messenger-ai-answer > .reserve-messenger-ai-result {
+    width: auto;
+    margin-inline-start: calc(-1 * (var(--reserve-messenger-thread-padding) + var(--reserve-messenger-ai-reply-indent)));
+    margin-inline-end: calc(-1 * var(--reserve-messenger-thread-padding));
+}
+.reserve-messenger-ai-result:focus-visible { outline: var(--reserve-focus-ring); outline-offset: -2px; }
+.reserve-messenger-ai-answer > .reserve-messenger-ai-result:focus-visible { background-color: var(--c-gray-50, #f9fafb); }
+.reserve-messenger-ai-booking { display: grid; gap: 8px; }
+.reserve-messenger-ai-booking > p { margin: 0; }
+.reserve-messenger-ai-booking > .reserve-messenger-ai-watch-stop:enabled,
+form.reserve-messenger-ai-booking .reserve-btn--ghost-sm:enabled {
+    --c-text-tertiary: var(--c-text-secondary);
+}
+form.reserve-messenger-ai-booking .ant-typography-secondary label { color: var(--c-text-secondary); }
+form.reserve-messenger-ai-booking .reserve-field-error {
+    color: color-mix(in srgb, var(--c-error) 70%, var(--c-text-primary));
+}
+.reserve-messenger-ai-preference-actions { display: flex; align-items: center; gap: 16px; }
+.reserve-messenger-reply-picker { display: flex; align-items: center; gap: 12px; padding: 12px 16px; color: var(--c-text-secondary); font-size: 13px; }
+.reserve-messenger-reply-picker button { flex-shrink: 0; }
+.reserve-messenger-ai-context { max-height: 26svh; overflow: auto; display: grid; gap: 8px; }
+.reserve-messenger-ai-context p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--c-text-secondary); }
+.reserve-messenger-ai-times { display: block; margin-top: 4px; color: var(--c-text-primary); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.reserve-messenger-ai-post { grid-template-columns: minmax(0, 1fr); }
+.reserve-messenger-ai-answer > p { max-width: 100%; margin: 0 0 8px; padding: 0; border: 0; background: transparent; color: var(--c-text-primary); font-size: var(--reserve-chat-font-size, 14px); line-height: 1.7; }
+.reserve-messenger-ai-reservations { display: grid; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }
+.reserve-messenger-ai-reservations li { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.reserve-messenger-ai-reservations li span { color: var(--c-text-secondary); font-size: 13px; }
+.reserve-messenger-ai-pending, .reserve-messenger-ai-stopped { margin: 0; color: var(--c-text-secondary); font-size: 13px; line-height: 24px; }
+.reserve-messenger-ai-progress { display: inline-block; max-width: 100%; vertical-align: top; word-break: keep-all; overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+    .reserve-messenger-ai-question { border-color: CanvasText; background: Canvas; color: CanvasText; box-shadow: none; }
+    .reserve-ui-icon.reserve-messenger-ai-sparkle { color: CanvasText; }
+    .reserve-chat-stop-glyph { background: ButtonText; forced-color-adjust: none; }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .reserve-messenger-ai-question[data-sent] { animation: reserve-chat-bubble-send 260ms cubic-bezier(.22,.8,.28,1); }
+    .reserve-messenger-ai-orb[data-assembling] > .reserve-messenger-ai-sparkle {
+        animation: reserve-ai-sparkle-assemble var(--reserve-ai-sparkle-assembly-time) ease-out;
+    }
+    .reserve-messenger-ai-answer[data-arrived] > :not(.reserve-messenger-ai-orb) { animation: reserve-ai-status-in 160ms ease-out; }
+}
+@keyframes reserve-ai-sparkle-assemble {
+    0%, 54% { opacity: 0; }
+    to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    @supports (background-clip: text) or (-webkit-background-clip: text) {
+        .reserve-messenger-ai-progress:not([data-still]) {
+            /* AI Elements Shimmer의 글자 길이별 반사 폭을 앱 색상과 CSS 모션으로 이식했어요. */
+            background-image: linear-gradient(90deg, transparent calc(50% - var(--reserve-ai-shimmer-spread)), var(--c-text-primary) 50%, transparent calc(50% + var(--reserve-ai-shimmer-spread))),
+                linear-gradient(var(--c-text-secondary), var(--c-text-secondary));
+            background-repeat: no-repeat;
+            background-size: 250% 100%, auto;
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            animation: reserve-messenger-ai-pending-shimmer 2s linear infinite;
+        }
+    }
+}
+@keyframes reserve-messenger-ai-pending-shimmer {
+    from { background-position: 100% center; }
+    to { background-position: 0% center; }
+}
+@keyframes reserve-ai-status-in {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: none; }
+}
 .reserve-messenger-footer { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px 10px calc(4px + env(safe-area-inset-bottom, 0px)); background: color-mix(in srgb, var(--c-bg-paper, #fff) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--c-border-light, #f2f4f6); z-index: 3; }
 .reserve-messenger-footer-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 54px; padding: 6px; border: 0; border-radius: 10px; background: transparent; color: var(--c-text-secondary, #4e5968); font: inherit; font-size: 11px; cursor: pointer; }
 .reserve-messenger-footer-tab:hover { background: transparent; }
@@ -741,13 +977,14 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 .reserve-messenger-settings-environment > h2,
 .reserve-messenger-settings-environment > h3 { margin: 0 0 10px; font-size: 12px; color: var(--c-text-secondary, #4e5968); }
 .reserve-messenger-settings-environment > p,
+.reserve-messenger-settings-environment .reserve-chat-setting-hint p,
 .reserve-messenger-settings-environment .reserve-disclosure-body p {
     margin: 0 0 8px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; color: var(--c-text-secondary, #4e5968);
 }
 .reserve-messenger-notification-control .reserve-btn { min-height: 44px; }
 .reserve-messenger-notification-control p {
     margin: 4px 0 0;
-    color: var(--c-text-tertiary, #8b95a1);
+    color: var(--c-text-secondary, #4e5968);
     font-size: 11px;
     line-height: 1.65;
 }
@@ -871,12 +1108,14 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 .reserve-qr-result__details dt { color: var(--c-text-tertiary); }
 .reserve-qr-result__details dd { color: var(--c-text-primary); margin: 0; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .reserve-qr-guide__frame[data-tracking="true"] { transition: none; } }
-.reserve-messenger-section-label {
-    margin: 16px 18px 7px;
-    color: var(--c-text-tertiary, #8b95a1);
-    font-size: 11px;
+.reserve-messenger-section-label { margin: 16px 18px 7px; }
+.reserve-messenger-section-label,
+.reserve-discovery-shortcut-group-title {
+    color: var(--c-text-secondary, #4e5968);
+    font-family: var(--app-font);
+    font-size: 14px;
     font-weight: 600;
-    letter-spacing: 0.04em;
+    line-height: 20px;
 }
 .reserve-messenger-row {
     position: relative;
@@ -953,6 +1192,11 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
     color: var(--c-text-secondary, #4e5968);
     background: var(--c-gray-100, #f2f4f6);
 }
+.reserve-messenger-ai-avatar {
+    background: transparent;
+    border-radius: 0;
+}
+.reserve-messenger-ai-avatar .reserve-ai-mark { width: 28px; height: 28px; }
 .reserve-messenger-notification-avatar { background: transparent; }
 .reserve-messenger-notification-avatar img { display: block; width: 100%; height: 100%; object-fit: contain; filter: grayscale(1); }
 .reserve-messenger-thread-heading .reserve-messenger-thread-avatar { position: relative; overflow: hidden; }
@@ -987,7 +1231,7 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 }
 .reserve-messenger-row-line time {
     flex-shrink: 0;
-    color: var(--c-text-tertiary, #8b95a1);
+    color: var(--c-text-secondary, #4e5968);
     font-size: 10px;
 }
 .reserve-messenger-row-subtitle,
@@ -999,7 +1243,7 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 }
 .reserve-messenger-row-subtitle {
     margin-top: 2px;
-    color: var(--c-text-tertiary, #8b95a1);
+    color: var(--c-text-secondary, #4e5968);
     font-size: 10px;
 }
 .reserve-messenger-row-preview {
@@ -1021,10 +1265,10 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
     font-size: 10px;
     font-weight: 700;
 }
-.reserve-messenger-unread.is-ai-answered { background: var(--c-info-solid, #1b64da); color: var(--c-info-fg, #fff); }
+.reserve-messenger-unread.is-ai-answered { background: var(--c-info-solid); color: var(--c-info-fg); }
 .reserve-messenger-list-state {
     padding: 18px;
-    color: var(--c-text-tertiary, #8b95a1);
+    color: var(--c-text-secondary, #4e5968);
     font-size: 12px;
     display: flex;
     flex-direction: column;
@@ -1107,14 +1351,14 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 .reserve-messenger-mobile-back:focus { outline: none; }
 .reserve-messenger-mobile-back:focus-visible { outline: var(--reserve-focus-ring); outline-offset: -2px; }
 .reserve-messenger-thread-body {
+    --reserve-messenger-thread-padding: 18px;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 18px;
+    padding: 18px var(--reserve-messenger-thread-padding);
     background: var(--c-bg-paper, #fff);
 }
-.reserve-messenger-announcement { align-self: stretch; min-width: 0; }
 .reserve-messenger-notification-list {
     display: flex;
     flex-direction: column;
@@ -1148,9 +1392,10 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
     justify-self: start;
     margin-top: 2px;
 }
+.reserve-messenger-announcement { align-self: stretch; min-width: 0; }
 .reserve-messenger-thread-state {
     min-height: 100%;
-    color: var(--c-text-tertiary, #8b95a1);
+    color: var(--c-text-secondary, #4e5968);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1213,7 +1458,6 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 .reserve-messenger-composer-wrap {
     flex-shrink: 0;
     padding: 8px 12px;
-    border-top: 1px solid var(--c-border-light, #f2f4f6);
     background: var(--c-bg-paper, #fff);
 }
 .reserve-support-draft {
@@ -1242,11 +1486,6 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
     flex-direction: column;
     align-items: stretch;
     gap: 4px;
-}
-.reserve-chat-composer-input-area {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
 }
 .reserve-chat-composer-attachments {
     display: grid;
@@ -1362,6 +1601,7 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
     justify-content: center;
     font-size: var(--reserve-icon-glyph-size);
 }
+.reserve-chat-composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .reserve-chat-composer--compact {
     min-height: 54px;
     height: var(--reserve-chat-compose-height, auto);
@@ -1416,12 +1656,6 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 @media (pointer: fine) {
     .reserve-chat-compose-layout { font-size: 14px; }
 }
-.reserve-chat-composer--compact .reserve-chat-composer-text-skeleton { height: auto; min-height: 24px; padding: 0; }
-.reserve-chat-effort .reserve-filter-menu-surface { padding-inline: 8px; gap: 4px; border-radius: 999px; font-size: 12px; }
-.reserve-chat-effort .reserve-filter-menu-chevron { color: currentColor; }
-.reserve-chat-effort:not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']) .reserve-filter-menu-surface {
-    border-color: transparent; background: var(--c-gray-100, #f2f4f6); color: var(--c-text-primary);
-}
 .ant-popover .ant-popover-container.reserve-chat-tools-popover { padding: 0; overflow: hidden; }
 .reserve-chat-tools-popover .reserve-chat-tools-menu.ant-menu-root.ant-menu-vertical { width: max-content; min-width: 0; border-inline-end: 0; background: transparent; }
 .reserve-chat-tools-menu.ant-menu .ant-menu-item {
@@ -1437,6 +1671,12 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 .reserve-chat-tools-popover .reserve-chat-tools-menu.ant-menu-root .ant-menu-item:focus-visible {
     outline: var(--reserve-focus-ring);
     outline-offset: -3px;
+}
+.reserve-chat-composer--compact .reserve-chat-composer-text-skeleton { height: auto; min-height: 24px; padding: 0; }
+.reserve-chat-effort .reserve-filter-menu-surface { padding-inline: 8px; gap: 4px; border-radius: 999px; font-size: 12px; }
+.reserve-chat-effort .reserve-filter-menu-chevron { color: currentColor; }
+.reserve-chat-effort:not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']) .reserve-filter-menu-surface {
+    border-color: transparent; background: var(--c-gray-100, #f2f4f6); color: var(--c-text-primary);
 }
 .reserve-chat-attach-glyph { display: inline-flex; transform: rotate(0deg); transition: transform 190ms cubic-bezier(.22,.7,.25,1); }
 .reserve-chat-attach-glyph[data-open='true'] { transform: rotate(45deg); }
@@ -1531,7 +1771,7 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
         cursor: pointer;
     }
     .reserve-messenger-thread-avatar { width: 38px; height: 38px; border-radius: 50%; }
-    .reserve-messenger-thread-body { padding: 15px 14px; }
+    .reserve-messenger-thread-body { --reserve-messenger-thread-padding: 14px; padding-block: 15px; }
     .reserve-messenger-composer textarea { font-size: 16px; }
 }
 
@@ -1596,7 +1836,7 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 .reserve-chat-message-row:has(> .reserve-chat-message-meta) > .reserve-chat-bubble-group {
     min-height: 44px; align-content: center;
 }
-.reserve-chat-message-time { font-size: 10px; line-height: 12px; color: var(--c-text-tertiary, #8b95a1); white-space: nowrap; flex-shrink: 0; }
+.reserve-chat-message-time { font-size: 10px; line-height: 12px; color: var(--c-text-secondary, #4e5968); white-space: nowrap; flex-shrink: 0; }
 :is(.reserve-chat-message-row, .reserve-chat-attachment-line) > .reserve-chat-message-time { margin-bottom: 2px; }
 .reserve-chat-message-meta > .reserve-chat-message-time { position: absolute; bottom: 2px; inset-inline: 0; text-align: center; pointer-events: none; }
 .reserve-chat-message-meta > .reserve-chat-message-actions { position: absolute; inset: 0; height: 44px; }
@@ -1610,8 +1850,8 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 .reserve-chat-photo { width: 100%; height: 100%; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--c-text-secondary); touch-action: manipulation; }
 .reserve-chat-photo:has(> .anticon) { background: var(--c-bg-subtle); }
 .reserve-chat-photo:disabled { opacity: 0; }
-.reserve-chat-photo-local { position: absolute; inset: 0; pointer-events: none; }
 .reserve-chat-photo-image { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: inherit; transition: filter 0.15s ease; }
+.reserve-chat-photo-local { position: absolute; inset: 0; pointer-events: none; }
 /* 원본의 투명한 모양을 유지하며 사진 픽셀에만 hover·키보드 피드백을 준다. */
 .reserve-chat-photo:focus-visible .reserve-chat-photo-image { filter: brightness(0.9); }
 @media (hover: hover) and (pointer: fine) {
@@ -1661,10 +1901,10 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
     .reserve-messenger-list-refresh.is-refreshing .anticon { animation: none; }
     .reserve-chat-photo-image,
     .reserve-chat-attach-glyph,
-    .reserve-chat-attachment-surface,
     .reserve-chat-composer-attachments,
     .reserve-chat-draft-tools,
-    .reserve-chat-file-download { transition: none; }
+    .reserve-chat-file-download,
+    .reserve-chat-attachment-surface { transition: none; }
     .reserve-messenger-launcher-wrap,
     .reserve-chat-launcher,
     .reserve-chat-launcher .anticon,
@@ -1685,7 +1925,7 @@ button.reserve-chat-reply-quote:focus-visible { outline: var(--reserve-focus-rin
 
 /* 전역 규칙은 컴포넌트 마운트 순서와 관계없이 적용한다. */
 
-/* 재사용 애니메이션 토큰(styles/tokens/animations.js)이 참조하는 키프레임. */
+/* 재사용 애니메이션 토큰(styles/tokens/animations.ts)이 참조하는 키프레임. */
 @keyframes fadeIn        { from { opacity: 0; }                              to { opacity: 1; } }
 @keyframes fadeOut       { from { opacity: 1; }                              to { opacity: 0; } }
 @keyframes slideUpIn     { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
@@ -1876,6 +2116,7 @@ button[data-reserve-tooltip-trigger], [data-reserve-tooltip-trigger] button {
     align-items: center;
     min-width: 0;
     gap: 4px;
+    border-radius: var(--reserve-store-list-image-radius);
 }
 .reserve-store-list-row-link {
     display: flex;
@@ -1890,7 +2131,7 @@ button[data-reserve-tooltip-trigger], [data-reserve-tooltip-trigger] button {
 button.reserve-store-list-row-link { border: 0; padding: 0; background: transparent; font: inherit; text-align: start; cursor: pointer; }
 button.reserve-store-list-row-link:disabled { cursor: default; }
 .reserve-store-list-row-link:hover { color: var(--c-text-primary); }
-
+.reserve-store-list-row:has(> .reserve-store-list-row-link:focus-visible) { background-color: var(--c-bg-subtle); }
 .reserve-store-list-row-link:active { color: var(--c-text-primary); }
 /* 상세를 여는 사진·본문에만 눌림을 적용한다. 하트와 관리 버튼은 별도로 작동한다. */
 a.reserve-store-list-row-link[href], button.reserve-store-list-row-link:enabled { transition: transform 0.12s ease, opacity 0.12s ease; -webkit-tap-highlight-color: transparent; transform-origin: left center; }
@@ -1919,7 +2160,6 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
     .reserve-reservation-row--priced .reserve-reservation-row-detail:active > .reserve-reservation-row-detail-content > span { transform: none; opacity: 1; }
 }
 .reserve-reservation-row-detail:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 3px; }
-.reserve-store-list-row-link:hover .reserve-store-list-row-image img, .reserve-reservation-row-detail:hover .reserve-reservation-row-image img { opacity: 0.88; }
 .reserve-store-list-row-image {
     display: block;
     flex: 0 0 var(--reserve-store-list-image-size);
@@ -1930,7 +2170,7 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
     border-radius: var(--reserve-store-list-image-radius);
     background: transparent;
 }
-.reserve-store-list-row-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.reserve-store-list-row-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .reserve-store-list-row-image:has(> .reserve-store-list-row-photo) {
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -1951,75 +2191,6 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
 .reserve-store-list-row-body { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
 .reserve-store-list-row-title-line { display: flex; align-items: center; min-width: 0; min-height: 24px; gap: 6px; }
 .reserve-store-list-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 24px; font-weight: 600; }
-.reserve-plan-registration {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-    border: 1px solid var(--c-border-default);
-    border-radius: 14px;
-    background: var(--c-bg-paper);
-    padding: 12px;
-    margin-block: 12px;
-}
-.reserve-plan-comparison-panel {
-    display: grid;
-    gap: 12px;
-}
-.reserve-plan-comparison-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-.reserve-plan-statistics {
-    width: 100%;
-    border-collapse: collapse;
-    color: var(--c-text-primary);
-    text-align: left;
-}
-.reserve-plan-statistics th,
-.reserve-plan-statistics td {
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--c-border-default);
-    overflow-wrap: anywhere;
-}
-.reserve-plan-statistics :is(th, td):not(:first-child) {
-    text-align: right;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-}
-
-.reserve-fitted-title-with-badge {
-    display: inline-flex;
-    align-items: flex-start;
-    max-width: 100%;
-    min-width: 0;
-}
-.reserve-fitted-title-with-badge > .reserve-identity-badges { min-block-size: 1lh; }
-.reserve-fitted-title-with-badge .reserve-fitted-title { min-width: 0; }
-.reserve-fitted-title {
-    display: -webkit-box;
-    line-height: 1.35;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    min-width: 0;
-    overflow: hidden;
-    overflow-wrap: anywhere;
-    white-space: normal;
-}
-.reserve-fitted-title[data-title-measuring] { -webkit-line-clamp: none; }
-.reserve-fitted-title[data-title-compact],
-.reserve-fitted-title[data-title-compact] + .reserve-identity-badges { font-size: clamp(.875em, .875rem, 1em); }
-.reserve-store-list-row-description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-secondary); font-size: 13px; line-height: 20px; }
-.reserve-store-list-row-meta { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 4px 6px; font-size: 13px; line-height: 20px; }
-.reserve-store-list-row-rating { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; color: var(--c-text-primary); }
-.reserve-store-list-row-rating .anticon { color: var(--c-warning); }
-.reserve-store-list-row-rating > span { color: var(--c-text-secondary); }
-.reserve-store-identity-text { display: inline-flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 2px 4px; color: var(--c-text-secondary); font-size: 12px; line-height: 20px; }
-/* 분류 사이의 가운뎃점은 장식 요소로 표시한다. */
-.reserve-store-identity-text > * + *::before { content: '·'; margin-right: 4px; color: var(--c-text-tertiary, #8b95a1); }
-.reserve-store-identity-text > span { white-space: nowrap; }
 .reserve-identity-badges {
     display: inline-flex;
     align-items: center;
@@ -2055,11 +2226,14 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
     font-size: 14px;
     line-height: 1;
 }
-.reserve-plan-modal .ant-modal-container,
-.reserve-plan-card--pro {
-    position: relative;
-    isolation: isolate;
+.reserve-fitted-title-with-badge {
+    display: inline-flex;
+    align-items: flex-start;
+    max-width: 100%;
+    min-width: 0;
 }
+.reserve-fitted-title-with-badge > .reserve-identity-badges { min-block-size: 1lh; }
+.reserve-fitted-title-with-badge .reserve-fitted-title { min-width: 0; }
 .reserve-plan-management { scroll-margin-top: 96px; }
 .reserve-plan-description {
     margin: 4px 0 0;
@@ -2171,9 +2345,69 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
 @media (max-width: 560px) {
     .reserve-plan-comparison { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 }
+.reserve-plan-registration {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    border: 1px solid var(--c-border-default);
+    border-radius: 14px;
+    background: var(--c-bg-paper);
+    padding: 12px;
+    margin-block: 12px;
+}
+.reserve-plan-comparison-panel {
+    display: grid;
+    gap: 12px;
+}
+.reserve-plan-comparison-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.reserve-plan-statistics {
+    width: 100%;
+    border-collapse: collapse;
+    color: var(--c-text-primary);
+    text-align: left;
+}
+.reserve-plan-statistics th,
+.reserve-plan-statistics td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--c-border-default);
+    overflow-wrap: anywhere;
+}
+.reserve-plan-statistics :is(th, td):not(:first-child) {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.reserve-fitted-title, .reserve-fitted-title-with-badge { line-height: 1.35; }
+.reserve-fitted-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+.reserve-fitted-title[data-title-measuring] { -webkit-line-clamp: none; }
+.reserve-fitted-title[data-title-compact],
+.reserve-fitted-title[data-title-compact] + .reserve-identity-badges { font-size: clamp(.875em, .875rem, 1em); }
+.reserve-store-list-row-description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-secondary); font-size: 13px; line-height: 20px; }
+.reserve-store-list-row-meta { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 4px 6px; font-size: 13px; line-height: 20px; }
+.reserve-store-list-row-rating { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; color: var(--c-text-primary); }
+.reserve-store-list-row-rating .anticon { color: var(--c-warning); }
+.reserve-store-list-row-rating > span { color: var(--c-text-secondary); }
+.reserve-store-identity-text { display: inline-flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 2px 4px; color: var(--c-text-secondary); font-size: 12px; line-height: 20px; }
+/* 분류 사이의 가운뎃점은 장식 요소로 표시한다. */
+.reserve-store-identity-text > * + *::before { content: '·'; margin-right: 4px; color: var(--c-text-tertiary, #8b95a1); }
+.reserve-store-identity-text > span { white-space: nowrap; }
 .reserve-store-identity-category { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .reserve-store-identity-category > .reserve-identity-badges { margin-inline-start: 0; }
-
 .reserve-store-nearby-icon { display: inline-flex; align-items: center; font-size: 14px; }
 .reserve-ad-mark { color: inherit; font-weight: inherit; }
 .reserve-store-list-row-meta .reserve-store-identity-text { flex: 0 1 auto; }
@@ -2184,7 +2418,7 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
     .reserve-store-list-row-meta .reserve-store-identity-text { overflow: hidden; }
     .reserve-store-list-row-meta .reserve-store-identity-text > :not(.reserve-store-identity-category) { flex-shrink: 0; }
     .reserve-store-list-row-meta .reserve-store-list-row-rating { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
-    .reserve-store-list-row-meta .reserve-store-identity-category,
+    .reserve-store-list-row-meta .reserve-store-category-label,
     .reserve-store-list-row-meta .reserve-store-list-row-rating > span:last-child {
         min-width: 0;
         overflow: hidden;
@@ -2196,7 +2430,7 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
 .reserve-store-list-row-favorite:empty { display: none; }
 .reserve-store-list-row-favorite--with-tools { flex-basis: auto; width: auto; justify-content: flex-end; }
 .reserve-store-card-shell { position: relative; }
-.reserve-store-card-hit { position: absolute; inset: 0; z-index: 1; -webkit-tap-highlight-color: transparent; }
+:is(.reserve-store-card-hit, .reserve-liked-hit) { position: absolute; inset: 0; z-index: 1; -webkit-tap-highlight-color: transparent; }
 button.reserve-store-card-hit { width: 100%; height: 100%; border: 0; padding: 0; background: transparent; cursor: pointer; }
 button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-store-card-hit:focus { outline: none; }
@@ -2260,7 +2494,34 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
     margin-inline: auto;
     background: var(--c-bg-default, #fff);
 }
-.reserve-header-inner { gap: 12px; }
+.reserve-header, .reserve-boot-shell-header {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-sizing: border-box;
+    width: 100%;
+    height: 64px;
+    padding: 0;
+    background-color: var(--c-header-bg, rgba(255, 255, 255, 0.9));
+    backdrop-filter: blur(20px);
+    box-shadow: inset 0 -1px 0 var(--c-border-light, #f2f4f6);
+}
+:is(.reserve-header, .reserve-boot-shell-header):not(.reserve-header-has-back) { box-shadow: none; }
+.reserve-header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 1248px;
+    height: 100%;
+    margin: 0 auto;
+    padding: 0 24px;
+    gap: 12px;
+}
 .reserve-header-brand { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
 .reserve-header-has-workspace-menu .reserve-header-brand { gap: 0; }
 .reserve-header-has-workspace-menu .reserve-header-logo { margin-inline-start: 4px; }
@@ -2290,12 +2551,16 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
     height: 44px;
     align-items: center;
     justify-content: flex-start;
+    color: var(--c-primary, #3182f6);
+    text-decoration: none;
     transform-origin: left center;
     transition: opacity 0.16s ease, transform 0.16s ease !important;
 }
+a.reserve-header-logo { cursor: pointer; }
 .reserve-header-logo-wordmark { display: block; font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 22px; font-weight: 850; letter-spacing: -0.8px; line-height: 1; white-space: nowrap; }
 @media (max-width: 767px) {
-    .reserve-header-is-guest .reserve-header-actions { gap: 0; }
+    .reserve-header-is-guest .reserve-header-actions,
+    .reserve-header-is-guest .reserve-header-guest-actions { gap: 0; }
 }
 @media (max-width: 359px) {
     .reserve-header-is-guest.reserve-header-has-back .reserve-header-inner { padding-inline: 12px !important; gap: 4px; }
@@ -2351,7 +2616,8 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-workspace-heading-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1em; height: 1em; }
 .reserve-header-back:focus { outline: none; }
 .reserve-header-back:focus-visible { outline: var(--reserve-focus-ring); outline-offset: -2px; }
-.reserve-header-actions { flex: 0 0 auto; gap: 4px; }
+.reserve-header-actions, .reserve-header-guest-actions { display: flex; align-items: center; gap: 4px; }
+.reserve-header-actions { flex: 0 0 auto; }
 .reserve-header-search {
     flex: 0 0 44px;
     width: 44px;
@@ -2385,11 +2651,17 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-header-logo:active { opacity: 0.75; }
 .reserve-header-avatar-trigger:active { transform: scale(0.94); }
 .reserve-header-actions .reserve-header-avatar-trigger { width: 44px; height: 44px; }
+.reserve-header .reserve-header-account-popup.ant-dropdown {
+    transform-origin: var(--arrow-x, right) var(--arrow-y, top);
+}
+.reserve-header-account-popup.reserve-modal-fade-leave { --reserve-dialog-duration: 120ms; }
 .reserve-header-account-loading {
     width: 44px !important;
     height: 44px !important;
     padding: 4px;
     box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--c-primary-light, #e8f3ff);
     background-clip: content-box !important;
 }
 .reserve-header-search:focus { outline: none; }
@@ -2674,13 +2946,13 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-benefit-media--placeholder .reserve-benefit-thumbnail { width: 64px; height: 64px; object-fit: contain; border-radius: 12px; }
 .reserve-benefit-row-copy { grid-area: banner; align-self: center; box-sizing: border-box; min-width: 0; width: 84%; padding: var(--reserve-benefit-banner-padding); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .reserve-benefit-description { width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--reserve-benefit-description-size); line-height: 1.5; color: var(--reserve-benefit-photo-fg, #fff); }
-.reserve-benefit-store { max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--reserve-benefit-store-size); font-weight: 750; letter-spacing: -0.5px; line-height: 1.3; color: var(--reserve-benefit-photo-fg, #fff); }
+.reserve-benefit-store { max-width: 100%; margin: 0; font-size: var(--reserve-benefit-store-size); font-weight: 750; letter-spacing: -0.5px; line-height: 1.3; color: var(--reserve-benefit-photo-fg, #fff); }
 .reserve-benefit-title-badge { position: relative; display: block; box-sizing: border-box; max-width: 100%; padding: 6px 14px; margin-top: 2px; border-radius: 8px; background: var(--reserve-benefit-ticket-bg, #2272eb); color: var(--reserve-benefit-photo-fg, #fff); font-size: var(--reserve-benefit-ticket-size); font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
 .reserve-benefit-title-badge > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .reserve-benefit-row--skeleton { background: var(--c-gray-50, #f9fafb); }
 .reserve-benefit-row--skeleton .reserve-benefit-media { background: var(--c-gray-50, #f9fafb); }
 .reserve-benefit-row--skeleton .reserve-benefit-media::after { background: transparent; }
-.reserve-benefit-row--skeleton .reserve-benefit-row-copy { gap: 8px; }
+.reserve-benefit-row--skeleton .reserve-benefit-title-badge { background: transparent; }
 .reserve-benefit-detail time { display: block; font-size: 12px; color: var(--c-text-secondary, #4e5968); line-height: 1.5; }
 .reserve-benefits-pagination,
 .reserve-benefit-store-pagination { margin-top: 24px; }
@@ -2698,6 +2970,8 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-benefit-detail { max-width: 700px; }
 .reserve-benefit-detail-image { display: block; width: 100%; height: auto; max-height: 400px; object-fit: contain; border-radius: 12px; background: var(--c-gray-50, #f9fafb); }
 .reserve-benefit-detail-image--placeholder { width: 96px; height: 96px; }
+.reserve-benefit-detail-image-skeleton { aspect-ratio: 1200 / 630; overflow: hidden; border-radius: 16px; }
+.reserve-benefit-detail-copy-skeleton { display: grid; gap: 13px; }
 .reserve-benefit-detail-content { margin-top: 28px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.85; }
 .reserve-benefit-detail-links { display: flex; justify-content: space-between; gap: 16px; margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--c-border-light, #f2f4f6); }
 @media (min-width: 576px) {
@@ -2780,6 +3054,8 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
     gap: 10px;
     padding-inline: var(--reserve-home-gutter);
     overflow-x: auto;
+    /* 첫 전환에 사진 전체를 다시 그리는 부담을 줄이도록 가로 스크롤을 미리 준비해요. */
+    will-change: scroll-position;
     scroll-snap-type: x mandatory;
     scroll-padding-inline: var(--reserve-home-gutter);
     scrollbar-width: none;
@@ -3080,7 +3356,7 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
     .reserve-discovery-banner-next { right: 16px; bottom: 16px; }
     .reserve-discovery-shortcut-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 40px; row-gap: 0; }
     .reserve-discovery-shortcut-group { display: block; min-width: 0; box-sizing: border-box; }
-    .reserve-discovery-shortcut-group-title { display: block; margin: 0 0 16px; color: var(--c-text-secondary, #4e5968); font-size: 14px; font-weight: 600; line-height: 20px; }
+    .reserve-discovery-shortcut-group-title { display: block; margin: 0 0 16px; }
     .reserve-discovery-shortcut-items { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .reserve-discovery-shortcut-group--quick { padding-left: 32px; border-left: 1px solid var(--c-border-light, #f2f4f6); }
     .reserve-discovery-shortcut-group--quick .reserve-discovery-shortcut-items { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -3106,6 +3382,9 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
     .reserve-discovery-home *,
     .reserve-discovery-coming-soon * { animation: none !important; transition: none !important; }
+    /* 닫힘 종료 이벤트를 유지하고 모션은 그리지 않는다. */
+    .reserve-header-account-popup.ant-dropdown { --reserve-dialog-duration: 1ms; }
+    .reserve-header-account-popup.reserve-modal-fade-leave { visibility: hidden; }
     /* Dropdown은 rc-motion이 크기와 위치를 계산한다. header 전체를 끄면 0×0으로 남는다. */
     .reserve-header :is(.reserve-header-logo, .reserve-header-back, .reserve-header-search, .reserve-header-avatar-trigger) {
         animation: none !important;
@@ -3132,7 +3411,7 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     .reserve-discovery-shortcut:hover:not(:active) img { transform: translateY(-2px); }
     .reserve-explore-page .reserve-card.ant-card-hoverable, .reserve-reservation-summary-card.ant-card-hoverable { transition: box-shadow 0.2s ease, transform 0.16s ease, opacity 0.12s ease; }
-    .reserve-explore-page .reserve-card.ant-card-hoverable:hover:not(:has(.reserve-store-card-hit:active)),
+    .reserve-explore-page .reserve-card.ant-card-hoverable:hover:not(:has(.reserve-store-card-shell)),
     .reserve-reservation-summary-card.ant-card-hoverable:has(.reserve-tap-card__trigger:hover):not(:has(.reserve-tap-card__trigger:active)) { transform: translateY(-2px); }
     .reserve-explore-page .reserve-card.ant-card-hoverable:active:not(:has(.reserve-store-card-hit:active)) { transform: none; }
 }
@@ -3174,11 +3453,16 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
     height: var(--reserve-search-field-height);
     display: flex;
     align-items: center;
-    border: 1px solid var(--c-border-light, #f2f4f6);
+    border: 1px solid transparent;
     border-radius: var(--reserve-search-field-radius);
-    background: var(--c-bg-paper, #fff);
+    background: var(--c-gray-50, #f9fafb);
 }
-.reserve-search-field:focus-within { box-shadow: inset 0 0 0 2px var(--c-text-secondary); }
+.reserve-search-header > .reserve-search-field,
+.reserve-list-search .ant-input-affix-wrapper {
+    --reserve-search-focus: inset 0 0 0 1px var(--c-text-secondary);
+    --reserve-glass-focus: var(--reserve-search-focus);
+}
+.reserve-search-field:focus-within { box-shadow: var(--reserve-search-focus, inset 0 0 0 2px var(--c-text-secondary)); }
 .reserve-search-field input {
     min-width: 0;
     width: 100%;
@@ -3267,6 +3551,8 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-search-recent-empty { margin: 0; }
 .reserve-search-result-limit { margin: 8px 8px 0; }
 .reserve-search-recent-list { display: grid; gap: 4px; padding: 0; margin: 0; list-style: none; }
+.reserve-search-recent-body .reserve-search-recent-list { gap: 0; }
+.reserve-search-recent-body li + li .reserve-search-recent-item { padding-block-start: 4px; }
 .reserve-search-recent-item { display: flex; align-items: center; min-width: 0; gap: 8px; }
 .reserve-search-recent-term { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 44px; gap: 12px; border: 0; border-radius: 8px; padding: 8px; background: transparent; color: var(--c-text-primary, #191f28); text-align: left; font: inherit; font-size: 14px; cursor: pointer; }
 .reserve-search-recent-term > span:last-child { min-width: 0; overflow-wrap: anywhere; }
@@ -3281,16 +3567,12 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 }
 .reserve-search-recent-term > .anticon { flex-shrink: 0; color: var(--c-text-tertiary, #8b95a1); }
 .reserve-search-store-thumbnail {
+    --reserve-store-list-image-size: 36px;
+    --reserve-store-list-image-radius: 10px;
     display: grid;
     place-items: center;
-    flex: 0 0 36px;
-    aspect-ratio: 1;
-    overflow: hidden;
-    border-radius: var(--reserve-store-list-image-radius, 10px);
-    background: var(--c-gray-100);
     color: var(--c-text-tertiary);
 }
-.reserve-search-store-thumbnail img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .reserve-search-recent-remove { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 44px; width: 44px; height: 44px; border: 0; border-radius: 8px; padding: 0; background: transparent; color: var(--c-text-secondary, #4e5968); font: inherit; cursor: pointer; }
 .reserve-search-recent-term:hover,
 .reserve-search-recent-remove:hover { background: var(--c-bg-subtle, #f8f9fa); }
@@ -3498,20 +3780,6 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-profile-audiences > legend { margin-bottom: 4px; font-weight: 600; }
 .reserve-profile-audiences > p { margin: 0 0 12px; color: var(--c-text-secondary); }
 .reserve-profile-audiences > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 16px; }
-.reserve-profile-activity > article { min-width: 0; padding: 20px; }
-.reserve-profile-activity > article + article { border-top: 1px solid var(--c-border-default); }
-.reserve-profile-activity p { margin: 8px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.reserve-profile-activity-meta {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    color: var(--c-text-tertiary);
-}
-.reserve-profile-activity-meta .reserve-text-link { color: var(--c-text-secondary); }
-.reserve-profile-activity-meta .reserve-text-link:is(:hover, :focus-visible) { color: var(--c-text-primary); }
-.reserve-profile-activity-meta > time:last-child { margin-inline-start: auto; }
-.reserve-profile-activity-meta .anticon { color: var(--c-warning); }
 .reserve-review-editor { width: 100%; min-width: 0; max-width: 640px; }
 .reserve-review-editor-fields {
     display: grid;
@@ -3532,7 +3800,6 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-review-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .reserve-review-author { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 .reserve-review-author .reserve-review-stars { display: block; margin-top: 3px; }
-.reserve-reviews .reserve-review-stars,
 .reserve-feed-post .reserve-review-stars { font-size: 15px; color: var(--c-warning); }
 .reserve-review-muted { margin: 0; color: var(--c-text-tertiary); font-size: 13px; }
 .reserve-review-editor-meta { text-align: end; }
@@ -3551,7 +3818,6 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 .reserve-review-photo-overview { display: grid; gap: 10px; min-width: 0; }
 .reserve-review-photo-overview > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .reserve-review-photo-overview h4 { margin: 0; font-size: 16px; }
-.reserve-review-load-more { padding-block: 12px; text-align: center; }
 .reserve-photo-preview-image { display: contents; }
 .reserve-photo-preview-progress {
     position: absolute;
@@ -3590,8 +3856,28 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
     .reserve-review-photo-tile:hover img { filter: brightness(0.9); }
 }
 .reserve-review-list { grid-template-columns: minmax(0, 1fr); }
+.reserve-reviews > .reserve-feed-pagination { width: min(100%, 640px); margin-top: 0; }
 .reserve-review-list-row { min-width: 0; }
 .reserve-review-list-row:not(:last-child) { border-bottom: 1px solid var(--c-border-default); }
+.reserve-store-review-skeleton { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 768px) {
+    .reserve-reviews > .reserve-review-list, .reserve-store-review-skeleton {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 20px;
+    }
+    .reserve-reviews > .reserve-review-list {
+        align-items: start;
+        max-width: none;
+        border: 0;
+        background: transparent;
+    }
+    .reserve-reviews > .reserve-review-list > .reserve-review-list-row {
+        border: 1px solid var(--c-border-default);
+        border-radius: 24px;
+        background: var(--c-bg-paper);
+    }
+    .reserve-reviews > .reserve-feed-pagination { width: 100%; }
+}
 .reserve-review-edit-item .reserve-review-editor .reserve-card.ant-card {
     border: 0;
     background: transparent;
@@ -3779,181 +4065,3 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
     .reserve-qr-scanning-dot { animation: none !important; }
     .rsv-time-pill:active { scale: none; }
 }
-
-.reserve-messenger-primary-action.reserve-messenger-ai-button {
-    position: relative;
-    isolation: isolate;
-    margin-top: 10px;
-    overflow: hidden;
-    border: 0;
-    background: var(--c-bg-paper);
-    color: var(--c-text-primary);
-}
-.reserve-messenger-ai-button::before,
-.reserve-messenger-ai::before,
-.reserve-plan-modal .ant-modal-container::before,
-.reserve-plan-card--pro::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background-image:
-        radial-gradient(ellipse at 30% 32%, color-mix(in srgb, var(--c-primary) 32%, transparent), transparent 72%),
-        radial-gradient(ellipse at 72% 36%, color-mix(in srgb, color-mix(in srgb, var(--c-primary) 65%, var(--c-error)) 24%, transparent), transparent 72%),
-        radial-gradient(ellipse at 57% 80%, color-mix(in srgb, color-mix(in srgb, var(--c-primary) 40%, var(--c-success)) 23%, transparent), transparent 74%);
-    background-size: 150% 165%, 155% 160%, 145% 160%;
-    background-position: 100% 80%, 0% 85%, 70% 0%;
-    background-repeat: no-repeat;
-}
-.reserve-messenger-ai::before { opacity: .32; }
-.reserve-plan-modal .ant-modal-container::before { opacity: .42; border-radius: inherit; }
-.reserve-plan-card--pro::before { opacity: .78; border-radius: inherit; }
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    .reserve-messenger-ai-button::before,
-    .reserve-messenger-ai::before { animation: reserve-ai-mist 22s ease-in-out infinite alternate; }
-    .reserve-messenger-ai::before { animation-duration: 38s; }
-    .reserve-plan-modal .ant-modal-container::before,
-    .reserve-plan-card--pro::before { animation: reserve-ai-mist 30s ease-in-out infinite alternate; }
-    .reserve-messenger-ai-button::before { transition: transform 420ms ease; }
-    .reserve-messenger-ai-button .anticon { transform: rotate(0deg); transition: transform 280ms ease; }
-    .reserve-messenger-ai-button:focus-visible::before { transform: scale(1.16) translateX(3%); }
-    .reserve-messenger-ai-button:focus-visible .anticon { transform: rotate(12deg); }
-    @media (hover: hover) {
-        .reserve-messenger-ai-button:hover::before { transform: scale(1.16) translateX(3%); }
-        .reserve-messenger-ai-button:hover .anticon { transform: rotate(12deg); }
-    }
-}
-@keyframes reserve-ai-mist {
-    to { background-position: 0% 25%, 100% 5%, 25% 100%; }
-}
-@media (forced-colors: active) {
-    .reserve-messenger-primary-action.reserve-messenger-ai-button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
-    .reserve-messenger-ai-button::before, .reserve-messenger-ai::before,
-    .reserve-plan-modal .ant-modal-container::before, .reserve-plan-card--pro::before { display: none; }
-}
-.reserve-messenger.is-ai-thread { grid-template-rows: minmax(0, 1fr); }
-.reserve-messenger-panel-shell:has(.reserve-messenger.is-ai-thread) > .reserve-messenger-shell-close { display: none; }
-.reserve-messenger-ai {
-    --reserve-messenger-ai-reply-indent: 28px;
-    position: relative;
-    isolation: isolate;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-    background: var(--c-bg-paper);
-}
-.reserve-messenger-ai .reserve-messenger-thread-body { background: transparent; overflow-anchor: none; }
-.reserve-messenger-ai .reserve-messenger-composer-wrap { background: transparent; border-top: 0; }
-.reserve-messenger-ai .reserve-messenger-thread-heading { padding-inline-end: 14px; }
-.reserve-messenger-ai .reserve-messenger-mobile-back { flex: none; }
-.reserve-messenger-ai-heading { display: inline-flex; align-items: center; gap: 7px; margin: 0 auto 0 0; font-size: 15px; }
-.reserve-messenger-ai-turn { margin-bottom: 24px; }
-.reserve-messenger-ai-question {
-    width: fit-content;
-    max-width: 78%;
-    margin: 0 0 14px auto;
-    border: 1px solid #e5e8eb;
-    border-start-end-radius: 6px;
-    background: #fff;
-    color: #1a1f27;
-    font-size: var(--reserve-chat-font-size, 14px);
-    box-shadow: 0 1px 3px rgb(26 31 39 / 5%);
-    transform-origin: bottom right;
-}
-:where([data-theme='dark']) .reserve-messenger-ai-question {
-    border-color: var(--c-gray-300);
-    background: var(--c-gray-200);
-    color: var(--c-text-primary);
-    box-shadow: none;
-}
-.reserve-ui-icon.reserve-messenger-ai-sparkle {
-    flex: none;
-    font-size: 18px;
-    color: color-mix(in srgb, var(--c-primary) 70%, var(--c-text-primary));
-}
-.reserve-messenger-ai-pending,
-.reserve-messenger-ai-answer:has(> .reserve-messenger-ai-orb) {
-    position: relative;
-    padding-inline-start: var(--reserve-messenger-ai-reply-indent);
-}
-.reserve-messenger-ai-orb {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    color: color-mix(in srgb, var(--c-primary) 70%, var(--c-text-primary));
-}
-.reserve-messenger-ai-orb > .reserve-messenger-ai-sparkle { position: absolute; inset: 0; display: grid; place-items: center; }
-.reserve-messenger-ai-pending > .reserve-messenger-ai-orb,
-.reserve-messenger-ai-answer > .reserve-messenger-ai-orb { position: absolute; inset-inline-start: 0; top: 3px; }
-.reserve-messenger-ai-history-skeleton { display: grid; gap: 14px; }
-.reserve-messenger-ai-history-skeleton > .reserve-skeleton-block { justify-self: end; }
-.reserve-messenger-ai-history-reply { display: grid; grid-template-columns: 18px 1fr; gap: 10px; padding-top: 3px; }
-.reserve-messenger-ai-history-reply > div:last-child { display: grid; gap: 9px; padding-top: 2px; }
-.reserve-messenger a.reserve-messenger-ai-result,
-.reserve-messenger a.reserve-messenger-ai-result:is(:visited, :hover, :focus-visible, :active) { text-decoration: none; color: var(--c-text-primary); }
-.reserve-messenger-ai-answer > .reserve-messenger-ai-result {
-    width: auto;
-    margin-inline-start: calc(-1 * (var(--reserve-messenger-thread-padding) + var(--reserve-messenger-ai-reply-indent)));
-    margin-inline-end: calc(-1 * var(--reserve-messenger-thread-padding));
-}
-.reserve-messenger-ai-result:focus-visible { outline: var(--reserve-focus-ring); outline-offset: -2px; }
-.reserve-messenger-ai-answer > .reserve-messenger-ai-result:focus-visible { background-color: var(--c-gray-50, #f9fafb); }
-.reserve-messenger-ai-booking { display: grid; gap: 8px; }
-.reserve-messenger-ai-booking > p { margin: 0; }
-.reserve-messenger-ai-preference-actions { display: flex; align-items: center; gap: 16px; }
-.reserve-messenger-reply-picker { display: flex; align-items: center; gap: 12px; padding: 12px 16px; color: var(--c-text-secondary); font-size: 13px; }
-.reserve-messenger-reply-picker button { flex-shrink: 0; }
-.reserve-messenger-ai-context { max-height: 26svh; overflow: auto; display: grid; gap: 8px; }
-.reserve-messenger-ai-context p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--c-text-secondary); }
-.reserve-messenger-ai-times { display: block; margin-top: 4px; color: var(--c-text-primary); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
-.reserve-messenger-ai-post { grid-template-columns: minmax(0, 1fr); }
-.reserve-messenger-ai-answer > p { max-width: 100%; margin: 0 0 8px; padding: 0; border: 0; background: transparent; color: var(--c-text-primary); font-size: var(--reserve-chat-font-size, 14px); line-height: 1.7; }
-.reserve-messenger-ai-reservations { display: grid; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }
-.reserve-messenger-ai-reservations li { display: grid; gap: 2px; overflow-wrap: anywhere; }
-.reserve-messenger-ai-reservations li span { color: var(--c-text-secondary); font-size: 13px; }
-.reserve-messenger-ai-pending, .reserve-messenger-ai-stopped { margin: 0; color: var(--c-text-secondary); font-size: 13px; line-height: 24px; }
-.reserve-messenger-ai-progress { display: inline-block; max-width: 100%; vertical-align: top; word-break: keep-all; overflow-wrap: anywhere; }
-@media (forced-colors: active) {
-    .reserve-messenger-ai-question { border-color: CanvasText; background: Canvas; color: CanvasText; box-shadow: none; }
-    .reserve-ui-icon.reserve-messenger-ai-sparkle { color: CanvasText; }
-    .reserve-chat-stop-glyph { background: ButtonText; forced-color-adjust: none; }
-}
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    .reserve-messenger-ai-question[data-sent] { animation: reserve-chat-bubble-send 260ms cubic-bezier(.22,.8,.28,1); }
-    .reserve-messenger-ai-orb[data-assembling] > .reserve-messenger-ai-sparkle {
-        animation: reserve-ai-sparkle-assemble var(--reserve-ai-sparkle-assembly-time) ease-out;
-    }
-    .reserve-messenger-ai-answer[data-arrived] > :not(.reserve-messenger-ai-orb) { animation: reserve-ai-status-in 160ms ease-out; }
-}
-@keyframes reserve-ai-sparkle-assemble {
-    0%, 54% { opacity: 0; }
-    to { opacity: 1; }
-}
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    @supports (background-clip: text) or (-webkit-background-clip: text) {
-        .reserve-messenger-ai-progress:not([data-still]) {
-            /* AI Elements Shimmer의 글자 길이별 반사 폭을 앱 색상과 CSS 모션으로 이식했어요. */
-            background-image: linear-gradient(90deg, transparent calc(50% - var(--reserve-ai-shimmer-spread)), var(--c-text-primary) 50%, transparent calc(50% + var(--reserve-ai-shimmer-spread))),
-                linear-gradient(var(--c-text-secondary), var(--c-text-secondary));
-            background-repeat: no-repeat;
-            background-size: 250% 100%, auto;
-            -webkit-background-clip: text;
-            background-clip: text;
-            color: transparent;
-            animation: reserve-messenger-ai-pending-shimmer 2s linear infinite;
-        }
-    }
-}
-@keyframes reserve-messenger-ai-pending-shimmer {
-    from { background-position: 100% center; }
-    to { background-position: 0% center; }
-}
-@keyframes reserve-ai-status-in {
-    from { opacity: 0; transform: translateY(3px); }
-    to { opacity: 1; transform: none; }
-}
-.reserve-messenger-footer { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px 10px calc(4px + env(safe-area-inset-bottom, 0px)); background: color-mix(in srgb, var(--c-bg-paper, #fff) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--c-border-light, #f2f4f6); z-index: 3; }

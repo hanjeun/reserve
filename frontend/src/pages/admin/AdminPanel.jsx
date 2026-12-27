@@ -17,14 +17,15 @@ import useWorkspaceNavigate from '../../hooks/useWorkspaceNavigate';
 import { ADMIN_WORKSPACE_GROUPS, resolveAdminTab } from '../../constants/workspaces';
 import { adminTabSearch, ADMIN_TAB_QUERY_KEYS } from './adminTabQuery';
 import useTabQueryMemory from '../../hooks/useTabQueryMemory';
-import { AdminTableSkeleton } from '../../components/common';
+import FilteredTableSkeleton from '../../components/common/FilteredTableSkeleton';
+import ReportQueueSkeleton from '../../components/admin/ReportQueueSkeleton';
 import { BenefitApplicationsSkeleton } from '../../components/admin/ManagementReviewSkeletons';
 import StoreNewsSkeleton from '../../components/store-news/StoreNewsSkeleton';
 
-const WithdrawalRecoveryTab = lazy(() => import('../../components/admin/WithdrawalRecoveryTab'));
 const ReportQueuePanel = lazy(() => import('../../components/admin/ReportQueuePanel'));
 const BenefitApplicationsPanel = lazy(() => import('../../components/admin/BenefitApplicationsPanel'));
 const StoreNewsTab = lazy(() => import('../../components/business/StoreNewsTab'));
+const WithdrawalRecoveryTab = lazy(() => import('../../components/admin/WithdrawalRecoveryTab'));
 
 /** 최초 방문 때 마운트하고 메뉴 전환 후에도 관리자 작업을 보존한다. */
 export default function AdminPanel() {
@@ -44,9 +45,9 @@ export default function AdminPanel() {
         { key: 'pending', label: '인증 대기', children: <BusinessVerificationTab mode="pending" /> },
         { key: 'all', label: '인증 전체 목록', children: <BusinessVerificationTab mode="all" /> },
         { key: 'mailbox', label: '메일함', children: <MailboxTab /> },
-        { key: 'inquiries', label: '문의 관리', children: <MailboxTab key="ai-handoffs" aiHandoffs /> },
-        { key: 'withdrawal-recovery', label: '복구 신청', children: <Suspense fallback={<AdminTableSkeleton />}><WithdrawalRecoveryTab /></Suspense> },
-        { key: 'reports', label: '신고 관리', children: <Suspense fallback={<AdminTableSkeleton />}><ReportQueuePanel /></Suspense> },
+        { key: 'inquiries', label: '문의 관리', children: <MailboxTab siteInquiries /> },
+        { key: 'withdrawal-recovery', label: '복구 신청', children: <Suspense fallback={<FilteredTableSkeleton />}><WithdrawalRecoveryTab /></Suspense> },
+        { key: 'reports', label: '신고 관리', children: <Suspense fallback={<ReportQueueSkeleton params={params} />}><ReportQueuePanel /></Suspense> },
         { key: 'benefit-applications', label: '혜택 신청', children: <Suspense fallback={<BenefitApplicationsSkeleton view={params.get('view') === 'cards' ? 'cards' : 'list'} />}><BenefitApplicationsPanel /></Suspense> },
         { key: 'chat-intro', label: '채팅 관리', children: <SupportIntroTab /> },
         { key: 'trash', label: '휴지통', children: <TrashTab /> },

@@ -12,8 +12,10 @@ import kr.it.reserve.review.dto.ReviewInteractionResponse.Summary;
 import kr.it.reserve.review.dto.ReviewResponse;
 import kr.it.reserve.review.dto.ReviewUpdateRequest;
 import kr.it.reserve.review.entity.Review;
+import kr.it.reserve.review.entity.ReviewPhoto;
 import kr.it.reserve.review.repository.ReviewRepository;
 import kr.it.reserve.store.entity.Store;
+import kr.it.reserve.file.service.UploadTransactions;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,18 +46,28 @@ public class ReviewService {
     private final ReviewPhotos photos;
     private final ReviewAuthorReader feeds;
     private final ReviewInteractions interactions;
+    private final UploadTransactions uploads;
     @Autowired(required = false)
     private ReviewUpdates updates;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReviewResponse createReview(ReviewCreateRequest request, Member member) {
-        return createReview(request, member, List.of());
+        return saveReview(request, member, List.of(), null);
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReviewResponse createReview(ReviewCreateRequest request, Member member, List<MultipartFile> files) {
-        log.info("Review created: reservationId={}, memberId={}", request.getReservationId(), member.getId());
+        if (files.isEmpty()) return uploads.writeCommitted(() -> saveReview(request, member, List.of(), null));
+        int version = uploads.writeCommitted(() -> {
+            Member author = lockWriter(member);
+            eligibleReservation(request, author);
+            photos.validate(List.of(), List.of(), files, null);
+            return author.getAuthVersion();
+        });
+        var staged = photos.stage(member.getId(), files);
+        return uploads.writeCommitted(() -> saveReview(request, member, staged, version));
+    }
 
+    private Member lockWriter(Member member) {
         Member author = mutations.lockAuthor(member.getId());
         if (author.isDeleted() || author.isSuspended()) {
             throw new ReviewException("현재 리뷰를 작성할 수 없어요.", HttpStatus.FORBIDDEN);
@@ -64,10 +76,28 @@ public class ReviewService {
             throw new ReviewException("서비스 이용 약관에 동의해야 리뷰를 작성할 수 있어요.", HttpStatus.FORBIDDEN);
         }
 
+        return author;
+    }
+
+    private Reservation eligibleReservation(ReviewCreateRequest request, Member author) {
         Reservation reservation = mutations.lockReservation(request.getReservationId())
                 .orElseThrow(() -> new ReviewException("예약을 찾을 수 없어요.", HttpStatus.NOT_FOUND));
 
         validateReviewEligibility(reservation, author);
+        return reservation;
+    }
+
+    private void checkUploadOwner(Member author, int version) {
+        if (author.getAuthVersion() != version || author.isAccountProtected()) {
+            throw new ReviewException("다시 로그인해주세요.", HttpStatus.UNAUTHORIZED);
+        }
+    }
+
+    private ReviewResponse saveReview(ReviewCreateRequest request, Member member,
+                                      List<ReviewPhotos.Staged> staged, Integer version) {
+        Member author = lockWriter(member);
+        if (version != null) checkUploadOwner(author, version);
+        Reservation reservation = eligibleReservation(request, author);
         Store store = mutations.lockStore(reservation.getStore().getId());
         mutations.consumeVisit(reservation);
 
@@ -81,7 +111,7 @@ public class ReviewService {
                 .authorAlias(normalizeAlias(request.getAuthorAlias()))
                 .build();
 
-        photos.update(review, List.of(), files);
+        photos.apply(review, List.of(), staged, null);
         Review savedReview = reviewRepository.saveAndFlush(review);
         log.info("Review created: reviewId={}", savedReview.getId());
 
@@ -93,8 +123,14 @@ public class ReviewService {
 
     @Transactional
     public void deleteReview(Long reviewId, Member member) {
+        deleteReview(reviewId, member, null);
+    }
+
+    @Transactional
+    public void deleteReview(Long reviewId, Member member, String expectedVersion) {
         Review review = findReviewForUpdate(reviewId);
         validateReviewOwnership(review, member);
+        requireVersion(review, expectedVersion);
 
         Store store = review.getStore();
         if (review.getReservation() != null) review.getReservation().setReviewWritten(true);
@@ -108,16 +144,34 @@ public class ReviewService {
 
     @Transactional
     public ReviewResponse updateReview(Long reviewId, ReviewUpdateRequest request, Member member) {
-        return updateReview(reviewId, request, member, List.of(), List.of());
+        return saveChanges(reviewId, request, member, List.of(), List.of(), null);
     }
 
-    @Transactional
+    private record Edit(int authVersion, String reviewVersion) {}
+
     public ReviewResponse updateReview(Long reviewId, ReviewUpdateRequest request, Member member,
                                        List<Long> removedIds, List<MultipartFile> files) {
+        if (files.isEmpty()) return uploads.write(() -> saveChanges(reviewId, request, member, removedIds, List.of(), null));
+        Edit edit = uploads.write(() -> {
+            Member author = lockWriter(member);
+            Review review = findReviewForUpdate(reviewId);
+            validateReviewOwnership(review, author);
+            requireVersion(review, request.getExpectedVersion());
+            photos.validate(review.getPhotos(), removedIds, files, request.getPhotoOrder());
+            return new Edit(author.getAuthVersion(), ReviewResponse.versionOf(review));
+        });
+        var staged = photos.stage(member.getId(), files);
+        return uploads.write(() -> saveChanges(reviewId, request, member, removedIds, staged, edit));
+    }
+
+    private ReviewResponse saveChanges(Long reviewId, ReviewUpdateRequest request, Member member,
+                                       List<Long> removedIds, List<ReviewPhotos.Staged> staged, Edit edit) {
+        if (edit != null) checkUploadOwner(lockWriter(member), edit.authVersion());
         Review review = findReviewForUpdate(reviewId);
         validateReviewOwnership(review, member);
+        requireVersion(review, edit == null ? request.getExpectedVersion() : edit.reviewVersion());
 
-        photos.update(review, removedIds, files, request.getPhotoOrder());
+        photos.apply(review, removedIds, staged, request.getPhotoOrder());
         review.update(request.getRating(), request.getTitle(), request.getContent());
         String previousAlias = review.getAuthorAlias();
         if (request.getAuthorAlias() != null) review.setAuthorAlias(normalizeAlias(request.getAuthorAlias()));
@@ -282,6 +336,14 @@ public class ReviewService {
     private Review findReviewForUpdate(Long id) {
         return mutations.lockReview(id, false)
                 .orElseThrow(() -> new ReviewException("리뷰를 찾을 수 없어요.", HttpStatus.NOT_FOUND));
+    }
+
+    private void requireVersion(Review review, String expected) {
+        if (expected == null) return;
+        if (!expected.equals(ReviewResponse.versionOf(review))
+                || !reviewRepository.findPhotoIdsForUpdate(review.getId()).equals(review.getPhotos().stream().map(ReviewPhoto::getId).toList())) {
+            throw new ReviewException("리뷰나 사진이 변경됐어요. 다시 불러와 확인해 주세요.", HttpStatus.CONFLICT);
+        }
     }
 
     private void validateReviewOwnership(Review review, Member member) {

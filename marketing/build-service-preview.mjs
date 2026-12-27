@@ -18,7 +18,10 @@ async function buildPreviewDocument({ build, react, fontSource, isolationUrl, bu
     try {
         process.chdir(frontend);
         result = await build({ configFile: false, root: frontend, envDir: false, publicDir: false, base,
-            resolve: { alias: { './KakaoMap': resolve(root, 'service-preview/PreviewMap.jsx') },
+            resolve: { alias: {
+                './KakaoMap': resolve(root, 'service-preview/PreviewMap.jsx'),
+                '../../components/discovery/RegionSheet': resolve(root, 'service-preview/PreviewRegionSheet.jsx'),
+            },
                 dedupe: ['react', 'react-dom', 'antd', 'react-router-dom', '@tanstack/react-query', 'axios', 'zustand'] },
             define: { 'import.meta.env.VITE_API_BASE_URL': '""', 'import.meta.env.VITE_SENTRY_DSN': '""',
                 __RESERVE_BUSINESS_PREVIEW__: JSON.stringify(business) },
@@ -50,9 +53,16 @@ async function buildPreviewDocument({ build, react, fontSource, isolationUrl, bu
     const cssPath = resolve(output, stylesheet.fileName);
     await writeFile(cssPath, (await readFile(cssPath, 'utf8')) + '\nhtml{overscroll-behavior-y:contain}html[data-preview-paused] *,html[data-preview-paused] *::before,html[data-preview-paused] *::after{animation-play-state:paused!important}\n');
     const rendererRevision = revision(await readFile(resolve(output, 'preview.js')));
+    const rendererUrl = `./preview.js?v=${rendererRevision}`;
     const fontFile = `assets/pretendard-${revision(fontStyles)}.css`;
     await writeFile(resolve(previewOutput, fontFile), fontStyles);
-    await writeFile(resolve(output, 'index.html'), `<!doctype html><html lang="ko" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="${policy}"><title>RESERVE 서비스 미리보기</title><link rel="stylesheet" href="./${stylesheet.fileName}"><script defer src="${isolationUrl}" data-renderer="./preview.js?v=${rendererRevision}" data-preview-font="${previewAssetBase('explore')}${fontFile}"></script></head><body><div id="root"></div></body></html>`);
+    await writeFile(resolve(output, 'index.html'), `<!doctype html><html lang="ko" data-theme="light"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="${policy}"><title>RESERVE 서비스 미리보기</title>
+<link rel="preload" as="script" href="${rendererUrl}">
+<link rel="stylesheet" href="./${stylesheet.fileName}">
+<script defer src="${isolationUrl}" data-renderer="${rendererUrl}" data-preview-font="${previewAssetBase('explore')}${fontFile}"></script>
+</head><body><div id="root"></div></body></html>`);
     return files;
 }
 

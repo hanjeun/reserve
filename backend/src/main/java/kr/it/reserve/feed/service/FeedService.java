@@ -21,7 +21,9 @@ import kr.it.reserve.favorite.entity.Favorite;
 import kr.it.reserve.file.service.FileStorageService;
 import kr.it.reserve.file.service.FileDeletionOutboxService;
 import kr.it.reserve.file.util.FileStoragePaths;
+import kr.it.reserve.global.common.EditVersion;
 import kr.it.reserve.global.common.PageRequests;
+import kr.it.reserve.global.persistence.CurrentLockedState;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.MemberStatus;
 import kr.it.reserve.member.entity.Role;
@@ -44,6 +46,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import kr.it.reserve.file.service.UploadTransactions;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import java.net.URI;
@@ -71,6 +75,7 @@ public class FeedService implements ReviewAuthorReader {
     private final FileDeletionOutboxService fileDeletions;
     private final FeedInteractionPolicy interactionPolicy;
     private final ContentLikeRepository likes;
+    private final UploadTransactions uploads;
     @Autowired(required = false)
     private EntityUpdates updates;
     @PersistenceContext private EntityManager entityManager;
@@ -83,19 +88,58 @@ public class FeedService implements ReviewAuthorReader {
 
     @Transactional
     public FeedDto.Profile updateProfile(Long memberId, FeedDto.ProfileRequest request) {
-        return updateProfile(memberId, request, null);
+        return saveProfile(memberId, request, null, null);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public FeedDto.Profile updateProfile(Long memberId, FeedDto.ProfileRequest request, MultipartFile image) {
+        if (image == null) return uploads.write(() -> saveProfile(memberId, request, null, null));
+        if (Boolean.TRUE.equals(request.resetPhoto())) throw FeedException.invalid("사진을 바꾸거나 기본 이미지로 변경해주세요.");
+        var plan = uploads.inspect(() -> {
+            if (request.activityVisibility() != null || request.acceptsDirectMessages() != null) requireProfileControls();
+            if (request.visibility() == null) policy.requireEnabled();
+            Member member = photoOwner(memberId);
+            var profile = profiles.findByMember_Id(memberId);
+            if (profile.filter(FeedProfile::isHidden).isPresent()) throw new FeedException("프로필을 변경할 수 없어요.", HttpStatus.FORBIDDEN);
+            if (request.visibility() == null && profile.map(FeedProfile::getVisibility).isEmpty()) {
+                throw FeedException.invalid("프로필 공개 범위를 선택해주세요.");
+            }
+            String revision = checkProfileVersion(profile.orElse(null), request.expectedVersion());
+            return new PhotoPlan(true, member.getAuthVersion(), revision);
+        });
+        String key = stagePhoto(image, FileStoragePaths.userProfile(memberId));
+        return uploads.write(() -> saveProfile(memberId, request, key, plan));
+    }
+
+    private Member photoOwner(Long id) {
+        return members.findByIdAndDeletedAtIsNull(id)
+                .filter(member -> readableMember(member) && !member.isAccountProtected())
+                .orElseThrow(() -> new FeedException("현재 프로필을 변경할 수 없어요.", HttpStatus.FORBIDDEN));
+    }
+
+    private String stagePhoto(MultipartFile image, String prefix) {
+        String key = storage.stageProfileImage(image, prefix);
+        if (key == null) throw FeedException.invalid("업로드할 프로필 사진을 선택해주세요.");
+        return key;
+    }
+
+    private void verifyPhotoOwner(Member member, int version) {
+        if (member.isAccountProtected() || member.getAuthVersion() != version) {
+            throw new FeedException("다시 로그인해주세요.", HttpStatus.UNAUTHORIZED);
+        }
+    }
+
+    private FeedDto.Profile saveProfile(Long memberId, FeedDto.ProfileRequest request, String image, PhotoPlan plan) {
         if (request.activityVisibility() != null || request.acceptsDirectMessages() != null) requireProfileControls();
         if (request.visibility() == null) policy.requireEnabled();
         Member member = activeWriter(memberId);
+        if (plan != null) verifyPhotoOwner(member, plan.version());
         String nickname = clean(request.nickname(), 30, "닉네임");
         if (nickname.isBlank() || nickname.contains("\n") || nickname.contains("\t")) throw FeedException.invalid("한 줄의 공개 닉네임을 입력해주세요.");
         String key = Normalizer.normalize(nickname, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
         if (key.length() > 120) throw FeedException.invalid("다른 닉네임을 입력해주세요.");
-        FeedProfile profile = profiles.findByMember_Id(memberId).orElseGet(() -> FeedProfile.create(member, now()));
+        FeedProfile profile = profileForSave(member, request.expectedVersion());
+        if (plan != null && request.expectedVersion() == null) checkProfileVersion(profile, plan.revision());
         if (profile.isHidden()) throw new FeedException("프로필을 변경할 수 없어요.", HttpStatus.FORBIDDEN);
         if (request.activityVisibility() != null && request.visibility() == null && profile.getVisibility() == null) {
             throw FeedException.invalid("프로필 공개 범위를 먼저 선택해주세요.");
@@ -126,7 +170,38 @@ public class FeedService implements ReviewAuthorReader {
         return profilePage(profile, memberId);
     }
 
-    private void updateUnifiedPhoto(FeedProfile profile, MultipartFile image, boolean reset) {
+    private FeedProfile profileForSave(Member member, String expected) {
+        Long memberId = member.getId();
+        if (expected == null) return profiles.findByMember_Id(memberId).orElseGet(() -> FeedProfile.create(member, now()));
+        // 회원 잠금으로 최초 생성도 직렬화하고, 캐시에 있던 계정 사진과 활동 범위를 현재 값으로 다시 읽어요.
+        CurrentLockedState.refresh(entityManager, member);
+        if (!readableMember(member)) throw new FeedException("현재 프로필을 변경할 수 없어요.", HttpStatus.FORBIDDEN);
+        var existing = profiles.findByMemberIdForUpdate(memberId);
+        existing.ifPresent(profile -> CurrentLockedState.refresh(entityManager, profile));
+        var profile = existing.orElseGet(() -> FeedProfile.create(member, now()));
+        if (profile.isHidden()) throw new FeedException("프로필을 변경할 수 없어요.", HttpStatus.FORBIDDEN);
+        checkProfileVersion(profile, expected);
+        return profile;
+    }
+
+    // 전송 전에 오래된 편집을 거절하고, 전송 중 변경은 회원 잠금 안에서 다시 확인해요.
+    private static String checkProfileVersion(FeedProfile profile, String expected) {
+        String version = profile != null && profile.isConfigured() ? profileVersion(profile) : "new";
+        if (expected != null && !expected.equals(version)) {
+            throw new FeedException("프로필이나 사진이 변경됐어요. 다시 불러와 확인해 주세요.", HttpStatus.CONFLICT);
+        }
+        return version;
+    }
+
+    private static String profileVersion(FeedProfile profile) {
+        var activity = profile.getActivityVisibility();
+        return EditVersion.of("profile", profile.getPublicId(), profile.getNickname(), profile.getBio(),
+                profile.isUseAccountAvatar(), profile.getCustomAvatarKey(), profile.getMember().getProfileImage(),
+                profile.getVisibility(), activity.posts(), activity.comments(), activity.stores(), activity.reviews(),
+                profile.isAcceptsDirectMessages());
+    }
+
+    private void updateUnifiedPhoto(FeedProfile profile, String image, boolean reset) {
         if (reset && image != null) throw FeedException.invalid("사진을 바꾸거나 기본 이미지로 변경해주세요.");
         Member member = profile.getMember();
         Long memberId = member.getId();
@@ -138,9 +213,8 @@ public class FeedService implements ReviewAuthorReader {
         if (reset) selected = null;
         else if (adopt) selected = storage.getPublicUrl(custom);
         else if (image != null) {
-            String key = storage.storeFile(image, FileStoragePaths.userProfile(memberId));
-            if (key == null) throw FeedException.invalid("업로드할 프로필 사진을 선택해주세요.");
-            selected = storage.getPublicUrl(key);
+            uploads.attach(image);
+            selected = storage.getPublicUrl(image);
         }
         if (!Objects.equals(previous, selected)) {
             member.setProfileImage(selected);
@@ -151,14 +225,29 @@ public class FeedService implements ReviewAuthorReader {
         if (!adopt) deleteCustomAvatar(custom, memberId);
     }
 
-    @Transactional
+    private record PhotoPlan(boolean unified, int version, String revision) {}
+
+    @Transactional(propagation = Propagation.NEVER)
     public FeedDto.Profile uploadProfileAvatar(Long memberId, MultipartFile image) {
-        policy.requireEnabled(); activeWriter(memberId); FeedProfile profile = writableProfile(memberId);
+        policy.requireEnabled();
+        var plan = uploads.inspect(() -> {
+            Member member = photoOwner(memberId);
+            FeedProfile profile = writableProfile(memberId);
+            return new PhotoPlan(profile.getVisibility() != null, member.getAuthVersion(), profileVersion(profile));
+        });
         if (image == null || image.isEmpty()) throw FeedException.invalid("업로드할 프로필 사진을 선택해주세요.");
-        if (profile.getVisibility() != null) return saveUnifiedAvatar(profile, image, false);
+        String key = stagePhoto(image, plan.unified() ? FileStoragePaths.userProfile(memberId) : FileStoragePaths.feedProfile(memberId));
+        return uploads.write(() -> saveAvatar(memberId, plan, key));
+    }
+
+    private FeedDto.Profile saveAvatar(Long memberId, PhotoPlan plan, String key) {
+        policy.requireEnabled();
+        verifyPhotoOwner(activeWriter(memberId), plan.version());
+        FeedProfile profile = writableProfile(memberId);
+        checkProfileVersion(profile, plan.revision());
+        if (plan.unified()) return saveUnifiedAvatar(profile, key, false);
         String previous = profile.getCustomAvatarKey();
-        String key = storage.storeFile(image, FileStoragePaths.feedProfile(memberId));
-        if (key == null) throw FeedException.invalid("업로드할 프로필 사진을 선택해주세요.");
+        uploads.attach(key);
         profile.changeAvatar(false, key, now());
         profiles.saveAndFlush(profile);
         if (!Objects.equals(previous, key)) deleteCustomAvatar(previous, memberId);
@@ -178,7 +267,7 @@ public class FeedService implements ReviewAuthorReader {
         return profileDto(profile, memberId);
     }
 
-    private FeedDto.Profile saveUnifiedAvatar(FeedProfile profile, MultipartFile image, boolean reset) {
+    private FeedDto.Profile saveUnifiedAvatar(FeedProfile profile, String image, boolean reset) {
         updateUnifiedPhoto(profile, image, reset);
         profiles.saveAndFlush(profile);
         profileChanged();
@@ -485,10 +574,19 @@ public class FeedService implements ReviewAuthorReader {
 
     @Transactional
     public void delete(Long memberId, Long id, Long draftRevision) {
+        delete(memberId, id, draftRevision, null);
+    }
+
+    @Transactional
+    public void delete(Long memberId, Long id, Long draftRevision, Long expectedRevision) {
         policy.requireEnabled(); activeWriter(memberId);
         if (posts.newsSourceId(id).isPresent()) throw FeedException.missing();
         FeedPost post = posts.findForUpdate(id).orElseThrow(FeedException::missing); requireOwner(post, memberId);
         if (post.getNewsPromotion() != null) throw FeedException.missing();
+        if (expectedRevision != null && (post.getRevision() != expectedRevision || post.getState() == FeedPost.State.DRAFT
+                || post.getState() == FeedPost.State.DELETED)) {
+            throw new FeedException("게시물이 변경됐어요. 다시 확인해주세요.", HttpStatus.CONFLICT);
+        }
         if (post.getState() != FeedPost.State.DELETED) {
             if (draftRevision != null && (post.getState() != FeedPost.State.DRAFT || draftRevision != post.getRevision())) {
                 throw new FeedException("초안이 변경됐어요. 임시보관함을 다시 확인해주세요.", HttpStatus.CONFLICT);
@@ -662,7 +760,7 @@ public class FeedService implements ReviewAuthorReader {
                 mine || profile.getVisibility() != null, mine, MemberBadges.visibleFor(profile.getMember()),
                 mine && profileControlsEnabled ? profile.getActivityVisibility() : null, access,
                 mine && profileControlsEnabled ? profile.isAcceptsDirectMessages() : null,
-                canStartDirectMessage(profile, viewer) ? Boolean.TRUE : null);
+                canStartDirectMessage(profile, viewer) ? Boolean.TRUE : null, mine ? profileVersion(profile) : null);
     }
 
     private FeedDto.AvatarSource avatarSource(FeedProfile profile) {

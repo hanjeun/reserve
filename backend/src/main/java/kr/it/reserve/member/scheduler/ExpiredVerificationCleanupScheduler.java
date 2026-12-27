@@ -19,6 +19,7 @@ public class ExpiredVerificationCleanupScheduler {
     private final PasswordResetTokenRepository passwordResets;
 
     // 발급·소비와 같은 DB 시계를 쓴다. OAuth 사건의 재생 방지 기록은 삭제하지 않는다.
+    @kr.it.reserve.global.scheduling.SharedSweep("expired-verification-cleanup")
     @Scheduled(cron = "0 20 4 * * *")
     @Transactional
     public void cleanupExpiredVerifications() {

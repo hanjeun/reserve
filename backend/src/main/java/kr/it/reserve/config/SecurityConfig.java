@@ -1,5 +1,6 @@
 package kr.it.reserve.config;
 
+import kr.it.reserve.chat.controller.ChatImageController;
 import kr.it.reserve.config.jwt.JwtAuthenticationFilter;
 import kr.it.reserve.config.jwt.TokenProvider;
 import kr.it.reserve.config.oauth2.CustomOAuth2UserService;
@@ -107,8 +108,7 @@ public class SecurityConfig {
                         // /api/auth/**로 함께 열면 @AuthenticationPrincipal null 경로가 생긴다.
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 ApiPaths.withV1Aliases("/api/auth/login", "/api/auth/signup", "/api/auth/refresh",
-                                        "/api/auth/logout", "/api/auth/oauth-outcome",
-                                        "/api/auth/qr-login/requests", "/api/auth/qr-login/exchange"))
+                                        "/api/auth/logout", "/api/auth/oauth-outcome", "/api/auth/qr-login/requests", "/api/auth/qr-login/exchange"))
                                 .permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 ApiPaths.withV1Aliases("/api/auth/login-policy", "/api/auth/session", "/api/auth/withdrawal-recovery-policy")).permitAll()
@@ -251,6 +251,7 @@ public class SecurityConfig {
                 .addFilterBefore(new JwtAuthenticationFilter(tokenProvider), UsernamePasswordAuthenticationFilter.class)
                 // firewall·CORS 이후, 인증·CSRF 전에 미지원 API 버전만 404로 종료한다.
                 .addFilterBefore(new UnsupportedApiVersionFilter(objectMapper), CsrfFilter.class)
+                .addFilterBefore(new ClientIpResolutionFilter(ipProtection.getIfAvailable()), CsrfFilter.class)
                 // CORS·CSRF 뒤, JWT 회원·세션 DB 조회 앞에서 입장 여부를 처리한다.
                 .addFilterAfter(new kr.it.reserve.config.ServiceAdmissionHttpFilter(serviceAdmission,
                         entryLimiters, objectMapper, serviceAdmissionEnabled, serviceAdmissionEnvironment), CsrfFilter.class)
@@ -272,9 +273,9 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
         // 프로파일별 yml에서 주입 (local.yml: localhost·ngrok 포함 / prod.yml: 운영 도메인만)
         configuration.setAllowedOrigins(browserOrigins());
-        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        configuration.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
-        configuration.setExposedHeaders(List.of("Retry-After"));
+        configuration.setExposedHeaders(List.of("Retry-After", ChatImageController.BROWSER_CACHE_KEY_HEADER));
         configuration.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

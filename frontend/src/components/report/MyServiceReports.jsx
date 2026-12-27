@@ -32,7 +32,7 @@ export default function MyServiceReports({ open, onClose }) {
                 : <PagedDataTable columns={rows.length ? columns : columns.map(column => ({ ...column, width: undefined }))}
                     dataSource={rows} rowKey="id" scroll={rows.length ? { x: 'max-content' } : undefined}
                     placeholder={query.isPending || query.isPlaceholderData ? <AdminTableSkeleton /> : null}
-                    locale={{ emptyText: <DataState compact title="신고 내역이 없어요." /> }}
+                    locale={{ emptyText: <DataState title="신고 내역이 없어요." /> }}
                     pagination={{ current: page, total: query.data?.page?.totalElements ?? query.data?.totalElements ?? 0,
                         pageSize: DEFAULT_PAGE_SIZE, hideOnSinglePage: true, onChange: setPage }} />}
         </FormModal>

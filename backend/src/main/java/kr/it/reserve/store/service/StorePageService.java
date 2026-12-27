@@ -78,7 +78,7 @@ public class StorePageService {
     }
 
     private static String publicThumbnail(StoreResponse store) {
-        return StorePublicImage.thumbnail(store.getMainImageUrl(), store.getId());
+        return StorePublicImage.thumbnail(store.getMainImageUrl(), store.getId(), store.getPublicId(), "");
     }
 
     private record ImageHint(String url, Integer width, Integer height) {}
@@ -89,7 +89,7 @@ public class StorePageService {
             if (store.getDetailImageMeta() == null) return null;
             for (StoreResponse.ImageMeta meta : store.getDetailImageMeta()) {
                 if (meta == null || first == null || !first.equals(meta.getUrl())) continue;
-                String url = StorePublicImage.detail(first, store.getId());
+                String url = StorePublicImage.detail(first, store.getId(), store.getPublicId());
                 return url != null && positive(meta.getWidth()) && positive(meta.getHeight())
                         ? new ImageHint(url, meta.getWidth(), meta.getHeight()) : null;
             }
@@ -108,7 +108,7 @@ public class StorePageService {
                 || store.getDetailImageMeta() == null) return null;
         double ratio = Double.POSITIVE_INFINITY;
         for (String url : store.getDetailImageUrls()) {
-            if (StorePublicImage.detail(url, store.getId()) == null) return null;
+            if (StorePublicImage.detail(url, store.getId(), store.getPublicId()) == null) return null;
             StoreResponse.ImageMeta measured = null;
             for (StoreResponse.ImageMeta meta : store.getDetailImageMeta()) {
                 if (meta != null && url.equals(meta.getUrl())) { measured = meta; break; }

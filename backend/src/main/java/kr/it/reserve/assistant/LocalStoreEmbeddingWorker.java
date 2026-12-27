@@ -28,6 +28,7 @@ final class LocalStoreEmbeddingWorker implements EmbeddingModel, AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(LocalStoreEmbeddingWorker.class);
     static final int MODEL_DIMENSIONS = 384;
     static final int MAX_BATCH = 11;
+    static final String MODEL_VERSION = "614241f622f5-e8f8c211226b-query-v1";
     private final ObjectMapper mapper;
     private final Path directory;
     private final Path script;
@@ -42,13 +43,25 @@ final class LocalStoreEmbeddingWorker implements EmbeddingModel, AutoCloseable {
 
     @Override
     public synchronized List<float[]> embed(List<String> texts) {
+        return embed(texts, 8);
+    }
+
+    // 첫 모델 무결성 검사와 로딩은 서버 시작 때 끝내고 질의 제한은 유지해요.
+    synchronized void warmUp() {
+        if (worker == null || !worker.process().isAlive()) embed(List.of("가게 문의"), 30);
+    }
+
+    private List<float[]> embed(List<String> texts, int coldSeconds) {
         if (texts.isEmpty()) return List.of();
+        if (texts.size() > MAX_BATCH || texts.stream().anyMatch(text -> text == null || text.isBlank() || text.length() > 350)) {
+            throw new IllegalArgumentException("Invalid local embedding batch");
+        }
         boolean cold = worker == null || !worker.process().isAlive();
         try {
             if (cold) worker = start();
             var current = worker;
             var exchange = io.submit(() -> exchange(current, texts));
-            var vectors = exchange.get(cold ? 8 : 2, TimeUnit.SECONDS);
+            var vectors = exchange.get(cold ? coldSeconds : 2, TimeUnit.SECONDS);
             if (cold) LOG.info("Local store embedding worker ready: models=multilingual-e5-small,paraphrase-multilingual-MiniLM");
             return vectors;
         } catch (InterruptedException interrupted) {
@@ -57,6 +70,7 @@ final class LocalStoreEmbeddingWorker implements EmbeddingModel, AutoCloseable {
             throw new IllegalStateException("Local embedding interrupted");
         } catch (IOException | ExecutionException | TimeoutException failure) {
             stopWorker();
+            LOG.warn("Local embedding failed: cold={}, type={}", cold, failure.getClass().getSimpleName());
             throw new IllegalStateException("Local embeddings unavailable");
         }
     }
@@ -64,7 +78,8 @@ final class LocalStoreEmbeddingWorker implements EmbeddingModel, AutoCloseable {
     private Worker start() throws IOException {
         var windows = directory.resolve("venv/Scripts/python.exe");
         var python = Files.isRegularFile(windows) ? windows : directory.resolve("venv/bin/python");
-        var command = new ProcessBuilder(python.toString(), "-I", "-u", script.toString(), "serve", directory.resolve("model").toString());
+        var command = new ProcessBuilder(python.toString(), "-I", "-u", script.toString(), "serve",
+                directory.resolve("model").toString(), "--expected-version", MODEL_VERSION);
         command.environment().put("TOKENIZERS_PARALLELISM", "false");
         var process = command.redirectError(ProcessBuilder.Redirect.DISCARD).start();
         return new Worker(process, process.outputWriter(StandardCharsets.UTF_8), process.inputReader(StandardCharsets.UTF_8));
@@ -76,7 +91,12 @@ final class LocalStoreEmbeddingWorker implements EmbeddingModel, AutoCloseable {
         active.input().flush();
         String response = active.output().readLine();
         if (response == null) throw new IOException("Local embedding worker exited");
-        return Arrays.asList(mapper.readValue(response, float[][].class));
+        var vectors = mapper.readValue(response, float[][].class);
+        if (vectors == null || vectors.length != texts.size()
+                || !Arrays.stream(vectors).allMatch(LocalEmbeddingVectors::validPair)) {
+            throw new IOException("Invalid embedding response");
+        }
+        return Arrays.asList(vectors);
     }
 
     @Override

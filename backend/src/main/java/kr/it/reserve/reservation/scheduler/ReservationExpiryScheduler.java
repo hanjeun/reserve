@@ -32,6 +32,7 @@ public class ReservationExpiryScheduler {
     private static final int BATCH_SIZE = 100;
     private final ReservationCandidateCursor cursor = new ReservationCandidateCursor(BATCH_SIZE);
 
+    @kr.it.reserve.global.scheduling.SharedSweep("reservation-expiry")
     @Scheduled(fixedDelay = 5 * 60 * 1000) // 5분마다 실행
     public synchronized void expireUnpaidReservations() {
         LocalDateTime cutoff = LocalDateTime.now(Clock.systemDefaultZone()).minusMinutes(QUERY_BUFFER_MINUTES);

@@ -1,5 +1,6 @@
 package kr.it.reserve.member.mfa;
 
+import kr.it.reserve.testsupport.IsolatedMySql;
 import jakarta.persistence.EntityManager;
 import kr.it.reserve.global.error.AuthException;
 import kr.it.reserve.member.entity.Member;
@@ -54,7 +55,7 @@ class AccountProtectionCurrentStateMySqlTest extends AccountProtectionFlowTest {
 
     @Test
     void fixtureUsesMySqlRepeatableRead() {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.");
         assertThat(jdbc.queryForObject("SELECT @@transaction_isolation", String.class)).isEqualTo("REPEATABLE-READ");
     }
 

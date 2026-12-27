@@ -8,6 +8,7 @@ import kr.it.reserve.file.service.FileStorageService;
 import kr.it.reserve.global.error.StoreException;
 import kr.it.reserve.lifecycle.service.DataLifecycleGuard;
 import kr.it.reserve.member.entity.Member;
+import kr.it.reserve.member.service.MemberPlanService;
 import kr.it.reserve.payment.repository.PaymentRepository;
 import kr.it.reserve.promotion.repository.PromotionRepository;
 import kr.it.reserve.reservation.repository.ReservationRepository;
@@ -16,7 +17,6 @@ import kr.it.reserve.store.dto.StoreCreateRequest;
 import kr.it.reserve.store.dto.StoreResponse;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.entity.ServiceDomain;
-import kr.it.reserve.member.service.MemberPlanService;
 import kr.it.reserve.store.repository.StoreRepository;
 import kr.it.reserve.store.service.StoreService;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,10 +62,10 @@ class StoreDetailImageOrderTest {
     private static final String NEW_URL = "https://cdn.example.test/users/1/stores/7/images/new.png";
 
     @Mock private StoreRepository storeRepository;
-    @Mock private MemberPlanService memberPlans;
     @Mock private FileStorageService fileStorageService;
     @Mock private FileDeletionOutboxService fileDeletionOutboxService;
     @Mock private DataLifecycleGuard dataLifecycleGuard;
+    @Mock private MemberPlanService memberPlans;
     @Mock private ReservationRepository reservationRepository;
     @Mock private FavoriteRepository favoriteRepository;
     @Mock private PromotionRepository promotionRepository;
@@ -74,6 +74,7 @@ class StoreDetailImageOrderTest {
     @Mock private ObjectMapper objectMapper;
     @Mock private Executor imageUploadExecutor;
 
+    @org.mockito.Spy private kr.it.reserve.file.service.UploadTransactions uploads = new kr.it.reserve.file.service.UploadTransactions(null);
     @InjectMocks private StoreService storeService;
 
     private Member owner;
@@ -96,7 +97,7 @@ class StoreDetailImageOrderTest {
             ((Runnable) invocation.getArgument(0)).run();
             return null;
         }).when(imageUploadExecutor).execute(any(Runnable.class));
-        when(fileStorageService.storeFile(any(MultipartFile.class), anyString())).thenReturn("users/1/stores/7/images/new.png");
+        when(fileStorageService.stageStoreImage(any(MultipartFile.class), anyString())).thenReturn("users/1/stores/7/images/new.png");
         when(fileStorageService.getPublicUrl("users/1/stores/7/images/new.png")).thenReturn(NEW_URL);
     }
 
@@ -192,6 +193,8 @@ class StoreDetailImageOrderTest {
     @DisplayName("등록한 사진 자동 넘김 설정을 저장한다")
     void createsImageAutoplay(boolean enabled) {
         when(memberPlans.ownerForRegistration(OWNER_ID)).thenReturn(owner);
+        when(memberPlans.enabled()).thenReturn(true);
+        when(memberPlans.ownerForRegistration(OWNER_ID)).thenReturn(owner);
         when(storeRepository.save(any(Store.class))).thenAnswer(invocation -> {
             Store saved = invocation.getArgument(0);
             saved.setId(STORE_ID);
@@ -258,7 +261,7 @@ class StoreDetailImageOrderTest {
                     .isInstanceOfSatisfying(StoreException.class,
                             e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
         }
-        verify(fileStorageService, never()).storeFile(any(MultipartFile.class), anyString());
+        verify(fileStorageService, never()).stageStoreImage(any(MultipartFile.class), anyString());
         assertThat(store.getDetailImageList()).containsExactly(DETAIL_A, DETAIL_B);
     }
 }

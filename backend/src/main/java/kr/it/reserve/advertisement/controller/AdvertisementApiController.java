@@ -1,12 +1,13 @@
 package kr.it.reserve.advertisement.controller;
 
-import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.advertisement.dto.AdCreateRequest;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.advertisement.dto.AdConversionRequest;
 import kr.it.reserve.advertisement.dto.AdPaymentPrepareResponse;
 import kr.it.reserve.advertisement.dto.AdUpdateRequest;
 import kr.it.reserve.advertisement.dto.AdvertisementResponse;
 import kr.it.reserve.advertisement.entity.AdType;
+import kr.it.reserve.advertisement.service.AdPaymentLedgerService.CancellationQuote;
 import kr.it.reserve.advertisement.service.AdvertisementService;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.common.ApiResponse;
@@ -23,8 +24,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
 import kr.it.reserve.config.SiteUrls;
 import org.springframework.data.domain.Page;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -250,7 +251,15 @@ public class AdvertisementApiController {
         return ApiResponse.success(response, "광고가 수정됐어요.");
     }
 
-    // 광고 취소 (사업자용, 본인 가게만) — 결제 전이면 그냥 취소, 결제 후면 전액 환불
+    @GetMapping("/{id}/cancellation")
+    public ResponseEntity<ApiResponse<CancellationQuote>> cancellationQuote(@PathVariable Long id) {
+        Member member = SecurityUtil.getCurrentMember(LOGIN_REQUIRED);
+        validateBusinessAuth(member);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(advertisementService.cancellationQuote(id, member), QUERY_SUCCESS));
+    }
+
+    // 광고 취소와 결제 확인을 같은 원장으로 이어간다.
     @DeleteMapping("/{id}")
     public ApiResponse<Void> cancelAd(@PathVariable Long id) {
         Member member = SecurityUtil.getCurrentMember(LOGIN_REQUIRED);

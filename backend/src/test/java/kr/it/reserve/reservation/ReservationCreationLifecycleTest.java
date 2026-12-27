@@ -47,6 +47,21 @@ import static org.mockito.Mockito.when;
 
 class ReservationCreationLifecycleTest {
     @Test
+    void aFreeSlotCannotBecomeAPaidOrUnknownReservationBetweenLookupAndSubmit() {
+        for (Integer amount : new Integer[] {null, 1000}) {
+            var fixture = fixture();
+            var store = bookableStore();
+            store.setNoShowDeposit(amount);
+            prepareCreation(fixture, store);
+            var request = new ReservationCreateRequest(10L, ServiceTime.today().plusDays(1), LocalTime.of(11, 0), 2, null, false);
+            request.setZeroDepositOnly(true);
+            assertThatThrownBy(() -> fixture.service().createReservation(request, fixture.member()))
+                    .isInstanceOf(ReservationException.class).hasMessageContaining("예약금 0원");
+            verify(fixture.reservations(), never()).save(any(Reservation.class));
+        }
+    }
+
+    @Test
     void legacyZeroDurationCreatesAValidSnapshotWithoutChangingTheStore() {
         Fixture fixture = fixture();
         Store store = bookableStore();

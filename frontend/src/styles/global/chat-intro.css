@@ -60,13 +60,13 @@
 
 /* 사업자·관리자 설정은 툴바의 하단 여백만 사용한다. */
 .reserve-chat-intro-tab { display: flex; flex-direction: column; }
+.reserve-admin-chat-settings, .reserve-admin-announcement { display: grid; gap: 16px; min-width: 0; }
+.reserve-admin-announcement-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.reserve-announcement-confirm-copy { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 36vh; overflow-y: auto; }
 .reserve-chat-intro-loading { display: grid; gap: 16px; }
 .reserve-store-ai-workspace .reserve-chat-intro-answer small { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 .reserve-store-ai-workspace .reserve-messenger-composer-wrap > .reserve-chat-intro-error { margin: 0 12px 6px; }
 
-.reserve-admin-chat-settings, .reserve-admin-announcement { display: grid; gap: 16px; min-width: 0; }
-.reserve-admin-announcement-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-.reserve-announcement-confirm-copy { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 36vh; overflow-y: auto; }
 .reserve-chat-intro-editor {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

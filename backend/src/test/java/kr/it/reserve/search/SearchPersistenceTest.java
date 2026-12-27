@@ -106,6 +106,25 @@ class SearchPersistenceTest {
         assertThat(body).doesNotContain("private-image-marker", "imageUrl", "senderMemberId", "email", "phone");
     }
 
+    @Test void storeNameFindsOnlyEligiblePromotionalPostsWhenTheTitleAndBodyAreDifferent() {
+        String name = needle + " 이름만 일치";
+        Long expected = tx.execute(status -> {
+            em.find(Store.class, store.getId()).setName(name);
+            var published = promotion(Promotion.State.PUBLISHED, Promotion.BenefitState.APPROVED, false);
+            promotion(Promotion.State.DRAFT, Promotion.BenefitState.APPROVED, false);
+            promotion(Promotion.State.PUBLISHED, Promotion.BenefitState.PENDING, false);
+            return published.getId();
+        });
+        assertThat(queries.benefits(SearchQuery.from(name, 5))).extracting(SearchResponse.Item::id).containsExactly(expected);
+    }
+
+    @Test void storePreviewRespectsTheOwnersBadgeVisibility() {
+        var input = SearchQuery.from(needle, 5);
+        assertThat(queries.stores(input)).singleElement().satisfies(item -> assertThat(item.verifiedBusiness()).isTrue());
+        tx.executeWithoutResult(status -> em.find(Member.class, owner.getId()).setPublicBadgesVisible(false));
+        assertThat(queries.stores(input)).singleElement().satisfies(item -> assertThat(item.verifiedBusiness()).isNull());
+    }
+
     @Test void resultLimitAndWildcardEscapingAreAppliedByTheDatabase() {
         Long[] literal = new Long[1];
         tx.executeWithoutResult(status -> {

@@ -79,12 +79,12 @@ describe('store result layout pattern', () => {
         expect(image.width).toBe('var(--reserve-store-list-image-size)');
         expect(image.height).toBe(image.width);
         expect(image['aspect-ratio']).toBe('1 / 1');
-        expect(styleAtWidth('.reserve-store-list-row-image img', width)['object-fit']).toBe('cover');
+        expect(styleAtWidth('.reserve-store-list-row-image img', width)['object-fit']).toBe('contain');
         expect(styleAtWidth('.reserve-store-list-row-body', width)['min-width']).toBe('0');
         expect(styleAtWidth('.reserve-store-identity-text', width)).toMatchObject({ 'flex-wrap': 'wrap', 'min-width': '0' });
         if (width < 576) {
             expect(styleAtWidth('.reserve-store-list-row-body > .reserve-store-list-row-meta', width)['flex-wrap']).toBe('nowrap');
-            expect(styleAtWidth('.reserve-store-list-row-meta .reserve-store-identity-category', width)).toMatchObject({
+            expect(styleAtWidth('.reserve-store-list-row-meta .reserve-store-category-label', width)).toMatchObject({
                 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap',
             });
         }

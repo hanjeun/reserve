@@ -4,6 +4,45 @@ export const isPreviewMessage = (event, parent, origin) => event.source === pare
         || event.data?.type === 'reserve:service-preview:progress' && isPreviewProgress(event.data.progress));
 const ease = value => { const t = Math.max(0, Math.min(1, (value - 0.25) / 0.4)); return t * t * (3 - 2 * t); };
 
+const textInputTypes = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number']);
+const isEditor = element => element?.isContentEditable || element &&
+    !element.readOnly && !element.disabled && (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT' && textInputTypes.has(element.type));
+
+export function installPreviewEditing(view, parentOrigin) {
+    const { document } = view;
+    let editing = false, timer;
+    const send = value => view.parent.postMessage({ type: 'reserve:service-preview:editing', editing: value }, parentOrigin);
+    const sync = (repeat = false) => {
+        const next = Boolean(isEditor(document.activeElement));
+        if (next !== editing || repeat && next) send(next);
+        editing = next;
+    };
+    const focus = () => sync();
+    const blur = () => {
+        view.clearTimeout(timer);
+        timer = view.setTimeout(sync, 0);
+    };
+    // iOS에서 키보드만 닫으면 같은 입력을 다시 눌러도 focusin이 오지 않을 수 있다.
+    const click = event => { if (event.target === document.activeElement) sync(true); };
+    const pagehide = () => {
+        view.clearTimeout(timer);
+        if (editing) send(false);
+        editing = false;
+    };
+    document.addEventListener('focusin', focus);
+    document.addEventListener('focusout', blur);
+    document.addEventListener('click', click);
+    view.addEventListener('pagehide', pagehide);
+    focus();
+    return () => {
+        pagehide();
+        document.removeEventListener('focusin', focus);
+        document.removeEventListener('focusout', blur);
+        document.removeEventListener('click', click);
+        view.removeEventListener('pagehide', pagehide);
+    };
+}
+
 export function loadPreviewFont(document) {
     const href = document.querySelector('script[data-preview-font]')?.dataset.previewFont;
     if (!href) return document.fonts?.ready;
@@ -18,6 +57,29 @@ export function loadPreviewFont(document) {
         link.addEventListener('error', () => resolve(), { once: true });
         document.head.append(link);
     });
+}
+
+export function onPreviewContentReady(view, cache, ready) {
+    let frame;
+    const busy = () => cache.getAll().some(query => query.state.fetchStatus !== 'idle');
+    const schedule = () => {
+        if (frame != null || busy()) return;
+        frame = view.requestAnimationFrame(() => {
+            frame = view.requestAnimationFrame(() => {
+                frame = undefined;
+                if (busy()) return;
+                stop();
+                ready();
+            });
+        });
+    };
+    const unsubscribe = cache.subscribe(schedule);
+    const stop = () => {
+        unsubscribe();
+        if (frame != null) view.cancelAnimationFrame(frame);
+    };
+    schedule();
+    return stop;
 }
 
 export function createPreviewPlayback(view, { scene, transport, client, setQrOpen, fontReady = view.document.fonts?.ready }) {
@@ -43,7 +105,8 @@ export function createPreviewPlayback(view, { scene, transport, client, setQrOpe
             const panel = document.querySelector('.reserve-store-action-panel form')?.closest('.reserve-store-action-panel');
             if (!panel) return;
             target = panel.getBoundingClientRect().top + view.scrollY - 80 - (motion.matches ? 0 : (1 - phase) * 120);
-        } else if (!motion.matches) target = phase * (scene === 'explore' ? 240 : 90);
+        } else if (scene === 'explore') target = 0;
+        else if (!motion.matches) target = phase * 90;
         if (target != null && !document.querySelector('.ant-modal-wrap:not([style*="display: none"])')) {
             target = Math.max(0, Math.min(target, Math.max(0, document.documentElement.scrollHeight - view.innerHeight)));
             const difference = target - view.scrollY;

@@ -1,6 +1,9 @@
 package kr.it.reserve.config.oauth2.outbox;
 
 import kr.it.reserve.member.entity.AuthProvider;
+import kr.it.reserve.global.outbox.OutboxSignal;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -21,10 +24,20 @@ class OAuthUnlinkOutboxServiceTest {
 
     @Mock private OAuthUnlinkTaskRepository taskRepository;
     @Mock private OAuthUnlinkTokenCipher tokenCipher;
+    @Mock private ApplicationEventPublisher events;
     @InjectMocks private OAuthUnlinkOutboxService outboxService;
+
+    private void assignTaskId() {
+        when(taskRepository.save(any())).thenAnswer(call -> {
+            OAuthUnlinkTask task = call.getArgument(0);
+            ReflectionTestUtils.setField(task, "id", 42L);
+            return task;
+        });
+    }
 
     @Test
     void storesAnEncryptedDurableTask() {
+        assignTaskId();
         when(taskRepository.findByTaskKey(any())).thenReturn(Optional.empty());
         when(tokenCipher.encrypt("plain-token")).thenReturn("encrypted-token");
 
@@ -36,10 +49,12 @@ class OAuthUnlinkOutboxServiceTest {
         assertThat(task.getTaskKey()).hasSize(64);
         assertThat(task.getEncryptedAccessToken()).isEqualTo("encrypted-token");
         assertThat(task.getStatus()).isEqualTo(OAuthUnlinkTask.Status.PENDING);
+        verify(events).publishEvent(new OutboxSignal(OutboxSignal.Kind.OAUTH_UNLINK, 42L));
     }
 
     @Test
     void recordsMissingCredentialsAsBlockedInsteadOfLosingTheIntent() {
+        assignTaskId();
         when(taskRepository.findByTaskKey(any())).thenReturn(Optional.empty());
         when(tokenCipher.encrypt(null)).thenReturn(null);
 
@@ -49,6 +64,7 @@ class OAuthUnlinkOutboxServiceTest {
         verify(taskRepository).save(captor.capture());
         assertThat(captor.getValue().getStatus()).isEqualTo(OAuthUnlinkTask.Status.BLOCKED);
         assertThat(captor.getValue().getLastErrorType()).isEqualTo("TOKEN_MISSING");
+        org.mockito.Mockito.verifyNoInteractions(events);
     }
 
     @Test

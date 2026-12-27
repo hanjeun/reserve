@@ -25,6 +25,11 @@ export default function withSwipe(config) {
         className: config.className ? config.className + ' reserve-swipe-message' : 'reserve-swipe-message',
         closable: config.closable ?? { 'aria-label': '알림 닫기' },
         pauseOnHover: false,
+        noticeRef(node) {
+            // 같은 키가 다시 표시될 때 이전 닫힘의 위치를 이어받지 않는다.
+            if (node) node.style.removeProperty(dragOffset);
+            else finish(false);
+        },
         props: {
             ...props,
             onPointerDown(event) {

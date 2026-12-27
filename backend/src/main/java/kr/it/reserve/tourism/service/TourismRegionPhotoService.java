@@ -3,6 +3,9 @@ package kr.it.reserve.tourism.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import kr.it.reserve.file.util.ImageThumbnail;
+import kr.it.reserve.file.util.JpegOrientation;
+import kr.it.reserve.global.error.FileException;
 import kr.it.reserve.tourism.dto.TourismRegionPhotoResponse;
 import kr.it.reserve.tourism.entity.TourismRegionPhoto;
 import kr.it.reserve.tourism.repository.TourismRegionPhotoRepository;
@@ -110,7 +113,7 @@ public class TourismRegionPhotoService {
     @Transactional(readOnly = true)
     public List<TourismRegionPhotoResponse> catalog() {
         return repository.findAllByOrderByRegionCodeAsc().stream()
-                .map(TourismRegionPhotoResponse::from)
+                .map(TourismRegionPhotoService::response)
                 .toList();
     }
 
@@ -148,7 +151,7 @@ public class TourismRegionPhotoService {
             Optional<TourismImageProxyClient.FetchedImage> fetched = fetchImageWithMetrics(imageUrl);
             if (fetched.isPresent()) {
                 var image = fetched.get();
-                ImagePayload payload = new ImagePayload(image.bytes(), image.contentType());
+                ImagePayload payload = regionThumbnail(photo.get(), image);
                 cacheImage(region, imageUrl, payload);
                 failedImageLoads.remove(region);
                 return Optional.of(payload);
@@ -159,6 +162,20 @@ public class TourismRegionPhotoService {
         }
         failedImageLoads.put(region, new ImageFailure(imageUrl, imageCacheClock.instant().plus(IMAGE_FAILURE_BACKOFF)));
         return Optional.empty();
+    }
+
+    private ImagePayload regionThumbnail(TourismRegionPhoto photo, TourismImageProxyClient.FetchedImage image) {
+        byte[] bytes = image.bytes();
+        if (LICENSE_TYPE.equals(photo.getLicenseType()) && MediaType.IMAGE_JPEG.equals(image.contentType())
+                && bytes.length > 12 * 1024) {
+            try {
+                byte[] small = ImageThumbnail.create(bytes, JpegOrientation.read(bytes), 256);
+                if (small.length < bytes.length) return new ImagePayload(small, MediaType.IMAGE_JPEG);
+            } catch (IllegalArgumentException | FileException ignored) {
+                // 변환할 수 없는 사진도 기존 제공 파일로 표시해요.
+            }
+        }
+        return new ImagePayload(bytes, image.contentType());
     }
 
     private Optional<TourismImageProxyClient.FetchedImage> fetchImageWithMetrics(String imageUrl) {
@@ -217,17 +234,17 @@ public class TourismRegionPhotoService {
         // 포괄하는 서비스 트랜잭션을 두면 공개 요청이 DB connection을 수 초간 점유할 수 있다.
         Optional<TourismRegionPhoto> existing = repository.findByRegionCode(region);
         if (existing.filter(this::isFresh).isPresent()) {
-            return existing.map(TourismRegionPhotoResponse::from);
+            return existing.map(TourismRegionPhotoService::response);
         }
         if (!StringUtils.hasText(serviceKey) || shouldBackOff(region)) {
-            return existing.map(TourismRegionPhotoResponse::from);
+            return existing.map(TourismRegionPhotoService::response);
         }
 
         try {
             Optional<Candidate> candidate = fetchCandidate(region);
             if (candidate.isEmpty()) {
                 rememberFailure(region);
-                return existing.map(TourismRegionPhotoResponse::from);
+                return existing.map(TourismRegionPhotoService::response);
             }
 
             LocalDateTime checkedAt = LocalDateTime.now(Clock.systemDefaultZone());
@@ -235,15 +252,15 @@ public class TourismRegionPhotoService {
             Candidate accepted = candidate.get();
             stored.refresh(region, new TourismRegionPhoto.PhotoDetails(
                     accepted.contentId(), PROVIDER_NAME, accepted.workTitle(), accepted.imageUrl(),
-                    SOURCE_URL, LICENSE_TYPE, checkedAt));
+                    accepted.sourceUrl(), LICENSE_TYPE, checkedAt));
             repository.save(stored);
             failedRefreshes.remove(region);
-            return Optional.of(TourismRegionPhotoResponse.from(stored));
+            return Optional.of(response(stored));
         } catch (Exception exception) {
             rememberFailure(region);
             log.warn("Tourism region photo lookup failed: region={}, errorType={}", region,
                     exception.getClass().getSimpleName());
-            return existing.map(TourismRegionPhotoResponse::from);
+            return existing.map(TourismRegionPhotoService::response);
         }
     }
 
@@ -276,10 +293,15 @@ public class TourismRegionPhotoService {
             List<JsonNode> imageItems = requestItems(IMAGE_ENDPOINT, builder -> builder
                     .queryParam("contentId", contentId));
             for (JsonNode image : imageItems) {
-                String imageUrl = firstText(image, "originimgurl", "smallimageurl");
-                if (!isTypeOne(image) || !TourismImageProxyClient.isAllowedImageUrl(imageUrl)) continue;
+                if (!isTypeOne(image)) continue;
+                String original = text(image, "originimgurl");
+                String small = text(image, "smallimageurl");
+                String imageUrl = TourismImageProxyClient.isAllowedImageUrl(small) ? small : original;
+                if (!TourismImageProxyClient.isAllowedImageUrl(imageUrl)) continue;
                 String title = firstNonBlank(text(image, "imgname"), fallbackTitle, "대표 관광 사진");
-                return Optional.of(new Candidate(contentId, trim(title, 500), TourismImageProxyClient.toHttpsImageUrl(imageUrl)));
+                String source = TourismImageProxyClient.isAllowedImageUrl(original)
+                        ? TourismImageProxyClient.toHttpsImageUrl(original) : SOURCE_URL;
+                return Optional.of(new Candidate(contentId, trim(title, 500), TourismImageProxyClient.toHttpsImageUrl(imageUrl), source));
             }
         }
         return Optional.empty();
@@ -341,14 +363,6 @@ public class TourismRegionPhotoService {
         return node.path(field).asText("").trim();
     }
 
-    private static String firstText(JsonNode node, String... fields) {
-        for (String field : fields) {
-            String value = text(node, field);
-            if (StringUtils.hasText(value)) return value;
-        }
-        return "";
-    }
-
     private static String firstNonBlank(String... values) {
         for (String value : values) {
             if (StringUtils.hasText(value)) return value.trim();
@@ -360,7 +374,15 @@ public class TourismRegionPhotoService {
         return value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 
-    private record Candidate(String contentId, String workTitle, String imageUrl) { }
+    private static TourismRegionPhotoResponse response(TourismRegionPhoto photo) {
+        String source = photo.getSourceUrl();
+        if (SOURCE_URL.equals(source) && TourismImageProxyClient.isAllowedImageUrl(photo.getImageUrl())) {
+            source = TourismImageProxyClient.toHttpsImageUrl(photo.getImageUrl());
+        }
+        return TourismRegionPhotoResponse.from(photo, source);
+    }
+
+    private record Candidate(String contentId, String workTitle, String imageUrl, String sourceUrl) { }
     private record CachedImage(String imageUrl, ImagePayload payload, Instant expiresAt) { }
     private record ImageFailure(String imageUrl, Instant retryAt) { }
 

@@ -4,6 +4,8 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { colors, maxWidth as maxWidthTokens, heights } from '../../styles/tokens';
 
+/** @param {import('react').HTMLAttributes<HTMLDivElement> & { size?: 'sm' | 'md' | 'lg' | 'xl', paddingTop?: string,
+ *   paddingBottom?: string, paddingX?: string, center?: boolean, backgroundColor?: string }} props */
 const PageContainer = ({
     size = 'md',
     paddingTop = '40px',
@@ -12,8 +14,8 @@ const PageContainer = ({
     center = false,
     backgroundColor = colors.background.default,
     children,
-    style,
-    className,
+    style = {},
+    className = '',
     ...rest
 }) => {
     // size별 maxWidth 매핑

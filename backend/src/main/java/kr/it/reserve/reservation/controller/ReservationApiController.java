@@ -7,6 +7,7 @@ import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.reservation.dto.ReservationCreateRequest;
+import kr.it.reserve.reservation.dto.ReservationCancellationResult;
 import kr.it.reserve.reservation.dto.ReservationCompletionResponse;
 import kr.it.reserve.reservation.dto.QrCheckinResponse;
 import kr.it.reserve.reservation.dto.ReservationResponse;
@@ -18,6 +19,7 @@ import kr.it.reserve.reservation.dto.SlotAvailabilityResponse;
 import kr.it.reserve.reservation.entity.Reservation;
 import kr.it.reserve.reservation.protection.ReservationSubmissionProtection;
 import kr.it.reserve.reservation.service.ReservationService;
+import kr.it.reserve.reservation.service.ReservationCancellationService;
 import kr.it.reserve.reservation.service.ReservationRemovalService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -46,6 +48,7 @@ public class ReservationApiController {
     private final RateLimiter rateLimiter;
     private final ReservationRemovalService reservationRemovalService;
     private final ReservationSubmissionProtection submissionProtection;
+    private final ReservationCancellationService cancellations;
 
     // --- 일반 사용자 API ---
 
@@ -162,9 +165,9 @@ public class ReservationApiController {
     }
 
     @PatchMapping("/{id}/cancel")
-    public ResponseEntity<ApiResponse<Void>> cancelReservation(@PathVariable Long id) {
-        reservationService.cancelReservation(id, SecurityUtil.getCurrentMember());
-        return ResponseEntity.ok(ApiResponse.success(null, "예약이 취소됐어요."));
+    public ResponseEntity<ApiResponse<ReservationCancellationResult>> cancelReservation(@PathVariable Long id) {
+        var result = cancellations.cancel(id, SecurityUtil.getCurrentMember());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(result, "예약이 취소됐어요."));
     }
 
     @DeleteMapping("/{id}/remove")

@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import GlassPreviewFace from '../common/GlassPreviewFace';
 import PropTypes from 'prop-types';
-import { Switch, Typography } from 'antd';
+import { Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bone, Button, RefreshButton, SegmentedControl } from '../common';
+import Switch from '../common/PreferenceSwitch';
 import UnderlinedTextButton from '../common/UnderlinedTextButton';
 import PlanDialog, { PlanViewButton } from './PlanDialog';
 import PlanPaymentDetails from './PlanPaymentDetails';
@@ -147,6 +149,7 @@ export default function PlanManagement({ query, returnedPaymentId, planReturnRef
     };
 
     return <section id="plan" tabIndex={-1} aria-label="요금제 관리" style={styles.notificationSection} className="reserve-plan-management">
+        <GlassPreviewFace />
         <div style={{ ...styles.notifRow, padding: 0, marginBottom: 12 }}>
             <Text strong style={{ ...styles.sectionTitle, marginBottom: 0 }}>요금제 관리</Text>
             <RefreshButton onReload={pendingTestPaymentId && !isError ? checkTestPayment : refetch}
@@ -171,7 +174,7 @@ export default function PlanManagement({ query, returnedPaymentId, planReturnRef
             </div>
             {(plan.business || plan.pro || admin) && <div style={styles.notifRow}>
                 <div><strong>배지 공개</strong><p className="reserve-plan-description">{plan.business ? '내 계정과 등록한 가게에 배지를 표시해요.' : '내 계정에 배지를 표시해요.'}</p></div>
-                <Switch className="reserve-preference-switch" size="small" aria-label="배지 공개" checked={plan.publicBadgesVisible}
+                <Switch size="small" aria-label="배지 공개" checked={plan.publicBadgesVisible}
                     loading={pending === 'visibility'} disabled={changesDisabled}
                     onChange={visible => void update('visibility', id => memberService.setBadgeVisibility(id, visible))} />
             </div>}

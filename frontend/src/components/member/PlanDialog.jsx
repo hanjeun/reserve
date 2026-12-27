@@ -2,7 +2,9 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Checkbox } from 'antd';
 import { Button, FormModal } from '../common';
+import GlassPreviewFace from '../common/GlassPreviewFace';
 import AnimatedContent from '../common/AnimatedContent';
+import FieldRequirement from '../common/FieldRequirement';
 import IconTool from '../common/IconTool';
 import TextLink from '../common/TextLink';
 import { ModalActionGroup } from '../common/ModalActions';
@@ -66,7 +68,7 @@ export default function PlanDialog({ open, onClose, plan, atLimit = false, manag
         : '테스트 카드 결제가 연결되면 진행할 수 있어요.';
     const acknowledge = <Checkbox checked={termsAccepted} disabled={checkoutDisabled || testing || !quoteKey}
         onChange={event => changeConsent({ termsAccepted: event.target.checked })}>
-        [필수] {gatewayTest ? '테스트 결제 금액과 이용 조건을 확인했어요.' : '모의 결제 금액과 이용·환불 조건을 확인했어요.'}
+        <FieldRequirement required /> {gatewayTest ? '테스트 결제 금액과 이용 조건을 확인했어요.' : '모의 결제 금액과 이용·환불 조건을 확인했어요.'}
     </Checkbox>;
     const submitCheckout = () => {
         if (!ready) return;
@@ -115,7 +117,7 @@ export default function PlanDialog({ open, onClose, plan, atLimit = false, manag
             {onTestCheckout && !gatewayTest && <div className="reserve-reservation-consent reserve-plan-consent">
                 {acknowledge}
                 <Checkbox checked={renew} disabled={checkoutDisabled || testing || !quoteKey} onChange={event => changeConsent({ renew: event.target.checked })}>
-                    [선택] 모의 자동 갱신에 동의해요.
+                    <FieldRequirement /> 모의 자동 갱신에 동의해요.
                 </Checkbox>
             </div>}
             {testError && <p role="alert" className="reserve-field-error">{gatewayTest ? '테스트' : '모의'} 결제 결과를 확인하지 못했어요.</p>}
@@ -134,6 +136,7 @@ export default function PlanDialog({ open, onClose, plan, atLimit = false, manag
             {atLimit && !plan.unlimitedStoreRegistration && <p className="reserve-plan-description" role="status">등록한 가게가 {plan.registeredStores}곳이에요. 현재 요금제는 {plan.storeLimit}곳까지 등록할 수 있어요.</p>}
             <div className="reserve-plan-comparison">
                 <section className="reserve-plan-card" aria-label="무료 플랜">
+                    <GlassPreviewFace />
                     <div className="reserve-plan-card-heading"><h3>무료</h3>{!plan.pro && <span>현재 플랜</span>}</div>
                     <p className="reserve-plan-price">0원 <small>/ 월</small></p>
                     {planFeatures(['가게 검색과 예약', '관심 가게와 내 예약 관리', ...(plan.business ? [
@@ -141,6 +144,7 @@ export default function PlanDialog({ open, onClose, plan, atLimit = false, manag
                     ] : ['웨이팅과 리뷰'])])}
                 </section>
                 <section className="reserve-plan-card reserve-plan-card--pro" aria-label="프로 플랜">
+                    <GlassPreviewFace />
                     <div className="reserve-plan-card-heading">
                         <h3><SparkleOutlined aria-hidden="true" /> 프로</h3>
                         {plan.pro ? <span>현재 플랜</span>

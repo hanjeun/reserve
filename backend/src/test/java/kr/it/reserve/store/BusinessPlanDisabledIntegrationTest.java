@@ -26,7 +26,8 @@ import java.time.ZoneOffset;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:business_plan_disabled", "reserve.business-plan.enabled=false"})
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:business_plan_disabled",
+        "reserve.business-plan.enabled=false", "reserve.public-badges.enabled=false"})
 class BusinessPlanDisabledIntegrationTest {
     @Autowired EntityManager entities;
     @Autowired StoreService stores;

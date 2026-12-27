@@ -1,9 +1,14 @@
+/* global __RESERVE_SEASON_STYLES__, __RESERVE_SEASON_SCRIPT__ */
 import Hangul from 'hangul-js';
 import { installMarketingTyping } from './src/typing';
 import { installFaqMotion } from './src/faq';
 import { installMarketingScroll } from './src/scroll';
 import { installMarketingScenes } from './src/scenes';
 import { installServicePreviews } from './src/servicePreviews';
+import { installMarketingBackdrop } from './src/backdrop';
+import { installMarketingTooltips } from './src/tooltips';
+import { installMarketingViewport } from './src/viewport';
+import { getSeasonEffect } from '../frontend/src/components/common/seasonal-preview/seasonEffect';
 
 document.documentElement.classList.add('js');
 const theme = window.matchMedia('(prefers-color-scheme: dark)');
@@ -12,11 +17,35 @@ updateTheme();
 theme.addEventListener('change', updateTheme);
 
 const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const previews = installServicePreviews(document);
+const viewport = installMarketingViewport(document);
+const previews = installServicePreviews(document, viewport.setEditing);
+let seasonRequested = false;
+const loadSeason = () => {
+    if (seasonRequested || motion.matches) return;
+    seasonRequested = true;
+    motion.removeEventListener('change', loadSeason);
+    const styles = document.createElement('link');
+    styles.rel = 'stylesheet';
+    styles.href = __RESERVE_SEASON_STYLES__;
+    styles.addEventListener('load', () => {
+        const script = document.createElement('script');
+        script.type = 'module';
+        script.src = __RESERVE_SEASON_SCRIPT__;
+        document.head.append(script);
+    }, { once: true });
+    document.head.append(styles);
+};
+if (getSeasonEffect()) {
+    motion.addEventListener('change', loadSeason);
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(loadSeason, { timeout: 1500 });
+    else window.setTimeout(loadSeason, 150);
+}
 installFaqMotion(document, motion);
-installMarketingTyping(document, motion, Hangul);
-installMarketingScroll(document, motion);
+installMarketingTyping(document, motion, Hangul, previews.preparePaint);
+installMarketingScroll(document, motion, viewport.leaveEditing);
 installMarketingScenes(document, motion, previews.progress);
+installMarketingBackdrop(document, motion);
+installMarketingTooltips(document);
 
 if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver(entries => {

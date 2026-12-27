@@ -14,6 +14,14 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ReservationCreationGuardTest {
+    @Test
+    void onlyAnExplicitZeroDepositRestrictionChangesReplayIdentity() {
+        String original = ReservationCreationGuard.fingerprint(request);
+        request.setZeroDepositOnly(false);
+        assertThat(ReservationCreationGuard.fingerprint(request)).isEqualTo(original);
+        request.setZeroDepositOnly(true);
+        assertThat(ReservationCreationGuard.fingerprint(request)).isNotEqualTo(original);
+    }
 
     @Test void consentVersionAndDecisionsArePartOfTheSameReservationRequest() {
         String legacy = ReservationCreationGuard.fingerprint(request);

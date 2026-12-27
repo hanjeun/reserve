@@ -83,6 +83,7 @@ class LocalAiAssistantController {
     private final LocalAiActiveTurns activeTurns = new LocalAiActiveTurns();
     private final AiSupportOffers supportOffers = new AiSupportOffers();
     private LocalAiMetrics metrics;
+    private LocalQwen qwen;
     private PublicFaqVectorIndex faqVectors;
     private AiSupportHandoffs inquiries;
 
@@ -125,6 +126,11 @@ class LocalAiAssistantController {
     }
 
     @Autowired(required = false)
+    void bindLocalQwen(LocalQwen model) {
+        if (access.mode() == AiAssistantAccess.Mode.LOCAL) qwen = model;
+    }
+
+    @Autowired(required = false)
     void bindPublicFaqVectors(PublicFaqVectorIndex vectors) {
         faqVectors = vectors;
     }
@@ -139,21 +145,41 @@ class LocalAiAssistantController {
 
     @GetMapping("/status")
     ResponseEntity<ApiResponse<Status>> status() {
-        currentAdmin();
-        boolean available = model.configured() && limits.configured();
-        boolean providerAvailable = available && limits.providerAvailable();
-        var cache = metrics != null ? metrics.cacheUsage() : null;
-        return reply(new Status(available, providerAvailable ? OpenAiStoreSearch.PROVIDER_NAME : null, cache, access.pilot()), "AI 도우미 상태를 확인했어요.");
+        Member member = currentAssistantMember();
+        boolean available = (limits.offline() || model.configured()) && limits.configured();
+        boolean providerAvailable = available && !limits.offline() && limits.providerAvailable();
+        var cache = member.isAdmin() && metrics != null ? metrics.cacheUsage() : null;
+        LocalAiCredits.Balance balance = null;
+        var credits = limits.credits(member);
+        if (credits != null && available) {
+            try { balance = credits.balance(member.getId()); }
+            catch (LocalAiFailure unavailable) { /* 잔액 오류로 무료 조회와 기록 열람을 막지 않아요. */ }
+        }
+        boolean starting = available && qwen != null && qwen.starting();
+        boolean ready = available && qwen != null && qwen.ready();
+        return reply(new Status(available, providerAvailable ? OpenAiStoreSearch.PROVIDER_NAME : null, cache, access.pilot(),
+                member.isAdmin() && !access.pilot() && limits.offline(), balance,
+                ready ? "Qwen3.5 4B" : null, starting && !ready), "AI 도우미 상태를 확인했어요.");
     }
 
     @PostMapping("/turns")
     ResponseEntity<ApiResponse<TurnResult>> search(@Valid @RequestBody Turn turn) {
-        return admitted(turn, (request, active) -> reply(answer(turn, request, active, null), "질문을 확인했어요."));
+        return admitted(turn, false, (request, active) -> reply(answer(turn, request, active, null), "질문을 확인했어요."));
     }
 
     @PostMapping("/turns/stream")
     void stream(@Valid @RequestBody Turn turn, HttpServletResponse response) {
-        admitted(turn, (request, active) -> {
+        stream(turn, response, false);
+    }
+
+    // 경로를 분리해 이전 서버도 로컬 전용 질문을 외부 모델로 전달할 수 없게 해요.
+    @PostMapping("/turns/local/stream")
+    void streamLocal(@Valid @RequestBody Turn turn, HttpServletResponse response) {
+        stream(turn, response, true);
+    }
+
+    private void stream(Turn turn, HttpServletResponse response, boolean localModel) {
+        admitted(turn, localModel, (request, active) -> {
             try {
                 var events = new LocalAiNdjson(response, metrics);
                 TurnResult result;
@@ -193,25 +219,28 @@ class LocalAiAssistantController {
         log.info("AI request rejected: reason={}, status={}", failure.reason(), failure.getStatus().value());
     }
 
-    private record Request(Member member, OpenAiStoreSearch.Reasoning reasoning, String currentStore, String sessionId) {}
+    private record Request(Member member, OpenAiStoreSearch.Reasoning reasoning, String currentStore, String sessionId, boolean localModel) {}
 
-    private <T> T admitted(Turn turn, BiFunction<Request, LocalAiActiveTurns.Active, T> operation) {
-        Member member = currentAdmin();
+    private <T> T admitted(Turn turn, boolean localModel, BiFunction<Request, LocalAiActiveTurns.Active, T> operation) {
+        Member member = currentAssistantMember();
         if (!turn.shareWithAi()) {
             throw new BusinessException("AI 도우미로 질문을 보내려면 전송에 동의해주세요.", HttpStatus.BAD_REQUEST);
+        }
+        if (localModel && (access.mode() != AiAssistantAccess.Mode.LOCAL || qwen == null || !qwen.ready())) {
+            throw aiUnavailable();
         }
         var reasoning = OpenAiStoreSearch.Reasoning.forRequest(turn.reasoningEffort());
         String currentStore = PublicId.path("", turn.currentStorePublicId());
         if (turn.currentStorePublicId() != null && currentStore == null) {
             throw new BusinessException("가게 화면을 다시 열어주세요.", HttpStatus.BAD_REQUEST);
         }
-        if (!model.configured()) throw aiUnavailable();
         try (var active = activeTurns.open(member.getId(), turn.requestId())) {
+            if (!limits.offline() && !model.configured()) throw aiUnavailable();
             Runnable release = limits.acquire(member.getId(), turn.requestId());
             try {
                 if (!limits.configured()) throw aiUnavailable();
                 active.check();
-                return operation.apply(new Request(member, reasoning, currentStore, SecurityUtil.getSessionId()), active);
+                return operation.apply(new Request(member, reasoning, currentStore, SecurityUtil.getSessionId(), localModel), active);
             } finally {
                 release.run();
             }
@@ -219,6 +248,8 @@ class LocalAiAssistantController {
     }
 
     private TurnResult answer(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
+        if (!request.member().isAdmin()) return proLookup(turn, request, active, events);
+        boolean offline = request.localModel() || limits.offline();
         // 명시한 공개 FAQ 범위에서만 답하고 개인 조회·문의·일반 모델로 넘기지 않아요.
         var faq = PublicFaqQuery.parse(turn.question(), mcp.help());
         if (faq.isPresent()) {
@@ -226,8 +257,15 @@ class LocalAiAssistantController {
             var query = faq.get();
             if (!query.searchable()) return localFaq(turn, request, active, "scope", Optional.empty());
             if (query.direct() != null) return localFaq(turn, request, active, "exact", Optional.of(query.direct()));
-            if (faqVectors == null) return localFaq(turn, request, active, "unavailable", Optional.empty());
+            if (faqVectors == null || offline && !faqVectors.onDevice()) {
+                return localFaq(turn, request, active, "unavailable", Optional.empty());
+            }
             return vectorFaqAnswer(turn, request, active, events, query);
+        }
+        // 설정·조회로 화제를 바꿔도 이전 접수 제안은 이 세션에서 폐기해요.
+        if (supportEnabled(turn)) {
+            var confirmation = supportConfirmation(turn, request, active);
+            if (confirmation != null) return confirmation;
         }
         var intent = turn.continuing() ? null : LocalAiMemberTools.parse(turn.question());
         if (intent != null) {
@@ -235,9 +273,30 @@ class LocalAiAssistantController {
             var result = lookup(turn, request, active, events, intent.tool(), intent.arguments());
             return turn.supportsChatPreferences() ? result : legacyPreferences(result);
         }
+        if (!turn.continuing()) {
+            if (OfflineLookup.ownFavorites(turn.question())) {
+                limits.reserveLookup(request.member().getId(), turn.requestId());
+                return lookup(turn, request, active, events, LocalAiMcp.MY_FAVORITES, Map.of());
+            }
+            var free = OfflineLookup.withoutDeposit(turn.question());
+            if (free != null) {
+                limits.reserveLookup(request.member().getId(), turn.requestId());
+                return lookup(turn, request, active, events, free.tool(), free.arguments());
+            }
+            var recommendation = AssistantGuidance.recommendation(turn);
+            if (recommendation != null) {
+                limits.reserveLookup(request.member().getId(), turn.requestId());
+                var options = lookup(turn, request, active, events, LocalAiMcp.AVAILABLE_STORES, recommendation);
+                return AssistantGuidance.recommend(turn, options);
+            }
+            var guidance = AssistantGuidance.answer(turn, offline);
+            if (guidance != null) {
+                limits.reserveLookup(request.member().getId(), turn.requestId());
+                active.check();
+                return guidance;
+            }
+        }
         if (supportEnabled(turn)) {
-            var confirmation = supportConfirmation(turn, request, active);
-            if (confirmation != null) return confirmation;
             var response = supportAnswer(turn, request, active, events);
             if (response != null) return response;
         }
@@ -248,7 +307,13 @@ class LocalAiAssistantController {
             active.check();
             return local.get();
         }
-        return providerAnswer(turn, request, active, events, named);
+        if (!offline) return providerAnswer(turn, request, active, events, named);
+        limits.reserveLookup(request.member().getId(), turn.requestId());
+        active.check();
+        var read = OfflineLookup.parse(turn.question());
+        if (read != null) return lookup(turn, request, active, events, read.tool(), read.arguments());
+        if (!turn.continuing() && canExplain(turn, request)) return explain(turn, request, active, events);
+        return TurnResult.note("어떤 내용을 확인할까요? 가게 이름이나 원하는 작업을 알려주세요.");
     }
 
     // 이전 탭은 알 수 없는 설정 키가 포함된 응답 전체를 거부해요.
@@ -327,6 +392,27 @@ class LocalAiAssistantController {
     private Supplier<TurnResult> localAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active,
                                             LocalAiNdjson events, LocalAiAvailability.NamedBooking named) {
         if (turn.continuing()) return null;
+        var clock = LocalAiCalculator.clockOffset(turn.question());
+        if (clock != null) return () -> clock;
+        if (LocalAiStoreQuestions.refine(turn.question())) {
+            var ids = LocalAiSearchContext.previousStores(turn.previous());
+            if (turn.searchContext() == null || ids.isEmpty()) {
+                return () -> TurnResult.note("어느 가게 목록에서 찾을까요? 지역이나 가게 이름을 알려주세요.");
+            }
+            String region = turn.searchContext().region();
+            return () -> lookup(turn, request, active, events, LocalAiMcp.STORES,
+                    Map.of("keyword", OfflineLookup.WITHOUT_DEPOSIT, "region", region == null ? "" : region),
+                    new LocalAiStoreQuestions.VisibleStores(ids));
+        }
+        var hours = LocalAiStoreQuestions.hours(turn.question(), ServiceTime.today());
+        if (hours != null) {
+            String storeKey = hours.resolve(turn);
+            if (storeKey == null) return () -> TurnResult.note("어느 가게인지 이름을 알려주세요.");
+            return () -> lookup(turn, request, active, events, LocalAiMcp.DETAILS, Map.of("store", storeKey), hours);
+        }
+        var search = LocalAiStoreQuestions.availability(turn, ServiceTime.today(),
+                (tool, args) -> lookup(turn, request, active, events, tool, args));
+        if (search != null) return search;
         if (MODEL_QUESTION.matcher(turn.question().strip()).matches()) {
             return () -> TurnResult.note("사용 중인 모델명은 확인할 수 없어요.");
         }
@@ -338,31 +424,9 @@ class LocalAiAssistantController {
             active.check();
             return result;
         };
-        var management = LocalAiBooking.manage(turn.question());
-        if (management != null) {
-            String action = "CANCEL".equals(management.kind()) ? "취소" : "변경";
-            return () -> TurnResult.note(action + "할 예약이 몇 번인가요?").withReservationAction(management);
-        }
-        var booking = LocalAiBooking.namedRequest(turn.question(), ServiceTime.today());
-        if (booking != null) return () -> {
-            if (booking.date() == null) return TurnResult.note("예약할 날짜를 다시 알려주세요.");
-            if (booking.time() == null) return TurnResult.note("예약할 시각을 다시 알려주세요.");
-            if (booking.guests() == null) return TurnResult.note("몇 명이 예약하시나요? 가게와 날짜·시간에 인원도 함께 알려주세요.");
-            String store = mcp.directStoreKey(booking.store());
-            if (store == null) return TurnResult.note("해당 이름의 가게를 찾지 못했어요. 가게 이름을 다시 알려주세요.");
-            var result = lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY,
-                    LocalAiAvailability.availabilityArgs(store, booking.date(), booking.guests(), booking.time(), false));
-            return LocalAiBooking.prepare(result, result.searchContext(), booking.time());
-        };
-        var requestedTime = LocalAiBooking.requestedTime(turn.question());
-        if (requestedTime != null) return () -> {
-            if (requestedTime.value() == null) return TurnResult.note("예약할 시각을 다시 알려주세요.");
-            if (!LocalAiAvailability.hasAvailabilitySelection(turn)) return TurnResult.note("예약할 가게와 날짜, 인원을 알려주세요.");
-            var context = turn.searchContext();
-            var result = lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY,
-                    LocalAiBooking.arguments(context, requestedTime.value()));
-            return LocalAiBooking.prepare(result, context, requestedTime.value());
-        };
+        var proposal = LocalAiBooking.route(turn, ServiceTime.today(), mcp::directStoreKey,
+                args -> lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY, args));
+        if (proposal != null) return proposal;
         var changedParty = LocalAiAvailability.selectedPartyChange(turn);
         if (changedParty != null) return () -> lookup(turn, request, active, events, LocalAiMcp.AVAILABILITY, changedParty);
         var changedTime = LocalAiAvailability.selectedTimeChange(turn);
@@ -394,6 +458,43 @@ class LocalAiAssistantController {
         };
     }
 
+    // 프로 미리보기는 무료 조회만 허용하고 관리자 실행 도구와 제공자 경로에 진입하지 않아요.
+    private TurnResult proLookup(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
+        limits.reserveLookup(request.member().getId(), turn.requestId());
+        active.check();
+        var read = OfflineLookup.parse(turn.question());
+        if (read != null && switch (read.tool()) {
+            case LocalAiMcp.STORES, LocalAiMcp.POSTS, LocalAiMcp.DETAILS, LocalAiMcp.MY_RESERVATIONS, LocalAiMcp.MY_FAVORITES -> true;
+            default -> false;
+        }) {
+            return lookup(turn, request, active, events, read.tool(), read.arguments());
+        }
+        var faq = PublicFaqQuery.parse(turn.question(), mcp.help());
+        if (faq.isPresent() && faq.get().direct() != null) {
+            return faqResult(turn, request, active, "exact", Optional.of(faq.get().direct()));
+        }
+        if (canExplain(turn, request)) return explain(turn, request, active, events);
+        return TurnResult.note("프로 미리보기에서는 가게와 공개 글, 내 예약과 찜을 조회할 수 있어요. 신청이나 변경은 해당 화면에서 확인해 주세요.");
+    }
+
+    private static boolean canExplain(Turn turn, Request request) {
+        return request.localModel() ? AssistantGuidance.localQuestion(turn.question()) : AssistantGuidance.generalExplanation(turn.question());
+    }
+
+    private TurnResult explain(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
+        if (qwen == null || !qwen.ready()) {
+            if (request.localModel()) throw aiUnavailable();
+            return TurnResult.explanation();
+        }
+        String text = active.callModel(() -> request.localModel()
+                        ? qwen.chat(turn.question(), PublicFaqQuery.modelHistory(turn.previous(), mcp.help()))
+                        : qwen.explain(turn.question(), turn.reasoningEffort()),
+                () -> { if (events != null) events.heartbeat(); });
+        if (text != null) return TurnResult.localExplanation(text);
+        if (request.localModel()) throw aiUnavailable();
+        return TurnResult.explanation();
+    }
+
     private TurnResult providerAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active,
                                       LocalAiNdjson events, LocalAiAvailability.NamedBooking named) {
         var previous = PublicFaqQuery.modelHistory(turn.previous(), mcp.help());
@@ -402,11 +503,18 @@ class LocalAiAssistantController {
         OpenAiStoreSearch.Answer answer;
         try {
             answer = active.callModel(() -> {
-                limits.reserveProvider(request.member().getId(), turn.requestId());
-                return events == null
+                long memberId = request.member().getId();
+                var credits = limits.credits(request.member());
+                if (credits != null) credits.requireAvailable(memberId);
+                limits.reserveProvider(memberId, turn.requestId());
+                var result = events == null
                         ? model.respond(turn, request.currentStore() != null, evidence, mcp, request.reasoning())
                         : model.stream(turn, request.currentStore() != null, evidence, mcp, request.reasoning(),
                                 verifyFirst, active::watchBody, text -> { active.check(); events.event("delta", "text", text); });
+                if (credits != null) {
+                    credits.record(memberId, turn.requestId(), LocalAiCredits.units(result.model(), result.usage()));
+                }
+                return result;
             }, () -> { if (events != null) events.heartbeat(); });
         } catch (LocalAiFailure rejected) {
             if (rejected.stopsProvider()) limits.stopForCredits();
@@ -450,7 +558,8 @@ class LocalAiAssistantController {
             return localFaq(turn, request, active, "unavailable", Optional.empty());
         }
         var found = active.callModel(() -> {
-            limits.reserveProvider(request.member().getId(), turn.requestId());
+            if (faqVectors.onDevice()) limits.reserveLookup(request.member().getId(), turn.requestId());
+            else limits.reserveProvider(request.member().getId(), turn.requestId());
             try {
                 return faqVectors.find(question);
             } catch (RuntimeException failure) {
@@ -479,22 +588,46 @@ class LocalAiAssistantController {
 
     private TurnResult lookup(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events,
             String tool, Map<String, Object> arguments) {
+        return lookup(turn, request, active, events, tool, arguments, null);
+    }
+
+    private TurnResult lookup(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events,
+            String tool, Map<String, Object> arguments, LocalAiStoreQuestions.Focus focus) {
         active.check();
-        var result = mcp.call(request.member(), request.currentStore(), turn.searchContext(), tool, arguments,
-                name -> { if (events != null) events.event("phase", "phase", name); }, active::check);
+        // 모델도 직전 대화나 공개 가게명으로 개인 조회를 시작할 수 없어요.
+        if (LocalAiMcp.MY_RESERVATIONS.equals(tool) && !OfflineLookup.ownReservations(turn.question())
+                || LocalAiMcp.MY_FAVORITES.equals(tool) && !OfflineLookup.ownFavorites(turn.question())) {
+            return TurnResult.note("개인 내역은 조회하지 않았어요. 확인할 항목을 알려주세요.");
+        }
+        java.util.function.Consumer<String> report = name -> { if (events != null) events.event("phase", "phase", name); };
+        var result = focus == null
+                ? mcp.call(request.member(), request.currentStore(), turn.searchContext(), tool, arguments, report, active::check)
+                : mcp.callWithFocus(request.member(), request.currentStore(), turn.searchContext(), tool, arguments, report, active::check, focus);
         active.check();
+        if (LocalAiMcp.MY_RESERVATIONS.equals(tool)) {
+            var day = OfflineLookup.visitDay(turn.question(), ServiceTime.today());
+            if (day != null) {
+                var matches = result.reservations().stream().filter(row -> day.toString().equals(row.date())).toList();
+                String message = matches.isEmpty() ? "최근 신청한 예약에서 " + day + " 방문 건을 찾지 못했어요."
+                        : day + "에 방문하는 예약이에요.";
+                return new TurnResult(false, List.of(), List.of(), message, matches, List.of()).forMember();
+            }
+        }
         return result;
     }
 
     @PostMapping("/turns/{requestId}/stop")
     ResponseEntity<Void> stop(@PathVariable UUID requestId) {
-        activeTurns.stop(currentAdmin().getId(), requestId);
+        activeTurns.stop(currentAssistantMember().getId(), requestId);
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
-    private Member currentAdmin() {
+    private Member currentAssistantMember() {
         Member member = SecurityUtil.getCurrentMember();
-        if (!access.allows(member)) throw new BusinessException("AI 도우미를 사용할 권한이 없어요.", HttpStatus.FORBIDDEN);
+        if (access.allows(member)) return member;
+        boolean localPro = access.mode() == AiAssistantAccess.Mode.LOCAL && member.getId() != null && member.isBusiness()
+                && !member.isAccountProtected() && member.hasPro(Instant.now()) && limits.offline();
+        if (!localPro) throw new BusinessException("AI 도우미를 사용할 권한이 없어요.", HttpStatus.FORBIDDEN);
         return member;
     }
 
@@ -536,7 +669,12 @@ class LocalAiAssistantController {
         PreviousTurn(String question, String answer) { this(question, answer, false); }
     }
 
-    record Status(boolean available, String providerName, LocalAiMetrics.CacheUsage cache, boolean pilot) {
+    record Status(boolean available, String providerName, LocalAiMetrics.CacheUsage cache, boolean pilot, boolean localAutomation,
+                  LocalAiCredits.Balance credits, @JsonInclude(JsonInclude.Include.NON_NULL) String localModel,
+                  @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean localModelLoading) {
+        Status(boolean available, String providerName, LocalAiMetrics.CacheUsage cache, boolean pilot) {
+            this(available, providerName, cache, pilot, false, null, null, false);
+        }
         Status(boolean available, String providerName, LocalAiMetrics.CacheUsage cache) {
             this(available, providerName, cache, false);
         }
@@ -547,7 +685,27 @@ class LocalAiAssistantController {
                       boolean privateData, @JsonInclude(JsonInclude.Include.NON_NULL) BookingDraft bookingDraft,
                       @JsonInclude(JsonInclude.Include.NON_NULL) ReservationAction reservationAction,
                       @JsonInclude(JsonInclude.Include.NON_NULL) SupportOffer supportOffer,
-                      @JsonInclude(JsonInclude.Include.NON_NULL) LocalAiMemberTools.Controls controls) {
+                      @JsonInclude(JsonInclude.Include.NON_NULL) LocalAiMemberTools.Controls controls,
+                      @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean deviceExplanation,
+                      @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean localExplanation) {
+        TurnResult(boolean needsCondition, List<StoreMatch> stores, List<PostMatch> posts, String message,
+                   List<ReservationSummary> reservations, List<HelpSource> sources, LocalAiSearchContext searchContext,
+                   boolean privateData, BookingDraft bookingDraft, ReservationAction reservationAction,
+                   SupportOffer supportOffer, LocalAiMemberTools.Controls controls) {
+            this(needsCondition, stores, posts, message, reservations, sources, searchContext, privateData,
+                    bookingDraft, reservationAction, supportOffer, controls, false, false);
+        }
+
+        static TurnResult explanation() {
+            return new TurnResult(false, List.of(), List.of(),
+                    "무료 모드에서 일반 상식 질문에 답하려면 이 기기에서 한국어 모델을 사용할 수 있어야 해요.",
+                    List.of(), List.of(), null, true, null, null, null, null, true, false);
+        }
+
+        static TurnResult localExplanation(String text) {
+            return new TurnResult(false, List.of(), List.of(), text, List.of(), List.of(), null, true,
+                    null, null, null, null, false, true);
+        }
         TurnResult(boolean needsCondition, List<StoreMatch> stores, List<PostMatch> posts, String message,
                    List<ReservationSummary> reservations, List<HelpSource> sources, LocalAiSearchContext searchContext) {
             this(needsCondition, stores, posts, message, reservations, sources, searchContext, false, null, null, null, null);
@@ -597,7 +755,11 @@ class LocalAiAssistantController {
     record StoreAvailability(String date, int guests, String fromTime, String untilTime, boolean dayBooking,
                              boolean available, List<String> times, int totalTimes, String notice) {}
 
-    record StoreMatch(String publicId, String name, String address, String mainImageUrl, StoreAvailability availability, boolean verifiedBusiness) {
+    record StoreMatch(String publicId, String name, String address, String mainImageUrl, StoreAvailability availability,
+                      boolean verifiedBusiness, @JsonInclude(JsonInclude.Include.NON_NULL) Integer noShowDeposit) {
+        StoreMatch(String publicId, String name, String address, String mainImageUrl, StoreAvailability availability, boolean verifiedBusiness) {
+            this(publicId, name, address, mainImageUrl, availability, verifiedBusiness, null);
+        }
         StoreMatch(String publicId, String name, String address, String mainImageUrl) {
             this(publicId, name, address, mainImageUrl, null, false);
         }
@@ -605,7 +767,8 @@ class LocalAiAssistantController {
             return from(store, null);
         }
         static StoreMatch from(StoreResponse store, StoreAvailability availability) {
-            return new StoreMatch(store.getPublicId(), store.getName(), store.getAddress(), store.getMainImageUrl(), availability, store.isVerifiedBusiness());
+            return new StoreMatch(store.getPublicId(), store.getName(), store.getAddress(), store.getMainImageUrl(),
+                    availability, store.isVerifiedBusiness(), availability == null ? null : store.getNoShowDeposit());
         }
     }
 }

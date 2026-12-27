@@ -108,7 +108,7 @@ export function parseContainer(stdout, exitCode) {
     try {
         const data = JSON.parse(stdout);
         if (exitCode === 0 && typeof data.running === 'boolean' && typeof data.oomKilled === 'boolean' && Number.isSafeInteger(data.restartCount) && data.restartCount >= 0) return { state: data.running && !data.oomKilled ? 'observed' : 'attention', running: data.running, oomKilled: data.oomKilled, restartCount: data.restartCount };
-    } catch { /* Never return process output. */ }
+    } catch { /* 프로세스 출력 원문은 반환하지 않는다. */ }
     return { state: 'unknown' };
 }
 async function container(name) {
@@ -143,7 +143,7 @@ export function linuxProviders(config) {
             try {
                 const data = JSON.parse(health.stdout);
                 if (health.exitCode === 0 && ['UP', 'DOWN', 'OUT_OF_SERVICE'].includes(data.status)) healthState = { state: data.status === 'UP' ? 'observed' : 'attention', status: data.status };
-            } catch { /* Never return raw process output. */ }
+            } catch { /* 프로세스 출력 원문은 반환하지 않는다. */ }
             const collectorConflict = alloy.running === true && promtail.running === true;
             return {
                 health: healthState, container: containerState, metrics: metrics(now), pointers: pointers(identity.release),

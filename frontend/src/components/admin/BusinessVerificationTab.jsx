@@ -4,7 +4,7 @@
 import React, { useState, useCallback } from 'react';
 import PropTypes from 'prop-types';
 import { Typography, Tag, Flex } from 'antd';
-import LoadingAntImage from '../common/LoadingAntImage';
+import BusinessLicensePhoto from './BusinessLicensePhoto';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
     CheckOutlined, CloseOutlined, StopOutlined, EyeOutlined, ExclamationCircleFilled,
@@ -21,8 +21,7 @@ import { isBlockingListReadError } from '../../hooks/liveUpdateQueries';
 import { invalidateAdminData } from '../../hooks/invalidateAfterWrite';
 import api from '../../api/axios';
 import { API_ENDPOINTS } from '../../constants';
-import { colors, fontSize, radius } from '../../styles/tokens';
-import { getDetailImageUrl } from '../../utils';
+import { colors, fontSize } from '../../styles/tokens';
 import {
     BUSINESS_VERIFICATION_SKELETON_COLS,
     BUSINESS_VERIFICATION_SKELETON_HEADERS,
@@ -311,14 +310,14 @@ const BusinessVerificationTab = ({ mode = 'pending' }) => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
                     {r.status === 'PENDING' && (<>
                         <Button variant="ghost-sm-success"
-                            loading={approveMutation.isPending && approveMutation.variables === r.id}
-                            onClick={() => handleApprove(r)}><CheckOutlined /> 승인</Button>
+                            icon={<CheckOutlined />} loading={approveMutation.isPending && approveMutation.variables === r.id}
+                            onClick={() => handleApprove(r)}>승인</Button>
                         <Button variant="ghost-sm-danger" onClick={() => openRejectModal(r)}><CloseOutlined /> 거절</Button>
                     </>)}
                     {r.status === 'APPROVED' && (
                         <Button variant="ghost-sm-danger"
-                            loading={revokeMutation.isPending && revokeMutation.variables === r.memberId}
-                            onClick={() => handleRevoke(r)}><StopOutlined /> 자격취소</Button>
+                            icon={<StopOutlined />} loading={revokeMutation.isPending && revokeMutation.variables === r.memberId}
+                            onClick={() => handleRevoke(r)}>자격취소</Button>
                     )}
                     <Button variant="ghost-sm-primary" onClick={() => openDetail(r)}><EyeOutlined /> 상세보기</Button>
                 </div>
@@ -392,10 +391,7 @@ const BusinessVerificationTab = ({ mode = 'pending' }) => {
                 )}
                 {detailItem.licenseImageUrl && (
                     <DetailRow label="사업자등록증">
-                        <LoadingAntImage src={getDetailImageUrl(detailItem.licenseImageUrl)} alt="사업자등록증"
-                            styles={{ root: { maxWidth: '100%', borderRadius: radius.md, marginTop: 4, overflow: 'hidden', lineHeight: 0 } }}
-                            style={{ maxWidth: '100%', borderRadius: 'inherit', display: 'block' }}
-                            classNames={{ popup: { root: 'reserve-image-preview' } }} />
+                        <BusinessLicensePhoto id={detailItem.id} />
                     </DetailRow>
                 )}
                 <DetailRow label="신청일">{detailItem.createdAt?.substring(0, 10)}</DetailRow>
@@ -430,6 +426,7 @@ const BusinessVerificationTab = ({ mode = 'pending' }) => {
             <ResponsiveModal
                 title="사업자 인증 상세"
                 open={detailOpen}
+                destroyOnHidden
                 onCancel={() => setDetailOpen(false)}
                 footer={
                     <ModalActionGroup>
@@ -439,9 +436,9 @@ const BusinessVerificationTab = ({ mode = 'pending' }) => {
                                     onClick={() => { setDetailOpen(false); openRejectModal(detailItem); }}>
                                     <CloseOutlined /> 거절
                                 </Button>
-                                <Button variant="outline" size="sm" loading={actionLoading} style={{ color: colors.success.main, borderColor: colors.success.main }}
+                                <Button variant="outline" size="sm" icon={<CheckOutlined />} loading={actionLoading} style={{ color: colors.success.main, borderColor: colors.success.main }}
                                     onClick={() => { setDetailOpen(false); handleApprove(detailItem); }}>
-                                    <CheckOutlined /> 승인
+                                    승인
                                 </Button>
                             </>
                         ) : (

@@ -69,7 +69,9 @@ describe('liked content follows the store card and row presentation', () => {
             const { container } = show(<LikedContentItem item={{ ...news, news: { ...news.news, title } }} view={view} onReport={vi.fn()} />);
             const link = screen.getByRole('link', { name: `${title} 가게 소식 보기` });
             expect(screen.getAllByRole('link', { name: `${title} 가게 소식 보기` })).toHaveLength(1);
-            expect(container.querySelector('.reserve-store-card-hit')).toHaveAttribute('tabindex', '-1');
+            const hit = container.querySelector('.reserve-liked-hit');
+            expect(hit).toHaveAttribute('tabindex', '-1');
+            expect(hit).toHaveAttribute('draggable', 'false');
             fireEvent.mouseEnter(link); await act(async () => { vi.advanceTimersByTime(500); });
             expect(screen.getByRole('tooltip')).toHaveTextContent(title);
             fireEvent.mouseLeave(link); await act(async () => { vi.advanceTimersByTime(500); });
@@ -81,14 +83,20 @@ describe('liked content follows the store card and row presentation', () => {
         } finally { vi.useRealTimers(); }
     });
 
-    it('keeps the original photo ratio and places card tools before the title', () => {
+    it('keeps the original photo ratio and lets the copy use the full card width below the title and tools', () => {
         const { container } = show(<LikedContentItem item={news} view="cards" onReport={vi.fn()} />);
         const image = container.querySelector('.reserve-card-image');
         expect(image).toHaveAttribute('width', '1200'); expect(image).toHaveAttribute('height', '800');
-        expect(image.style.height).toBe('auto'); expect(image.parentElement.style.aspectRatio).toBe('');
-        const titleLine = screen.getByRole('heading', { name: '새 메뉴' }).closest('.reserve-store-card-title-line');
-        const tools = container.querySelector('.reserve-store-card-info > .reserve-liked-title-tools');
-        expect(tools.nextElementSibling).toBe(titleLine);
+        expect(image).toHaveStyle({ height: '100%' });
+        expect(image.parentElement).toHaveStyle({ aspectRatio: '1.5' });
+        const title = screen.getByRole('heading', { name: '새 메뉴' });
+        const info = title.closest('.reserve-store-card-info');
+        const header = title.closest('.reserve-liked-title-line');
+        const tools = header.querySelector('.reserve-liked-title-tools');
+        const copy = screen.getByText('가게 소식 내용').closest('.reserve-liked-copy');
+        expect(header.parentElement).toBe(info);
+        expect(header.nextElementSibling).toBe(copy);
+        expect(Array.from(tools.children, pair => pair.children.length)).toEqual([2, 2]);
         expect(within(tools).getByRole('link', { name: '가게 보기' })).toHaveAttribute('href', '/store/00000000-0000-4000-8000-000000000012');
         expect(within(tools).getByRole('button', { name: '소식 신고' })).toBeInTheDocument();
         expect(within(tools).getByRole('button', { name: '좋아요 취소' })).toBeInTheDocument();
@@ -99,9 +107,16 @@ describe('liked content follows the store card and row presentation', () => {
         const report = vi.fn(); const { container } = show(<LikedContentItem item={news} view={view} onReport={report} />);
         const details = screen.getByRole('link', { name: '새 메뉴 가게 소식 보기' });
         const title = view === 'cards' ? screen.getByRole('heading', { name: '새 메뉴' }) : screen.getByText('새 메뉴');
-        const info = title.closest(view === 'cards' ? '.reserve-store-card-info' : '.reserve-liked-title-line');
+        const info = title.closest(view === 'cards' ? '.reserve-store-card-info' : '.reserve-store-list-row-body');
         const button = within(info).getByRole('button', { name: '소식 신고' });
+        expect(title.closest('.reserve-liked-title-line')).toContainElement(button);
+        if (view === 'list') {
+            const text = title.closest('.reserve-liked-list-text');
+            expect(text).toContainElement(within(info).getByText('가게 소식 내용'));
+            expect(text).not.toContainElement(button);
+        }
         expect(details.contains(button)).toBe(false);
+        expect(button.closest('.reserve-liked-copy, .reserve-liked-media')).toBeNull();
         fireEvent.click(button); expect(report).toHaveBeenCalledWith(news);
         expect(screen.getByRole('status', { name: '현재 경로' })).toHaveTextContent('/my-favorites');
         fireEvent.click(within(info).getByRole('link', { name: '가게 보기' }));
@@ -114,6 +129,7 @@ describe('liked content follows the store card and row presentation', () => {
         const buttons = container.querySelectorAll('.reserve-liked-title-tools');
         expect(within(buttons[0]).getByRole('link', { name: '게시물 보기' })).toHaveAttribute('href', '/feed/posts/' + post.post.publicId);
         expect(within(buttons[1]).getByRole('link', { name: '댓글 보기' })).toHaveAttribute('href', '/feed/posts/' + post.post.publicId + '#comment-' + comment.comment.publicId);
+        expect(buttons[1].children).toHaveLength(2);
         expect(within(buttons[2]).getByRole('link', { name: '혜택 보기' })).toHaveAttribute('href', '/benefits/' + news.news.publicId);
         for (const tools of buttons) expect(within(tools).getAllByRole('button', { name: '좋아요 취소' })).toHaveLength(1);
         expect(screen.queryByRole('button', { name: '게시물 공유' })).toBeNull();

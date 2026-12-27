@@ -2,6 +2,7 @@ package kr.it.reserve.assistant;
 
 import kr.it.reserve.global.redis.RedisFailureBackoff;
 import kr.it.reserve.global.redis.RedisNamespace;
+import kr.it.reserve.member.entity.Member;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 
@@ -82,8 +83,10 @@ final class LocalAiTurnLimits {
     private final Instant cutoff;
     private final Clock clock;
     private final boolean pilot;
+    private final boolean offline;
     private final String prefix;
     private final int grantLimit;
+    private final LocalAiCredits credits;
     private final AtomicBoolean creditStopped = new AtomicBoolean();
 
     LocalAiTurnLimits(StringRedisTemplate redis, Instant creditUntil) {
@@ -91,22 +94,41 @@ final class LocalAiTurnLimits {
     }
 
     LocalAiTurnLimits(StringRedisTemplate redis, RedisNamespace namespace, Instant creditUntil, Instant cutoff, int grantLimit, Clock clock) {
+        this(redis, namespace, creditUntil, cutoff, grantLimit, clock, false);
+    }
+
+    LocalAiTurnLimits(StringRedisTemplate redis, RedisNamespace namespace, Instant creditUntil, Instant cutoff,
+                      int grantLimit, Clock clock, boolean localOnly) {
         this.redis = redis;
         this.creditUntil = creditUntil;
         this.cutoff = cutoff;
         this.clock = clock;
         this.pilot = namespace == RedisNamespace.PRODUCTION;
+        this.offline = namespace == RedisNamespace.LOCAL && localOnly;
         this.prefix = namespace.prefix() + "{ai-store-search}:";
         this.grantLimit = grantLimit;
+        this.credits = namespace == RedisNamespace.LOCAL && redis != null ? new LocalAiCredits(redis, prefix) : null;
+    }
+
+    boolean offline() { return offline; }
+
+    // 기존 접근 심사를 통과한 회원만 사용해요. 로컬 관리자는 프로 한도를 미리 볼 수 있어요.
+    LocalAiCredits credits(Member member) {
+        return credits != null && (member.isAdmin() || member.hasPro(clock.instant())) ? credits : null;
+    }
+
+    // 로컬 전용 조회에도 Redis 잠금과 요청 예산을 적용해요. 공급자 호출은 별도로 차단해요.
+    private String limitUntil() {
+        return Long.toString(offline ? Long.MAX_VALUE : cutoff.toEpochMilli());
     }
 
     boolean configured() {
         return redis != null && (!pilot || grantLimit > 0) && backoff.available()
-                && clock.instant().isBefore(cutoff);
+                && (offline || clock.instant().isBefore(cutoff));
     }
 
     boolean providerAvailable() {
-        if (!configured() || creditStopped.get()) return false;
+        if (offline || !configured() || creditStopped.get()) return false;
         try {
             if (redis.opsForValue().get(creditKey()) != null) return false;
             if (!pilot) return true;
@@ -134,13 +156,14 @@ final class LocalAiTurnLimits {
         // 분류에 필요한 후보 조회도 같은 실행 잠금과 입장 한도를 지킨다.
         check(execute(ACQUIRE_TURN, List.of(member + ":turns", active, member + ":attempts"), id.toString(),
                 String.valueOf(RUN_LEASE_MS), String.valueOf(CHECKS_PER_MINUTE), String.valueOf(CHECKS_PER_DAY),
-                String.valueOf(cutoff.toEpochMilli())), false);
+                limitUntil()), false);
         return () -> release(active, id);
     }
 
     void reserveLookup(long memberId, UUID id) { reserve(memberId, id, false); }
 
     void reserveProvider(long memberId, UUID id) {
+        if (offline) throw aiUnavailable();
         if (creditStopped.get()) throw new LocalAiFailure(CREDIT_PAUSED);
         reserve(memberId, id, true);
     }
@@ -151,11 +174,13 @@ final class LocalAiTurnLimits {
         long expires = month.plusMonths(1).atDay(2).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
         String member = prefix + "member:" + memberId;
         // 공급사 한도는 이미 기록된 시도와 운영에서 승인한 크레딧 사용량을 이어서 계산한다.
-        String attempts = member + (provider ? ":attempts" : ":lookup-attempts");
-        String monthly = prefix + (provider ? "month:" : "lookup-month:") + month;
+        // 기기 안에서만 처리하는 대화는 입장 한도 안에서 조건을 이어 받아요. 공급사 예산과 섞지 않아요.
+        String attempts = member + (provider ? ":attempts" : offline ? ":offline-attempts" : ":lookup-attempts");
+        String monthly = prefix + (provider ? "month:" : offline ? "offline-month:" : "lookup-month:") + month;
         check(execute(RESERVE_BUDGET, List.of(attempts, member + ":active", monthly, creditKey(), grantKey()), id.toString(),
-                String.valueOf(PER_MINUTE), String.valueOf(PER_DAY), String.valueOf(PER_MONTH), String.valueOf(expires),
-                String.valueOf(cutoff.toEpochMilli()), String.valueOf(provider ? grantLimit : 0), String.valueOf(provider)), provider);
+                String.valueOf(offline ? CHECKS_PER_MINUTE : PER_MINUTE), String.valueOf(offline ? CHECKS_PER_DAY : PER_DAY),
+                String.valueOf(PER_MONTH), String.valueOf(expires),
+                limitUntil(), String.valueOf(provider ? grantLimit : 0), String.valueOf(provider)), provider);
     }
 
     private Long execute(DefaultRedisScript<Long> script, List<String> keys, String... arguments) {
@@ -167,11 +192,16 @@ final class LocalAiTurnLimits {
         }
     }
 
-    private static void check(Long result, boolean provider) {
+    private void check(Long result, boolean provider) {
         if (result == null) throw aiUnavailable();
         long seconds = result < 0 ? -result % 10_000_000 : 0;
         long code = result < 0 ? -result / 10_000_000 : result;
         if (code < 0 || code > 10 || result < 0 && seconds == 0) throw aiUnavailable();
+        if (offline && (code == 4 || code == 5 || code == 10)) {
+            var reason = code == 10 ? TURN_RATE : code == 4 ? LOCAL_MINUTE : LOCAL_DAY;
+            throw new LocalAiFailure(reason, seconds, "무료 모드의 질문 한도는 1분에 %d건, 24시간에 %d건이에요."
+                    .formatted(CHECKS_PER_MINUTE, CHECKS_PER_DAY));
+        }
         switch ((int) code) {
             case 0 -> { }
             case 1 -> throw new LocalAiFailure(LOCAL_BUSY);

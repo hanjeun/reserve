@@ -27,12 +27,15 @@ const searchField = <div className="reserve-list-search">
 </div>;
 const extraField = <Bone width="min(128px, 24vw)" height={32} style={{ flexShrink: 1 }} />;
 
-/** 데이터 없는 첫 로딩만 대체한다. 실제 도구줄과 같은 행·정렬·터치 높이를 사용한다. */
-export default function FilterToolbarSkeleton({ selects = [], count = null, search, extra, extraSkeleton, spread = false, style, showRefresh = true }) {
+/**
+ * 데이터 없는 첫 로딩만 대체한다. 실제 도구줄과 같은 행·정렬·터치 높이를 사용한다.
+ * @param {import('./FilterToolbar').ToolbarLayout & { showRefresh?: boolean }} props
+ */
+export default function FilterToolbarSkeleton({ selects = [], selectorMode = 'filter', count = null, search, extra, extraSkeleton, spread = false, style, showRefresh = true }) {
     if (selects.length > 0) return <div className="reserve-filter-toolbar" style={style} aria-hidden="true">
         <div className="reserve-explore-filters reserve-filter-toolbar-primary">
             <div className="reserve-explore-filter-controls reserve-filter-toolbar-controls">
-                {selects.map((select, index) => <FilterMenuSkeleton
+                {selectorMode === 'filter' ? <IconToolSkeleton /> : selects.map((select, index) => <FilterMenuSkeleton
                     key={select.key ?? select.placeholder ?? select.ariaLabel ?? index} select={select}
                     style={{
                         width: count != null || select.fitContent ? 'fit-content' : `min(${select.width ?? 168}px, ${select.mobileWidth ?? 128}px + 10vw)`,
@@ -57,6 +60,7 @@ export default function FilterToolbarSkeleton({ selects = [], count = null, sear
     </div>;
 }
 FilterToolbarSkeleton.propTypes = {
+    selectorMode: PropTypes.oneOf(['filter', 'menu']),
     selects: PropTypes.array, count: PropTypes.number, search: PropTypes.object,
     extra: PropTypes.node, extraSkeleton: PropTypes.node, spread: PropTypes.bool, style: PropTypes.object,
     showRefresh: PropTypes.bool,

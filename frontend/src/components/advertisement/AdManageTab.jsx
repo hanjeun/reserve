@@ -3,8 +3,9 @@ import { Typography, Tag, Upload } from 'antd';
 import dayjs from 'dayjs';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { PlusOutlined, CreditCardOutlined, CloseOutlined, EditOutlined, DeleteOutlined, ShopOutlined } from '../common/icons';
-import { Bone, Button, DataState, FormModal, FormField, FormInput, FormTextArea, FormSelect, FormDatePicker, SegmentedControl, AdminTableSkeleton, PagedDataTable, FilterMenu, FilterToolbar } from '../common';
-import { FilterMenuSkeleton } from '../common/FilterToolbarSkeleton';
+import { Bone, Button, DataState, FormModal, FormField, FormInput, FormTextArea, FormSelect, FormDatePicker, SegmentedControl, AdminTableSkeleton, PagedDataTable, FilterToolbar } from '../common';
+import IconToolSkeleton from '../common/IconToolSkeleton';
+import ListFilter from '../common/ListFilter';
 import DetailInfoRows from '../common/DetailInfoRows';
 import SkeletonText from '../common/SkeletonText';
 import LoadingUpload from '../common/LoadingUpload';
@@ -20,6 +21,8 @@ import {
     uploadListBytes,
 } from '../../utils/imageUploadPolicy';
 import { colors, fontSize } from '../../styles/tokens';
+import { formatCurrency } from '../../utils';
+import { currentSession, isCurrentSession } from '../../api/sessionScope';
 import {
     AD_TYPE_LABELS,
     AD_DAILY_PRICE,
@@ -122,14 +125,17 @@ const fetchMyAds = async (page, storeFilter, search, signal) => {
 
 // 기존 이미지를 antd Upload가 인식하는 최소 형태로 바꾼다.
 
-const cancelConfirmOptions = (ad) => {
-    const isPaid = ad.status === 'ACTIVE';
+const cancelConfirmOptions = (quote) => {
+    const fullRefund = quote.mode === 'FULL_REFUND';
+    const description = {
+        FULL_REFUND: `광고를 종료하고 ${formatCurrency(quote.refundAmount)} 전액 환불을 요청해요. 결제사가 확인하면 광고 내역에 환불 완료가 표시돼요.`,
+        CANCEL_ONLY: '광고 신청을 취소해요.',
+        CHECK_PAYMENT: '광고 신청을 취소하고 결제 결과를 확인해요. 뒤늦게 결제가 확인되면 환불을 처리해요.',
+    }[quote.mode];
     return {
-        title: '광고 취소',
-        content: isPaid
-            ? `노출을 중단하고 ${ad.amount?.toLocaleString()}원 전액 환불을 요청해요. 환불 완료는 PG 확인 후 표시돼요.`
-            : '신청을 취소하고 결제 상태를 확인해요. 결제 중이었다면 미결 내역이 남을 수 있으며, 확인 후 환불을 처리해요.',
-        okText: isPaid ? '환불하기' : '취소하기', cancelText: '닫기',
+        title: fullRefund ? '광고 취소 및 환불' : '광고 취소',
+        content: description,
+        okText: fullRefund ? '환불 요청' : '광고 취소', cancelText: '닫기',
         okButtonProps: { danger: true }, centered: true,
     };
 };
@@ -143,11 +149,11 @@ const renderStatusTag = (v, r) => {
 
 const isPendingFor = (mutation, id) => mutation.isPending && mutation.variables === id;
 
-const renderAdActions = (r, { payingId, cancelMutation, removeMutation, onPay, onEdit, onCancel, onRemove }) => (
+const renderAdActions = (r, { payingId, quoteMutation, cancelMutation, removeMutation, onPay, onEdit, onCancel, onRemove }) => (
     <div style={{ display: 'flex', gap: 8 }}>
         {PAYABLE_STATUSES.has(r.status) && !isPastStartDate(r) && (
-            <Button variant="ghost-sm-primary" loading={payingId === r.id} onClick={() => onPay(r)}>
-                <CreditCardOutlined /> 결제
+            <Button variant="ghost-sm-primary" icon={<CreditCardOutlined />} loading={payingId === r.id} onClick={() => onPay(r)}>
+                결제
             </Button>
         )}
         {r.adType === 'BANNER' && EDITABLE_STATUSES.has(r.status) && (
@@ -156,13 +162,14 @@ const renderAdActions = (r, { payingId, cancelMutation, removeMutation, onPay, o
             </Button>
         )}
         {CANCELLABLE_STATUSES.has(r.status) && (
-            <Button variant="ghost-sm-danger" loading={isPendingFor(cancelMutation, r.id)} onClick={() => onCancel(r)}>
-                <CloseOutlined /> {r.status === 'ACTIVE' ? '환불' : '취소'}
+            <Button variant="ghost-sm-danger" icon={<CloseOutlined aria-hidden="true" />}
+                loading={isPendingFor(quoteMutation, r.id) || isPendingFor(cancelMutation, r.id)} onClick={() => onCancel(r)}>
+                취소 · 환불
             </Button>
         )}
         {REMOVABLE_STATUSES.has(r.status) && (
-            <Button variant="ghost-sm" loading={isPendingFor(removeMutation, r.id)} onClick={() => onRemove(r)} style={{ color: colors.text.tertiary }}>
-                <DeleteOutlined /> 삭제
+            <Button variant="ghost-sm" icon={<DeleteOutlined />} loading={isPendingFor(removeMutation, r.id)} onClick={() => onRemove(r)} style={{ color: colors.text.tertiary }}>
+                삭제
             </Button>
         )}
     </div>
@@ -187,7 +194,7 @@ const buildAdColumns = (actionDeps) => [
 ];
 
 // 광고 목록 영역 — 오류 / 스켈레톤 / 표 중 하나.
-const renderAdsContent = ({ adsError, refetch, isFetching, loading, isPlaceholderData, totalElements, page, columns, ads, onPageChange }) => {
+const renderAdsContent = ({ adsError, refetch, isFetching, loading, isPlaceholderData, totalElements, page, columns, ads, onPageChange, motionKey }) => {
     if (adsError) {
         return (
             <DataState state="error" kind="advertisement" subject="광고 목록" error={adsError}
@@ -196,6 +203,7 @@ const renderAdsContent = ({ adsError, refetch, isFetching, loading, isPlaceholde
     }
     return (
         <PagedDataTable
+            motionKey={motionKey}
             placeholder={(loading || isPlaceholderData) && <AdminTableSkeleton
                 rows={skeletonRowCount(totalElements, page, PAGE_SIZE)}
                 cols={SKELETON_COLS} headers={SKELETON_HEADERS} actionBtns={2} />}
@@ -249,7 +257,6 @@ const AdManageTab = () => {
     };
     const [{ advertisementSearch, advertisementStore, advertisementPage }, setAdListParams] = useQueryParamsState(AD_LIST_QUERY_DEFAULTS);
     const search = advertisementSearch;
-    // 가게 필터는 공통 FilterToolbar를 사용한다.
 
     const storeFilter = advertisementStore;
     const filterStoreOptions = [
@@ -308,6 +315,7 @@ const AdManageTab = () => {
     });
     const ads = data?.ads ?? EMPTY_ADS;
     const totalElements = data?.totalElements ?? 0;
+    const quoteMutation = useMutation({ mutationFn: adService.getCancellationQuote });
     const cancelMutation = useMutation({
         mutationFn: (adId) => adService.cancelAd(adId),
         onSuccess: () => message.success('취소 요청을 접수했어요. 환불 여부는 광고 내역에서 확인해주세요.'),
@@ -478,11 +486,21 @@ const AdManageTab = () => {
 
     const visibleCount = totalElements;
 
-    const handleCancel = (ad) => {
-        confirm({
-            ...cancelConfirmOptions(ad),
-            onOk: () => cancelMutation.mutateAsync(ad.id),
-        });
+    const handleCancel = async (ad) => {
+        if (quoteMutation.isPending || cancelMutation.isPending) return;
+        const { epoch } = currentSession();
+        try {
+            const quote = await quoteMutation.mutateAsync(ad.id);
+            if (!isCurrentSession(epoch)) return;
+            if (!['FULL_REFUND', 'CANCEL_ONLY', 'CHECK_PAYMENT'].includes(quote?.mode)) {
+                message.info('최신 광고 내역에서 현재 상태를 확인해주세요.');
+                void refetch();
+                return;
+            }
+            confirm({ ...cancelConfirmOptions(quote), onOk: () => isCurrentSession(epoch) ? cancelMutation.mutateAsync(ad.id) : undefined });
+        } catch (error) {
+            if (isCurrentSession(epoch)) message.error(errorMessageOr(error, '취소 조건을 확인하지 못했어요. 잠시 후 다시 시도해주세요.'));
+        }
     };
 
     // 종료상태 광고를 목록에서 지우기 — 예약 쪽 handleRemove와 동일한 확인 문구 패턴
@@ -497,12 +515,13 @@ const AdManageTab = () => {
     };
 
     const columns = buildAdColumns({
-        payingId, cancelMutation, removeMutation,
+        payingId, quoteMutation, cancelMutation, removeMutation,
         onPay: handlePay, onEdit: handleEdit, onCancel: handleCancel, onRemove: handleRemove,
     });
 
     const retryReads = () => Promise.allSettled([refetch(), ...(storesError ? [refetchStores()] : [])]);
     const adsContent = renderAdsContent({
+        motionKey: `${storeFilter}:${search}`,
         adsError, refetch: retryReads, isFetching: isFetching || storesLoading, loading: loading, isPlaceholderData, totalElements, page, columns, ads,
         onPageChange: (nextPage) => setAdListParams({ advertisementPage: String(nextPage - 1) }),
     });
@@ -522,17 +541,10 @@ const AdManageTab = () => {
                     새 광고 신청
                 </Button>
                 <div className="reserve-ad-manage-store-summary">
-                    {storesLoading ? <span aria-hidden="true"><FilterMenuSkeleton select={{
-                        value: storeFilter, options: filterStoreOptions, ariaLabel: '광고 가게 필터',
-                    }} /></span> : <FilterMenu
-                        appearance="plain"
-                        value={storeFilter}
-                        onChange={value => setAdListParams({ advertisementStore: value, advertisementPage: '0' })}
-                        options={filterStoreOptions}
+                    {storesLoading ? <IconToolSkeleton /> : <ListFilter label="광고 가게 필터"
                         disabled={loading || storesLoading || Boolean(storesError) && !myStores.length}
-                        loading={storesLoading}
-                        aria-label="광고 가게 필터"
-                    />}
+                        selects={[{ key: 'advertisementStore', ariaLabel: '광고 가게', value: storeFilter, options: filterStoreOptions,
+                            onChange: value => setAdListParams({ advertisementStore: value, advertisementPage: '0' }) }]} />}
                     {loading ? <span className="reserve-ad-manage-count" aria-hidden="true"><Bone width={40} height={16} /></span> : (
                         <Text type="secondary" className="reserve-ad-manage-count">
                             {visibleCount.toLocaleString('ko-KR')}건

@@ -1,6 +1,14 @@
 const PREVIEW_ORIGIN = 'https://preview.invalid';
 export const PREVIEW_STORE_PUBLIC_ID = '00000000-0000-4000-8000-000000000081';
 export const PREVIEW_BUSINESS_TAB = 'analytics';
+export const PREVIEW_POSTER_IMAGES = Object.freeze({
+    explore: 'service-explore.jpg',
+    booking: 'service-booking.jpg',
+    reservations: 'service-reservations.jpg',
+    waiting: 'service-waiting.jpg',
+    qr: 'service-reservations.jpg',
+    business: 'service-business.jpg',
+});
 
 const PREVIEW_ROUTES = {
     explore: '/stores',
@@ -20,6 +28,7 @@ export function resolvePreviewLocation(scene, to = {}) {
     const target = typeof to === 'string' ? new URL(to, PREVIEW_ORIGIN + pathname) : to;
     if ((target.origin && target.origin !== PREVIEW_ORIGIN) || (target.pathname && target.pathname !== pathname)) return null;
     const params = new URLSearchParams(target.search);
+    if (pathname === '/stores' && !params.has('view')) params.set('view', 'list');
     if (pathname === '/my-reservations' && !['reservation', 'waiting'].includes(params.get('tab'))) {
         params.set('tab', scene === 'waiting' ? 'waiting' : 'reservation');
     }

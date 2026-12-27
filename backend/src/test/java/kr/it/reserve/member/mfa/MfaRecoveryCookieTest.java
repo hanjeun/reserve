@@ -32,8 +32,8 @@ class MfaRecoveryCookieTest {
             when(limiter.tryConsume(anyString(), any())).thenReturn(true);
             var session = new TokenProvider.IssuedSession("synthetic-access", "synthetic-refresh", Duration.ofDays(1), persistent);
             var enrollment = new MfaService.Enrollment(List.of("synthetic-recovery"), session);
-            when(service.confirmTotp(any(), any(), any(), any())).thenReturn(enrollment);
-            when(service.confirmPasskey(any(), any(), any(), any(), any())).thenReturn(enrollment);
+            when(service.confirmTotp(any(), any(), any(), any(), isNull())).thenReturn(enrollment);
+            when(service.confirmPasskey(any(), any(), any(), any(), any(), isNull())).thenReturn(enrollment);
             var response = new MockHttpServletResponse();
             var controller = new MfaController(service, new CookieUtil("local"), properties, limiter);
             var result = passkey
@@ -58,8 +58,8 @@ class MfaRecoveryCookieTest {
     void unauthenticatedEnrollmentKeepsTheFinishBoundary(String kind) {
         var service = mock(MfaService.class);
         var enrollment = new MfaService.Enrollment(List.of("synthetic-recovery"), null);
-        when(service.confirmTotp(any(), any(), any(), any())).thenReturn(enrollment);
-        when(service.confirmPasskey(any(), any(), any(), any(), any())).thenReturn(enrollment);
+        when(service.confirmTotp(any(), any(), any(), any(), isNull())).thenReturn(enrollment);
+        when(service.confirmPasskey(any(), any(), any(), any(), any(), isNull())).thenReturn(enrollment);
         var limiter = mock(RateLimiter.class);
         when(limiter.tryConsume(anyString(), any())).thenReturn(true);
         var response = new MockHttpServletResponse();

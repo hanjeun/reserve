@@ -76,6 +76,7 @@ public class FeedNotificationService {
     }
     @EventListener @Transactional(propagation = Propagation.MANDATORY)
     public void withdraw(MemberWithdrawn event) { notifications.withdraw(event.memberId()); }
+    @kr.it.reserve.global.scheduling.SharedSweep("feed-notification-retention")
     @Scheduled(fixedDelayString = "${feed.retention.interval-ms:3600000}") @Transactional
     public void purge() { notifications.purge(FeedService.now().minusDays(90)); }
 }

@@ -144,6 +144,7 @@ const ContentSources = () => {
                     서비스에는 Pretendard와 SUITE 서체를 사용하며, 두 서체는 SIL Open Font License 1.1 조건에 따라 제공합니다.
                     프런트엔드와 백엔드의 오픈소스 구성 요소 및 라이선스 요약은 아래 공개 고지에서 확인할 수 있습니다.
                 </Paragraph>
+                <Paragraph>AI 도우미의 대기 표시에 MIT 라이선스의 Thinking Orbs를 사용합니다. 대기 문구의 빛 효과에는 Apache License 2.0의 Vercel AI Elements Shimmer를 서비스 테마에 맞게 수정하여 사용하며, 관련 저작권 및 라이선스는 아래 공개 고지에 포함합니다.</Paragraph>
                 <TextLink
                     href="https://github.com/hanjeun/reserve/blob/dev/THIRD_PARTY_NOTICES.md"
                     target="_blank"

@@ -30,7 +30,9 @@ import java.time.Instant;
 @Configuration(proxyBeanMethods = false)
 @Profile("local & !prod & !blue & !green")
 @Conditional(AiAssistantAccess.Enabled.class)
+@ConditionalOnProperty(prefix = "reserve.ai", name = "offline-only", havingValue = "false", matchIfMissing = true)
 @ConditionalOnProperty(prefix = "reserve.rag", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "reserve.rag", name = "faq-local", havingValue = "false", matchIfMissing = true)
 class PublicFaqVectorConfiguration {
     private static final Logger LOG = LoggerFactory.getLogger(PublicFaqVectorConfiguration.class);
     static final String DEFAULT_MODEL = "text-embedding-3-small";

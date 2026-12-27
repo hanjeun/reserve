@@ -1,6 +1,6 @@
 import PropTypes from 'prop-types';
 import { EnvironmentOutlined } from '../common/icons';
-import FilterMenu from '../common/FilterMenu';
+import ListFilter from '../common/ListFilter';
 import Tooltip from '../common/Tooltip';
 import ListingControlsSkeleton from '../common/ListingControlsSkeleton';
 import ListingCount from '../common/ListingCount';
@@ -11,16 +11,17 @@ import { formatRegionLabel } from '../../constants/regions';
 /** 공개 탐색과 내 가게 관리가 공유하는 목록 조작 화면. 데이터와 정렬 규칙은 각 화면이 소유한다. */
 export default function StoreListingToolbar({
     view, onViewChange, region, regionOpen, onRegionOpen,
-    domain, onDomainChange, sort, onSortChange, sortOptions,
+    domain, sort, onApply, sortOptions,
     count, countLabel = '가게', countUnavailable = false, disabled = false, initialLoading = false, sortDisabled = false, sortLoading = false,
     label = '가게 목록 필터', className = '', onAnimationEnd,
 }) {
     const regionLabel = region ? formatRegionLabel(region) : '전체 지역';
+    const selects = [
+        { key: 'domain', ariaLabel: '서비스 분야', value: domain, options: SERVICE_DOMAIN_FILTER_OPTIONS },
+        { key: 'sort', ariaLabel: '가게 정렬', value: sort, options: sortOptions, disabled: sortDisabled, loading: sortLoading },
+    ];
     if (initialLoading) return <ListingControlsSkeleton count={count} region={Boolean(onRegionOpen)} className={className}
-        onAnimationEnd={onAnimationEnd} filters={[
-            { value: domain, options: SERVICE_DOMAIN_FILTER_OPTIONS, className: 'reserve-explore-domain-filter' },
-            { value: sort, options: sortOptions, className: 'reserve-explore-sort-filter' },
-        ]} />;
+        onAnimationEnd={onAnimationEnd} filters={selects} />;
 
     return (
         <div
@@ -45,25 +46,7 @@ export default function StoreListingToolbar({
                 >
                     <EnvironmentOutlined aria-hidden="true" />
                 </button></Tooltip>}
-                <FilterMenu
-                    appearance="plain"
-                    className="reserve-explore-domain-filter"
-                    aria-label="서비스 분야"
-                    value={domain}
-                    onChange={onDomainChange}
-                    options={SERVICE_DOMAIN_FILTER_OPTIONS}
-                    disabled={disabled}
-                />
-                <FilterMenu
-                    appearance="plain"
-                    className="reserve-explore-sort-filter"
-                    aria-label="가게 정렬"
-                    value={sort}
-                    onChange={onSortChange}
-                    options={sortOptions}
-                    disabled={disabled || sortDisabled}
-                    loading={sortLoading}
-                />
+                <ListFilter label={label} selects={selects} onApply={onApply} disabled={disabled} />
             </div>
         </div>
     );
@@ -76,9 +59,8 @@ StoreListingToolbar.propTypes = {
     regionOpen: PropTypes.bool,
     onRegionOpen: PropTypes.func,
     domain: PropTypes.string,
-    onDomainChange: PropTypes.func.isRequired,
     sort: PropTypes.string.isRequired,
-    onSortChange: PropTypes.func.isRequired,
+    onApply: PropTypes.func.isRequired,
     sortOptions: PropTypes.arrayOf(PropTypes.shape({ value: PropTypes.string.isRequired, label: PropTypes.node.isRequired })).isRequired,
     count: PropTypes.number,
     countLabel: PropTypes.string,

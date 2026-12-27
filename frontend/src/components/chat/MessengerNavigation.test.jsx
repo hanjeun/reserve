@@ -97,16 +97,24 @@ describe('MessengerSettings', () => {
         const user = { id: 472, role: 'ADMIN' };
         const key = 'reserve:local-ai-context:472';
         localStorage.removeItem(key);
-        const { rerender } = renderSettings({ user, showAiPreferences: true, aiProviderName: '테스트 업체',
+        const { rerender } = renderSettings({ user, showAiPreferences: true, aiProviderName: '테스트 업체', aiCredits: { fiveHoursUsed: 1.25, fiveHoursLimit: 60, weekUsed: 2.75, weekLimit: 300 },
             aiCacheUsage: { measuredResponses: 1, unreportedResponses: 0, measuredInputTokens: 1000, readTokens: 70, writtenTokens: 24 } });
-        const select = screen.getByRole('combobox', { name: 'AI 대화 문맥' });
+        expect(screen.getByText(/최근 5시간 · 58.75 \/ 60 남음/)).toBeInTheDocument();
+        expect(screen.getByText(/최근 7일 · 297.25 \/ 300 남음/)).toBeInTheDocument();
+        const select = screen.getByRole('combobox', { name: '대화 기억 범위' });
         expect(select.closest('.ant-select')).toHaveClass('reserve-form-select', 'ant-select-filled');
-        expect(screen.getByText('대화 이어가기')).toBeInTheDocument();
+        expect(screen.getByText('균형')).toBeInTheDocument();
+        expect(select).toHaveAccessibleDescription(/최근 8개 문답/);
+        const hint = document.getElementById(select.getAttribute('aria-describedby'));
+        const animateHint = vi.fn(() => ({ cancel: vi.fn() }));
+        hint.animate = animateHint;
+        fireEvent.keyDown(select, { key: 'ArrowDown', keyCode: 40, which: 40 });
         fireEvent.keyDown(select, { key: 'ArrowDown', keyCode: 40, which: 40 });
         fireEvent.keyDown(select, { key: 'ArrowDown', keyCode: 40, which: 40 });
         fireEvent.keyDown(select, { key: 'Enter', keyCode: 13, which: 13 });
         await waitFor(() => expect(localStorage.getItem(key)).toBe('false'));
         expect(select).toHaveAccessibleDescription('지금 질문만 테스트 업체로 보내요.');
+        expect(animateHint).toHaveBeenCalledTimes(1);
         const cache = screen.getByRole('button', { name: '캐시 사용량' });
         const body = document.getElementById(cache.getAttribute('aria-controls'));
         expect(cache).toHaveAttribute('aria-expanded', 'false');
@@ -134,7 +142,7 @@ describe('MessengerSettings', () => {
             aiCacheUsage={{ measuredResponses: 0, unreportedResponses: 0, measuredInputTokens: 0, readTokens: 0, writtenTokens: null }} /></MemoryRouter>);
         expect(screen.queryByText('캐시 사용량')).not.toBeInTheDocument();
         rerender(<MemoryRouter><MessengerSettings user={{ id: 473 }} /></MemoryRouter>);
-        expect(screen.queryByRole('combobox', { name: 'AI 대화 문맥' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('combobox', { name: '대화 기억 범위' })).not.toBeInTheDocument();
         localStorage.removeItem(key);
     });
 
@@ -203,17 +211,28 @@ describe('MessengerSettings', () => {
         expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent))
             .toEqual(['대화 환경', 'AI 도우미', '알림', '개인정보']);
         expect(screen.getByRole('combobox', { name: '글자 크기' })).toBeInTheDocument();
-        const effort = screen.getByRole('combobox', { name: '답변 방식' });
+        expect(screen.queryByRole('combobox', { name: '답변 방식' })).not.toBeInTheDocument();
+        const mode = screen.getByRole('button', { name: '답변 방식, 기본' });
+        fireEvent.click(mode);
+        expect(await screen.findAllByRole('menuitemradio')).toHaveLength(3);
+        fireEvent.click(screen.getByRole('menuitemradio', { name: '깊게 생각하기' }));
+        expect(mode).toHaveAccessibleName('답변 방식, 깊게 생각하기');
+        expect(localStorage.getItem('reserve:local-ai-effort:484')).toBe('high');
+        localStorage.removeItem('reserve:local-ai-effort:484');
+        const speed = screen.getByRole('combobox', { name: '답변 표시 속도' });
         const colors = screen.getByRole('combobox', { name: '내 말풍선 색' }).closest('.reserve-chat-setting-grid');
         expect(colors).toContainElement(screen.getByRole('combobox', { name: '대화 배경색' }));
-        const assistant = effort.closest('.reserve-chat-setting-grid');
-        expect(assistant).toContainElement(screen.getByRole('combobox', { name: 'AI 대화 문맥' }));
+        const assistant = speed.closest('.reserve-chat-setting-grid');
+        expect(assistant).toContainElement(screen.getByRole('combobox', { name: '대화 기억 범위' }));
         expect(assistant.nextElementSibling).toHaveTextContent('보내요.');
-        fireEvent.keyDown(effort, { key: 'ArrowDown', keyCode: 40, which: 40 });
-        fireEvent.keyDown(effort, { key: 'ArrowDown', keyCode: 40, which: 40 });
-        fireEvent.keyDown(effort, { key: 'Enter', keyCode: 13, which: 13 });
-        await waitFor(() => expect(localStorage.getItem('reserve:local-ai-effort:484')).toBe('high'));
-        localStorage.removeItem('reserve:local-ai-effort:484');
+        fireEvent.keyDown(speed, { key: 'ArrowDown', keyCode: 40, which: 40 });
+        fireEvent.keyDown(speed, { key: 'ArrowDown', keyCode: 40, which: 40 });
+        fireEvent.keyDown(speed, { key: 'Enter', keyCode: 13, which: 13 });
+        await waitFor(() => expect(localStorage.getItem('reserve:local-ai-speed:484')).toBe('fast'));
+        expect(speed).toHaveAccessibleDescription('답변이 준비되면 바로 보여줘요. 추가 차감은 없어요.');
+        const hint = screen.getByText('답변이 준비되면 바로 보여줘요. 추가 차감은 없어요.');
+        expect(hint.closest('.reserve-collapse-motion')).not.toHaveAttribute('data-enter-motion', 'none');
+        localStorage.removeItem('reserve:local-ai-speed:484');
         for (const name of ['진행 애니메이션', 'PC 알림음', '메시지 미리보기', '방해 금지']) {
             const toggle = screen.getByRole('switch', { name });
             const initial = name !== '방해 금지';

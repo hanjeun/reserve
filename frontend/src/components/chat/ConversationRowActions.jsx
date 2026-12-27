@@ -6,6 +6,7 @@ import { useMessage } from '../../hooks';
 
 const ACTION_WIDTH = 96;
 const REVEAL_DISTANCE = 32;
+const ROW_EDGE_INSET = 12;
 const DRAG_OFFSET = '--reserve-messenger-row-drag-offset';
 
 export default function ConversationRowActions({ children, title, hidden = false, onVisibilityChange, onLeave }) {
@@ -38,20 +39,32 @@ export default function ConversationRowActions({ children, title, hidden = false
         return () => document.removeEventListener('pointerdown', closeOutside);
     }, [side]);
 
-    const endGesture = cancelled => {
+    const offsetAt = (start, dx) => {
+        const limit = start.direction > 0 && !onLeave ? 0 : start.limit;
+        return start.direction * Math.min(limit, Math.max(0, (start.origin + dx) * start.direction));
+    };
+    const endGesture = (cancelled, releaseX) => {
         const start = gesture.current;
         if (!start) return;
         gesture.current = null;
         if (start.axis === 'x') {
             root.current?.style.removeProperty(DRAG_OFFSET);
             setDragging(false);
-            const direction = cancelled ? 0 : Math.sign(start.offset);
+            const dx = cancelled ? 0 : releaseX - start.x;
+            const offset = cancelled ? 0 : offsetAt(start, dx);
+            const direction = Math.sign(offset);
+            const distance = (start.origin + dx) * direction;
             const fullDistance = Math.max(116, start.width * 0.6);
-            if (direction && !start.origin && start.distance * direction >= fullDistance) {
+            const reachedEdge = start.bounds?.width > 0 && (direction > 0
+                ? releaseX >= start.bounds.right - ROW_EDGE_INSET
+                : releaseX <= start.bounds.left + ROW_EDGE_INSET);
+            if (direction && dx * direction >= REVEAL_DISTANCE
+                && (distance >= fullDistance || (reachedEdge && distance >= start.limit))) {
                 setSide(0);
+                root.current?.querySelector('.reserve-messenger-row')?.focus({ preventScroll: true });
                 confirmAction(direction > 0 ? 'leave' : 'visibility');
             } else {
-                setSide(Math.abs(start.offset) >= REVEAL_DISTANCE ? direction : 0);
+                setSide(Math.abs(offset) >= REVEAL_DISTANCE ? direction : 0);
             }
         }
         if (root.current?.hasPointerCapture?.(start.id)) root.current.releasePointerCapture(start.id);
@@ -65,11 +78,11 @@ export default function ConversationRowActions({ children, title, hidden = false
             return;
         }
         if (event.target.closest('.reserve-messenger-row')) {
-            const width = root.current?.clientWidth || ACTION_WIDTH * 2;
+            const bounds = root.current?.getBoundingClientRect();
+            const width = bounds?.width || root.current?.clientWidth || ACTION_WIDTH * 2;
             const limit = Math.min(ACTION_WIDTH, width / 2);
-            const offset = side * limit;
             gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY,
-                axis: null, direction: side, origin: offset, offset, distance: 0, limit, width };
+                axis: null, direction: side, origin: side * limit, limit, width, bounds };
         }
     };
     const pointerMove = event => {
@@ -88,15 +101,13 @@ export default function ConversationRowActions({ children, title, hidden = false
         if (start.axis !== 'x') return;
         suppressClick.current = true;
         if (event.pointerType !== 'touch') event.preventDefault();
-        start.distance = dx;
-        const limit = start.direction > 0 && !onLeave ? 0 : start.limit;
         // 한 제스처는 한쪽 동작만 열고, 길게 밀었는지는 손가락 이동으로 판단한다.
-        start.offset = start.direction * Math.min(limit, Math.max(0, (start.origin + dx) * start.direction));
-        root.current?.style.setProperty(DRAG_OFFSET, `${start.offset}px`);
-        setSide(Math.sign(start.offset));
+        const offset = offsetAt(start, dx);
+        root.current?.style.setProperty(DRAG_OFFSET, `${offset}px`);
+        setSide(Math.sign(offset));
     };
     const pointerEnd = event => {
-        if (gesture.current?.id === event.pointerId) endGesture(false);
+        if (gesture.current?.id === event.pointerId) endGesture(false, event.clientX);
     };
     const pointerCancel = event => {
         if (gesture.current?.id === event.pointerId) endGesture(true);
@@ -191,10 +202,10 @@ export default function ConversationRowActions({ children, title, hidden = false
         </div>
         {onLeave && <div className="reserve-messenger-row-swipe-action reserve-messenger-row-leave"
             inert={!leaveVisible || undefined} aria-hidden={!leaveVisible}>
-            <Button variant="ghost-sm-danger" size="sm" loading={pending} tabIndex={leaveVisible ? undefined : -1}
+            <Button variant="ghost-sm-danger" size="sm" icon={<LogoutOutlined aria-hidden="true" />} loading={pending} tabIndex={leaveVisible ? undefined : -1}
                 onClick={() => confirmAction('leave')}
                 aria-label={`${title} 채팅방 나가기`}>
-                <LogoutOutlined aria-hidden="true" />나가기
+                나가기
             </Button>
         </div>}
     </div>;

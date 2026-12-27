@@ -30,6 +30,50 @@ afterEach(async () => {
 });
 
 describe('로컬 AI 응답 스트림', () => {
+    it('선택한 로컬 모델은 전용 경로로만 보내고 일반 전송으로 재시도하지 않아요', async () => {
+        const paths = [];
+        let body = '';
+        const result = { message: '얼음은 물에서 떠요.', localExplanation: true, privateData: true };
+        server.on('request', async (request, reply) => {
+            paths.push(request.url);
+            request.setEncoding('utf8');
+            for await (const chunk of request) body += chunk;
+            reply.writeHead(200, headers);
+            reply.end(record(paths.length === 1 ? { type: 'done', result } : { type: 'error', status: 503 }));
+        });
+        const local = () => streamLocalAiTurn({ ...question, localOnly: true }, { signal: controller.signal });
+        await expect(local()).resolves.toEqual(result);
+        expect(JSON.parse(body)).toEqual({ ...question, supportsChatPreferences: true });
+        await expect(local()).rejects.toMatchObject({ status: 503 });
+        expect(paths).toEqual(['/api/ai/turns/local/stream', '/api/ai/turns/local/stream']);
+        for (const extra of [{ privateData: false }, { reservations: [{}] }, { controls: {} }, { deviceExplanation: true },
+            { stores: [{}] }, { bookingDraft: {} }, { supportOffer: {} }, { searchContext: {} }]) {
+            expect(readAiResult({ ...result, ...extra })).toBeUndefined();
+        }
+    });
+
+    it('운영에서는 로컬 전용 요청이 복원돼도 네트워크를 호출하지 않아요', async () => {
+        const sent = vi.fn();
+        server.on('request', sent);
+        vi.stubEnv('DEV', false);
+        try {
+            await expect(streamLocalAiTurn({ ...question, localOnly: true }, { signal: controller.signal }))
+                .rejects.toThrow('로컬 모델을 사용할 수 없어요.');
+            expect(sent).not.toHaveBeenCalled();
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it('기기 설명은 개인 응답에만 허용하고 실행 요청과 섞지 않아요', () => {
+        const value = { message: '기기 모델이 필요해요.', deviceExplanation: true, privateData: true };
+        expect(readAiResult(value)).toEqual(value);
+        expect(readAiResult({ ...value, privateData: false })).toBeUndefined();
+        for (const field of ['bookingDraft', 'controls', 'reservationAction', 'supportOffer']) {
+            expect(readAiResult({ ...value, [field]: {} })).toBeUndefined();
+        }
+    });
+
     it('채팅 설정 지원 여부만 보내고 새 설정은 허용한 항목과 값으로만 받아요', async () => {
         let body = '';
         const result = { message: '이 브라우저의 설정이에요.', privateData: true, controls: { kind: 'read', setting: 'chat' } };

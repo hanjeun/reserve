@@ -114,9 +114,10 @@ describe('OAuth pending presentation', () => {
         api.get.mockResolvedValue({ reference: 'fixture-offer' });
         render(<ConfigProvider theme={{ token: { motion: false } }}>
             <MemoryRouter initialEntries={[{ pathname: '/oauth2/callback', search: '?remember=1',
-                state: passkey ? { passkeyReturn: { path: target, prevented: true } } : null }]}><OAuthCallback /></MemoryRouter>
+                state: passkey ? { passkeyReturn: { path: target } } : null }]}><OAuthCallback /></MemoryRouter>
         </ConfigProvider>);
-        expect(await screen.findByRole('dialog', { name: '로그인을 유지할까요?' })).toBeInTheDocument();
+        const prompt = await screen.findByRole('dialog', { name: '로그인을 유지할까요?' });
+        expect(prompt.closest('.ant-modal-root')).toHaveClass('reserve-modal-keep-page-layout');
         expect(replace).not.toHaveBeenCalled();
         let releaseRefresh;
         const refresh = keep ? refreshSessionOnce(currentSession().epoch, () => new Promise(resolve => { releaseRefresh = resolve; })) : null;
@@ -127,7 +128,7 @@ describe('OAuth pending presentation', () => {
             finally { await act(async () => { releaseRefresh(); await refresh; }); }
         }
         if (passkey) {
-            await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith(target, { replace: true, state: { reserveRouteMotion: 'from-right' } }));
+            await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith(target, { replace: true }));
             expect(replace).not.toHaveBeenCalled();
         } else await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(target));
         if (keep) expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/auth/remember-login', { reference: 'fixture-offer' },

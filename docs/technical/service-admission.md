@@ -96,6 +96,10 @@ Redis control의 `autoState`, `autoOwner`, `autoLeaseUntil`, `autoObservedAt`, `
 
 ## 입장권과 상태 확인
 
+검색·가게·예약·웨이팅·메일 등 화면에서 진행 중인 요청은 골격을 유지하고 2.5초와 8초에 한 줄로 안내해요. 메일 첨부는 전체 크기를 알고 90% 이상 받은 경우에만 완료가 가깝다고 표시해요. 응답 시간만으로 대기열에 넣거나 순번을 추정하지 않아요.
+
+공통·가게별 입장 확인 창은 첫 확인이 1.5초를 넘으면 열려요. 서버가 확정한 순번이나 조치가 필요한 결과는 즉시 표시해요. 공통 입장 후 자동 재개할 조회만 있으면 다시 제출하라는 안내는 생략해요.
+
 고정 `/api/service-admission` 경로의 POST는 입장 요청, GET은 현재 상태 확인, DELETE는 명시적 반환이에요. 입장권은 서버가 발급하고 HttpOnly 쿠키로 전달해요. 응답의 `continuityId`는 탭 간 상태 일치 확인용 해시이며 입장권이나 인증 수단이 아니에요. local 쿠키는 `reserve_entry`, production 쿠키는 `__Host-reserve-entry`예요.
 
 새 예약은 공통 입장권을 확인한 뒤 특정 인기 예약의 입장 대기를 시작해요. 거절된 예약·신청 요청은 입장 후 자동 재전송하지 않아요. 입력 화면을 유지하고 사용자가 다시 신청해야 하며, 그때 서버의 입장권·회원 권한·정원을 다시 확인해요.
@@ -119,4 +123,5 @@ Redis control의 `autoState`, `autoOwner`, `autoLeaseUntil`, `autoObservedAt`, `
 - [설정·서비스·경로](../../backend/src/main/java/kr/it/reserve/global/admission)
 - [HTTP 관문](../../backend/src/main/java/kr/it/reserve/config/ServiceAdmissionHttpFilter.java)
 - [원자적 입장 처리](../../backend/src/main/resources/redis/service-admission.lua)
-- [브라우저 폴링 조정](../../frontend/src/utils/admissionPollingCoordinator.js)
+- [입장 상태 전이](../../frontend/src/utils/admissionMachine.ts)
+- [브라우저 폴링 조정](../../frontend/src/utils/admissionPollingCoordinator.ts)

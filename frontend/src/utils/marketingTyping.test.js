@@ -64,6 +64,26 @@ it('cancels unfinished typing outside the viewport and restarts once on a return
     expect(text(heading)).toBe('한눈에 찾아보세요');
 });
 
+it('보이는 첫 화면의 지우기와 입력이 끝날 때만 쉬는 시점을 알려요', () => {
+    cleanup();
+    const pause = vi.fn();
+    document.body.innerHTML = markup('히어로', splitLine('버튼 클릭 한 번으로', '클릭 한 번'), true);
+    cleanup = installMarketingTyping(document, motion, Hangul, pause);
+    const hero = document.querySelector('h2');
+    show(hero);
+    vi.advanceTimersByTime(1500);
+    expect(pause).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(500);
+    expect(text(hero)).toBe('');
+    expect(pause).toHaveBeenLastCalledWith('erased');
+    vi.advanceTimersByTime(2100);
+    expect(text(hero)).toBe('더 쉽고 더 놀라운 경험을');
+    expect(pause).toHaveBeenLastCalledWith('typed');
+    show(hero, false);
+    vi.advanceTimersByTime(6000);
+    expect(pause).toHaveBeenCalledTimes(2);
+});
+
 it('finishes immediately under reduced motion and suspends timers in hidden or cached documents', () => {
     const heading = document.querySelector('h2');
     show(heading);

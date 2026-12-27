@@ -95,6 +95,16 @@ function readControls(input: unknown) {
 
 export function readAiResult(value: unknown) {
     if (!isAiRecord(value) || typeof value.message !== 'string') return undefined;
+    if (value.localExplanation === true) {
+        if (value.privateData !== true || value.deviceExplanation || value.controls || value.bookingDraft || value.reservationAction
+            || value.supportOffer || value.searchContext || [value.reservations, value.stores, value.posts, value.sources]
+                .some(list => list != null && (!Array.isArray(list) || list.length))) return undefined;
+        return { message: value.message, privateData: true, localExplanation: true };
+    }
+    if (value.deviceExplanation === true) {
+        if (value.privateData !== true || value.controls || value.bookingDraft || value.reservationAction || value.supportOffer) return undefined;
+        return { message: value.message, privateData: true, deviceExplanation: true };
+    }
     if (value.controls != null) {
         const controls = readControls(value.controls);
         if (!controls || value.privateData !== true || value.bookingDraft || value.reservationAction || value.supportOffer) return undefined;

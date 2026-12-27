@@ -36,13 +36,21 @@ final class ChatImageCiphertextCache {
     }
 
     void bindMetrics(MeterRegistry registry) {
-        hits = registry.counter("reserve.chat.image.cache.reads", "result", "hit");
-        misses = registry.counter("reserve.chat.image.cache.reads", "result", "miss");
-        shared = registry.counter("reserve.chat.image.cache.reads", "result", "shared");
-        Gauge.builder("reserve.chat.image.cache.bytes", this, ChatImageCiphertextCache::byteCount).register(registry);
+        bindMetrics(registry, "reserve.chat.image.cache");
+    }
+
+    void bindMetrics(MeterRegistry registry, String metricPrefix) {
+        hits = registry.counter(metricPrefix + ".reads", "result", "hit");
+        misses = registry.counter(metricPrefix + ".reads", "result", "miss");
+        shared = registry.counter(metricPrefix + ".reads", "result", "shared");
+        Gauge.builder(metricPrefix + ".bytes", this, ChatImageCiphertextCache::byteCount).register(registry);
     }
 
     byte[] read(String key, Supplier<byte[]> load) {
+        return read(key, load, maxBytes);
+    }
+
+    byte[] read(String key, Supplier<byte[]> load, long maxEntryBytes) {
         CompletableFuture<byte[]> flight;
         boolean owner;
         synchronized (this) {
@@ -63,15 +71,8 @@ final class ChatImageCiphertextCache {
                 synchronized (this) {
                     if (flights.get(key) == flight) {
                         flights.remove(key);
-                        if (content.length <= maxBytes) {
-                            expire();
-                            while (!entries.isEmpty() && (bytes + content.length > maxBytes || entries.size() >= maxEntries)) {
-                                var oldest = entries.entrySet().iterator();
-                                bytes -= oldest.next().getValue().content().length;
-                                oldest.remove();
-                            }
-                            entries.put(key, new Entry(content, ticker.getAsLong()));
-                            bytes += content.length;
+                        if (content.length <= Math.min(maxBytes, maxEntryBytes)) {
+                            store(key, content);
                         }
                     }
                 }
@@ -88,6 +89,23 @@ final class ChatImageCiphertextCache {
             if (failure.getCause() instanceof Error cause) throw cause;
             throw failure;
         }
+    }
+
+    synchronized void rememberUpload(String key, byte[] ciphertext) {
+        if (ciphertext.length <= maxBytes) store(key, ciphertext.clone());
+    }
+
+    private void store(String key, byte[] content) {
+        expire();
+        var previous = entries.remove(key);
+        if (previous != null) bytes -= previous.content().length;
+        while (!entries.isEmpty() && (bytes + content.length > maxBytes || entries.size() >= maxEntries)) {
+            var oldest = entries.entrySet().iterator();
+            bytes -= oldest.next().getValue().content().length;
+            oldest.remove();
+        }
+        entries.put(key, new Entry(content, ticker.getAsLong()));
+        bytes += content.length;
     }
 
     synchronized void invalidate(String key) {

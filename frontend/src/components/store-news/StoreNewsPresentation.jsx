@@ -3,8 +3,8 @@ import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
 import { PageTitle } from '../common/PageTypography';
 import LoadingImage from '../common/LoadingImage';
-import Card from '../common/Card';
-import { getThumbnailUrl } from '../../utils';
+import FittedTitle from '../common/FittedTitle';
+import IdentityBadges from '../common/IdentityBadges';
 import PhotoGallery from '../common/PhotoGallery';
 import IconTool from '../common/IconTool';
 import InterfaceIcon from '../common/InterfaceIcon';
@@ -25,32 +25,32 @@ export function StoreNewsMetadata({ item }) {
 }
 StoreNewsMetadata.propTypes = { item: PropTypes.object.isRequired };
 
-function BannerImage({ imageUrl, imageSize, square = false, original }) {
-    const [showOriginal, setShowOriginal] = useState(false);
+function BannerImage({ imageUrl, original, imageSize }) {
     const [failed, setFailed] = useState(false);
+    const [showOriginal, setShowOriginal] = useState(false);
     const placeholder = failed || imageUrl === BENEFIT_IMAGE_FALLBACK;
-    return <div className={`reserve-benefit-media${placeholder && !square ? ' reserve-benefit-media--placeholder' : ''}`}>
-        {square ? <Card.Cover fallbackSrc={imageUrl !== original ? original : undefined} src={placeholder ? getThumbnailUrl() : imageUrl} alt="" referrerPolicy="no-referrer"
-            width={imageSize?.width} height={imageSize?.height} aspectRatio={1} imageClassName="reserve-benefit-thumbnail" />
-            : <LoadingImage className="reserve-benefit-thumbnail" src={placeholder ? BENEFIT_IMAGE_FALLBACK : showOriginal ? original : imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer"
-                onError={() => {
-                    if (!showOriginal && imageUrl !== original) setShowOriginal(true);
-                    else if (!placeholder) setFailed(true);
-                }} />}
+    return <div className={`reserve-benefit-media${placeholder ? ' reserve-benefit-media--placeholder' : ''}`}>
+        <LoadingImage className="reserve-benefit-thumbnail" src={placeholder ? BENEFIT_IMAGE_FALLBACK : showOriginal ? original : imageUrl}
+            width={imageSize?.width ?? undefined} height={imageSize?.height ?? undefined} alt="" loading="lazy" referrerPolicy="no-referrer"
+            onError={() => {
+                if (!showOriginal && imageUrl !== original) setShowOriginal(true);
+                else if (!placeholder) setFailed(true);
+            }} />
     </div>;
 }
-BannerImage.propTypes = { original: PropTypes.string.isRequired, imageUrl: PropTypes.string.isRequired, square: PropTypes.bool,
+BannerImage.propTypes = { imageUrl: PropTypes.string.isRequired, original: PropTypes.string.isRequired,
     imageSize: PropTypes.shape({ width: PropTypes.number, height: PropTypes.number }) };
 
 export function BenefitRow({ item, preview = false, actions }) {
-    const original = feedMediaUrl(item.images?.[0]?.url) || getBenefitImageUrl(item.mainImageUrl);
     const design = ['PHOTO', 'COMPACT'].includes(item.design) ? item.design.toLowerCase() : 'standard';
-    const imageUrl = storeCoverUrl(original, design === 'compact' ? 'compact' : 'card');
+    const attachment = item.images?.[0];
+    const original = feedMediaUrl(attachment?.url) || getBenefitImageUrl(item.mainImageUrl);
+    const imageUrl = feedMediaUrl(attachment?.url, 'thumbnail') || storeCoverUrl(original, design === 'compact' ? 'compact' : 'card');
     const className = `reserve-benefit-row reserve-benefit-row--${design}`;
     const imageSize = item.images?.[0] || { width: item.mainImageWidth, height: item.mainImageHeight };
-    const content = <><BannerImage key={imageUrl} original={original} imageUrl={imageUrl} imageSize={imageSize} square={design !== 'standard'} /><div className="reserve-benefit-row-copy">
+    const content = <><BannerImage key={imageUrl} imageUrl={imageUrl} original={original} imageSize={imageSize} /><div className="reserve-benefit-row-copy">
         {item.excerpt && <p className="reserve-benefit-description">{item.excerpt}</p>}
-        <h2 className="reserve-benefit-store">{item.storeName}</h2>
+        <h2 className="reserve-benefit-store"><FittedTitle badge={item.verifiedBusiness ? <IdentityBadges verifiedStore /> : null}>{item.storeName || ''}</FittedTitle></h2>
         <span className="reserve-benefit-title-badge"><span>{item.title}</span></span>
         <StoreNewsMetadata item={item} />
     </div></>;
@@ -79,7 +79,9 @@ export function BenefitDetailContent({ item, preview = false, actions, status, n
     const mainImage = getBenefitImageUrl(item.mainImageUrl);
     const design = ['PHOTO', 'COMPACT'].includes(item.design) ? item.design.toLowerCase() : 'standard';
     const storePath = storeDetailPath({ publicId: item.storePublicId });
-    const storeName = <><ShopOutlined aria-hidden="true" />{item.storeName}</>;
+    const storeName = <><ShopOutlined aria-hidden="true" /><span className="reserve-identity-name">
+        <span>{item.storeName}</span><IdentityBadges verifiedStore={item.verifiedBusiness} />
+    </span></>;
     const store = preview || !storePath ? <span className="reserve-benefits-text-link reserve-text-link">{storeName}</span>
         : <Link to={storePath} className="reserve-benefits-text-link reserve-text-link">{storeName}</Link>;
     return <article className={`reserve-benefits-page reserve-benefit-detail reserve-benefit-detail--${design}`} aria-label={preview ? `${item.title} 가게 소식 미리보기` : undefined} aria-labelledby={preview ? undefined : 'benefit-detail-title'}>

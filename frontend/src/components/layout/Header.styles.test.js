@@ -44,12 +44,13 @@ describe('result query header source contracts', () => {
     it('keeps neutral 44px navigation icons without legacy guest button spacing', () => {
         expect(styleAtWidth('.reserve-header-search:hover', 390).color).toBe('var(--c-text-primary, #191f28)');
         expect(styleAtWidth('.reserve-header-is-guest .reserve-header-actions', 390).gap).toBe('0');
+        expect(styleAtWidth('.reserve-header-is-guest .reserve-header-guest-actions', 390).gap).toBe('0');
         for (const width of [320, 390, 960]) {
             expect(styleAtWidth('.reserve-header-search', width).width).toBe('44px');
             expect(styleAtWidth('.reserve-header-search', width).height).toBe('44px');
         }
         expect(styleAtWidth('.reserve-header-is-guest .reserve-header-guest-actions .reserve-btn--ghost', 390)).toEqual({});
-        expect(styleAtWidth('.reserve-header-guest-actions', 960).gap).toBeUndefined();
+        expect(styleAtWidth('.reserve-header-guest-actions', 960).gap).toBe(styleAtWidth('.reserve-header-actions', 960).gap);
     });
 
     it('keeps the contextual back control visible on desktop as well as mobile', () => {

@@ -1,8 +1,8 @@
 package kr.it.reserve.member.controller;
 
+import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.ratelimit.UploadRateLimit;
-import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.config.util.CookieUtil;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.ratelimit.IpExtractor;

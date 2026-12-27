@@ -1,6 +1,33 @@
 :root{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 :root,:root *{scrollbar-width:none;scrollbar-gutter:auto}
 :root::-webkit-scrollbar,:root *::-webkit-scrollbar{display:none;width:0;height:0}
+
+/* 탐색 시연에서는 헤더와 메뉴를 모두 제외한 실제 본문 높이만 채워요. */
+.reserve-app-layout > main:has(> .reserve-explore-page) {
+    display: flex;
+    flex-direction: column;
+}
+.reserve-explore-page {
+    flex: 1;
+    min-height: 0 !important;
+}
+
+/* 본문이 고정 메뉴 뒤로 지나가지 않는 짧은 화면에서는 배경을 다시 합성할 필요가 없어요. */
+:root:has(.reserve-explore-page) { container: explore / scroll-state; }
+@container explore not scroll-state(scrollable: y) {
+    .reserve-app-layout > [inert] > :is(.reserve-header, .reserve-discovery-top-nav) {
+        backdrop-filter: none;
+    }
+}
+
+/* 마우스 환경에서는 정사각 사진 한 장의 축소와 모서리 처리를 분리해요. */
+@media (pointer: fine) {
+    .reserve-explore-page .reserve-store-list-row-photo[data-square] {
+        will-change: transform;
+    }
+}
+
+[data-list-item-id^="reservation:"] .reserve-reservation-row-image > img { object-fit: cover; }
 .reserve-preview-map{position:relative;overflow:hidden;isolation:isolate}
 .reserve-preview-map>svg{display:block;width:100%;height:100%;transform-origin:center}
 .reserve-preview-map-marker{position:absolute;left:50%;top:38%;transform:translate(-50%,-100%)}

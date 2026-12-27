@@ -1,5 +1,6 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { newClientMessageId } from '../../hooks/useChatThread';
+import AiThreadRows from './AiThreadRows';
 import { Link } from 'react-router-dom';
 import { ArrowLeftOutlined, CloseOutlined, MessageOutlined } from '../common/icons';
 import { Bone, Button, DataState, Tooltip } from '../common';
@@ -7,6 +8,7 @@ import IconTool from '../common/IconTool';
 import ConversationListSkeleton from './ConversationListSkeleton';
 import { conversationFilters, isStoreReplyFilter } from './conversationFilters';
 import SegmentedControl from '../common/SegmentedControl';
+import { onFilterSelect } from '../common/filterSelection';
 import MessengerThreadSkeleton from './MessengerThreadSkeleton';
 import MessengerListHeading from './MessengerListHeading';
 import MessengerHome from './MessengerHome';
@@ -26,13 +28,10 @@ import ChatBubbleList from './ChatBubbleList';
 import ChatComposer from './ChatComposer';
 import ChatReplyQuote from './ChatReplyQuote';
 import useMessengerStore from '../../store/useMessengerStore';
-import useAuthStore from '../../store/useAuthStore';
-import { hasAiHistory } from '../../utils/localAiHistory';
 import ChatModerationMenu from './ChatModerationMenu';
 import ChatRetentionNotice from './ChatRetentionNotice';
 import { matchesSelection, viewerRoleOf } from './messengerContentModel';
 import { filesFromTransfer, hasFileTransfer } from '../../utils/chatAttachments';
-import localAiStatusQuery from './localAiStatusQuery';
 
 // PC 패널의 X는 Shell이 제공한다. 모바일 페이지는 내부 화면과 무관하게 같은 닫기 관문을 쓴다.
 export function MessengerCloseButton({ surface, onClose }) {
@@ -46,44 +45,27 @@ export function MessengerCloseButton({ surface, onClose }) {
 }
 
 export function MessengerHomeView({
-    surface, isSettings, user, notificationControl, coverImageSrc, admin, onChoose, closeAction, navigation, motion, screenRef,
+    surface, isSettings, user, access, notificationControl, coverImageSrc, admin, onChoose, closeAction, navigation, motion, screenRef,
 }) {
     const headingLevel = surface === 'page' ? 1 : 2;
-    const memberId = user?.id;
-    const sessionRevision = useAuthStore(state => state.sessionRevision);
-    const settled = useAuthStore(state => state.isLoggedIn && !state.authRestoring && !state.isLoggingOut);
-    const canCheckAssistant = settled && memberId != null && user?.role === 'ADMIN';
-    const { data: status, error: statusError, isFetching: checkingStatus, refetch: refreshStatus } = useQuery({
-        ...localAiStatusQuery(memberId, sessionRevision),
-        enabled: canCheckAssistant,
-    });
-    useEffect(() => {
-        if (isSettings && canCheckAssistant) void refreshStatus({ cancelRefetch: false });
-    }, [isSettings, canCheckAssistant, refreshStatus]);
+    const { memberId, sessionRevision, canCheckAssistant, status, statusError, checkingStatus,
+        canSend, localReadOnly, allowed, assistantAvailable } = access;
     const [assistantSession, setAssistantSession] = useState(null);
     const aiButton = useRef(null);
     const restoreAiFocus = useRef(false);
     const settingsScroll = useRef(null);
     const settingsScrollTop = useRef(0);
-    const statusCode = statusError?.response?.status ?? statusError?.status;
-    const denied = [401, 403, 404].includes(statusCode);
-    const allowed = canCheckAssistant && !denied && (status?.pilot === true
-        || (import.meta.env.DEV && (typeof status?.available === 'boolean' || Boolean(statusError))));
-    const canSend = allowed && status?.available === true && !statusError;
-    const localReadOnly = import.meta.env.DEV && canCheckAssistant && (statusCode === 404 || (allowed && status?.available === false));
     const showAssistant = (allowed || localReadOnly) && assistantSession?.revision === sessionRevision
         && assistantSession?.fromSettings === isSettings;
-    const { data: hasHistory } = useQuery({
-        queryKey: ['local-ai-history-exists', memberId, sessionRevision],
-        queryFn: () => hasAiHistory(memberId),
-        enabled: allowed && !showAssistant && (status?.available === false || Boolean(statusError)),
-        retry: false,
+    const openThread = threadId => motion.navigate('forward', () => {
+        if (settingsScroll.current) settingsScrollTop.current = settingsScroll.current.scrollTop;
+        setAssistantSession({ revision: sessionRevision, fromSettings: isSettings, threadId });
     });
-    const assistantAvailable = Boolean(canSend || localReadOnly || (allowed && hasHistory));
-    const openAssistant = assistantAvailable ? () => motion.navigate('forward', () => {
-        settingsScrollTop.current = settingsScroll.current?.scrollTop ?? 0;
-        setAssistantSession({ revision: sessionRevision, fromSettings: isSettings });
-    }) : undefined;
+    const openAssistant = assistantAvailable ? () => openThread(canSend ? newClientMessageId() : 'legacy') : undefined;
+    const closeAssistant = () => motion.navigate('back', () => {
+        restoreAiFocus.current = true;
+        setAssistantSession(null);
+    });
 
     useLayoutEffect(() => {
         if (!showAssistant && restoreAiFocus.current) {
@@ -95,18 +77,30 @@ export function MessengerHomeView({
 
     return (
         <div ref={screenRef} className={`reserve-messenger reserve-messenger--${surface} is-home${showAssistant ? ' is-ai-thread' : ''}`}>
-            {showAssistant ? <LocalAiAssistant key={`${memberId}:${sessionRevision}`} memberId={memberId} canSend={canSend}
-                backLabel={isSettings ? '메시지 설정으로 돌아가기' : undefined}
+            {showAssistant && !assistantSession.threadId ? <section className="reserve-messenger-ai" aria-label="AI 대화 기록">
+                <header className="reserve-messenger-thread-heading">
+                    <button type="button" className="reserve-messenger-mobile-back" aria-label="메시지 설정으로 돌아가기" onClick={closeAssistant}>
+                        <ArrowLeftOutlined aria-hidden="true" />
+                    </button>
+                    <strong className="reserve-messenger-ai-heading">AI 대화 기록</strong>
+                </header>
+                <div className="reserve-messenger-list-scroll"><AiThreadRows access={access} onOpen={openThread} exclusive /></div>
+            </section> : showAssistant ? <LocalAiAssistant key={`${memberId}:${sessionRevision}:${assistantSession.threadId}`}
+                memberId={memberId} threadId={assistantSession.threadId} canSend={canSend}
+                localModel={import.meta.env.DEV && !status?.pilot ? status?.localModel : undefined}
+                localAutomation={import.meta.env.DEV && status?.localAutomation === true && !status.pilot}
+                backLabel={isSettings ? 'AI 대화 기록으로 돌아가기' : undefined}
                 onOpenUnread={() => onChoose({ kind: 'unread' })}
-                onPrepareReply={() => onChoose({ kind: 'reply' })}
-                headingLevel={headingLevel} onBack={() => motion.navigate('back', () => {
-                restoreAiFocus.current = true;
-                setAssistantSession(null);
-            })} /> : <>
+                onPrepareReply={access.admin ? () => onChoose({ kind: 'reply' }) : undefined}
+                headingLevel={headingLevel} onBack={isSettings ? () => motion.navigate('back', () => {
+                    setAssistantSession({ ...assistantSession, threadId: null });
+                }) : closeAssistant} /> : <>
                 {closeAction}
                 {isSettings ? <MessengerSettings user={user} notificationControl={notificationControl} headingLevel={headingLevel}
-                    onViewHistory={() => onChoose({ kind: 'history' })} onViewAiHistory={openAssistant} aiButtonRef={aiButton} scrollRef={settingsScroll}
+                    onViewHistory={() => onChoose({ kind: 'history' })} onViewAiHistory={() => openThread(null)} aiButtonRef={aiButton} scrollRef={settingsScroll}
                     showAiPreferences={assistantAvailable} aiProviderName={canSend ? status.providerName : undefined}
+                    aiLocalModel={canSend && import.meta.env.DEV && !status?.pilot ? status?.localModel : undefined}
+                    aiCredits={allowed && !statusError ? status?.credits : undefined} aiOffline={access.localPro || status?.localAutomation}
                     aiCacheUsage={allowed && !statusError ? status?.cache : undefined} /> : <MessengerHome
                     headingLevel={headingLevel}
                     coverImageSrc={coverImageSrc}
@@ -137,7 +131,7 @@ function MoreButton({ query, more, children }) {
     if (!more) return null;
     return (
         <Button
-            variant="ghost-sm-primary"
+            variant="ghost-sm"
             size="sm"
             loading={query.isFetchingNextPage}
             onClick={() => query.fetchNextPage()}
@@ -278,9 +272,11 @@ function ConversationSections({ lists, canAdminSupport, canOwnStores, showHidden
 
 export function ConversationListPanel({
     headingLevel, inert, lists, showHidden, onToggleHidden, onFindStore, canAdminSupport, canOwnStores, onCancelReplyChoice,
-    canFilterStoreReplies, rowProps, notificationEntry, notificationVisible, notificationToggle, navigation, filter, onFilterChange,
+    canFilterStoreReplies, access, onOpenAi, rowProps, notificationEntry, notificationVisible, notificationToggle, navigation, filter, onFilterChange,
 }) {
-    const options = conversationFilters(canOwnStores || canAdminSupport, canFilterStoreReplies);
+    const showAi = access?.assistantAvailable && !showHidden && !onCancelReplyChoice;
+    const common = conversationFilters(canOwnStores || canAdminSupport, canFilterStoreReplies);
+    const options = showAi ? [...common, { value: 'ai', label: 'AI' }] : common;
     return (
         <aside className="reserve-messenger-list" aria-label="대화 목록"
             inert={inert ? true : undefined}>
@@ -289,7 +285,8 @@ export function ConversationListPanel({
                 onRefresh={lists.refreshConversationLists}
                 showHidden={showHidden} onToggleHidden={onToggleHidden} onFindStore={onFindStore} notificationToggle={notificationToggle} />
             {!showHidden && <div className="reserve-messenger-list-filters">
-                <SegmentedControl options={options} value={filter} onChange={onFilterChange} block={false} aria-label="대화 목록 필터" />
+                <SegmentedControl options={options} value={filter} onChange={onFilterSelect(filter, 'all', onFilterChange)}
+                    block={false} aria-label="대화 목록 필터" />
             </div>}
 
             <div className="reserve-messenger-list-scroll" aria-busy={lists.conversationListsLoading}>
@@ -298,7 +295,9 @@ export function ConversationListPanel({
                     <Button variant="ghost-sm" size="sm" onClick={onCancelReplyChoice}>취소</Button>
                 </div>}
                 {notificationEntry}
-                {lists.allConversationListsFailed ? (
+                {showAi && (filter === 'ai' || filter === 'all') &&
+                    <AiThreadRows access={access} onOpen={onOpenAi} exclusive={filter === 'ai'} />}
+                {filter === 'ai' ? null : lists.allConversationListsFailed ? (
                     <DataState state="error" kind="message" subject="대화 목록" error={lists.allConversationListsError}
                         onRetry={lists.refreshConversationLists} retrying={lists.conversationListsFetching} />
                 ) : (
@@ -356,7 +355,7 @@ function ThreadMessages({ messages, thread, selection, history, onLoadOlder, onR
             {history.hasMore && (
                 <div className="reserve-messenger-history-action">
                     <Button
-                        variant="ghost-sm-primary"
+                        variant="ghost-sm"
                         size="sm"
                         loading={history.loading}
                         onClick={onLoadOlder}
@@ -481,8 +480,8 @@ export function ThreadPanel({
                 <span className="reserve-messenger-thread-copy">
                     <strong className="reserve-messenger-badged-title">
                         {titlePath ? <Link id="reserve-messenger-thread-title" to={titlePath} className="reserve-messenger-title-text reserve-identity-link"
-                            draggable={false} aria-description={avatarProps.thread?.type === 'STORE' && avatarProps.thread.viewerRole === 'MEMBER' ? '가게 상세로 이동'
-                                : titlePath.startsWith('/profile/chat/') ? '대화 상대 프로필로 이동' : '공개 프로필로 이동'}
+                            draggable={false} aria-description={titlePath.startsWith('/profile/chat/') ? '대화 상대 프로필로 이동'
+                                : titlePath.startsWith('/profile/') ? '공개 프로필로 이동' : '가게 상세로 이동'}
                             onClick={event => {
                                 if (!onFollowTitle || event.defaultPrevented || event.button !== 0
                                     || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

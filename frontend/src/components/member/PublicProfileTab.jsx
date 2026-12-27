@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { Form, Switch } from 'antd';
+import { Form } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { Button, DataState } from '../common';
 import FormSelect from '../common/FormSelect';
+import Switch from '../common/PreferenceSwitch';
 import FeedProfileFields from '../feed/FeedProfileFields';
 import { useFeedProfile } from '../../hooks/feedQueries';
 import useSaveFeedProfile from '../../hooks/useSaveFeedProfile';
+import { profileEditVersion } from '../../utils/assistantEditVersion';
 import { authorPath } from '../../utils/feed';
 import { resolveProfileAvatar } from '../../utils/image';
 import { currentSession } from '../../api/sessionScope';
@@ -14,6 +16,7 @@ import useAuthStore from '../../store/useAuthStore';
 import PublicProfileSkeleton from './PublicProfileSkeleton';
 import { readFeedCommentForProfile } from '../../utils/feedCommentProfileNavigation';
 import ProfilePhotoPicker from '../common/ProfilePhotoPicker';
+import { profilePhotoPreviewUrl } from '../../utils/imageUploadPolicy';
 import ProfilePhotoResetButton from '../common/ProfilePhotoResetButton';
 import IconTool from '../common/IconTool';
 import { ArrowLeftOutlined, SyncOutlined, UserOutlined } from '../common/icons';
@@ -38,32 +41,36 @@ const activityValues = profile => profile?.activityVisibility
     ? Object.fromEntries(Object.keys(activities).map(key => [key, profile.activityVisibility[key] ?? 'INHERIT']))
     : undefined;
 
-function PublicProfileEditor({ profile }) {
+export function PublicProfileEditor({ profile, guard, onSaved, onNavigate }) {
     const [form] = Form.useForm();
+    const formId = useId();
     const lock = useRef(false);
     const session = useRef(currentSession().epoch);
+    const expectedVersion = useRef(profileEditVersion(profile));
     const accountImage = useAuthStore(state => state.user?.profileImageUrl || state.user?.profileImage);
     const reducedMotion = useReducedMotion();
     const [pendingPhoto, setPendingPhoto] = useState(null);
     useEffect(() => () => { if (pendingPhoto?.url) URL.revokeObjectURL(pendingPhoto.url); }, [pendingPhoto?.url]);
     const navigate = useNavigate();
-    const commentDraft = readFeedCommentForProfile();
+    const commentDraft = !guard && readFeedCommentForProfile();
     const returnToComment = () => {
         const current = readFeedCommentForProfile();
         if (current) navigate(current.path, { replace: true });
     };
     const save = useSaveFeedProfile(data => {
+        expectedVersion.current = profileEditVersion(data);
         form.setFieldsValue({ nickname: data.nickname, bio: data.bio, visibility: data.visibility || 'PRIVATE',
             activityVisibility: activityValues(data), acceptsDirectMessages: data.acceptsDirectMessages });
         setPendingPhoto(null);
-    });
+        onSaved?.(data);
+    }, guard);
     const submit = async values => {
         if (lock.current || save.isPending) return;
         lock.current = true;
         const { activityVisibility, acceptsDirectMessages, ...base } = values;
         try { await save.mutateAsync({ ...base, ...(profile?.activityVisibility && { activityVisibility }),
             ...(typeof profile?.acceptsDirectMessages === 'boolean' && { acceptsDirectMessages }),
-            session: session.current, avatarFile: pendingPhoto?.file,
+            session: session.current, expectedVersion: expectedVersion.current, avatarFile: pendingPhoto?.file,
             resetPhoto: pendingPhoto === 'reset' }); }
         catch { /* 공유 저장 처리에서 오류를 표시하고 입력값을 보존한다. */ }
         finally { lock.current = false; }
@@ -78,7 +85,7 @@ function PublicProfileEditor({ profile }) {
     const preview = pendingPhoto === 'reset' ? undefined : pendingPhoto?.url || savedImage;
     const publicPath = authorPath(profile?.publicId);
     const legacyVisibility = Boolean(profile?.publicId && !profile.visibility);
-    return <Form form={form} layout="vertical" size="large" requiredMark={false} disabled={save.isPending} onFinish={submit}
+    return <Form form={form} name={guard ? formId : undefined} layout="vertical" size="large" requiredMark={false} disabled={save.isPending} onFinish={submit}
         initialValues={{ nickname: profile?.nickname || '', bio: profile?.bio || '',
             visibility: legacyVisibility ? undefined : profile?.visibility || 'PRIVATE', activityVisibility: activityValues(profile),
             acceptsDirectMessages: profile?.acceptsDirectMessages }}>
@@ -86,10 +93,13 @@ function PublicProfileEditor({ profile }) {
             nicknameTool={<IconTool label="랜덤 닉네임" icon={<SyncOutlined aria-hidden="true" />} onClick={suggestNickname} disabled={save.isPending} />}
             avatarField={<Form.Item className="reserve-account-public-profile-avatar"
             label={<><span>프로필 사진</span>{publicPath && <IconTool label="내 프로필 보기" icon={<UserOutlined aria-hidden="true" />}
-                disabled={save.isPending} to={publicPath} />}</>} style={{ marginBottom: 16 }}>
+                disabled={save.isPending} to={publicPath} onClick={onNavigate} />}</>} style={{ marginBottom: 16 }}>
             <div className="reserve-profile-picker">
                 <ProfilePhotoPicker src={preview} disabled={save.isPending} animate={!reducedMotion && Boolean(pendingPhoto)}
-                    onSelect={file => setPendingPhoto({ file, url: URL.createObjectURL(file) })} />
+                    onSelect={file => {
+                        const url = profilePhotoPreviewUrl(file);
+                        if (url) setPendingPhoto({ file, url });
+                    }} />
                 {pendingPhoto
                     ? <ProfilePhotoResetButton disabled={save.isPending} onClick={() => setPendingPhoto(null)}>사진 변경 취소</ProfilePhotoResetButton>
                     : savedImage && <ProfilePhotoResetButton disabled={save.isPending} onClick={() => setPendingPhoto('reset')} />}
@@ -115,7 +125,9 @@ function PublicProfileEditor({ profile }) {
         </div>
     </Form>;
 }
-PublicProfileEditor.propTypes = { profile: PropTypes.object };
+PublicProfileEditor.propTypes = {
+    profile: PropTypes.object, guard: PropTypes.object, onSaved: PropTypes.func, onNavigate: PropTypes.func,
+};
 
 export default function PublicProfileTab() {
     const memberId = useAuthStore(state => state.user?.id);

@@ -12,6 +12,7 @@ import kr.it.reserve.file.util.ChatDocumentValidator;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.ratelimit.ResourceLimitException;
 import kr.it.reserve.member.entity.Member;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -69,12 +70,12 @@ public class ChatImageController {
 
     @RequestMapping(value = {"/images/{messageId:[0-9]+}", "/images/{messageId:[0-9]+}/thumbnail"}, method = RequestMethod.HEAD)
     public ResponseEntity<Void> checkRead(@PathVariable Long messageId) {
-        return readable(images.assertReadable(SecurityUtil.getCurrentMember("로그인이 필요해요."), messageId));
+        return readable(images.assertReadable(attachmentReader(), messageId));
     }
 
     @RequestMapping(value = "/files/{messageId:[0-9]+}", method = RequestMethod.HEAD)
     public ResponseEntity<Void> checkDocumentRead(@PathVariable Long messageId) {
-        return readable(images.assertDocumentReadable(SecurityUtil.getCurrentMember("로그인이 필요해요."), messageId));
+        return readable(images.assertDocumentReadable(attachmentReader(), messageId));
     }
 
     private static ResponseEntity<Void> readable(String key) {
@@ -85,18 +86,27 @@ public class ChatImageController {
 
     @GetMapping("/images/{messageId:[0-9]+}")
     public ResponseEntity<byte[]> read(@PathVariable Long messageId) {
-        var image = images.read(SecurityUtil.getCurrentMember("로그인이 필요해요."), messageId);
+        var image = images.read(attachmentReader(), messageId);
         return imageResponse(image);
     }
 
     @GetMapping("/images/{messageId:[0-9]+}/thumbnail")
     public ResponseEntity<byte[]> thumbnail(@PathVariable Long messageId) {
-        return imageResponse(images.thumbnail(SecurityUtil.getCurrentMember("로그인이 필요해요."), messageId));
+        return imageResponse(images.thumbnail(attachmentReader(), messageId));
     }
 
     @GetMapping("/files/{messageId:[0-9]+}")
     public ResponseEntity<byte[]> readDocument(@PathVariable Long messageId) {
-        return documentResponse(images.readDocument(SecurityUtil.getCurrentMember("로그인이 필요해요."), messageId));
+        return documentResponse(images.readDocument(attachmentReader(), messageId));
+    }
+
+    private Member attachmentReader() {
+        Member member = SecurityUtil.getCurrentMember("로그인이 필요해요.");
+        var policy = RateLimiter.Policy.CHAT_ATTACHMENT_READ;
+        if (!limiter.tryConsume("member:" + member.getId(), policy)) {
+            throw ResourceLimitException.exceeded("채팅 첨부 조회", policy.refillDuration().toMillis());
+        }
+        return member;
     }
 
     static ResponseEntity<byte[]> imageResponse(ChatImageService.ImageContent image) {

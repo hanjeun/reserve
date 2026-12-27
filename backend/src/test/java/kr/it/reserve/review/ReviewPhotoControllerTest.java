@@ -33,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -57,22 +58,6 @@ class ReviewPhotoControllerTest {
     @AfterEach
     void clear() {
         SecurityContextHolder.clearContext();
-    }
-
-    @Test
-    void storeReviewPageUsesZeroByDefaultAndAcceptsAnExplicitPage() throws Exception {
-        String url = "/api/reviews/store/19?limit=10";
-        var empty = new ReviewService.StoreReviewPage(List.of(), null);
-        when(service.getStoreReviewPage(19L, 10, 0, null, null, null, member)).thenReturn(empty);
-        when(service.getStoreReviewPage(19L, 10, 2, null, null, null, member)).thenReturn(empty);
-
-        mvc.perform(get(url)).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
-        mvc.perform(get(url + "&page=2")).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
-
-        verify(service).getStoreReviewPage(19L, 10, 0, null, null, null, member);
-        verify(service).getStoreReviewPage(19L, 10, 2, null, null, null, member);
     }
 
     @ParameterizedTest
@@ -124,6 +109,22 @@ class ReviewPhotoControllerTest {
     }
 
     @Test
+    void forwardsTheReviewedVersionForJsonMultipartAndDeletion() throws Exception {
+        String version = "a".repeat(64);
+        String json = """
+                {"rating":5,"title":"테스트 후기","content":"수정한 후기","expectedVersion":"%s"}
+                """.formatted(version);
+        mvc.perform(put("/api/reviews/19").contentType("application/json").content(json)).andExpect(status().isOk());
+        mvc.perform(multipart(HttpMethod.PUT, "/api/reviews/19").file(json("review", json))).andExpect(status().isOk());
+        mvc.perform(delete("/api/reviews/19").param("expectedVersion", version)).andExpect(status().isOk());
+        var request = ArgumentCaptor.forClass(ReviewUpdateRequest.class);
+        verify(service).updateReview(eq(19L), request.capture(), eq(member));
+        verify(service).updateReview(eq(19L), request.capture(), eq(member), eq(List.of()), eq(List.of()));
+        assertThat(request.getAllValues()).extracting(ReviewUpdateRequest::getExpectedVersion).containsExactly(version, version);
+        verify(service).deleteReview(19L, member, version);
+    }
+
+    @Test
     void jsonNullAliasPreservesTheModeAndRequiresAValidRating() throws Exception {
         String url = "/api/reviews/19";
         mvc.perform(put(url).contentType("application/json").content("""
@@ -164,5 +165,21 @@ class ReviewPhotoControllerTest {
 
     private static MockMultipartFile json(String name, String contents) {
         return new MockMultipartFile(name, "blob", "application/json", contents.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void storeReviewPageUsesZeroByDefaultAndAcceptsAnExplicitPage() throws Exception {
+        String url = "/api/reviews/store/19?limit=10";
+        var empty = new ReviewService.StoreReviewPage(List.of(), null);
+        when(service.getStoreReviewPage(19L, 10, 0, null, null, null, member)).thenReturn(empty);
+        when(service.getStoreReviewPage(19L, 10, 2, null, null, null, member)).thenReturn(empty);
+
+        mvc.perform(get(url)).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+        mvc.perform(get(url + "&page=2")).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+
+        verify(service).getStoreReviewPage(19L, 10, 0, null, null, null, member);
+        verify(service).getStoreReviewPage(19L, 10, 2, null, null, null, member);
     }
 }

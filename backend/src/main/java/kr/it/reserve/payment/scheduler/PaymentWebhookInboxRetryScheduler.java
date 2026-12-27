@@ -17,6 +17,7 @@ public class PaymentWebhookInboxRetryScheduler {
     private final PaymentWebhookInboxStateService inboxStateService;
     private final PaymentWebhookInboxProcessor inboxProcessor;
 
+    @kr.it.reserve.global.scheduling.SharedSweep("payment-webhook-retry")
     @Scheduled(fixedDelay = 60 * 1000)
     public void retryUnfinishedWebhooks() {
         for (String webhookId : inboxStateService.findRetryableWebhookIds()) {

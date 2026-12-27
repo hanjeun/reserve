@@ -17,6 +17,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.mock.web.MockMultipartFile;
 import java.nio.charset.StandardCharsets;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ChatImageResponseTest {
     @Test void headRechecksAccessWithoutDispatchingAnImageRead() throws Exception {
@@ -24,7 +25,7 @@ class ChatImageResponseTest {
         var member = Member.builder().id(1L).build();
         try (var security = mockStatic(SecurityUtil.class)) {
             security.when(() -> SecurityUtil.getCurrentMember("로그인이 필요해요.")).thenReturn(member);
-            var mvc = MockMvcBuilders.standaloneSetup(new ChatImageController(images, mock(RateLimiter.class))).build();
+            var mvc = MockMvcBuilders.standaloneSetup(new ChatImageController(images, new RateLimiter())).build();
             mvc.perform(head("/api/chat/images/33")).andExpect(status().isNoContent())
                     .andExpect(header().string("Cache-Control", "no-store")).andExpect(content().bytes(new byte[0]));
             verify(images).assertReadable(member, 33L);
@@ -40,7 +41,7 @@ class ChatImageResponseTest {
         when(images.thumbnail(member, 33L)).thenReturn(new ChatImageService.ImageContent(bytes, "image/jpeg", null, "fixture-photo-cache-key"));
         try (var security = mockStatic(SecurityUtil.class)) {
             security.when(() -> SecurityUtil.getCurrentMember("로그인이 필요해요.")).thenReturn(member);
-            var mvc = MockMvcBuilders.standaloneSetup(new ChatImageController(images, mock(RateLimiter.class)))
+            var mvc = MockMvcBuilders.standaloneSetup(new ChatImageController(images, new RateLimiter()))
                     .setCustomHandlerMapping(new ApiVersionConfiguration()::getRequestMappingHandlerMapping).build();
             mvc.perform(head("/api/v1/chat/images/33/thumbnail")).andExpect(status().isNoContent())
                     .andExpect(header().string(ChatImageController.BROWSER_CACHE_KEY_HEADER, "fixture-photo-cache-key"))
@@ -52,6 +53,20 @@ class ChatImageResponseTest {
                     .andExpect(header().string("Cache-Control", "no-store"))
                     .andExpect(content().contentType("image/jpeg")).andExpect(content().bytes(bytes));
             verify(images, never()).read(any(), any());
+        }
+    }
+
+    @Test void attachmentQuotaIsCheckedBeforePhotoAndDocumentStorage() {
+        var images = mock(ChatImageService.class);
+        var member = Member.builder().id(1L).build();
+        var controller = new ChatImageController(images, mock(RateLimiter.class));
+        try (var security = mockStatic(SecurityUtil.class)) {
+            security.when(() -> SecurityUtil.getCurrentMember("로그인이 필요해요.")).thenReturn(member);
+            assertThatThrownBy(() -> controller.checkRead(33L))
+                    .isInstanceOf(kr.it.reserve.global.ratelimit.ResourceLimitException.class);
+            assertThatThrownBy(() -> controller.readDocument(34L))
+                    .isInstanceOf(kr.it.reserve.global.ratelimit.ResourceLimitException.class);
+            verifyNoInteractions(images);
         }
     }
 

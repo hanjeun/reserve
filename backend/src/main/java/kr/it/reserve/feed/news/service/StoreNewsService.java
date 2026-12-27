@@ -57,11 +57,14 @@ public class StoreNewsService {
     @Autowired(required = false)
     private StoreNewsEvents changes;
 
-    public Page<PromotionDto.PublicPromotionSummaryResponse> publicList(int page, int size, Long storeId, String type, String period, Long viewerId) {
+    public Page<PromotionDto.PublicPromotionSummaryResponse> publicList(int page, int size, Long storeId, String type, String period,
+                                                                       String keyword, Long viewerId) {
         if (storeId != null && storeId <= 0) throw FeedException.invalid("가게를 다시 선택해주세요.");
         if (!Set.of("ONGOING", "ALL").contains(period)) throw FeedException.invalid("소식 기간을 다시 선택해주세요.");
+        String term = keyword == null ? "" : keyword.strip();
+        if (term.length() > 100) throw FeedException.invalid("검색어는 100자까지 입력해주세요.");
         Promotion.NewsType selected = type == null || type.isBlank() ? null : type(type);
-        var results = promotions.findAll(StoreNewsPolicy.publicSpecification(storeId, selected, "ONGOING".equals(period)),
+        var results = promotions.findAll(StoreNewsPolicy.publicSpecification(storeId, selected, "ONGOING".equals(period), term),
                 PageRequests.bounded(page, size).withSort(Sort.by(Sort.Direction.DESC, "createdAt", "id")));
         boolean includeLikes = interactions.isNewsEnabled() && !results.isEmpty();
         Map<Long, ContentLikeRepository.NewsLikeSummary> summaries = new HashMap<>();
@@ -186,8 +189,17 @@ public class StoreNewsService {
 
     @Transactional
     public void delete(Long memberId, Long id, Long draftRevision) {
+        delete(memberId, id, draftRevision, null);
+    }
+
+    @Transactional
+    public void delete(Long memberId, Long id, Long draftRevision, Long expectedRevision) {
         policy.requireEnabled(); business(feeds.activeWriter(memberId));
         Promotion news = lockedNews(memberId, id);
+        if (expectedRevision != null && (draftRevision != null || expectedRevision != news.getRevision()
+                || news.getState() == Promotion.State.DRAFT || news.getState() == Promotion.State.DELETED)) {
+            throw new FeedException("가게 소식이 변경됐어요. 다시 불러와 확인해 주세요.", HttpStatus.CONFLICT);
+        }
         if (draftRevision != null) {
             if (news.getState() == Promotion.State.DELETED) return;
             if (news.getState() != Promotion.State.DRAFT || draftRevision != news.getRevision()) {

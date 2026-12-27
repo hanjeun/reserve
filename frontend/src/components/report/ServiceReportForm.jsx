@@ -44,6 +44,7 @@ export default function ServiceReportForm({ target, open, onClose, afterClose })
     };
     return <FormModal title={appeal ? '신고 결과에 이의 신청' : `${REPORT_TYPE_LABELS[target?.type] ?? ''} 신고`}
         open={open} onClose={onClose} afterClose={closed} onSubmit={submit} submitting={action.isPending}
+        mobileSize={!appeal && target?.type === 'RESERVATION' ? 'content' : 'form'}
         submitText={appeal ? '이의 신청' : '신고하기'} submitDisabled={!details.trim() || !appeal && !reason}>
         {!appeal && <FormField label="신고 사유">
             <FormSelect aria-label="신고 사유" value={reason} onChange={setReason} placeholder="사유를 선택해주세요"

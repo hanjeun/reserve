@@ -11,15 +11,21 @@ import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.repository.MemberRepository;
 import kr.it.reserve.email.service.EmailService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import kr.it.reserve.file.service.FileStorageService;
+import kr.it.reserve.file.service.UploadTransactions;
 import kr.it.reserve.file.service.FileDeletionOutboxService;
-import kr.it.reserve.file.util.FileStoragePaths;
+import kr.it.reserve.file.util.ImageFileValidator;
+import kr.it.reserve.file.util.ImageThumbnail;
+import kr.it.reserve.file.util.JpegOrientation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
@@ -38,41 +44,74 @@ public class BusinessVerificationService {
     private final FileDeletionOutboxService fileDeletionOutboxService;
     private final EmailService emailService;
     private final AuditLogService auditLogService;
+    private final UploadTransactions uploads;
+    private final EntityManager entityManager;
 
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public BusinessVerificationResponse submitVerification(Member member, BusinessVerificationRequest request) {
-        Member activeMember = memberRepository.findActiveByIdForUpdate(member.getId())
-                .orElseThrow(() -> new BizVerificationException(MEMBER_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
+        Long memberId = member.getId();
+        int version = uploads.write(() -> {
+            Member applicant = uploader(memberId);
+            requireNewApplication(applicant);
+            validateSubmitRequest(request);
+            return applicant.getAuthVersion();
+        });
+        String key = fileStorageService.stageBusinessLicense(request.getLicenseImage(), memberId);
+        return uploads.write(() -> {
+            Member applicant = uploader(memberId);
+            requireUnchanged(applicant, version);
+            requireNewApplication(applicant);
+            uploads.attach(key);
+            var verification = BusinessVerification.builder()
+                    .member(applicant)
+                    .licenseImageKey(key)
+                    .businessName(request.getBusinessName().trim())
+                    .businessNumber(request.getBusinessNumber())
+                    .memo(request.getMemo())
+                    .status(VerificationStatus.PENDING)
+                    .build();
+            log.info("Business verification submitted: memberId={}", memberId);
+            return BusinessVerificationResponse.fromEntity(verificationRepository.save(verification));
+        });
+    }
 
-        // 1. 이미 사업자인지 확인
-        if (activeMember.getRole() == Role.BUSINESS) {
+    private Member applicant(Long id) {
+        return memberRepository.findActiveByIdForUpdate(id)
+                .orElseThrow(() -> new BizVerificationException(MEMBER_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
+    }
+
+    private Member uploader(Long id) {
+        var member = applicant(id);
+        if (member.isAccountProtected() || member.isSuspended()) {
+            throw new BizVerificationException(MEMBER_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND);
+        }
+        return member;
+    }
+
+    private void requireNewApplication(Member member) {
+        if (member.getRole() == Role.BUSINESS) {
             throw new BizVerificationException("이미 사업자로 등록되어 있어요.");
         }
-
-        // 2. 이미 대기중인 요청이 있는지 확인 (id만 사용)
-        if (verificationRepository.existsByMemberIdAndStatus(activeMember.getId(), VerificationStatus.PENDING)) {
+        if (verificationRepository.existsByMemberIdAndStatus(member.getId(), VerificationStatus.PENDING)) {
             throw new BizVerificationException("이미 대기 중인 사업자 인증 요청이 있어요.");
         }
+    }
 
-        // 3. 파일 유효성 검사
-        validateSubmitRequest(request);
+    private Member lockForDecision(BusinessVerification verification) {
+        String key = verification.getLicenseImageKey();
+        Member member = applicant(verification.getMember().getId());
+        // 신청자 잠금을 기다리는 동안 등록증이 교체되면 다시 확인해야 해요.
+        entityManager.refresh(verification, LockModeType.PESSIMISTIC_WRITE);
+        if (!java.util.Objects.equals(key, verification.getLicenseImageKey())) {
+            throw new BizVerificationException("등록증이 변경됐어요. 다시 확인해주세요.", HttpStatus.CONFLICT);
+        }
+        return member;
+    }
 
-        // 4. 이미지 저장 (파일이 아닌 key를 DB에 저장 → 조회 시 Pre-signed URL 생성)
-        String licenseImageKey = fileStorageService.storeFile(
-                request.getLicenseImage(), FileStoragePaths.business(activeMember.getId()));
-
-        // 5. 인증 요청 생성
-        BusinessVerification verification = BusinessVerification.builder()
-                .member(activeMember)
-                .licenseImageKey(licenseImageKey)
-                .businessName(request.getBusinessName().trim())
-                .businessNumber(request.getBusinessNumber())
-                .memo(request.getMemo())
-                .status(VerificationStatus.PENDING)
-                .build();
-
-        log.info("Business verification submitted: memberId={}", activeMember.getId());
-        return BusinessVerificationResponse.fromEntity(verificationRepository.save(verification));
+    private void requireUnchanged(Member member, int authVersion) {
+        if (member.getAuthVersion() != authVersion) {
+            throw new BizVerificationException(MEMBER_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND);
+        }
     }
 
     /**
@@ -81,6 +120,7 @@ public class BusinessVerificationService {
     @Transactional
     public BusinessVerificationResponse approveVerification(Long verificationId, Member admin) {
         BusinessVerification verification = findVerificationOrThrow(verificationId);
+        Member member = lockForDecision(verification);
 
         if (verification.getStatus() != VerificationStatus.PENDING) {
             throw new BizVerificationException("심사 대기 상태인 요청만 승인할 수 있어요.");
@@ -90,8 +130,6 @@ public class BusinessVerificationService {
         verification.approve(admin);
 
         // 회원 권한을 BUSINESS로 변경
-        Member member = memberRepository.findActiveByIdForUpdate(verification.getMember().getId())
-                .orElseThrow(() -> new BizVerificationException(MEMBER_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
         member.setRole(Role.BUSINESS);
         memberRepository.save(member);
 
@@ -117,6 +155,7 @@ public class BusinessVerificationService {
         }
 
         BusinessVerification verification = findVerificationOrThrow(verificationId);
+        Member member = lockForDecision(verification);
 
         if (verification.getStatus() != VerificationStatus.PENDING) {
             throw new BizVerificationException("심사 대기 상태인 요청만 거절할 수 있어요.");
@@ -126,8 +165,6 @@ public class BusinessVerificationService {
         verification.reject(admin, reason.trim());
 
         // 거절 이메일 발송 (비동기)
-        Member member = memberRepository.findActiveByIdForUpdate(verification.getMember().getId())
-                .orElseThrow(() -> new BizVerificationException(MEMBER_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
         emailService.sendBusinessRejectedEmail(
             member.getEmail(),
             member.getName(),
@@ -185,15 +222,47 @@ public class BusinessVerificationService {
     /**
      * 사업자 인증 신청 수정 (PENDING 상태일 때만 가능)
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public BusinessVerificationResponse updateVerification(Member member, BusinessVerificationRequest request) {
-        Member activeMember = memberRepository.findActiveByIdForUpdate(member.getId())
-                .orElseThrow(() -> new BizVerificationException(MEMBER_NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
-        BusinessVerification verification = verificationRepository.findTopByMemberIdOrderByCreatedAtDesc(activeMember.getId())
-                .orElseThrow(() -> new BizVerificationException("신청 내역이 없어요.", HttpStatus.NOT_FOUND));
+        Long memberId = member.getId();
+        if (request.getLicenseImage() == null || request.getLicenseImage().isEmpty()) {
+            return uploads.write(() -> saveVerification(memberId, request, null, null));
+        }
+        LicensePlan plan = uploads.write(() -> {
+            Member applicant = uploader(memberId);
+            return LicensePlan.from(applicant, pendingApplication(memberId));
+        });
+        String key = fileStorageService.stageBusinessLicense(request.getLicenseImage(), memberId);
+        return uploads.write(() -> saveVerification(memberId, request, plan, key));
+    }
 
+    private record LicensePlan(int version, Long id, String key) {
+        static LicensePlan from(Member member, BusinessVerification application) {
+            return new LicensePlan(member.getAuthVersion(), application.getId(), application.getLicenseImageKey());
+        }
+    }
+
+    private BusinessVerification pendingApplication(Long memberId) {
+        var verification = verificationRepository.findTopByMemberIdOrderByCreatedAtDesc(memberId)
+                .orElseThrow(() -> new BizVerificationException("신청 내역이 없어요.", HttpStatus.NOT_FOUND));
         if (verification.getStatus() != VerificationStatus.PENDING) {
             throw new BizVerificationException("심사 대기 중인 신청만 수정할 수 있어요.");
+        }
+        return verification;
+    }
+
+    private BusinessVerificationResponse saveVerification(Long memberId, BusinessVerificationRequest request,
+                                                         LicensePlan plan, String key) {
+        Member activeMember = uploader(memberId);
+        BusinessVerification verification = pendingApplication(memberId);
+        if (plan != null) {
+            requireUnchanged(activeMember, plan.version());
+            if (!plan.equals(LicensePlan.from(activeMember, verification))) {
+                throw new BizVerificationException("신청 내역이 변경됐어요. 다시 확인해주세요.", HttpStatus.CONFLICT);
+            }
+            uploads.attach(key);
+            verification.setLicenseImageKey(key);
+            fileDeletionOutboxService.enqueue(plan.key(), "BUSINESS_LICENSE_IMAGE", plan.id());
         }
 
         // 텍스트 필드 업데이트
@@ -205,16 +274,6 @@ public class BusinessVerificationService {
         }
         if (request.getMemo() != null) {
             verification.setMemo(request.getMemo());
-        }
-
-        // 새 파일을 먼저 올리고 DB 변경과 기존 파일 삭제 의도를 한 트랜잭션에 묶는다.
-        // 커밋이 실패하면 FileStorageService가 새 파일을 보상 삭제하고, 성공한 뒤에만 outbox가 보인다.
-        if (request.getLicenseImage() != null && !request.getLicenseImage().isEmpty()) {
-            String oldKey = verification.getLicenseImageKey();
-            String newKey = fileStorageService.storeFile(
-                    request.getLicenseImage(), FileStoragePaths.business(activeMember.getId()));
-            verification.setLicenseImageKey(newKey);
-            fileDeletionOutboxService.enqueue(oldKey, "BUSINESS_LICENSE_IMAGE", verification.getId());
         }
 
         log.info("Business verification updated: memberId={}", activeMember.getId());
@@ -277,6 +336,20 @@ public class BusinessVerificationService {
         // 사업자 등록증 이미지: S3 key → 5분짜리 Pre-signed URL 발급
         String presignedUrl = fileStorageService.getPresignedUrl(verification.getLicenseImageKey(), 5);
         return BusinessVerificationResponse.fromEntityWithPresignedUrl(verification, presignedUrl);
+    }
+
+    public record LicensePhoto(byte[] bytes, String contentType) { }
+
+    // 이미지 전송·축소 중에는 DB 연결을 점유하지 않아요.
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public LicensePhoto getLicensePhoto(Long id, boolean thumbnail) {
+        var verification = findVerificationOrThrow(id);
+        byte[] original = fileStorageService.readBusinessLicense(verification.getLicenseImageKey(), verification.getMember().getId());
+        if (thumbnail) {
+            byte[] small = ImageThumbnail.create(original, JpegOrientation.read(original), 108);
+            return new LicensePhoto(small, ImageFileValidator.storedContentType(small));
+        }
+        return new LicensePhoto(original, ImageFileValidator.storedContentType(original));
     }
 
     public long getPendingCount() {

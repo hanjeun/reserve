@@ -3,12 +3,12 @@ import { Typography } from 'antd';
 import SkeletonText from './SkeletonText';
 
 /* 페이지 제목의 반응형 크기만 공유하고 섹션·카드 제목과 구분한다. */
-export function PageTitle({ className, level = 2, children, loading = false, ...props }) {
+export function PageTitle({ className = '', level = 2, children, loading = false, ...props }) {
     return <Typography.Title {...props} level={level}
         className={['reserve-page-title', className].filter(Boolean).join(' ')}><SkeletonText loading={loading}>{children}</SkeletonText></Typography.Title>;
 }
 
-export function PageDescription({ className, children, loading = false, ...props }) {
+export function PageDescription({ className = '', children, loading = false, ...props }) {
     return <Typography.Paragraph {...props}
         className={['reserve-page-description', className].filter(Boolean).join(' ')}><SkeletonText loading={loading}>{children}</SkeletonText></Typography.Paragraph>;
 }

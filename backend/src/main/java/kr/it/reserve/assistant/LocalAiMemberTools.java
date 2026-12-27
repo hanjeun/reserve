@@ -51,7 +51,8 @@ final class LocalAiMemberTools {
     private static final Pattern SET_PREVIEW = Pattern.compile(PREVIEW + "(?:을|를|좀)?(켜|꺼)(?:줘요?|주세요|줄래요?)?");
     private static final Pattern THEME = Pattern.compile("(?:화면|앱|테마|모양)?(?:을|를)?(다크|라이트|시스템)(?:모드|테마)?(?:으?로)?" + SET);
     private static final Pattern SURFACE = Pattern.compile("(?:표면스타일|표면|화면)?(?:을|를)?(리퀴드글래스|글래스|기본)(?:모드|스타일)?(?:으?로)?" + SET);
-    private static final Pattern TOGGLE = Pattern.compile("(계절효과|눈효과|눈내리기|눈|리퀴드글래스|글래스|다크모드)(?:을|를|좀)?(켜|꺼)(?:줘요?|주세요|줄래요?)?");
+    private static final Pattern TOGGLE = Pattern.compile("(계절효과|눈효과|눈내리기|눈|리퀴드글래스|글래스|다크모드)(?:을|를)?(?:좀)?"
+            + "(켜|꺼)(?:줘요?|주세요|줄래요?|줄수있(?:어|어요|나요|을까요))?");
     private static final Pattern BUBBLE = Pattern.compile("(?:채팅|메신저|대화)?(?:내)?말풍선(?:색상?|컬러)?(?:을|를)?"
             + "(블루|파랑|파란색|바이올렛|보라색?|틸|청록색?|로즈|분홍색?|핑크|그레이|회색)(?:으?로)?" + SET);
     private static final Map<String, String> COLORS = Map.ofEntries(
@@ -72,6 +73,7 @@ final class LocalAiMemberTools {
 
     static Intent parse(String question) {
         String text = question.replaceAll("\\s+", "").replaceFirst("[?!.。？]+$", "")
+                .replaceFirst("(?i)^mcp(?:도구)?(?:로|으로|를써서|를사용해서)", "")
                 .replaceFirst("^(?:지금|현재)?(?:내|나의|제)?", "");
         if (INBOX.matcher(text).matches()) return new Intent(UNREAD, Map.of());
         // 이름은 방 식별자로 쓰지 않아요. 동명이인도 목록에서 직접 구분해요.

@@ -78,7 +78,7 @@ public class UpdateStreamAccess {
         for (var row : tokens.currentDeviceSessions(List.copyOf(bySession.keySet()))) {
             for (var identity : bySession.get(row.session().getSessionId())) {
                 if (matchesMember(identity, row.member()) && tokens.isLoginSessionCurrent(row.member(),
-                        identity.oauthAuthenticatedAt(), identity.loginMethod(), row.mfaEnabled())) current.add(identity);
+                        identity.oauthAuthenticatedAt(), identity.loginMethod())) current.add(identity);
             }
         }
         return current;

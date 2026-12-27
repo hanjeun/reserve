@@ -61,6 +61,9 @@ feed:
     local-directory: ${user.home}/.codex/local-data/RESERVE/feed-images
 
 reserve:
+  storage:
+    store-cover-variants:
+      enabled: true
   profile:
     activity-controls-enabled: ${RESERVE_PROFILE_ACTIVITY_CONTROLS_ENABLED:true}
   resource-limits:

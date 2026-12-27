@@ -3,6 +3,7 @@ package kr.it.reserve.inquiry.service;
 import kr.it.reserve.assistant.AiSupportHandoffs;
 import kr.it.reserve.chat.dto.ReplyDraftResponse.Topic;
 import kr.it.reserve.email.service.EmailService;
+import kr.it.reserve.file.service.MailAttachment;
 import kr.it.reserve.file.service.SupportMailPhotos;
 import kr.it.reserve.file.util.ImageFileValidator.ValidatedImage;
 import kr.it.reserve.global.common.PageRequests;
@@ -11,9 +12,11 @@ import kr.it.reserve.global.error.InquiryException;
 import kr.it.reserve.global.support.PaymentReceiptRequests;
 import kr.it.reserve.global.trash.ReceivedInquiryTrash;
 import kr.it.reserve.inquiry.dto.InquiryDto;
+import kr.it.reserve.inquiry.dto.InquirySummary;
 import kr.it.reserve.inquiry.entity.Inquiry;
 import kr.it.reserve.inquiry.repository.InquiryRepository;
 import kr.it.reserve.mailbox.service.AdminMailService;
+import kr.it.reserve.mailbox.service.MailSearch;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.repository.MemberRepository;
 import lombok.RequiredArgsConstructor;
@@ -28,7 +31,6 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -46,6 +48,7 @@ public class InquiryService implements PaymentReceiptRequests, AiSupportHandoffs
     private final AdminMailService adminMailService;
     private final ApplicationEventPublisher events;
     private final SupportMailPhotos mailPhotos;
+    private final SupportMailArchive archive;
 
     @Override
     public Optional<Long> requesterFor(long inquiryId, String merchantUid) {
@@ -69,24 +72,29 @@ public class InquiryService implements PaymentReceiptRequests, AiSupportHandoffs
     }
 
     public Page<InquiryDto.InquiryResponse> getAllInquiries(int page, int size, String search) {
-        Pageable pageable = getPageable(page, size);
-        String pattern = adminSearchPattern(search);
+        Pageable pageable = PageRequests.bounded(page, size);
+        String pattern = MailSearch.pattern(search);
         if (pattern == null) return inquiryRepository.findAllByOrderByCreatedAtDesc(pageable).map(InquiryDto.InquiryResponse::fromEntity);
         return inquiryRepository.searchForAdmin(pattern, pageable).map(InquiryDto.InquiryResponse::fromEntity);
     }
 
     public Page<InquiryDto.InquiryResponse> getAiHandoffs(int page, int size, String search) {
         var pageable = PageRequests.bounded(page, size).withSort(Sort.by(Sort.Direction.DESC, "createdAt", "id"));
-        return inquiryRepository.findAiHandoffs(adminSearchPattern(search), pageable).map(InquiryDto.InquiryResponse::fromEntity);
+        return inquiryRepository.findAiHandoffs(MailSearch.pattern(search), pageable).map(InquiryDto.InquiryResponse::fromEntity);
     }
 
-    private static String adminSearchPattern(String search) {
-        String keyword = search == null ? "" : search.strip().toLowerCase(Locale.ROOT);
-        if (keyword.isEmpty()) return null;
-        if (keyword.length() > 100) {
-            throw new InquiryException("검색어는 100자까지 입력해주세요.", HttpStatus.BAD_REQUEST);
-        }
-        return "%" + keyword.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    public enum Source { EMAIL, SITE }
+
+    public Page<InquirySummary> getInquirySummaries(int page, int size, String search, Source source) {
+        var pageable = MailSearch.summaryPage(page, size);
+        String pattern = MailSearch.pattern(search);
+        if (source != null) return inquiryRepository.sourceSummaries(source == Source.EMAIL, pattern, pageable);
+        return pattern == null ? inquiryRepository.findAdminSummaries(pageable)
+                : inquiryRepository.searchAdminSummaries(pattern, pageable);
+    }
+
+    public Page<InquirySummary> getAiHandoffSummaries(int page, int size, String search) {
+        return inquiryRepository.findAiHandoffSummaries(MailSearch.pattern(search), MailSearch.summaryPage(page, size));
     }
 
     @Override
@@ -139,9 +147,10 @@ public class InquiryService implements PaymentReceiptRequests, AiSupportHandoffs
     }
 
     @Transactional
-    public void saveInbound(Inquiry inquiry, List<ValidatedImage> photos) {
+    public void saveInbound(Inquiry inquiry, List<MailAttachment> attachments, String html, List<String> references) {
         Inquiry saved = inquiryRepository.saveAndFlush(inquiry);
-        mailPhotos.saveInquiry(saved.getId(), photos);
+        archive.recordInbound(saved, html, references);
+        mailPhotos.saveInboundAttachments(saved.getId(), attachments);
     }
 
     @Transactional
@@ -239,7 +248,7 @@ public class InquiryService implements PaymentReceiptRequests, AiSupportHandoffs
 
     @Transactional
     public InquiryDto.InquiryResponse replyToInquiry(Long adminId, Long inquiryId, InquiryDto.AnswerRequest request,
-            List<ValidatedImage> photos) {
+            List<MailAttachment> attachments) {
         Inquiry inquiry = findForUpdate(inquiryId);
         String answer = request.getAnswer().strip();
         if (inquiry.getStatus() == Inquiry.InquiryStatus.ANSWERED) {
@@ -250,7 +259,7 @@ public class InquiryService implements PaymentReceiptRequests, AiSupportHandoffs
             throw new InquiryException("회신할 이메일을 확인할 수 없어요.", HttpStatus.BAD_REQUEST);
         }
         adminMailService.sendInquiryReply(adminId, inquiryId, email, inquiry.replySubject(), answer, inquiry.isInboundEmail(),
-                inquiry.getInboundMessageId(), photos);
+                MailThreadHeaders.validId(inquiry.getInboundMessageId()), attachments);
         inquiry.answer(answer);
         return InquiryDto.InquiryResponse.fromEntity(inquiry);
     }

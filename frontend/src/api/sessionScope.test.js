@@ -25,6 +25,28 @@ describe('HTTP session boundary', () => {
         expect(adapter).not.toHaveBeenCalled();
     });
 
+    it.each(['call', 'request', 'get', 'delete', 'head', 'options', 'post', 'put', 'patch'])(
+        '%s keeps the original session and returns the payload only', async method => {
+            const config = { url: '/fixture', method: 'get' };
+            const run = () => {
+                if (method === 'call') return api(config);
+                if (method === 'request') return api.request(config);
+                return api[method](config.url);
+            };
+            const adapter = vi.fn(async request => response(request, { value: 1 }));
+            api.defaults.adapter = adapter;
+            const epoch = currentSession().epoch;
+            await expect(run()).resolves.toEqual(method === 'head' ? null : { value: 1 });
+            expect(adapter.mock.calls[0][0]).toMatchObject({
+                _sessionEpoch: epoch, method: ['call', 'request'].includes(method) ? 'get' : method,
+            });
+            const obsolete = run();
+            advanceSession();
+            await expect(obsolete).rejects.toMatchObject({ isStaleSession: true });
+            expect(adapter).toHaveBeenCalledTimes(1);
+        },
+    );
+
     it('late account A response cannot become data for account B', async () => {
         const pending = deferred();
         let captured;

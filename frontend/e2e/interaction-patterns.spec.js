@@ -57,6 +57,8 @@ async function tabTo(page, locator, maxTabs = 12) {
 test.beforeEach(async ({ page, context }) => {
     await context.clearCookies();
     await page.addInitScript(() => {
+        // 하위 프레임의 저장소 초기화가 부모 탭에 계정 변경으로 전달되지 않게 해요.
+        if (window !== window.top) return;
         window.localStorage.clear();
         window.sessionStorage.clear();
     });

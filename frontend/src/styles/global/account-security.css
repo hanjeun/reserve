@@ -33,10 +33,14 @@
 .reserve-mfa-flow--settings .reserve-auth-secondary-actions { justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .reserve-login-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .reserve-login-actions > button { min-width: 0; }
-.reserve-login-actions > button:only-child { grid-column: 1 / -1; }
+.reserve-login-actions > :is(button, .reserve-skeleton-block):only-child { grid-column: 1 / -1; }
 .reserve-login-help { text-align: center; word-break: keep-all; }
-a.reserve-text-link.reserve-auth-accent-link { color: var(--c-primary); font-weight: 600; }
-a.reserve-text-link.reserve-auth-accent-link:is(:hover, :focus-visible, :active) { color: var(--c-primary-solid); }
+.reserve-qr-approval-code { color: var(--c-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+.reserve-qr-login-content { display: grid; justify-items: center; gap: 12px; text-align: center; }
+.reserve-qr-login-pending { visibility: hidden; }
+.reserve-qr-login-actions { display: flex; align-items: center; gap: 12px; }
+.reserve-qr-countdown { font-variant-numeric: tabular-nums; color: var(--c-text-secondary); }
+.reserve-qr-countdown .reserve-rolling-field-value { width: 1ch; }
 #account-security, #login-security, .reserve-login-security-panel, .reserve-login-security-surface, .reserve-mfa-flow { scroll-margin-top: 96px; }
 #login-security[tabindex="-1"]:focus, .reserve-login-security-panel[tabindex="-1"]:focus, .reserve-login-security-surface[tabindex="-1"]:focus, .reserve-mfa-flow[tabindex="-1"]:focus { outline: none; }
 .reserve-mfa-flow { width: 100%; text-align: left; word-break: keep-all; }

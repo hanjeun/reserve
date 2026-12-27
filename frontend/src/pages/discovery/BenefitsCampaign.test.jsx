@@ -86,8 +86,10 @@ describe('actual photo benefits banners without invented campaign or general sto
         expect(rows).toHaveLength(6);
         for (const row of rows) {
             expect(row).toHaveAttribute('aria-hidden', 'true');
+            expect(row).toHaveClass('reserve-benefit-row--standard');
             expect(row.querySelector('.reserve-benefit-media')).not.toBeNull();
             expect(row.querySelector('.reserve-benefit-row-copy')).not.toBeNull();
+            expect(row.querySelector('.reserve-benefit-row-copy .reserve-benefit-title-badge')).not.toBeNull();
         }
         expect(loading.parentElement.querySelector('img, a, button')).toBeNull();
         expect(screen.queryByText(/쿠폰|발급|선착순|할인|오늘만/)).not.toBeInTheDocument();

@@ -1,10 +1,12 @@
 package kr.it.reserve.feed.service;
 
+import kr.it.reserve.testsupport.IsolatedMySql;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import kr.it.reserve.feed.FeedException;
 import kr.it.reserve.feed.FeedInteractionPolicy;
+import kr.it.reserve.feed.dto.FeedDto;
 import kr.it.reserve.feed.FeedPolicy;
 import kr.it.reserve.feed.dto.FeedInteractionDto;
 import kr.it.reserve.feed.entity.FeedComment;
@@ -77,6 +79,7 @@ class FeedCurrentLockedStateMySqlTest {
     private Fixture fixture;
     private FeedCommentService commentService;
     private StoreNewsService newsService;
+    private FeedService feeds;
     private ContentLikeService likeService;
 
     @BeforeEach
@@ -86,8 +89,8 @@ class FeedCurrentLockedStateMySqlTest {
         var availability = new StoreNewsAvailability(true);
         var policy = new FeedInteractionPolicy(new FeedPolicy(true), availability);
         ReflectionTestUtils.setField(policy, "enabled", true);
-        var feeds = new FeedService(new FeedPolicy(true), profiles, posts, comments, mock(ProfileReviewReader.class), media, members, stores,
-                promotions, mock(FileStorageService.class), mock(FileDeletionOutboxService.class), policy, likes);
+        feeds = new FeedService(new FeedPolicy(true), profiles, posts, comments, mock(ProfileReviewReader.class), media, members, stores,
+                promotions, mock(FileStorageService.class), mock(FileDeletionOutboxService.class), policy, likes, org.mockito.Mockito.mock(kr.it.reserve.file.service.UploadTransactions.class));
         ReflectionTestUtils.setField(feeds, "entityManager", entityManager);
         var notifications = mock(FeedNotificationService.class);
         commentService = new FeedCommentService(policy, feeds, posts, comments, reports, audits, new ObjectMapper(),
@@ -168,6 +171,33 @@ class FeedCurrentLockedStateMySqlTest {
     }
 
     @Test
+    void staleDeletionCannotRemoveNewerNewsOrItsLinkedPost() {
+        assertThatThrownBy(() -> tx.executeWithoutResult(ignored -> {
+            var news = promotions.findById(fixture.news()).orElseThrow();
+            long revision = news.getRevision();
+            separately(() -> promotions.findById(news.getId()).orElseThrow().setContent("다른 창의 가게 소식"));
+            newsService.delete(fixture.member(), news.getId(), null, revision);
+        })).isInstanceOf(FeedException.class).hasMessageContaining("변경됐어요");
+        tx.executeWithoutResult(ignored -> {
+            var news = promotions.findById(fixture.news()).orElseThrow();
+            assertThat(news.getContent()).isEqualTo("다른 창의 가게 소식");
+            assertThat(news.getNewsPost().isDeleted()).isFalse();
+        });
+    }
+
+    @Test
+    void staleProfileCannotReplaceAnAccountImageFromAnotherTransaction() {
+        assertThatThrownBy(() -> tx.executeWithoutResult(ignored -> {
+            var version = feeds.myProfile(fixture.member()).editVersion();
+            separately(() -> members.findById(fixture.member()).orElseThrow().setProfileImage("synthetic/account-image.png"));
+            feeds.updateProfile(fixture.member(), new FeedDto.ProfileRequest("합성 이름", "", null, null,
+                    FeedProfile.Visibility.PRIVATE, true, null, null, version));
+        })).isInstanceOf(FeedException.class).hasMessageContaining("변경됐어요");
+        tx.executeWithoutResult(ignored -> assertThat(members.findById(fixture.member()).orElseThrow()
+                .getProfileImage()).isEqualTo("synthetic/account-image.png"));
+    }
+
+    @Test
     void aCommentHiddenAfterAnEarlierSnapshotCannotReceiveANewLike() {
         assertThatThrownBy(() -> tx.executeWithoutResult(ignored -> {
             var stale = comments.findById(fixture.comment()).orElseThrow();
@@ -179,7 +209,7 @@ class FeedCurrentLockedStateMySqlTest {
 
     @Test
     void fixtureUsesMySqlRepeatableRead() {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.");
         assertThat(jdbc.queryForObject("SELECT @@transaction_isolation", String.class)).isEqualTo("REPEATABLE-READ");
     }
 

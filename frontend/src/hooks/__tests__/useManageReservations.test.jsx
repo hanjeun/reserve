@@ -9,7 +9,7 @@ import { reservationKeys } from '../queryKeys';
 
 const message = vi.hoisted(() => ({ open: vi.fn(), destroy: vi.fn(), success: vi.fn(), error: vi.fn() }));
 vi.mock('../useMessage', () => ({ default: () => ({ message }) }));
-vi.mock('../../utils/errorHandler', () => ({ handleApiError: vi.fn() }));
+vi.mock('../../utils/errorHandler', async original => ({ ...await original(), handleApiError: vi.fn() }));
 vi.mock('../../services/reservationService', () => ({ default: {
     getStoreReservations: vi.fn(), noShowReservation: vi.fn(), undoNoShow: vi.fn(),
     completeReservation: vi.fn(), undoComplete: vi.fn(),

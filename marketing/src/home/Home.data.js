@@ -1,4 +1,4 @@
-import { colors } from '../../../frontend/src/styles/tokens/index.js';
+import { colors } from '../../../frontend/src/styles/tokens/index.ts';
 export { default as FAQS } from './publicFaq.json';
 
 export const STORE_DATA = [

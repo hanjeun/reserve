@@ -1,5 +1,6 @@
 package kr.it.reserve.file.service;
 
+import kr.it.reserve.file.dto.MailAttachmentInfo;
 import kr.it.reserve.file.entity.SupportMailPhoto;
 import kr.it.reserve.file.repository.SupportMailPhotoRepository;
 import kr.it.reserve.file.util.ImageFileValidator;
@@ -17,9 +18,13 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -73,6 +78,71 @@ public class SupportMailPhotos {
         }
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveInboundAttachments(Long inquiryId, List<MailAttachment> files) {
+        saveAttachments(inquiryId, null, files);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void saveSentAttachments(Long sentMailId, List<MailAttachment> files) {
+        saveAttachments(null, sentMailId, files);
+    }
+
+    private void saveAttachments(Long inquiryId, Long sentMailId, List<MailAttachment> files) {
+        for (MailAttachment file : files) {
+            photos.save(new SupportMailPhoto(inquiryId, sentMailId, file.filename(), file.contentType(),
+                    file.contentId(), file.bytes()));
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, List<MailAttachmentInfo>> listByMessageIds(boolean received, Collection<Long> ids) {
+        if (ids.isEmpty()) return Map.of();
+        var rows = received ? photos.listReceived(ids) : photos.listSent(ids);
+        Map<Long, List<MailAttachmentInfo>> messages = new HashMap<>();
+        for (var row : rows) {
+            // 조회 가능한 메일에 첨부가 없는 경우와 휴지통에 있는 메일을 구분한다.
+            var files = messages.computeIfAbsent(row.getParentId(), ignored -> new ArrayList<>());
+            if (row.getId() != null) files.add(new MailAttachmentInfo(row.getId(), row.getFilename(),
+                    row.getContentType(), row.getByteCount(), row.getContentId()));
+        }
+        return messages;
+    }
+
+    @Transactional(readOnly = true)
+    public List<MailAttachmentInfo> listAttachments(boolean received, Long messageId) {
+        var files = listByMessageIds(received, List.of(messageId)).get(messageId);
+        if (files == null) throw attachmentMissing();
+        return files;
+    }
+
+    @Transactional(readOnly = true)
+    public ResponseEntity<byte[]> attachment(boolean received, Long messageId, Long attachmentId, boolean preview) {
+        var file = (received ? photos.findByIdAndInquiryId(attachmentId, messageId)
+                : photos.findByIdAndSentMailId(attachmentId, messageId)).orElseThrow(SupportMailPhotos::attachmentMissing);
+        return attachmentResponse(file.getFilename(), file.getContentType(), file.getContent(), preview);
+    }
+
+    public static ResponseEntity<byte[]> attachmentResponse(MailAttachment file, boolean preview) {
+        return attachmentResponse(file.filename(), file.contentType(), file.bytes(), preview);
+    }
+
+    private static ResponseEntity<byte[]> attachmentResponse(String filename, String type, byte[] bytes, boolean preview) {
+        boolean inline = preview && (supportedType(type)
+                || "application/pdf".equals(type) || "text/plain".equals(type) || "text/csv".equals(type));
+        var disposition = inline ? ContentDisposition.inline() : ContentDisposition.attachment();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "sandbox; default-src 'none'")
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.filename(filename, StandardCharsets.UTF_8).build().toString())
+                .contentType(inline ? MediaType.parseMediaType(type) : MediaType.APPLICATION_OCTET_STREAM)
+                .body(bytes);
+    }
+
+    private static FileException attachmentMissing() {
+        return new FileException("첨부 파일을 찾을 수 없어요.", HttpStatus.NOT_FOUND);
+    }
+
     public List<Long> inquiryIds(Long inquiryId) {
         return photos.findInquiryPhotoIds(inquiryId);
     }
@@ -90,11 +160,8 @@ public class SupportMailPhotos {
     }
 
     private static ResponseEntity<byte[]> response(SupportMailPhoto photo) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .header("X-Content-Type-Options", "nosniff")
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(photo.getFilename()).build().toString())
-                .contentType(MediaType.parseMediaType(photo.getContentType()))
-                .body(photo.getContent());
+        if (!supportedType(photo.getContentType())) throw notFound();
+        return attachmentResponse(photo.getFilename(), photo.getContentType(), photo.getContent(), true);
     }
 
     private static FileException notFound() {

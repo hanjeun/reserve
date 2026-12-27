@@ -12,6 +12,7 @@ import java.util.List;
 @ConfigurationProperties(prefix = "reserve.mfa")
 public class MfaProperties {
     private boolean enabled;
+    private java.nio.file.Path loginPolicyMarker;
     private String rpId = "app.reserve.it.kr";
     private List<String> origins = List.of("https://app.reserve.it.kr");
     private String encryptionKey = "";

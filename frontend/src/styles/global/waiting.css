@@ -1,6 +1,5 @@
 .reserve-waiting-tab { min-width: 0; }
 .reserve-waiting-filters { justify-content: flex-start; flex-wrap: nowrap; }
-.reserve-waiting-filters .reserve-filter-menu { max-width: min(240px, 65vw); }
 .reserve-waiting-view-toggle { flex: 0 0 auto; }
 .reserve-waiting-filter-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; margin-left: auto; }
 .reserve-waiting-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -32,8 +31,9 @@
 .reserve-waiting-entry > .reserve-waiting-actions { margin-left: auto; }
 .reserve-tap-card .reserve-waiting-actions { position: relative; z-index: 1; }
 .reserve-waiting-detail-trigger { padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.reserve-waiting-detail-trigger:hover { color: var(--c-text-primary); text-decoration: underline; text-underline-offset: 3px; }
-.reserve-waiting-detail-trigger:focus-visible::after { outline: var(--reserve-focus-ring); outline-offset: -2px; }
+.reserve-waiting-detail-trigger:enabled:not([aria-disabled="true"]):is(:hover, :focus-visible, :active) { color: var(--c-text-primary); text-decoration: underline; text-underline-offset: 3px; }
+.reserve-waiting-detail-trigger:not(.reserve-tap-card__trigger):focus-visible,
+.reserve-waiting-detail-trigger.reserve-tap-card__trigger:focus-visible::after { outline: var(--reserve-focus-ring); outline-offset: 2px; }
 .reserve-waiting-entries--cards { align-items: start; background: transparent; }
 .reserve-waiting-card-entry { min-width: 0; }
 .reserve-waiting-card-body { display: flex; flex-direction: column; gap: 20px; }
@@ -45,14 +45,12 @@
 .reserve-waiting-join-status { margin: 0 0 24px; padding: 12px; border-radius: 12px; background: var(--c-gray-100); color: var(--c-text-primary); font-size: 14px; line-height: 22px; }
 .reserve-waiting-join-steps { display: flex; flex-direction: column; gap: 20px; margin: 0; padding: 0; list-style: none; counter-reset: waiting-step; }
 .reserve-waiting-join-steps > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; counter-increment: waiting-step; }
-.reserve-waiting-join-steps > li::before { content: counter(waiting-step); display: grid; place-items: center; align-self: start; height: 24px; border-radius: 8px; background: var(--c-gray-100); color: var(--c-text-secondary); font-size: 12px; font-weight: 600; line-height: 24px; }
+.reserve-waiting-join-steps > li::before { content: counter(waiting-step); display: grid; place-items: center; align-self: start; height: 24px; margin-block-start: 1px; border-radius: 8px; background: var(--c-gray-100); color: var(--c-text-secondary); font-size: 12px; font-weight: 600; line-height: 24px; }
 .reserve-waiting-join-steps strong { display: flex; align-items: center; min-height: 24px; margin: 0; color: var(--c-text-primary); font-size: 14px; font-weight: 600; line-height: 24px; }
 .reserve-waiting-join-steps p { margin: 4px 0 0; color: var(--c-text-secondary); font-size: 13px; line-height: 21px; overflow-wrap: anywhere; }
 .reserve-waiting-join-actions { display: flex; flex-direction: column; align-items: stretch; gap: 16px; margin-top: 24px; }
 .reserve-waiting-my-link { align-self: center; padding: 4px 0; font-size: 13px; line-height: 20px; }
 .reserve-waiting-qr { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 12px 0 4px; }
-.reserve-waiting-qr-plate { background: #fff; border-radius: 12px; line-height: 0; max-width: 100%; }
-.reserve-waiting-qr-plate svg { max-width: 100%; height: auto; }
 .reserve-waiting-qr p { margin: 0; color: var(--c-text-secondary); font-size: 13px; text-align: center; }
 .reserve-waiting-entry-content > .reserve-waiting-form-help { margin-top: 4px; }
 .reserve-waiting-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

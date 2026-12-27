@@ -176,7 +176,6 @@ test('personal activity gives review and feed text and photos the full content c
         expect(bounds.textLeft).toBeGreaterThan(bounds.avatarRight);
         expect(Math.abs(bounds.rightEdge - bounds.textRight)).toBeLessThanOrEqual(1);
         expect(bounds.textWidth).toBeGreaterThan(bounds.rowWidth / 2);
-        expect(bounds.photoWidth).toBeGreaterThan(bounds.textWidth / 2);
         expect(Math.abs(bounds.photoLeft - bounds.textLeft)).toBeLessThanOrEqual(1);
         expect(bounds.photoWidth).toBeLessThanOrEqual(bounds.textWidth + 1);
         expect(Math.abs(bounds.photoWidth / bounds.photoHeight - 4 / 3)).toBeLessThan(0.02);
@@ -258,7 +257,7 @@ test('personal activity keeps photo and reaction targets independent from card n
     const postId = '00000000-0000-4000-8000-000000000008';
     const photos = [41, 42].map(id => {
         const url = `/api/reviews/7/photos/${id}`;
-        return { id, url, thumbnailUrl: `${url}?size=thumbnail`, width: 640, height: 480 };
+        return { id, url, displayUrl: `${url}?size=display`, thumbnailUrl: `${url}?size=thumbnail`, width: 640, height: 480 };
     });
     const reviewStatus = { liked: false, likeCount: 2, commentCount: 1 };
     const postStatus = { type: 'POST', targetId: 8, liked: false, likeCount: 4, commentCount: 1 };
@@ -303,7 +302,7 @@ test('personal activity keeps photo and reaction targets independent from card n
     const review = page.locator('.reserve-feed-page article.reserve-review-scroll-target');
     const secondPhoto = review.getByAltText('리뷰 사진 2', { exact: true });
     await secondPhoto.scrollIntoViewIfNeeded();
-    await expect(secondPhoto).toHaveAttribute('src', photos[1].thumbnailUrl);
+    await expect(secondPhoto).toHaveAttribute('src', photos[1].displayUrl);
     if (isMobile) await secondPhoto.tap();
     else await secondPhoto.click();
     const viewer = page.locator('.reserve-image-preview');

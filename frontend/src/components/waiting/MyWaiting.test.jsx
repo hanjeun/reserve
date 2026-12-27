@@ -95,18 +95,26 @@ it('reuses the reservation toolbar with an adjacent server count and only recent
     const { container } = showMine('/my-reservations?tab=waiting&view=list&status=CONFIRMED&sort=visit&waitingStatus=CALLED&waitingSort=oldest&waitingPage=2');
     await screen.findByText('서버가 고른 웨이팅');
     expect(waitingService.getMine).toHaveBeenCalledWith(1, expect.anything(), { keyword: '', status: 'CALLED', sort: 'oldest' });
-    const toolbar = screen.getByLabelText('내 웨이팅 목록 필터');
+    const filter = screen.getByRole('button', { name: '내 웨이팅 목록 필터' });
+    const toolbar = filter.closest('.reserve-reservation-filters');
     expect(toolbar.querySelector('.reserve-store-view-toggle').nextElementSibling).toHaveTextContent('41건');
+    const transition = vi.fn(() => ({ cancel: vi.fn() }));
+    container.querySelector('.reserve-list-view-motion').animate = transition;
     expect(container.querySelector('.reserve-filter-toolbar-secondary input')).toBe(screen.getByPlaceholderText('가게명, 대기번호로 검색'));
-    fireEvent.click(screen.getByRole('button', { name: '웨이팅 정렬' }));
-    expect(await screen.findByRole('menuitemradio', { name: '최신 접수순' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitemradio', { name: '오래된 접수순' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitemradio', { name: '방문일 빠른순' })).toBeNull();
-    fireEvent.click(screen.getByRole('menuitemradio', { name: '최신 접수순' }));
-    await waitFor(() => expect(waitingService.getMine).toHaveBeenCalledWith(0, expect.anything(), { keyword: '', status: 'CALLED', sort: 'recent' }));
-    fireEvent.click(screen.getByRole('button', { name: '웨이팅 상태' }));
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: '대기 중' }));
+    fireEvent.click(filter);
+    const order = within(await screen.findByRole('radiogroup', { name: '웨이팅 정렬' }));
+    expect(order.getByRole('radio', { name: '오래된 접수순' })).toBeChecked();
+    expect(order.getAllByRole('radio')).toHaveLength(2);
+    expect(order.queryByRole('radio', { name: '방문일 빠른순' })).toBeNull();
+    fireEvent.click(order.getByRole('radio', { name: '최신 접수순' }));
+    fireEvent.click(screen.getByRole('radio', { name: '대기 중' }));
+    expect(waitingService.getMine).toHaveBeenCalledTimes(1);
+    expect(currentParams().get('waitingPage')).toBe('2');
+    expect(transition).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
     await waitFor(() => expect(waitingService.getMine).toHaveBeenCalledWith(0, expect.anything(), { keyword: '', status: 'WAITING', sort: 'recent' }));
+    expect(waitingService.getMine).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(transition).toHaveBeenCalledOnce());
     expect(currentParams().get('status')).toBe('CONFIRMED');
     expect(currentParams().get('sort')).toBe('visit');
     expect(currentParams().get('waitingPage')).toBe('1');
@@ -255,8 +263,6 @@ it.each([
     expect(screen.getByPlaceholderText('가게명, 대기번호로 검색')).toBe(search);
     expect(search).toHaveValue('유지할검색');
     expect(search).toBeEnabled();
-    expect(screen.getByRole('button', { name: '웨이팅 상태' })).toHaveTextContent('호출됨');
-    expect(screen.getByRole('button', { name: '웨이팅 정렬' })).toHaveTextContent('오래된 접수순');
     expect(screen.getByRole('button', { name: '목록형 보기로 전환' })).toHaveAttribute('data-view', 'cards');
     expect(currentParams().toString()).toBe(params);
     expect(waitingService.getMine).toHaveBeenCalledTimes(2);
@@ -269,6 +275,9 @@ it.each([
         expect(currentParams().toString()).toBe(params);
         expect(waitingService.getMine).toHaveBeenCalledTimes(3);
     }
+    fireEvent.click(toolbar);
+    expect(await screen.findByRole('radio', { name: '호출됨' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '오래된 접수순' })).toBeChecked();
 });
 
 it('removes an open entry QR after a forbidden refresh of the cached personal waiting list', async () => {

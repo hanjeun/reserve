@@ -1,5 +1,6 @@
 package kr.it.reserve.member.mfa;
 
+import kr.it.reserve.testsupport.IsolatedMySql;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,7 @@ class SecurityCompletionSettlementMySqlTest extends SecurityCompletionSettlement
     }
 
     @Test void additiveSqlPreservesExistingRowsAndValidates() {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.");
         assertThat(jdbc.queryForObject("SELECT @@transaction_isolation", String.class)).isEqualTo("REPEATABLE-READ");
         var membersBefore = jdbc.queryForList("SELECT member_id, auth_version FROM member ORDER BY member_id");
         var reservationsBefore = jdbc.queryForList("SELECT reservation_id, status, deposit_amount FROM reservation ORDER BY reservation_id");

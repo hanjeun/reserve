@@ -2,13 +2,14 @@
  * 이동 카드는 내부의 실제 Link를 사용하고 추가 카드는 실행 버튼으로 구분한다.
  */
 
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Card as AntCard } from 'antd';
 import { colors, fontSize, fontWeight } from '../../styles/tokens';
 import { getThumbnailUrl } from '../../utils';
 import LoadingImage from './LoadingImage';
 
+/** @param {import('react').HTMLAttributes<HTMLDivElement> & { hoverable?: boolean, actions?: import('react').ReactNode[] }} props */
 const Card = ({
     hoverable = false,
     actions,
@@ -68,10 +69,7 @@ const Card = ({
     );
 };
 
-/*
- * width·height로 사진 공간을 예약하고 명시적 aspectRatio가 없으면 로딩 뒤 원본 비율을 따른다. 전역 클래스는 reserve- 접두사로 구분한다.
- */
-// 크기별 사진이 없으면 원본을 먼저 시도한 뒤 대체 이미지로 바꾼다.
+// 사진 오류는 공통 대체 이미지로 한 번 교체한다.
 
 const handleCoverError = (event, fallbackSrc) => {
     const image = event.currentTarget;
@@ -81,9 +79,22 @@ const handleCoverError = (event, fallbackSrc) => {
     image.src = original && image.src !== original ? original : placeholder;
 };
 
-Card.Cover = ({ src, alt, width, height, aspectRatio, imageClassName, referrerPolicy, fallbackSrc }) => (
-    <div style={{ overflow: 'hidden', lineHeight: 0, margin: 0, aspectRatio }}>
+/** @param {{ src?: string, alt?: string, width?: number, height?: number, aspectRatio?: number,
+ *   imageClassName?: string, referrerPolicy?: import('react').HTMLAttributeReferrerPolicy, fallbackSrc?: string }} props */
+Card.Cover = function CardCover({ src, alt, width, height, aspectRatio, imageClassName, referrerPolicy, fallbackSrc }) {
+    const [natural, setNatural] = useState(null);
+    const readRatio = useCallback(image => {
+        if (aspectRatio || !image?.complete || !image.naturalWidth || !image.naturalHeight) return;
+        const ratio = image.naturalWidth / image.naturalHeight;
+        setNatural(previous => previous && previous.src === src && previous.ratio === ratio ? previous : { src, ratio });
+    }, [aspectRatio, src]);
+    const estimated = width > 0 && height > 0 ? width / height : 1;
+    const ratio = aspectRatio ?? (natural && natural.src === src ? natural.ratio : estimated);
+
+    // 지연 로딩 전에도 래퍼가 높이를 정하고, 로딩 뒤에는 원본 비율을 사용할 수 있다.
+    return <div style={{ overflow: 'hidden', lineHeight: 0, margin: 0, aspectRatio: ratio }}>
         <LoadingImage
+            ref={readRatio}
             alt={alt}
             src={src}
             loading="lazy"
@@ -91,16 +102,18 @@ Card.Cover = ({ src, alt, width, height, aspectRatio, imageClassName, referrerPo
             referrerPolicy={referrerPolicy}
             width={width}
             height={height}
+            onLoad={event => readRatio(event.currentTarget)}
             onError={event => handleCoverError(event, fallbackSrc)}
-            style={{ width: '100%', height: aspectRatio ? '100%' : 'auto', aspectRatio: aspectRatio ?? `auto ${width || 1} / ${height || 1}`, objectFit: 'cover', transition: 'transform 0.3s', display: 'block' }}
+            style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.3s', display: 'block' }}
             className={['reserve-card-image', imageClassName].filter(Boolean).join(' ')}
         />
-    </div>
-);
+    </div>;
+};
 
 /**
  * 카드 바디
  */
+/** @param {{ children?: import('react').ReactNode, style?: import('react').CSSProperties }} props */
 Card.Body = ({ children, style }) => {
     return (
         <div style={{ padding: '20px', ...style }}>

@@ -17,6 +17,9 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 
     Optional<Member> findByEmailAndDeletedAtIsNull(String email);
     Optional<Member> findByIdAndDeletedAtIsNull(Long id);
+
+    @Query("SELECT m.email FROM Member m WHERE m.email IN :emails AND m.deletedAt IS NULL AND m.marketingAgreed = true")
+    List<String> findConsentingMailAddresses(@Param("emails") List<String> emails);
     Optional<Member> findByAccountRecoveryDigestAndDeletedAtIsNull(String digest);
     List<Member> findTop2BySecurityContactEmailAndAccountRecoveryDigestIsNotNullAndDeletedAtIsNull(String email);
 

@@ -1,15 +1,17 @@
 package kr.it.reserve.mailbox.controller;
 
-import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.global.common.ApiResponse;
+import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.mailbox.dto.AdminSentMailResponse;
+import kr.it.reserve.mailbox.dto.AdminSentMailSummary;
 import kr.it.reserve.mailbox.dto.ComposeMailRequest;
 import kr.it.reserve.mailbox.service.AdminMailService;
 import kr.it.reserve.member.entity.Member;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -54,6 +56,16 @@ public class AdminMailController {
         // 페이지 메타데이터는 page 아래에 반환한다.
         Page<AdminSentMailResponse> result = adminMailService.getSentMailList(page, size, search);
         return ResponseEntity.ok(ApiResponse.success(result, "보낸 메일 목록 조회 성공"));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping(value = "/sent", params = "summary=true")
+    public ResponseEntity<ApiResponse<Page<AdminSentMailSummary>>> getSentMailSummaries(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String search) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(adminMailService.getSentMailSummaries(page, size, search), "보낸 메일 목록을 확인했어요."));
     }
 
     // 보낸 메일 휴지통으로 이동 (ADMIN)

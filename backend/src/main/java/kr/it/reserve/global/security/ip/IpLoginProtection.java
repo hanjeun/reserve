@@ -2,6 +2,7 @@ package kr.it.reserve.global.security.ip;
 
 import jakarta.servlet.http.HttpServletRequest;
 import kr.it.reserve.global.error.AuthException;
+import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.security.LoginIdentity;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -40,9 +41,13 @@ public class IpLoginProtection {
     }
 
     IpLoginProtection(IpProtectionProperties properties, IpProtectionStore store) {
+        this(properties, store, new TrustedClientIp(properties.isEnabled() ? properties.getTrustedProxies() : List.of()));
+    }
+
+    IpLoginProtection(IpProtectionProperties properties, IpProtectionStore store, TrustedClientIp addresses) {
         enabled = properties.isEnabled();
         this.store = store;
-        addresses = new TrustedClientIp(enabled ? properties.getTrustedProxies() : java.util.List.of());
+        this.addresses = addresses;
         if (!enabled) { key = new byte[0]; return; }
         try { key = Base64.getDecoder().decode(properties.getFingerprintKey()); }
         catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("IP protection requires a dedicated base64 key"); }
@@ -50,7 +55,7 @@ public class IpLoginProtection {
     }
 
     public boolean enabled() { return enabled; }
-    public String clientAddress(HttpServletRequest request) { return addresses.extract(request); }
+    public String clientAddress(HttpServletRequest request) { return IpExtractor.verifiedOrElse(request, addresses::extract); }
     public boolean needsStepUp(LoginIdentity member) {
         if (!enabled) return false;
         try { long risk = browserRisk(member, request()); return risk != 1 && risk != 2; }
@@ -269,7 +274,7 @@ public class IpLoginProtection {
                 + ":" + cookies.browserCookie(request) + ":" + family(request));
     }
     private String prefix(HttpServletRequest request) {
-        String literal = addresses.extract(request);
+        String literal = clientAddress(request);
         if (literal == null) throw unavailable();
         try {
             byte[] address = java.net.InetAddress.getByName(literal).getAddress();
@@ -288,12 +293,12 @@ public class IpLoginProtection {
     }
 
     public long blocked(HttpServletRequest request) {
-        if (!enabled || addresses.extract(request) == null) return 0;
+        if (!enabled || clientAddress(request) == null) return 0;
         try { return Math.max(0, store.blocked(network(request))); }
         catch (IpProtectionStore.Unavailable failure) { return 0; }
     }
     public void failed(HttpServletRequest request) {
-        if (!enabled || addresses.extract(request) == null) return;
+        if (!enabled || clientAddress(request) == null) return;
         try { store.failed(network(request)); } catch (IpProtectionStore.Unavailable ignored) { }
     }
 
@@ -306,7 +311,7 @@ public class IpLoginProtection {
         return digest("binding", member.getId() + ":" + network(request) + ":" + browser + ":" + family(request) + ":" + ticket);
     }
     private String network(HttpServletRequest request) {
-        String literal = addresses.extract(request);
+        String literal = clientAddress(request);
         if (literal == null) throw unavailable();
         return digest("network", literal);
     }

@@ -4,16 +4,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PaymentResult from './PaymentResult';
-import usePaymentIncompleteNotice from '../../hooks/usePaymentIncompleteNotice.jsx';
+import usePaymentIncompleteNotice from '../../hooks/usePaymentIncompleteNotice';
 import { clearPaymentReturns, rememberPaymentReturn } from '../../utils/paymentReturnContext';
 import { createLoadingPresentation, LoadingPresentationContext } from '../../components/layout/loadingPresentation';
 
-const fixture = vi.hoisted(() => ({ user: { id: 1 }, getStatus: vi.fn(), getReservationStatus: vi.fn(), getReceipt: vi.fn(), checkReturn: vi.fn(),
-    getReceiptPdf: vi.fn(), downloadBlob: vi.fn(), invalidateReservations: vi.fn(), invalidateAds: vi.fn() }));
-vi.mock('../../utils/downloadBlob', () => ({ default: fixture.downloadBlob }));
-vi.mock('../../services/paymentService', () => ({ default: {
-    getStatus: fixture.getStatus, getReservationStatus: fixture.getReservationStatus, getReceipt: fixture.getReceipt, getReservationReceiptPdf: fixture.getReceiptPdf, checkReturn: fixture.checkReturn,
+const fixture = vi.hoisted(() => ({ user: { id: 1 }, getStatus: vi.fn(), getReservationStatus: vi.fn(), getReceipt: vi.fn(),
+    getReceiptPdf: vi.fn(), downloadBlob: vi.fn(), checkReturn: vi.fn(),
+    invalidateReservations: vi.fn(), invalidateAds: vi.fn() }));
+vi.mock('../../services/paymentService', () => ({ default: { checkReturn: fixture.checkReturn } }));
+vi.mock('../../services/paymentResultService', () => ({ default: {
+    getStatus: fixture.getStatus, getReservationStatus: fixture.getReservationStatus, getAdReceipt: fixture.getReceipt,
+    getReservationReceiptPdf: fixture.getReceiptPdf,
 } }));
+vi.mock('../../utils/downloadBlob', () => ({ default: fixture.downloadBlob }));
 vi.mock('../../store/useAuthStore', () => ({ default: selector => selector({ user: fixture.user }) }));
 vi.mock('../../hooks/invalidateAfterWrite', () => ({ invalidateReservationData: fixture.invalidateReservations, invalidateAdData: fixture.invalidateAds }));
 vi.mock('../../hooks/useDocumentTitle', () => ({ default: () => {} }));
@@ -36,7 +39,7 @@ const show = (query = 'success=true&merchant_uid=ORDER-fixture', { documentEntry
 
 beforeEach(() => {
     vi.resetAllMocks(); fixture.user = { id: 1 }; clearPaymentReturns();
-    fixture.getReceipt.mockImplementation(async (type, merchantUid) => ({ type, merchantUid, receiptUrl: null }));
+    fixture.getReceipt.mockImplementation(async merchantUid => ({ type: 'ad', merchantUid, receiptUrl: null }));
     rememberPaymentReturn('ORDER-fixture', 1, { pathname: '/store/00000000-0000-4000-8000-000000000012' });
 });
 describe('결제 결과와 예약 요약', () => {
@@ -105,7 +108,7 @@ describe('결제 결과와 예약 요약', () => {
     it('다른 예약 번호가 담긴 결제 응답을 상세에 표시하지 않아요', async () => {
         fixture.getReservationStatus.mockResolvedValue(paid());
         show('reservation_id=23');
-        await screen.findByRole('heading', { name: '결제 상태를 불러오지 못했어요' });
+        await screen.findByRole('heading', { name: '결제 내역 조회 실패' });
         expect(screen.queryByText('합성 가게')).not.toBeInTheDocument();
     });
     it('예약에 해당하는 결제가 없으면 미확정 결제로 표시하지 않아요', async () => {
@@ -168,7 +171,7 @@ describe('결제 결과와 예약 요약', () => {
         fixture.checkReturn.mockResolvedValue({ merchantUid: 'ORDER-fixture', outcome, storeId: 12, storePublicId: '00000000-0000-4000-8000-000000000012' });
         fixture.getStatus.mockResolvedValue(paid({ status: outcome === 'STATUS' ? 'PAID' : 'FAILED' }));
         show('checkout_return=true&merchant_uid=ORDER-fixture');
-        await screen.findByRole('heading', { name: outcome === 'STATUS' ? '결제 완료' : '결제 내역 확인이 필요해요' });
+        await screen.findByRole('heading', { name: outcome === 'STATUS' ? '결제 완료' : '결제 내역 확인 필요' });
         expect(screen.queryByRole('dialog')).toBeNull();
     });
     it.each([
@@ -178,15 +181,25 @@ describe('결제 결과와 예약 요약', () => {
         fixture.checkReturn.mockResolvedValue(response);
         fixture.getStatus.mockResolvedValue(paid({ status: 'READY' }));
         show('checkout_return=true&merchant_uid=ORDER-fixture');
-        await screen.findByRole('heading', { name: '결제 상태를 확인하고 있어요' });
+        await screen.findByRole('heading', { name: '결제 확인 중' });
         expect(screen.queryByRole('dialog')).toBeNull();
     });
     it('복귀 재조회 실패는 확인 화면을 유지해요', async () => {
         fixture.checkReturn.mockRejectedValue(new Error('network'));
         fixture.getStatus.mockResolvedValue(paid({ status: 'READY' }));
         show('checkout_return=true&merchant_uid=ORDER-fixture');
-        await screen.findByRole('heading', { name: '결제 상태를 확인하고 있어요' });
+        await screen.findByRole('heading', { name: '결제 확인 중' });
         expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    it('다시 확인에서 미결제가 확인되면 상태를 재조회하지 않고 복귀해요', async () => {
+        fixture.checkReturn.mockResolvedValueOnce({ merchantUid: 'ORDER-fixture', outcome: 'STATUS' })
+            .mockResolvedValueOnce({ merchantUid: 'ORDER-fixture', outcome: 'INCOMPLETE', storeId: 12 });
+        fixture.getStatus.mockResolvedValue(paid({ status: 'READY' }));
+        show('checkout_return=true&merchant_uid=ORDER-fixture');
+        fireEvent.click(await screen.findByRole('button', { name: '다시 확인' }));
+        await screen.findByRole('heading', { name: '예약 목록' });
+        expect(fixture.checkReturn).toHaveBeenCalledTimes(2);
+        expect(fixture.getStatus).toHaveBeenCalledTimes(1);
     });
     it('서버 예약 요약과 실행 버튼을 유지하고 예약 확정 안내는 표시하지 않아요', async () => {
         fixture.getStatus.mockResolvedValue(paid());
@@ -210,9 +223,9 @@ describe('결제 결과와 예약 요약', () => {
         expect(await screen.findByRole('heading', { name: '가게 목록' })).toBeInTheDocument();
     });
     it.each([
-        ['FAILED', '결제가 완료되지 않았어요'], ['CANCELLED', '결제가 완료되지 않았어요'],
+        ['FAILED', '결제 미완료'], ['CANCELLED', '결제 미완료'],
         ['REFUNDED', '환불 완료'], ['PARTIAL_REFUNDED', '부분 환불 완료'],
-        ['REFUND_PENDING', '환불 확인 중'], ['REVIEW_REQUIRED', '결제 내역 확인이 필요해요'],
+        ['REFUND_PENDING', '환불 확인 중'], ['REVIEW_REQUIRED', '결제 내역 확인 필요'],
     ])('%s를 미확정이나 결제 완료로 바꾸지 않아요', async (status, title) => {
         fixture.getStatus.mockResolvedValue(paid({ status, refundedAmount: status === 'REFUNDED' ? 10000 : 4000 }));
         show();
@@ -225,24 +238,25 @@ describe('결제 결과와 예약 요약', () => {
     it.each([{ merchantUid: 'OTHER-order' }, { type: 'ad' }])('요청과 다른 결제 응답의 금액·개인 정보를 표시하지 않아요 (%j)', async mismatch => {
         fixture.getStatus.mockResolvedValue(paid(mismatch));
         show();
-        await screen.findByRole('heading', { name: '결제 상태를 불러오지 못했어요' });
+        await screen.findByRole('heading', { name: '결제 내역 조회 실패' });
         for (const text of ['합성 예약자', '합성 가게', 'R-fixture', '10,000원', 'OTHER-order']) expect(screen.queryByText(text, { exact: true })).toBeNull();
         expect(screen.queryByRole('heading', { name: '결제 완료' })).toBeNull();
     });
     it('위조된 성공 URL과 초기 조회 실패로 성공을 표시하거나 재결제를 실행하지 않아요', async () => {
         fixture.getStatus.mockRejectedValue(new Error('fixture lookup failed'));
         show();
-        await screen.findByRole('heading', { name: '결제 상태를 불러오지 못했어요' });
+        await screen.findByRole('heading', { name: '결제 내역 조회 실패' });
         expect(screen.queryByText('10,000원')).toBeNull();
         expect(screen.queryByRole('heading', { name: '결제 완료' })).toBeNull();
         fixture.getStatus.mockResolvedValue(paid({ status: 'READY' }));
         fireEvent.click(screen.getByRole('button', { name: '다시 확인' }));
-        await screen.findByRole('heading', { name: '결제 상태를 확인하고 있어요' });
+        await screen.findByRole('heading', { name: '결제 확인 중' });
         expect(fixture.getStatus).toHaveBeenCalledTimes(2);
-        const recovery = screen.getByRole('link', { name: '내 예약', exact: true });
+        const recovery = screen.getByRole('link', { name: '내 예약에서 확인', exact: true });
         expect(recovery).toHaveAttribute('href', '/my-reservations');
-        expect(recovery).toHaveClass('reserve-text-link');
-        expect(recovery.closest('p')).toHaveTextContent('결제창으로 이동하지 못하셨나요? 내 예약에서 다시 열기');
+        expect(recovery).toHaveClass('reserve-text-link', 'reserve-auth-accent-link');
+        expect(recovery).toHaveAttribute('data-tone', 'accent');
+        expect(recovery.closest('p')).toHaveTextContent('결제창으로 이동하지 못했나요?');
         expect(screen.queryByText(/예약 확정 여부/)).toBeNull();
         fireEvent.click(recovery);
         expect(await screen.findByRole('heading', { name: '예약 목록' })).toBeInTheDocument();
@@ -278,7 +292,7 @@ describe('결제 결과와 예약 요약', () => {
         ['type=unknown&merchant_uid=ORDER-fixture', { id: 1 }],
     ])('조회 조건이 없으면 상태 API를 호출하지 않아요 (%s)', (query, user) => {
         fixture.user = user; show(query);
-        expect(screen.getByRole('heading', { name: '결제 정보를 확인할 수 없어요' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: '결제 정보 확인 필요' })).toBeInTheDocument();
         expect(fixture.getStatus).not.toHaveBeenCalled();
     });
 });

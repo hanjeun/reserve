@@ -1,7 +1,7 @@
 package kr.it.reserve.config.jwt;
 
-import io.jsonwebtoken.*;
-import io.jsonwebtoken.security.Keys;
+import com.nimbusds.jwt.JWTClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtException;
 import jakarta.annotation.PostConstruct;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
-import java.security.Key;
+import javax.crypto.spec.SecretKeySpec;
 import java.time.*;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
@@ -78,23 +78,22 @@ public class TokenProvider {
     @PersistenceContext private EntityManager entityManager;
     private SecretKey cachedSecretKey;
     private Map<String, SecretKey> verificationKeys = Map.of();
-    private JwtParser parser;
+    private SignedTokens parser;
     private Clock clock = Clock.systemUTC();
 
     @PostConstruct
     public void init() {
-        cachedSecretKey = Keys.hmacShaKeyFor(jwtProperties.getSecretKey().getBytes(StandardCharsets.UTF_8));
+        cachedSecretKey = sessionKey(jwtProperties.getSecretKey());
         Map<String, SecretKey> keys = new HashMap<>();
-        jwtProperties.getSigningKeys().forEach((id, value) ->
-                keys.put(id, Keys.hmacShaKeyFor(value.getBytes(StandardCharsets.UTF_8))));
+        jwtProperties.getSigningKeys().forEach((id, value) -> keys.put(id, sessionKey(value)));
         verificationKeys = Map.copyOf(keys);
-        parser = Jwts.parser().keyLocator(new LocatorAdapter<Key>() {
-            @Override protected Key locate(JwsHeader header) {
-                if (!"HS512".equals(header.getAlgorithm())) throw new JwtException("Unsupported JWT algorithm");
-                return signingKey(header.getKeyId());
-            }
-        }).clock(() -> Date.from(clock.instant())).requireIssuer(jwtProperties.getIssuer())
-                .sig().clear().add(Jwts.SIG.HS512).and().build();
+        parser = new SignedTokens(this::signingKey, jwtProperties.getIssuer(), () -> clock.instant());
+    }
+
+    private static SecretKey sessionKey(String value) {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length < 64) throw new IllegalStateException("Insufficient session signing key length");
+        return new SecretKeySpec(bytes, "HmacSHA512");
     }
 
     /** 액세스·리프레시 토큰을 같은 잠금 세션에서 발급한다. */
@@ -283,24 +282,29 @@ public class TokenProvider {
     /** 갱신 유예 응답이 프로필 변경에 흔들리지 않도록 회원 ID와 클레임 순서를 고정한다. */
     private String makeToken(RefreshToken row, Purpose purpose, String jti, LocalDateTime issuedAt,
                              LocalDateTime expires, String keyId, Long generation, Boolean persistence) {
-        JwtBuilder builder = Jwts.builder().header().type("JWT").and();
-        if (keyId != null) builder.header().keyId(keyId).and();
-        builder.id(jti).issuer(jwtProperties.getIssuer())
-                .audience().add(audience(purpose)).and()
-                .issuedAt(date(issuedAt)).expiration(date(expires)).subject(row.getMemberId().toString())
-                .claim("id", row.getMemberId()).claim(AUTH_VERSION, row.getAuthVersion())
-                .claim(METHOD, row.getLoginMethod())
-                .claim(OAUTH_AT, row.getOauthAuthenticatedAt() == null ? null
-                        : row.getOauthAuthenticatedAt().toInstant(ZoneOffset.UTC).toEpochMilli())
-                .claim(PURPOSE, purpose.name()).claim(SID, row.getSessionId())
-                .claim(ABSOLUTE_EXPIRY, row.getAbsoluteExpiresAt().toEpochSecond(ZoneOffset.UTC));
-        if (generation != null) builder.claim(GENERATION, generation);
-        if (persistence != null) builder.claim(PERSISTENT_LOGIN, persistence);
-        return builder.signWith(signingKey(keyId), Jwts.SIG.HS512).compact();
+        var claims = new LinkedHashMap<String, Object>();
+        claims.put("jti", jti);
+        claims.put("iss", jwtProperties.getIssuer());
+        claims.put("aud", List.of(audience(purpose)));
+        claims.put("iat", issuedAt.toEpochSecond(ZoneOffset.UTC));
+        claims.put("exp", expires.toEpochSecond(ZoneOffset.UTC));
+        claims.put("sub", row.getMemberId().toString());
+        claims.put("id", row.getMemberId());
+        claims.put(AUTH_VERSION, row.getAuthVersion());
+        claims.put(METHOD, row.getLoginMethod());
+        if (row.getOauthAuthenticatedAt() != null) {
+            claims.put(OAUTH_AT, row.getOauthAuthenticatedAt().toInstant(ZoneOffset.UTC).toEpochMilli());
+        }
+        claims.put(PURPOSE, purpose.name());
+        claims.put(SID, row.getSessionId());
+        claims.put(ABSOLUTE_EXPIRY, row.getAbsoluteExpiresAt().toEpochSecond(ZoneOffset.UTC));
+        if (generation != null) claims.put(GENERATION, generation);
+        if (persistence != null) claims.put(PERSISTENT_LOGIN, persistence);
+        return parser.issue(claims, keyId);
     }
 
-    private static Boolean readPersistence(Claims claims) {
-        Object value = claims.get(PERSISTENT_LOGIN);
+    private static Boolean readPersistence(JWTClaimsSet claims) {
+        Object value = claims.getClaim(PERSISTENT_LOGIN);
         if (value != null && !(value instanceof Boolean)) throw new JwtException("Invalid login persistence");
         return (Boolean) value;
     }
@@ -310,25 +314,25 @@ public class TokenProvider {
     public boolean isRefreshToken(String token) { return inspectRefreshToken(token).state() == RefreshTokenState.VALID; }
 
     public RefreshTokenInspection inspectRefreshToken(String token) {
-        Claims claims;
+        JWTClaimsSet claims;
         boolean expired = false;
         try { claims = getClaims(token); }
-        catch (ExpiredJwtException exception) { claims = exception.getClaims(); expired = true; }
+        catch (SignedTokens.Expired exception) { claims = exception.claims(); expired = true; }
         catch (JwtException | IllegalArgumentException exception) { return invalidInspection(); }
         try {
             Long memberId = readMemberId(claims);
-            if (!Purpose.REFRESH.name().equals(claims.get(PURPOSE, String.class))) {
+            if (!Purpose.REFRESH.name().equals(SignedTokens.text(claims, PURPOSE))) {
                 return new RefreshTokenInspection(RefreshTokenState.NOT_REFRESH, memberId, 0);
             }
-            if (claims.get(SID) == null) return new RefreshTokenInspection(RefreshTokenState.LEGACY, memberId, 0);
+            if (claims.getClaim(SID) == null) return new RefreshTokenInspection(RefreshTokenState.LEGACY, memberId, 0);
             validateSessionClaims(claims, Purpose.REFRESH);
-            Object generation = claims.get(GENERATION);
+            Object generation = claims.getClaim(GENERATION);
             if (!(generation instanceof Integer || generation instanceof Long) || ((Number) generation).longValue() < 0) {
                 throw new JwtException("Invalid refresh generation");
             }
             return new RefreshTokenInspection(expired ? RefreshTokenState.EXPIRED : RefreshTokenState.VALID,
-                    memberId, readAuthVersion(claims), readOAuthAuthenticationAt(claims), claims.get(METHOD, String.class),
-                    claims.get(SID, String.class), ((Number) generation).longValue(), claims.getId(),
+                    memberId, readAuthVersion(claims), readOAuthAuthenticationAt(claims), SignedTokens.text(claims, METHOD),
+                    SignedTokens.text(claims, SID), ((Number) generation).longValue(), claims.getJWTID(),
                     readAbsoluteExpiry(claims), readPersistence(claims));
         } catch (JwtException | IllegalArgumentException exception) { return invalidInspection(); }
     }
@@ -336,21 +340,21 @@ public class TokenProvider {
     /** 서명 검증과 현재 회원·세션 결합 조회를 한 번씩 수행한다. */
     @Transactional(readOnly = true)
     public VerifiedAuthentication verifyAuthentication(String token) {
-        Claims claims = getClaims(token);
-        if (!Purpose.ACCESS.name().equals(claims.get(PURPOSE, String.class))) {
+        JWTClaimsSet claims = getClaims(token);
+        if (!Purpose.ACCESS.name().equals(SignedTokens.text(claims, PURPOSE))) {
             throw new AuthException("접근 토큰이 아니에요. 다시 로그인해주세요.");
         }
-        if (claims.get(SID) == null) throw new AuthException(RELOGIN_AFTER_UPDATE);
+        if (claims.getClaim(SID) == null) throw new AuthException(RELOGIN_AFTER_UPDATE);
         validateSessionClaims(claims, Purpose.ACCESS);
         Long memberId = readMemberId(claims);
-        String sid = claims.get(SID, String.class);
+        String sid = SignedTokens.text(claims, SID);
         LoginSessionAuthentication current = refreshTokenRepository.findAuthenticationBySessionIdAndMemberId(sid, memberId)
                 .orElseThrow(TokenProvider::expired);
         Member member = current.member();
         LocalDateTime oauthAt = readOAuthAuthenticationAt(claims);
-        String method = claims.get(METHOD, String.class);
+        String method = SignedTokens.text(claims, METHOD);
         if (member.isDeleted() || member.isSuspended() || member.getAuthVersion() != readAuthVersion(claims)
-                || !isLoginSessionCurrent(member, oauthAt, method, current.mfaEnabled())) throw expired();
+                || !isLoginSessionCurrent(member, oauthAt, method)) throw expired();
         RefreshToken session = current.session();
         if (!isSessionLive(member, session, utcNow()) || session.getAuthVersion() != member.getAuthVersion()
                 || !Objects.equals(session.getLoginMethod(), method)
@@ -380,7 +384,7 @@ public class TokenProvider {
                 && isSessionLive(value.member(), value.session(), utcNow())
                 && value.session().getAuthVersion() == value.member().getAuthVersion()
                 && isLoginSessionCurrent(value.member(), value.session().getOauthAuthenticatedAt(),
-                    value.session().getLoginMethod(), value.mfaEnabled());
+                    value.session().getLoginMethod());
     }
 
     public boolean isSessionLive(Member member, RefreshToken session, LocalDateTime now) {
@@ -394,23 +398,20 @@ public class TokenProvider {
         try { getClaims(token); return true; }
         catch (Exception exception) { log.debug("Invalid token: errorType={}", exception.getClass().getSimpleName()); return false; }
     }
-    public Long getUserId(String token) { return getClaims(token).get("id", Long.class); }
+    public Long getUserId(String token) { return SignedTokens.integer(getClaims(token), "id"); }
     public LocalDateTime getOAuthAuthenticationAt(String token) { return readOAuthAuthenticationAt(getClaims(token)); }
-    public String getLoginMethod(String token) { return getClaims(token).get(METHOD, String.class); }
-    public String getSessionId(String token) { return getClaims(token).get(SID, String.class); }
+    public String getLoginMethod(String token) { return SignedTokens.text(getClaims(token), METHOD); }
+    public String getSessionId(String token) { return SignedTokens.text(getClaims(token), SID); }
 
     public boolean isOAuthSessionCurrent(Member member, LocalDateTime authenticatedAt) {
         return !isOAuthMember(member) || member.getOauthSecurityRevokedAt() == null
                 || authenticatedAt != null && authenticatedAt.isAfter(member.getOauthSecurityRevokedAt());
     }
-    /** 관리자 필수 인증은 발급과 매 요청에서 검사하고, 수단 변경은 인증 버전과 세션을 폐기해요. */
+    /** 로그인 필수 인증은 발급과 매 요청에서 같은 정책으로 검사해요. */
     public boolean isLoginSessionCurrent(Member member, LocalDateTime at, String method) {
-        return isLoginSessionCurrent(member, at, method, null);
-    }
-    public boolean isLoginSessionCurrent(Member member, LocalDateTime at, String method, Boolean enrolled) {
         if (member.isAccountProtected()) return false;
         if (mfaPolicy != null && !kr.it.reserve.member.mfa.MfaPolicy.strong(method)
-                && (enrolled == null ? mfaPolicy.mandatory(member) : mfaPolicy.mandatory(member, enrolled))) return false;
+                && mfaPolicy.requires(member)) return false;
         return isPrimaryLoginCurrent(member, at, method);
     }
     public boolean isPrimaryLoginCurrent(Member member, LocalDateTime at, String method) {
@@ -423,28 +424,23 @@ public class TokenProvider {
             default -> false;
         };
     }
-    private void validateSessionClaims(Claims claims, Purpose purpose) {
+    private void validateSessionClaims(JWTClaimsSet claims, Purpose purpose) {
         Long id = readMemberId(claims);
-        String sid = claims.get(SID, String.class);
-        if (id == null || id <= 0 || !id.toString().equals(claims.getSubject()) || !uuid(sid) || !uuid(claims.getId())
-                || claims.getIssuedAt() == null || claims.getExpiration() == null
-                || claims.getIssuedAt().after(new Date(clock.millis() + 60_000))
-                || !claims.getIssuedAt().before(claims.getExpiration())
-                || claims.getAudience() == null || !claims.getAudience().equals(Set.of(audience(purpose)))
-                || !(claims.get(AUTH_VERSION) instanceof Number) || readAuthVersion(claims) < 0
-                || !Set.of("PASSWORD", "OAUTH", "PASSWORD_MFA", "OAUTH_MFA", "PASSKEY", "QR", "QR_MFA").contains(claims.get(METHOD, String.class))
-                || claims.getExpiration().after(date(readAbsoluteExpiry(claims)))) {
+        String sid = SignedTokens.text(claims, SID);
+        if (id == null || id <= 0 || !id.toString().equals(claims.getSubject()) || !uuid(sid) || !uuid(claims.getJWTID())
+                || claims.getIssueTime() == null || claims.getExpirationTime() == null
+                || claims.getIssueTime().after(new Date(clock.millis() + 60_000))
+                || !claims.getIssueTime().before(claims.getExpirationTime())
+                || claims.getAudience() == null || !claims.getAudience().equals(List.of(audience(purpose)))
+                || !(claims.getClaim(AUTH_VERSION) instanceof Number) || readAuthVersion(claims) < 0
+                || claims.getClaim(METHOD) == null
+                || !Set.of("PASSWORD", "OAUTH", "PASSWORD_MFA", "OAUTH_MFA", "PASSKEY", "QR", "QR_MFA").contains(SignedTokens.text(claims, METHOD))
+                || claims.getExpirationTime().after(date(readAbsoluteExpiry(claims)))) {
             throw new JwtException("Invalid device-session claims");
         }
     }
-    private Claims getClaims(String token) {
-        if (token == null || token.length() > 8192) throw new JwtException("Invalid token length");
-        try { return parser.parseSignedClaims(token).getPayload(); }
-        catch (ExpiredJwtException exception) {
-            // 만료 예외는 필수 클레임 검증보다 먼저 발생하므로 발급자를 별도로 확인한다.
-            if (!jwtProperties.getIssuer().equals(exception.getClaims().getIssuer())) throw new JwtException("Invalid token issuer");
-            throw exception;
-        }
+    private JWTClaimsSet getClaims(String token) {
+        return parser.parseSignedClaims(token);
     }
     private SecretKey signingKey(String keyId) {
         SecretKey key = keyId == null ? cachedSecretKey : verificationKeys.get(keyId);
@@ -455,24 +451,24 @@ public class TokenProvider {
         return purpose == Purpose.ACCESS ? jwtProperties.getAccessAudience() : jwtProperties.getRefreshAudience();
     }
     private static RefreshTokenInspection invalidInspection() { return new RefreshTokenInspection(RefreshTokenState.INVALID, null, 0); }
-    private static Long readMemberId(Claims claims) {
-        Object raw = claims.get("id");
+    private static Long readMemberId(JWTClaimsSet claims) {
+        Object raw = claims.getClaim("id");
         return raw instanceof Long || raw instanceof Integer ? ((Number) raw).longValue() : null;
     }
-    private static int readAuthVersion(Claims claims) {
-        Object raw = claims.get(AUTH_VERSION);
+    private static int readAuthVersion(JWTClaimsSet claims) {
+        Object raw = claims.getClaim(AUTH_VERSION);
         if (!(raw instanceof Integer || raw instanceof Long) || ((Number) raw).longValue() > Integer.MAX_VALUE
                 || ((Number) raw).longValue() < 0) return -1;
         return ((Number) raw).intValue();
     }
-    private static LocalDateTime readAbsoluteExpiry(Claims claims) {
-        Object raw = claims.get(ABSOLUTE_EXPIRY);
+    private static LocalDateTime readAbsoluteExpiry(JWTClaimsSet claims) {
+        Object raw = claims.getClaim(ABSOLUTE_EXPIRY);
         if (!(raw instanceof Integer || raw instanceof Long)) throw new JwtException("Invalid absolute session expiry");
         try { return LocalDateTime.ofEpochSecond(((Number) raw).longValue(), 0, ZoneOffset.UTC); }
         catch (DateTimeException exception) { throw new JwtException("Invalid absolute session expiry"); }
     }
-    private static LocalDateTime readOAuthAuthenticationAt(Claims claims) {
-        Object raw = claims.get(OAUTH_AT);
+    private static LocalDateTime readOAuthAuthenticationAt(JWTClaimsSet claims) {
+        Object raw = claims.getClaim(OAUTH_AT);
         if (raw == null) return null;
         if (!(raw instanceof Long || raw instanceof Integer)) throw new JwtException("Invalid OAuth authentication time");
         try { return LocalDateTime.ofInstant(Instant.ofEpochMilli(((Number) raw).longValue()), ZoneOffset.UTC); }

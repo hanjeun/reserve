@@ -9,6 +9,7 @@ import Bone from './components/common/Bone';
 const fixture = vi.hoisted(() => ({
     auth: { user: { id: 7, role: 'USER', termsAgreed: true }, isLoggedIn: true, sessionRevision: 0, initializeAuth: async () => {} },
     homeLoading: false,
+    reservationsLoading: false,
 }));
 vi.mock('./store/useAuthStore', () => ({
     default: Object.assign(selector => selector ? selector(fixture.auth) : fixture.auth,
@@ -32,6 +33,13 @@ vi.mock('./components/layout/OfflineBanner', () => ({ default: () => null }));
 vi.mock('./components/layout/DiscoveryNav', () => ({ default: () => null }));
 vi.mock('./components/chat/MessengerShell', () => ({ default: () => null }));
 vi.mock('./pages/member/MyPage', () => ({ default: () => <h1>마이페이지</h1> }));
+vi.mock('./pages/payment/PaymentResult', () => ({ default: () => <Link to="/my-reservations" replace
+    state={{ refetch: true, reserveRouteMotion: 'from-left' }}>내 예약</Link> }));
+vi.mock('./pages/reservation/MyReservations', () => ({ default: () => <section className="reserve-myreservation-page">
+    <h1>내 예약 확인</h1>
+    <Link to="/my-reservations?view=list" replace>예약 주소 보정</Link>
+    {fixture.reservationsLoading ? <Bone /> : <p>예약 본문</p>}
+</section> }));
 vi.mock('./pages/member/MessagesPage', () => ({ default: function MessagesStub() {
     const navigate = useNavigate();
     return <button onClick={() => navigate(-1)}>메시지 닫기</button>;
@@ -54,9 +62,9 @@ const routeEntryApplies = () => {
     });
     return applies;
 };
-const finishEntry = (target = content()) => act(() => {
+const finishEntry = (target = content(), name = 'reserve-discovery-page-from-right') => act(() => {
     const event = new Event('webkitAnimationEnd', { bubbles: true });
-    Object.defineProperty(event, 'animationName', { value: 'reserve-discovery-page-from-right' });
+    Object.defineProperty(event, 'animationName', { value: name });
     target.dispatchEvent(event);
 });
 const expectStill = () => {
@@ -72,6 +80,7 @@ function show(path, state) {
 beforeAll(() => Promise.all([import('./pages/Home'), import('./pages/member/MyPage'), import('./pages/store/StoreList'), import('./pages/legal/Terms'), import('./pages/store/StoreRegister')]));
 beforeEach(() => {
     fixture.homeLoading = false;
+    fixture.reservationsLoading = false;
     fixture.auth.user = { id: 7, role: 'USER', termsAgreed: true };
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{ width: 100, height: 14 }]);
@@ -191,4 +200,26 @@ it('uses one common parent entrance for a cached store form', async () => {
     expect(content()).not.toHaveAttribute('data-document-entry');
     expect(content()).toHaveClass('reserve-route-entry--from-right');
     expect(routeEntryApplies()).toBe(true);
+});
+
+it('keeps the reservation list entrance on one parent from payment through normalization and loading', async () => {
+    const view = show('/payment/result');
+    fixture.reservationsLoading = true;
+    fireEvent.click(await screen.findByRole('link', { name: '내 예약' }));
+    await screen.findByRole('heading', { name: '내 예약 확인' });
+    const parent = content();
+    expect(parent).toHaveClass('reserve-route-entry--from-left');
+    expect(parent).toHaveAttribute('data-skeleton-shown', 'true');
+    const rise = css.nodes.find(node => node.params === '(prefers-reduced-motion: no-preference)').nodes
+        .find(rule => rule.nodes?.some(node => node.prop === '--reserve-route-enter-y' && node.value === '20px'));
+    expect(parent.matches(rise.selector)).toBe(true);
+    fireEvent.click(screen.getByRole('link', { name: '예약 주소 보정' }));
+    expect(content()).toBe(parent);
+    expect(parent.matches(rise.selector)).toBe(true);
+    finishEntry(parent, 'reserve-discovery-page-from-left');
+    fixture.reservationsLoading = false;
+    view.rerender(<App />);
+    expect(screen.getByText('예약 본문')).toBeInTheDocument();
+    expect(content()).toBe(parent);
+    expect(parent.matches(rise.selector)).toBe(false);
 });

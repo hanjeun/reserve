@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { Form } from 'antd';
 import PropTypes from 'prop-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,7 +11,7 @@ import paymentService from '../../services/paymentService';
 import reservationService from '../../services/reservationService';
 import useAuthStore from '../../store/useAuthStore';
 import { formatCurrency, formatTime } from '../../utils';
-import { readAiReservationReply } from '../../utils/aiBookingDraft';
+import { readAiReservationOrdinal, readAiReservationReply } from '../../utils/aiBookingDraft';
 import { handleApiError, isResponseUnconfirmed } from '../../utils/errorHandler';
 import reservationCancellationMessage from '../../utils/reservationCancellation';
 import DataState from '../common/DataState';
@@ -21,26 +21,43 @@ import ReservationChallengeModal from '../reservation/ReservationChallengeModal'
 import { ReservationPanel } from '../reservation/StoreReservationPanel';
 
 const DECLINED_TEXT = { UPDATE: '예약 변경을 중단했어요.', CANCEL: '예약 취소를 중단했어요.' };
-const canChoose = (reservation, kind) => Number.isSafeInteger(reservation.id) && reservation.id > 0
+const CANCELLATION_OUTCOMES = new Set(['SETTLED', 'REFUND_PENDING', 'REFUNDED', 'UNCONFIRMED', 'REVIEW_REQUIRED']);
+const canChoose = (reservation, kind) => Number.isSafeInteger(reservation?.id) && reservation.id > 0
+    && typeof reservation.depositPaid === 'boolean'
     && (kind === 'CANCEL' ? ['PENDING', 'CONFIRMED', 'UNCONFIRMED'].includes(reservation.status)
         : ['PENDING', 'CONFIRMED'].includes(reservation.status) && !reservation.depositPaid);
 const reservationLabel = reservation => `${reservation.reservationDate} · ${formatTime(reservation.reservationTime)} · ${reservation.guestCount}명`;
-const cancellationTerms = quote => [reservationLabel(quote.current), quote.current.status, quote.current.depositPaid,
-    quote.refund?.refundAmount, quote.refund?.reason];
+const cancellationTerms = quote => [quote.current.storeId, quote.current.storeName, reservationLabel(quote.current),
+    quote.current.status, quote.current.depositPaid, quote.current.depositAmount, quote.refund?.refundAmount,
+    quote.refund?.refundRate, quote.refund?.reason];
 
-function ReservationPicker({ ref, proposal, choose }) {
+// 이전 서버의 빈 응답과 전달 여부가 불분명한 응답은 같은 예약을 다시 조회해 확인해요.
+async function confirmedCancellation(current, result) {
+    if (CANCELLATION_OUTCOMES.has(result?.paymentOutcome)
+        && ['id', 'memberId', 'storeId'].every(key => result[key] == null || result[key] === current[key])
+        && (result.reservationId == null || result.reservationId === current.id)
+        && (result.status == null || result.status === 'CANCELLED')) {
+        return reservationCancellationMessage(result);
+    }
+    const verified = await reservationService.getReservation(current.id).catch(() => null);
+    return verified?.id === current.id && verified.memberId === current.memberId
+        && verified.storeId === current.storeId && verified.status === 'CANCELLED'
+        ? '예약이 취소됐어요.' : null;
+}
+
+function ReservationPicker({ ref, proposal, choose, memberId }) {
     const [page, setPage] = useState(0);
-    const { reservations, totalPages, loading, error, refetch } = useReservations({ page, size: 10, sort: 'recent', search: proposal.keyword || undefined });
-    const choices = reservations.filter(reservation => canChoose(reservation, proposal.kind));
+    const { reservations, totalPages, loading, refetching, error, refetch } = useReservations({ page, size: 10, sort: 'recent', search: proposal.keyword || undefined });
+    const choices = reservations.filter(reservation => reservation?.memberId === memberId && canChoose(reservation, proposal.kind));
     const [hint, setHint] = useState('');
     useImperativeHandle(ref, () => ({
         reply(question) {
-            const selection = /^(\d{1,2})번(?:\s*예약)?[.!]?$/.exec(question);
+            const selection = readAiReservationOrdinal(question);
             const turnPage = /^(다음|이전)\s*페이지[.!]?$/.exec(question);
-            if (!selection && !turnPage) return false;
-            if (loading || error) return true;
-            if (selection) {
-                const reservation = choices[Number(selection[1]) - 1];
+            if (selection === null && !turnPage) return false;
+            if (loading || error || refetching) return true;
+            if (selection !== null) {
+                const reservation = choices[selection - 1];
                 if (reservation) choose(reservation);
                 else setHint('이 목록에 있는 예약 번호를 말씀해 주세요.');
             } else {
@@ -79,7 +96,7 @@ function AssistantReservationForm({ ref, proposal, selected, user, completed, on
         reply(question) {
             if (readAiReservationReply(question, 'UPDATE') !== 'confirm') return false;
             if (actions.reservationSubmitting) return true;
-            if (!actions.editingReservation || actions.editLoadError || loading || !store) {
+            if (actions.editingReservation?.id !== reservationId || actions.assistantTargetError || actions.editLoadError || loading || error || !store) {
                 message.info('변경할 예약을 확인한 뒤 다시 말씀해 주세요.');
             } else form.submit();
             return true;
@@ -87,6 +104,7 @@ function AssistantReservationForm({ ref, proposal, selected, user, completed, on
     }));
     if (loading) return <AssistantReservationSkeleton label="예약 변경 정보를 불러오는 중" />;
     if (error || !store) return <DataState compact state="error" subject="가게 정보" error={error} onRetry={refetch} />;
+    if (actions.assistantTargetError) return <p role="status">{actions.assistantTargetError}</p>;
     return <>
         <strong>{store.name}</strong>
         <AdmissionModal {...actions.admissionModalProps} />
@@ -103,45 +121,61 @@ function AssistantReservationCancellation({ ref, proposal, selected, user, compl
     const { message } = useMessage();
     const queryClient = useQueryClient();
     const revision = useAuthStore(state => state.sessionRevision);
-    const pending = useRef(false);
+    const pending = useRef(null);
+    useLayoutEffect(() => () => { pending.current = null; }, [selected.id, revision, user.id]);
     const [loading, setLoading] = useState(false);
     const quote = useQuery({ queryKey: ['ai-reservation-cancel', user.id, revision, selected.id, proposal.expiresAt], gcTime: 0, retry: false,
         queryFn: async () => {
+            const { epoch } = currentSession();
             const current = await reservationService.getReservation(selected.id);
-            if (current.id !== selected.id || current.memberId !== user.id || !canChoose(current, 'CANCEL')) throw new Error('취소할 수 없는 예약이에요.');
-            return { current, refund: current.depositPaid ? await paymentService.getRefundPreview(current.id) : null };
+            assertCurrentSession(epoch);
+            if (current?.id !== selected.id || current.memberId !== user.id || !canChoose(current, 'CANCEL')) throw new Error('취소할 수 없는 예약이에요.');
+            const refund = current.depositPaid ? await paymentService.getRefundPreview(current.id) : null;
+            assertCurrentSession(epoch);
+            if (current.depositPaid && (!Number.isSafeInteger(refund?.refundAmount) || refund.refundAmount < 0
+                || current.depositAmount != null && (!Number.isSafeInteger(current.depositAmount) || refund.refundAmount > current.depositAmount)
+                || typeof refund.reason !== 'string' || !refund.reason.trim())) throw new Error('환불 조건을 확인하지 못했어요.');
+            return { current, refund };
         } });
     const approve = async () => {
         if (!quote.data || quote.isFetching || quote.error || proposal.expiresAt <= Date.now() || pending.current) return;
-        const { epoch } = currentSession();
-        pending.current = true;
+        const request = currentSession();
+        const ownsRequest = () => pending.current === request && isCurrentSession(request.epoch);
+        pending.current = request;
+        let submitted = false;
         setLoading(true);
         onBusy(true);
         try {
-            assertCurrentSession(epoch);
             const { current } = quote.data;
             const latest = await quote.refetch();
-            assertCurrentSession(epoch);
-            if (latest.error || !latest.data) return;
+            if (!ownsRequest() || latest.error || !latest.data) return;
             const terms = cancellationTerms(latest.data);
             if (cancellationTerms(quote.data).some((value, index) => value !== terms[index])) {
                 message.warning('예약이나 환불 조건이 바뀌었어요. 새 내용을 확인해주세요.');
                 return;
             }
             if (proposal.expiresAt <= Date.now()) return;
-            const result = await reservationService.cancelReservation(current.id);
-            assertCurrentSession(epoch);
-            completed(reservationCancellationMessage(result));
+            submitted = true;
+            const result = await reservationService.cancelReservation(current.id).catch(error => {
+                if (!isResponseUnconfirmed(error)) throw error;
+                return null;
+            });
+            if (!ownsRequest()) return;
+            const text = await confirmedCancellation(current, result);
+            if (!ownsRequest()) return;
+            if (text) completed(text);
+            else message.warning('취소 결과를 확인하지 못했어요. 내 예약에서 먼저 확인해주세요.');
         } catch (error) {
-            if (!isCurrentSession(epoch)) return;
-            if (isResponseUnconfirmed(error)) message.warning('취소 결과를 확인하지 못했어요. 내 예약에서 먼저 확인해주세요.');
-            else handleApiError(error, message, '예약을 취소하지 못했어요.');
-            void quote.refetch();
+            if (!ownsRequest()) return;
+            handleApiError(error, message, '예약을 취소하지 못했어요.');
+            if (submitted) void quote.refetch();
         } finally {
-            pending.current = false;
-            setLoading(false);
-            onBusy(false);
-            void invalidateReservationData(queryClient);
+            if (pending.current === request) {
+                pending.current = null;
+                setLoading(false);
+                onBusy(false);
+            }
+            if (submitted && isCurrentSession(request.epoch)) void invalidateReservationData(queryClient);
         }
     };
     useImperativeHandle(ref, () => ({
@@ -165,6 +199,7 @@ function AssistantReservationCancellation({ ref, proposal, selected, user, compl
 
 export default function AssistantReservationConversation({ ref, proposal, completed, onBusy }) {
     const user = useAuthStore(state => state.isLoggedIn ? state.user : null);
+    const { message } = useMessage();
     const [selected, setSelected] = useState(null);
     const step = useRef(null);
     const [busy, setBusy] = useState(false);
@@ -176,8 +211,8 @@ export default function AssistantReservationConversation({ ref, proposal, comple
     const reportBusy = useCallback(value => { setBusy(value); onBusy(value); }, [onBusy]);
     useImperativeHandle(ref, () => ({
         reply(question) {
-            if (!user || busy) return false;
             const decision = readAiReservationReply(question, proposal.kind);
+            if (!user || busy) return Boolean(decision);
             if (decision === 'decline') {
                 completed(DECLINED_TEXT[proposal.kind]);
                 return true;
@@ -187,14 +222,18 @@ export default function AssistantReservationConversation({ ref, proposal, comple
                 setSelected(null);
                 return true;
             }
-            return step.current?.reply(question) ?? false;
+            if (step.current?.reply(question)) return true;
+            if (!decision) return false;
+            const verb = proposal.kind === 'CANCEL' ? '취소' : '변경';
+            message.info(selected ? `진행하려면 ‘예약 ${verb}해 주세요’라고 답해 주세요.` : '먼저 목록에서 예약을 골라 주세요.');
+            return true;
         },
     }));
     if (!user) return null;
     if (expired && !busy) return <p role="status">확인 시간이 지났어요. AI 도우미에게 다시 물어봐주세요.</p>;
     return <div className="reserve-messenger-ai-booking">
         {selected && <p>예약을 다시 고르려면 ‘다른 예약’이라고 답해 주세요.</p>}
-        {!selected ? <ReservationPicker ref={step} proposal={proposal} choose={setSelected} />
+        {!selected ? <ReservationPicker ref={step} proposal={proposal} choose={setSelected} memberId={user.id} />
             : proposal.kind === 'CANCEL' ? <AssistantReservationCancellation ref={step} proposal={proposal} selected={selected}
                 user={user} completed={completed} onBusy={reportBusy} />
                 : <AssistantReservationForm ref={step} proposal={proposal} selected={selected}

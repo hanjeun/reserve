@@ -7,12 +7,27 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
 import FeedEditor from './FeedEditor';
+import FeedProfileModal from './FeedProfileModal';
 
 const api = vi.hoisted(() => ({ detail: vi.fn() }));
 vi.mock('../../services/feedService', () => ({ default: api }));
 vi.mock('../../hooks/feedQueries', () => ({ feedKeys: { detail: id => ['feed', 'detail', id] },
     useFeedProfile: () => ({ data: { publicId: 'fixture', nickname: '점검 계정' }, isPending: false }) }));
 vi.mock('./FeedComposer', () => ({ default: ({ post }) => <output data-testid="draft">{post?.content}|{post?.revision}</output> }));
+const profileModule = vi.hoisted(() => Promise.withResolvers());
+vi.mock('./FeedProfileForm', () => profileModule.promise);
+
+it('shows the profile fields while loading and keeps the same dialog', async () => {
+    render(<MemoryRouter><ConfigProvider theme={{ token: { motion: false } }}><AntApp>
+        <FeedProfileModal open profile={{ nickname: '예시' }} onClose={vi.fn()} onSaved={vi.fn()} />
+    </AntApp></ConfigProvider></MemoryRouter>);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('프로필을 불러오는 중')).toHaveAttribute('aria-busy', 'true');
+    expect(within(dialog).queryByLabelText('작성 정보를 불러오는 중')).toBeNull();
+    profileModule.resolve({ default: () => <input aria-label="공개 닉네임" /> });
+    expect(await within(dialog).findByRole('textbox', { name: '공개 닉네임' })).toBeVisible();
+    expect(screen.getByRole('dialog')).toBe(dialog);
+});
 
 function Harness() {
     const [open, setOpen] = useState(false);

@@ -8,7 +8,9 @@ import favoriteService from '../../services/favoriteService';
 
 vi.mock('../../services/favoriteService', () => ({ default: { getMyFavorites: vi.fn() } }));
 vi.mock('../../hooks/useDocumentTitle', () => ({ default: vi.fn() }));
-vi.mock('../../hooks/feedInteractionQueries', () => ({ useFeedInteractions: () => ({ data: { enabled: false, newsEnabled: false } }) }));
+const interactions = vi.hoisted(() => ({ enabled: false, newsEnabled: false }));
+vi.mock('../../hooks/feedInteractionQueries', () => ({ useFeedInteractions: () => ({ data: interactions }) }));
+vi.mock('../../components/feed/LikedContentList', () => ({ default: ({ type }) => <output data-testid="liked-kind">{type}</output> }));
 vi.mock('../../components/common', () => ({
     PageContainer: ({ children, 'aria-busy': busy }) => <main aria-busy={busy}>{children}</main>,
     StoreCardSkeleton: ({ count }) => <div data-testid="card-skeleton">{count}</div>,
@@ -46,11 +48,28 @@ function show(url = '/my-favorites', listing = <MyFavorites />) {
 
 beforeEach(() => {
     sessionStorage.clear();
+    interactions.enabled = false;
     favoriteService.getMyFavorites.mockReset().mockResolvedValue([favorite]);
 });
 afterEach(() => { clients.splice(0).forEach(client => client.clear()); });
 
 describe('favorites reuse the store card/list view contract', () => {
+    it('목록 보기와 새로고침을 유지하고 적용할 때만 좋아요 종류를 바꿔요', async () => {
+        interactions.enabled = true;
+        show('/my-favorites?kind=stores&view=list&utm_source=yes');
+        await screen.findByTestId('list-row');
+        fireEvent.click(screen.getByRole('button', { name: '좋아요 필터' }));
+        expect(await screen.findByRole('radio', { name: '사람' })).toBeEnabled();
+        fireEvent.click(screen.getByRole('radio', { name: '게시물' }));
+        expect(screen.getByTestId('list-row')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '적용' }));
+        expect(screen.getByTestId('liked-kind')).toHaveTextContent('POST');
+        expect(screen.getByRole('button', { name: '사진형 보기로 전환' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: '새로고침' })).toBeEnabled();
+        expect(Object.fromEntries(new URLSearchParams(screen.getByTestId('route').textContent))).toEqual({ utm_source: 'yes', view: 'list', kind: 'posts' });
+        expect(favoriteService.getMyFavorites).toHaveBeenCalledTimes(1);
+    });
+
     it('uses the compact empty state inside the profile and keeps the full standalone state', async () => {
         favoriteService.getMyFavorites.mockResolvedValue([]);
         const embedded = show('/profile?tab=favorites', <FavoriteListing embedded />);

@@ -1,5 +1,6 @@
 package kr.it.reserve.email;
 
+import kr.it.reserve.testsupport.IsolatedMySql;
 import kr.it.reserve.email.entity.EmailVerification;
 import kr.it.reserve.email.repository.EmailVerificationRepository;
 import kr.it.reserve.email.service.EmailService;
@@ -96,7 +97,7 @@ class EmailVerificationMySqlReleaseTest {
     }
 
     @BeforeEach void requireMatchingMySqlAndEmptyFixture() {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.45");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.45");
         entries.deleteAll();
     }
 

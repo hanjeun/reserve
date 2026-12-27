@@ -6,56 +6,23 @@ import { semanticActionPalettes } from '../styles/tokens/colors';
  * 테마 설정은 모듈 스토어에서 함께 구독해 CSS와 AntD가 같은 값을 사용한다. 저장 설정은 동기로 읽어 초기 테마를 맞춘다.
  */
 
-const surfaceChoice = value => value === 'glass' ? 'glass' : 'standard';
 const modalMotionChoice = value => value === 'scale' ? 'scale' : 'fade';
-
-/*
- * 명조는 웹폰트 대신 운영체제의 한글 명조 글꼴을 순서대로 사용한다.
- */
-export const FONT_OPTIONS = [
-    {
-        value: 'pretendard',
-        label: '프리텐다드',
-        stack: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif",
-    },
-    {
-        value: 'system',
-        // "시스템 기본"은 기기 자체의 기본 글꼴을 쓴다는 뜻이다.
-        // Windows는 맑은 고딕, macOS·iOS는 SF Pro/애플 SD 산돌고딕, Android는 Roboto/Noto Sans KR.
-        label: '시스템 기본',
-        stack: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif",
-    },
-    {
-        value: 'suite',
-        label: 'SUITE',
-        // SUITE는 public/fonts의 자체 제공 파일을 사용한다.
-
-        //     frontend/public/fonts/SUITE-Variable.woff2  (sun-typeface/SUITE 2.0.4, OFL-1.1)
-
-        // 웹폰트를 불러오지 못하면 기본 글꼴 묶음으로 대체한다.
-
-        stack: "'SUITE Variable', 'Pretendard Variable', Pretendard, -apple-system, system-ui, sans-serif",
-    },
-    {
-        value: 'serif',
-        label: '명조',
-        stack: "'Nanum Myeongjo', 'Noto Serif KR', 'Apple Myungjo', AppleMyungjo, Batang, '바탕', Gungsuh, Georgia, serif",
-    },
-];
+const surfaceChoice = value => value === 'glass' ? 'glass' : 'standard';
 
 /*
  * 강조·호버·연한 배경을 함께 전환한다. AntD는 파생색을 계산하므로 CSS 변수 대신 현재 테마의 실제 색상값을 전달한다.
  */
+const accentPalette = (main, dark, tint) => ({
+    main, dark, tint, foreground: '#ffffff', solid: surfaceForWhiteText(main), solidHover: surfaceForWhiteText(dark),
+});
+
 export const ACCENT_OPTIONS = [
-    { value: 'blue',   label: '블루',   light: { main: '#3182f6', dark: '#2272eb', tint: '#e8f3ff' }, darkMode: { main: '#4c9aff', dark: '#3182f6', tint: '#1b2a41' } },
-    { value: 'violet', label: '바이올렛', light: { main: '#7048e8', dark: '#5f3dc4', tint: '#f3f0ff' }, darkMode: { main: '#9775fa', dark: '#7048e8', tint: '#251f3d' } },
-    { value: 'teal',   label: '틸',     light: { main: '#0ca678', dark: '#087f5b', tint: '#e6fcf5' }, darkMode: { main: '#38d9a9', dark: '#0ca678', tint: '#12312a' } },
-    { value: 'rose',   label: '로즈',   light: { main: '#e64980', dark: '#c2255c', tint: '#fff0f6' }, darkMode: { main: '#f783ac', dark: '#e64980', tint: '#3a1b28' } },
-    { value: 'amber',  label: '앰버',   light: { main: '#f08c00', dark: '#e67700', tint: '#fff9db' }, darkMode: { main: '#ffc078', dark: '#f08c00', tint: '#3a2c12' } },
-].map(option => ({ ...option,
-    light: { ...option.light, foreground: '#ffffff', solid: surfaceForWhiteText(option.light.main), solidHover: surfaceForWhiteText(option.light.dark) },
-    darkMode: { ...option.darkMode, foreground: '#ffffff', solid: surfaceForWhiteText(option.darkMode.main), solidHover: surfaceForWhiteText(option.darkMode.dark) },
-}));
+    { value: 'blue',   light: accentPalette('#3182f6', '#2272eb', '#e8f3ff'), darkMode: accentPalette('#4c9aff', '#3182f6', '#1b2a41') },
+    { value: 'violet', light: accentPalette('#7048e8', '#5f3dc4', '#f3f0ff'), darkMode: accentPalette('#9775fa', '#7048e8', '#251f3d') },
+    { value: 'teal',   light: accentPalette('#0ca678', '#087f5b', '#e6fcf5'), darkMode: accentPalette('#38d9a9', '#0ca678', '#12312a') },
+    { value: 'rose',   light: accentPalette('#e64980', '#c2255c', '#fff0f6'), darkMode: accentPalette('#f783ac', '#e64980', '#3a1b28') },
+    { value: 'amber',  light: accentPalette('#f08c00', '#e67700', '#fff9db'), darkMode: accentPalette('#ffc078', '#f08c00', '#3a2c12') },
+];
 
 const DEFAULT_ACCENT = 'blue';
 
@@ -98,12 +65,9 @@ const resolveTheme = (pref) => {
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 };
 
+const applyFont = value => { document.documentElement.dataset.font = value; };
 const applySurface = value => { document.documentElement.dataset.surface = value; };
 const applyModalMotion = value => { document.documentElement.dataset.modalMotion = value; };
-const applyFont = (value) => {
-    const opt = FONT_OPTIONS.find(o => o.value === value) || FONT_OPTIONS[0];
-    document.documentElement.style.setProperty('--app-font', opt.stack);
-};
 
 /*
  * 루트 인라인 값으로 밝고 어두운 테마의 강조색을 함께 덮고 테마 전환 때 다시 적용한다.

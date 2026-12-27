@@ -5,6 +5,7 @@ import Header, { HeaderPlaceholder } from './Header';
 import DiscoveryNav from './DiscoveryNav';
 import FilterToolbar from '../common/FilterToolbar';
 import { createLoadingPresentation, LoadingPresentationContext } from './loadingPresentation';
+import '../../styles/global/feature-surfaces.css';
 
 const { goBack, authState, reducedMotionState } = vi.hoisted(() => ({
     goBack: vi.fn(),
@@ -308,12 +309,14 @@ describe('shared wordmark and result search header', () => {
 
     it('leaves a single bottom divider below discovery tabs while deeper routes keep their header divider', () => {
         const { unmount } = renderHeader('/');
-        expect(screen.getByRole('banner').getAttribute('style')).toMatch(/box-shadow:\s*none;/);
-        expect(screen.getByRole('banner').getAttribute('style')).not.toMatch(/border-bottom/);
+        const discovery = getComputedStyle(screen.getByRole('banner'));
+        expect(discovery.boxShadow).toBe('none');
+        expect(discovery.borderBottomStyle).toBe('none');
         unmount();
         renderHeader('/store/12');
-        expect(screen.getByRole('banner').getAttribute('style')).toMatch(/box-shadow:\s*inset 0(?:px)? -1px 0(?:px)?/);
-        expect(screen.getByRole('banner').getAttribute('style')).not.toMatch(/border-bottom/);
+        const detail = getComputedStyle(screen.getByRole('banner'));
+        expect(detail.boxShadow).toMatch(/^inset 0(?:px)? -1px 0(?:px)?/);
+        expect(detail.borderBottomStyle).toBe('none');
     });
 
     it('scrolls home without losing the existing reduced-motion behavior', () => {

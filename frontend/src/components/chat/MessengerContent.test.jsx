@@ -1,34 +1,37 @@
 import React, { Profiler } from 'react';
 import process from 'node:process';
-import api from '../../api/axios';
-import { streamLocalAiTurn } from '../../api/localAiStream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App as AntApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import dayjs from 'dayjs';
 import MessengerContent from './MessengerContent';
 import { chatService } from '../../services';
 import attachmentService from '../../services/chatService';
 import storeService from '../../services/storeService';
+import memberService from '../../services/memberService';
+import api from '../../api/axios';
+import { streamLocalAiTurn } from '../../api/localAiStream';
 import useAuthStore from '../../store/useAuthStore';
+import useMessengerStore, { messengerIdentityOf } from '../../store/useMessengerStore';
+import { getLocalAiConversation } from '../../store/localAiConversation';
+import * as aiHistory from '../../utils/localAiHistory';
 import * as diskCache from '../../utils/chatAttachmentDiskCache';
 import * as imageCache from '../../utils/chatImageCache';
-import useMessengerStore, { messengerIdentityOf } from '../../store/useMessengerStore';
-
-vi.mock('../../api/localAiStream', () => ({ streamLocalAiTurn: vi.fn() }));
 
 const { profileMessages } = vi.hoisted(() => ({ profileMessages: vi.fn() }));
+vi.mock('../../api/localAiStream', () => ({ streamLocalAiTurn: vi.fn() }));
 vi.mock('./ChatBubbleList', async importOriginal => {
     const { default: ChatBubbleList } = await importOriginal();
     return { default: props => <Profiler id="말풍선 목록" onRender={profileMessages}><ChatBubbleList {...props} /></Profiler> };
 });
 
-vi.mock('../../services/storeService', () => ({ default: { getStores: vi.fn() } }));
+vi.mock('../../services/storeService', () => ({ default: { getStores: vi.fn(), getStoreById: vi.fn() } }));
 vi.mock('../../services/chatService', async importOriginal => {
     const { default: service } = await importOriginal();
-    return { default: { ...service, getImageConfig: vi.fn(), getFile: vi.fn() } };
+    return { default: { ...service, getImageConfig: vi.fn(), getFile: vi.fn(), checkAttachmentAccess: vi.fn() } };
 });
 
 vi.mock('../../services', () => ({
@@ -74,6 +77,13 @@ const page = (content = []) => ({
 
 const profileLongChats = process.env.RESERVE_CHAT_PROFILE === 'true';
 
+function captureScreenExit(panel) {
+    Object.defineProperty(panel, 'getClientRects', { value: () => [panel.getBoundingClientRect()] });
+    let finish;
+    panel.animate = vi.fn(() => ({ finished: new Promise(resolve => { finish = resolve; }), cancel: vi.fn() }));
+    return () => act(async () => finish());
+}
+
 const finishThreadAnimation = thread => {
     const animationName = thread.closest('.reserve-messenger').classList.contains('is-returning-to-list')
         ? 'reserve-messenger-thread-back-out' : 'reserve-messenger-thread-in';
@@ -104,6 +114,7 @@ describe('MessengerContent', () => {
         streamLocalAiTurn.mockReset();
         attachmentService.getImageConfig.mockResolvedValue({ enabled: false });
         localStorage.removeItem('reserve:notification-conversation-hidden:v1:7');
+        localStorage.removeItem('reserve:local-ai-effort:7');
         storeService.getStores.mockReset().mockResolvedValue(page());
         chatService.search.mockResolvedValue({ conversations: [], messages: [], moreConversations: false, moreMessages: false, page: 0 });
         Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
@@ -145,7 +156,99 @@ describe('MessengerContent', () => {
     });
     afterEach(() => {
         vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
         vi.restoreAllMocks();
+    });
+
+    it.each(['disabled', 'forbidden', 'local', 'allowed'])('uses the server decision for the production AI pilot (%s)', async access => {
+        vi.stubEnv('DEV', false);
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN', name: '관리자' });
+        useMessengerStore.getState().syncIdentity(messengerIdentityOf(useAuthStore.getState()));
+        useMessengerStore.getState().showHome();
+        const status = vi.spyOn(api, 'get');
+        if (access === 'disabled' || access === 'forbidden') {
+            status.mockRejectedValue({ response: { status: access === 'disabled' ? 404 : 403 } });
+        } else {
+            status.mockResolvedValue({ available: true, pilot: access === 'allowed', providerName: '검증용 AI', localModel: 'Qwen3.5 4B' });
+        }
+        renderMessenger({ surface: 'panel' });
+        await waitFor(() => expect(status).toHaveBeenCalledWith('/api/ai/status', expect.anything()));
+        if (access === 'allowed') {
+            fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+            expect(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' })).toBeInTheDocument();
+            expect(screen.queryByText('질문은 검증용 AI에서 처리해요.')).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: '답변 방식, 기본' }));
+            expect(await screen.findAllByRole('menuitemradio')).toHaveLength(3);
+            expect(screen.queryByText(/Qwen|로컬/)).not.toBeInTheDocument();
+        } else {
+            expect(screen.queryByRole('button', { name: 'AI 도우미' })).not.toBeInTheDocument();
+        }
+        expect(streamLocalAiTurn).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('limits the Pro preview to a local account with a server balance (dev=%s)', async dev => {
+        vi.stubEnv('DEV', dev);
+        useAuthStore.getState().login({ id: 703, role: 'BUSINESS', termsAgreed: true });
+        useMessengerStore.getState().syncIdentity(messengerIdentityOf(useAuthStore.getState()));
+        useMessengerStore.getState().showHome();
+        const plan = vi.spyOn(memberService, 'getPlan').mockResolvedValue({ business: true, pro: true, storeLimit: 5 });
+        const status = vi.spyOn(api, 'get').mockResolvedValue({
+            available: true, pilot: false, localAutomation: false,
+            credits: { fiveHoursUsed: 0, fiveHoursLimit: 60, weekUsed: 0, weekLimit: 300 },
+        });
+        renderMessenger({ surface: 'panel' });
+        if (dev) {
+            fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+            expect(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' })).toBeEnabled();
+            expect(plan).toHaveBeenCalled();
+            fireEvent.click(screen.getByRole('button', { name: 'AI 대화 관리' }));
+            expect(await screen.findByText('대화 내용 삭제')).toBeInTheDocument();
+            expect(screen.queryByText('답장할 대화 선택')).not.toBeInTheDocument();
+        } else {
+            expect(screen.queryByRole('button', { name: 'AI 도우미' })).not.toBeInTheDocument();
+            expect(status).not.toHaveBeenCalledWith('/api/ai/status', expect.anything());
+        }
+    });
+
+    it('keeps the local admin assistant accessible for history with the AI server switched off', async () => {
+        vi.stubEnv('DEV', true);
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN', name: '관리자' });
+        useMessengerStore.getState().syncIdentity(messengerIdentityOf(useAuthStore.getState()));
+        useMessengerStore.getState().showHome();
+        vi.spyOn(api, 'get').mockRejectedValue({ response: { status: 404 } });
+        renderMessenger({ surface: 'panel' });
+
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        expect(await screen.findByRole('textbox', { name: 'AI 도우미에게 질문' })).toBeDisabled();
+        expect(streamLocalAiTurn).not.toHaveBeenCalled();
+    });
+
+    it.each(['available', 'forbidden', 'member'])('gates AI settings and its processor disclosure (%s)', async access => {
+        useAuthStore.setState({ user: { id: 7, role: access === 'member' ? 'USER' : 'ADMIN' } });
+        useMessengerStore.getState().syncIdentity(messengerIdentityOf(useAuthStore.getState()));
+        useMessengerStore.setState({ view: 'settings' });
+        const get = vi.spyOn(api, 'get');
+        if (access === 'forbidden') get.mockRejectedValue({ response: { status: 403 } });
+        else get.mockResolvedValue({ available: true, providerName: '로컬 검증 업체' });
+        renderMessenger({ surface: 'panel' });
+        expect(screen.getByRole('heading', { name: '설정' })).toBeInTheDocument();
+        if (access === 'available') {
+            expect(await screen.findByRole('combobox', { name: '대화 기억 범위' })).toHaveAccessibleDescription(/로컬 검증 업체로 보내요/);
+            const historyButton = screen.getByRole('button', { name: 'AI 대화 기록 보기' });
+            historyButton.closest('.reserve-messenger-settings-scroll').scrollTop = 632;
+            fireEvent.click(historyButton);
+            fireEvent.click(await screen.findByRole('button', { name: '메시지 설정으로 돌아가기' }));
+            const restored = await screen.findByRole('button', { name: 'AI 대화 기록 보기' });
+            expect(restored).toHaveFocus();
+            expect(restored.closest('.reserve-messenger-settings-scroll').scrollTop).toBe(632);
+        } else {
+            if (access === 'forbidden') await waitFor(() => expect(get).toHaveBeenCalledWith('/api/ai/status', expect.anything()));
+            else expect(get).not.toHaveBeenCalledWith('/api/ai/status', expect.anything());
+            expect(screen.queryByRole('combobox', { name: '대화 기억 범위' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'AI 대화 기록 보기' })).not.toBeInTheDocument();
+            expect(screen.queryByText(/로컬 검증 업체/)).not.toBeInTheDocument();
+        }
+        expect(streamLocalAiTurn).not.toHaveBeenCalled();
     });
 
     it('opens the ordinary conversation list from privacy without opening a room', async () => {
@@ -236,6 +339,689 @@ describe('MessengerContent', () => {
         await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith(55, viewerRole, 82));
         expect(chatService.sendSupport).not.toHaveBeenCalled();
         expect(chatService.sendStoreInbox).not.toHaveBeenCalled();
+    });
+
+    it('opens the AI composer immediately and restores the messenger footer when going back', async () => {
+        useAuthStore.setState({ user: { id: 7, role: 'ADMIN' } });
+        useMessengerStore.getState().syncIdentity(messengerIdentityOf(useAuthStore.getState()));
+        useMessengerStore.setState({ view: 'home' });
+        const read = api.get.bind(api);
+        vi.spyOn(api, 'get').mockImplementation((url, options) => url === '/api/ai/status'
+            ? Promise.resolve({ available: true, localModel: 'Qwen3.5 4B', pilot: false }) : read(url, options));
+        let finish;
+        const send = streamLocalAiTurn.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+        vi.spyOn(aiHistory, 'readAiHistory').mockResolvedValueOnce({ turns: [], hasOlder: false });
+        renderMessenger({ surface: 'panel' });
+
+        expect(screen.getByRole('navigation', { name: '메신저 화면' })).toBeInTheDocument();
+        const aiButton = await screen.findByRole('button', { name: 'AI 도우미' });
+        const home = aiButton.closest('.reserve-messenger-home');
+        const finishHomeExit = captureScreenExit(home);
+        fireEvent.click(aiButton);
+        expect(home).toHaveAttribute('inert');
+        expect(home.animate.mock.calls[0][0][1].transform).toBe('translateX(-12px)');
+        await finishHomeExit();
+        const input = screen.getByRole('textbox', { name: 'AI 도우미에게 질문' });
+        expect(screen.queryByRole('navigation', { name: '메신저 화면' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'OpenAI 사용 시작' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: '가게 목록에서 검색' })).not.toBeInTheDocument();
+        expect(input).toHaveAttribute('placeholder', 'AI에 물어보기');
+        const welcome = await screen.findByRole('group', { name: '추천 질문' });
+        expect(screen.getByText('무엇을 도와드릴까요?')).toBeInTheDocument();
+        expect(screen.getByRole('log', { name: 'AI 도우미 대화' })).toBeEmptyDOMElement();
+        expect(welcome.closest('.reserve-messenger-ai-welcome').querySelector('.reserve-messenger-ai-avatar')).toBeNull();
+        expect(welcome.closest('.reserve-messenger-ai-welcome').querySelector('.reserve-ai-welcome-mark linearGradient')).not.toBeNull();
+        expect(within(welcome).getAllByRole('button')).toHaveLength(2);
+        expect(screen.queryByText(/Qwen/)).not.toBeInTheDocument();
+        const picker = screen.getByRole('button', { name: '답변 방식, 기본' });
+        fireEvent.click(picker);
+        fireEvent.click(await screen.findByRole('menuitemradio', { name: '로컬 · Qwen3.5 4B' }));
+        expect(picker).toHaveTextContent('로컬');
+        expect(input).toHaveValue('');
+        fireEvent.click(within(welcome).getByRole('button', { name: '얼음이 뜨는 이유' }));
+        expect(input).toHaveValue('얼음이 물에 뜨는 이유를 한 문장으로 설명해 줘.');
+        expect(send).not.toHaveBeenCalled();
+        fireEvent.click(picker);
+        fireEvent.click(await screen.findByRole('menuitemradio', { name: '기본' }));
+        expect(input).toHaveValue('얼음이 물에 뜨는 이유를 한 문장으로 설명해 줘.');
+        expect(within(welcome).getAllByRole('button')).toHaveLength(2);
+        fireEvent.change(input, { target: { value: '' } });
+        fireEvent.click(within(welcome).getByRole('button', { name: '예약금 없는 가게' }));
+        expect(input).toHaveValue('예약금 없는 가게 알려줘');
+        expect(input).toHaveFocus();
+        expect(within(welcome).getByRole('button', { name: '내 예약 확인' })).toBeDisabled();
+        expect(send).not.toHaveBeenCalled();
+        const effort = screen.getByRole('button', { name: '답변 방식, 기본' });
+        fireEvent.keyDown(effort, { key: 'ArrowDown' });
+        expect(effort).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.keyDown(effort, { key: 'Escape' });
+        expect(effort).toHaveAttribute('aria-expanded', 'false');
+        expect(effort).toHaveFocus();
+        fireEvent.click(effort);
+        expect(await screen.findByRole('menuitemradio', { name: '기본' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('menuitemradio', { name: '간단히' })).toBeEnabled();
+        fireEvent.click(screen.getByRole('menuitemradio', { name: '깊게 생각하기' }));
+        expect(effort).toHaveAccessibleName('답변 방식, 깊게 생각하기');
+        expect(effort).toHaveTextContent('깊게');
+        expect(send).not.toHaveBeenCalled();
+
+        fireEvent.change(input, { target: { value: '성수 카페 찾아줘' } });
+        fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        expect(welcome).not.toBeInTheDocument();
+        const status = screen.getByRole('status', { name: '어떤 가게를 찾으시는지 살펴보고 있어요' });
+        expect(effort).toBeDisabled();
+        expect(status).toHaveTextContent('어떤 가게를 찾으시는지 살펴보고 있어요');
+        expect(status).not.toHaveClass('reserve-chat-message-bubble');
+        expect(status.querySelector('.reserve-messenger-ai-sparkle')).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByRole('button', { name: '답변 중지' })).toBeEnabled();
+        expect(screen.getByText('성수 카페 찾아줘')).toHaveAttribute('data-sent');
+        fireEvent.change(input, { target: { value: '다음 질문' } });
+        await waitFor(() => expect(send).toHaveBeenCalledOnce());
+        act(() => send.mock.calls[0][1].onPhase('search_stores'));
+        expect(screen.getByRole('status', { name: '가게를 찾고 있어요' })).toBeInTheDocument();
+        await act(async () => finish({ message: '성수에서 찾으시는 카페를 살펴봤어요.', stores: [{
+            publicId: '663c0bf6-e4f5-4323-8568-fa3712d67ac6', name: '성수 카페', address: '서울 성동구',
+        }] }));
+        expect(status).toHaveAttribute('role', 'group');
+        expect(screen.getByRole('link', { name: /성수 카페/ })).toBeInTheDocument();
+        expect(screen.getByText('성수에서 찾으시는 카페를 살펴봤어요.')).toHaveClass('reserve-chat-text-bubble');
+        expect(screen.getByText('성수에서 찾으시는 카페를 살펴봤어요.')).not.toHaveClass('is-received');
+        expect(input).toHaveValue('다음 질문');
+        expect(send).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ question: '성수 카페 찾아줘', reasoningEffort: 'high', shareWithAi: true }), expect.anything());
+
+        const back = screen.getByRole('button', { name: '메시지 홈으로 돌아가기' });
+        const assistant = back.closest('.reserve-messenger-ai');
+        const finishAiExit = captureScreenExit(assistant);
+        fireEvent.click(back);
+        expect(assistant).toHaveAttribute('inert');
+        expect(assistant.animate.mock.calls[0][0][1].transform).toBe('translateX(12px)');
+        await finishAiExit();
+        expect(screen.getByRole('navigation', { name: '메신저 화면' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'AI 도우미' })).toHaveFocus();
+        fireEvent.click(screen.getByRole('button', { name: 'AI 도우미' }));
+        expect(screen.queryByText('성수 카페 찾아줘')).not.toBeInTheDocument();
+        expect(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' })).toHaveValue('');
+        expect(await screen.findByRole('group', { name: '추천 질문' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '메시지 홈으로 돌아가기' }));
+        fireEvent.click(await screen.findByRole('button', { name: '대화', exact: true }));
+        fireEvent.click(await screen.findByRole('radio', { name: 'AI' }));
+        const thread = await screen.findByRole('button', { name: /성수 카페 찾아줘/ });
+        expect(thread.querySelector('.reserve-messenger-ai-avatar .reserve-messenger-ai-sparkle')).toHaveAttribute('aria-hidden', 'true');
+        expect(thread.querySelectorAll('.reserve-messenger-ai-avatar svg.reserve-ai-mark linearGradient stop')).toHaveLength(3);
+        fireEvent.click(thread);
+        expect(await screen.findByText('성수에서 찾으시는 카페를 살펴봤어요.')).toBeInTheDocument();
+        expect(screen.getByText('성수 카페 찾아줘')).not.toHaveAttribute('data-sent');
+        expect(screen.queryByRole('group', { name: '추천 질문' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '답변 방식, 깊게 생각하기' })).toBeEnabled();
+        expect(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' })).toHaveValue('다음 질문');
+        expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        [{ status: 429 }, '사용 한도에 도달했어요. 잠시 후 다시 시도해주세요.'],
+        [{ status: 429, data: { code: 'LOCAL_MINUTE' }, message: 'RESERVE에서는 최근 1분에 질문을 2개까지 보낼 수 있어요.' },
+            'RESERVE에서는 최근 1분에 질문을 2개까지 보낼 수 있어요.'],
+        [{ status: 503, data: { code: 'PROVIDER_CREDITS' }, message: 'AI 공급사의 API 크레딧이 소진됐어요.' },
+            'AI 공급사의 API 크레딧이 소진됐어요.'],
+    ])('shows only the matching text for a denied AI request (%j)', async (failure, expectedText) => {
+        useAuthStore.getState().login({ id: 74, role: 'ADMIN', termsAgreed: true });
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
+        streamLocalAiTurn.mockRejectedValueOnce(failure);
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+
+        const input = screen.getByRole('textbox', { name: 'AI 도우미에게 질문' });
+        fireEvent.change(input, { target: { value: '성수 카페 찾아줘' } });
+        fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+
+        const notice = await screen.findByText(expectedText);
+        const reply = notice.parentElement;
+        expect(reply.textContent).toBe(expectedText);
+        expect(within(reply).queryByRole('link')).not.toBeInTheDocument();
+        expect(input).toHaveValue('성수 카페 찾아줘');
+    });
+
+    it('같은 채팅에서 로컬을 선택하면 직접 보낸 다음 질문부터 직전 문답을 이어가요', async () => {
+        useAuthStore.getState().login({ id: 73, role: 'ADMIN', termsAgreed: true });
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true, pilot: false, providerName: 'OpenAI', localModel: 'Qwen3.5 4B' });
+        const send = streamLocalAiTurn.mockResolvedValueOnce({ message: '물보다 밀도가 낮아서 떠요.' })
+            .mockResolvedValueOnce({ message: '같은 크기라면 얼음이 가벼워요.', localExplanation: true, privateData: true });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        const input = screen.getByRole('textbox', { name: 'AI 도우미에게 질문' });
+        const ask = text => {
+            fireEvent.change(input, { target: { value: text } });
+            fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        };
+        ask('얼음은 왜 떠요?');
+        expect(await screen.findByText('물보다 밀도가 낮아서 떠요.')).toBeInTheDocument();
+        expect(send.mock.calls[0][0]).not.toHaveProperty('localOnly');
+        fireEvent.click(screen.getByRole('button', { name: '답변 방식, 기본' }));
+        fireEvent.click(await screen.findByRole('menuitemradio', { name: '로컬 · Qwen3.5 4B' }));
+        expect(send).toHaveBeenCalledOnce();
+        expect(input).toHaveValue('');
+        ask('더 쉽게 설명해줘');
+        expect(await screen.findByText('같은 크기라면 얼음이 가벼워요.')).toBeInTheDocument();
+        expect(send.mock.calls[1][0]).toMatchObject({ localOnly: true, question: '더 쉽게 설명해줘',
+            previous: { question: '얼음은 왜 떠요?', answer: '물보다 밀도가 낮아서 떠요.' } });
+        expect(screen.getByText('얼음은 왜 떠요?')).toBeInTheDocument();
+    });
+
+    it('shows addresses for same-name reservation results and lets the next question name the intended place', async () => {
+        useAuthStore.getState().login({ id: 75, role: 'ADMIN', termsAgreed: true });
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
+        const first = { publicId: 'bee54d84-ba91-4804-ae58-2299d2ae1916', name: 'reserve', address: '서울 양천구' };
+        const second = { publicId: '962cf3f5-d89b-4b7a-ae63-56e075dc51d4', name: 'RESERVE', address: '경기 안산시' };
+        const send = streamLocalAiTurn.mockResolvedValueOnce({ message: '어느 가게인지 이름이나 주소로 골라주세요.',
+            needsCondition: true, searchContext: { keyword: 'reserve' }, stores: [first, second] })
+            .mockResolvedValueOnce({ message: '선택한 가게의 내일 시간을 확인했어요.' });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        const input = screen.getByRole('textbox', { name: 'AI 도우미에게 질문' });
+        const ask = question => {
+            fireEvent.change(input, { target: { value: question } });
+            fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        };
+        ask('reserve는?');
+        expect(await screen.findByRole('link', { name: /RESERVE\s*경기 안산시/ })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /reserve\s*서울 양천구/ })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /선택됨|경기 안산시 선택/ })).not.toBeInTheDocument();
+        ask('경기 안산시 RESERVE 내일 2명');
+        await screen.findByText('선택한 가게의 내일 시간을 확인했어요.');
+        expect(send.mock.calls[1][0]).toMatchObject({ question: '경기 안산시 RESERVE 내일 2명',
+            previous: { answer: expect.stringContaining(second.publicId) }, searchContext: { keyword: 'reserve' } });
+    });
+
+    it('shows an AI history skeleton only until the first read and keeps the composer available', async () => {
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN', termsAgreed: true });
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
+        let finishRead;
+        const history = [{ id: 'saved-turn', createdAt: 2, question: '이전 질문', answer: { message: '저장한 답변' } }];
+        vi.spyOn(aiHistory, 'readAiHistory').mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }))
+            .mockImplementation(() => new Promise(() => {}));
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        expect(screen.getByRole('status', { name: 'AI 대화 불러오는 중' })).toBeInTheDocument();
+        const input = screen.getByRole('textbox', { name: 'AI 도우미에게 질문' });
+        fireEvent.change(input, { target: { value: '작성 중' } });
+        await act(async () => finishRead({ turns: history, hasOlder: false }));
+        expect(screen.getByText('저장한 답변')).toBeInTheDocument();
+        expect(screen.queryByRole('status', { name: 'AI 대화 불러오는 중' })).not.toBeInTheDocument();
+        expect(input).toHaveValue('작성 중');
+        fireEvent.click(screen.getByRole('button', { name: '메시지 홈으로 돌아가기' }));
+        fireEvent.click(await screen.findByRole('button', { name: '대화', exact: true }));
+        fireEvent.click(await screen.findByRole('button', { name: /이전 질문/ }));
+        expect(screen.getByText('저장한 답변').closest('[data-arrived]')).toBeNull();
+        expect(screen.queryByRole('status', { name: 'AI 대화 불러오는 중' })).not.toBeInTheDocument();
+    });
+
+    it('stops the AI request immediately, keeps the next draft and discards the late response', async () => {
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN', termsAgreed: true });
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
+        let finishFirst;
+        const stopRequest = vi.spyOn(api, 'post').mockResolvedValue(null);
+        const post = streamLocalAiTurn.mockImplementation(body => {
+            if (body.question === '첫 번째 질문') return new Promise(resolve => { finishFirst = resolve; });
+            return Promise.resolve({ message: '두 번째 답변' });
+        });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        const input = screen.getByRole('textbox', { name: 'AI 도우미에게 질문' });
+        fireEvent.change(input, { target: { value: '첫 번째 질문' } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        const [{ requestId, reasoningEffort }, { signal }] = post.mock.calls[0];
+        expect(reasoningEffort).toBe('medium');
+        const stop = screen.getByRole('button', { name: '답변 중지' });
+        expect(stop).toBeEnabled();
+        expect(stop.querySelector('.reserve-chat-stop-glyph')).toBeInTheDocument();
+        expect(stop.querySelector('.reserve-arc-spinner')).toBeNull();
+        fireEvent.change(input, { target: { value: '두 번째 질문' } });
+        fireEvent.click(stop);
+        expect(signal.aborted).toBe(true);
+        expect(stopRequest).toHaveBeenCalledExactlyOnceWith(`/api/ai/turns/${requestId}/stop`, {});
+        expect(screen.getByText('답변을 중지했어요.')).toBeInTheDocument();
+        expect(input).toHaveValue('두 번째 질문');
+        expect(input).toHaveFocus();
+        fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        await act(async () => finishFirst({ message: '늦은 첫 번째 답변' }));
+        expect(await screen.findByText('두 번째 답변')).toBeInTheDocument();
+        expect(screen.queryByText('늦은 첫 번째 답변')).not.toBeInTheDocument();
+        const second = post.mock.calls.find(([body]) => body.question === '두 번째 질문')[0];
+        expect(second.requestId).not.toBe(requestId);
+        expect(second.previous).toBeUndefined();
+    });
+
+    it('continues the same AI answer with a new request ID and preserves a draft', async () => {
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN', termsAgreed: true });
+        const stop = vi.spyOn(api, 'post').mockResolvedValue(null);
+        let finish;
+        const send = streamLocalAiTurn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+            .mockResolvedValueOnce({ message: ' 이후의 글' });
+        const conversation = getLocalAiConversation(7);
+        conversation.setDraft('빠른 질문');
+        const pending = conversation.ask();
+        await waitFor(() => expect(send).toHaveBeenCalledOnce());
+        const [{ requestId }, events] = send.mock.calls[0];
+        events.onDelta('받은 ');
+        events.onDelta('부분');
+        await conversation.cancel();
+        events.onDelta('늦은 부분');
+        finish({ message: '늦은 완료' });
+        await pending;
+        const [stopped] = conversation.state.getState().turns;
+        expect(stopped).toMatchObject({ question: '빠른 질문', stopped: true, partialText: '받은 부분' });
+        expect(stopped.answer).toBeUndefined();
+        conversation.setDraft('새 초안');
+        await conversation.restart();
+        expect(send).toHaveBeenCalledOnce();
+        conversation.setDraft('');
+        await conversation.restart();
+        expect(send.mock.calls[1][0].requestId).not.toBe(requestId);
+        expect(send.mock.calls[1][0].question).toBe('빠른 질문');
+        expect(send.mock.calls[1][0].resumeText).toBe('받은 부분');
+        expect(send.mock.calls[1][0].previous).toBeUndefined();
+        expect(conversation.state.getState().turns).toEqual([expect.objectContaining({
+            id: requestId, createdAt: stopped.createdAt, question: '빠른 질문', answer: { message: '받은 부분 이후의 글', searchContext: null },
+        })]);
+        expect(conversation.state.getState().turns[0].stopped).toBeUndefined();
+        expect(stop).toHaveBeenCalledOnce();
+    });
+
+    it('restores an AI stop made before the first history read without sending the question', async () => {
+        const member = { id: 7, role: 'ADMIN' };
+        useAuthStore.getState().login(member);
+        const records = new Map();
+        let finishRead;
+        vi.spyOn(aiHistory, 'readAiHistory').mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }))
+            .mockImplementation(async () => ({ turns: [...records.values()], hasOlder: false }));
+        vi.spyOn(aiHistory, 'writeAiTurn').mockImplementation(async (_memberId, turn, create) => {
+            if (!create && !records.has(turn.id)) return false;
+            records.set(turn.id, turn);
+            return true;
+        });
+        const post = vi.spyOn(api, 'post').mockResolvedValue(null);
+        const conversation = getLocalAiConversation(7);
+        conversation.open();
+        conversation.setDraft('중지할 첫 질문');
+        const sending = conversation.ask();
+        const canceling = conversation.cancel();
+        expect(conversation.state.getState().pendingId).toBeNull();
+        finishRead({ turns: [], hasOlder: false });
+        await Promise.all([sending, canceling]);
+        expect([...records.values()]).toEqual([expect.objectContaining({ question: '중지할 첫 질문', stopped: true })]);
+        useAuthStore.getState().login({ id: 8, role: 'ADMIN' });
+        useAuthStore.getState().login(member);
+        const restored = getLocalAiConversation(7);
+        restored.open();
+        await waitFor(() => expect(restored.state.getState().historyLoading).toBe(false));
+        expect(restored.state.getState().turns[0]).toMatchObject({ question: '중지할 첫 질문', stopped: true });
+        expect(restored.state.getState().pendingId).toBeNull();
+        expect(post).not.toHaveBeenCalled();
+        expect(streamLocalAiTurn).not.toHaveBeenCalled();
+    });
+
+    it.each(['available', 'unavailable'])('honors another tab clearing an AI request when history storage is %s', async availability => {
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN' });
+        let channel;
+        vi.stubGlobal('BroadcastChannel', class {
+            constructor() { channel = this; }
+            postMessage() {}
+            close() {}
+        });
+        const records = new Map();
+        const read = vi.spyOn(aiHistory, 'readAiHistory').mockImplementation(async () => ({ turns: [...records.values()], hasOlder: false }));
+        vi.spyOn(aiHistory, 'writeAiTurn').mockImplementation(async (_memberId, turn, create) => {
+            if (!create && !records.has(turn.id)) return false;
+            records.set(turn.id, turn);
+            return true;
+        });
+        let finish;
+        const stop = vi.spyOn(api, 'post').mockResolvedValue(null);
+        const post = streamLocalAiTurn.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+        const conversation = getLocalAiConversation(7);
+        conversation.open();
+        conversation.setDraft('다른 탭에서 삭제할 질문');
+        const sending = conversation.ask();
+        await waitFor(() => expect(post).toHaveBeenCalledOnce());
+        const [{ requestId }, { signal }] = post.mock.calls[0];
+        conversation.setDraft('현재 탭의 새 초안');
+        records.clear();
+        if (availability === 'unavailable') read.mockRejectedValueOnce(new Error('storage unavailable'));
+        channel.onmessage({ data: 'cleared' });
+        await waitFor(() => expect(signal.aborted).toBe(true));
+        finish({ message: '지운 대화의 답변' });
+        await sending;
+        expect(post).toHaveBeenCalledOnce();
+        expect(stop).toHaveBeenCalledExactlyOnceWith(`/api/ai/turns/${requestId}/stop`, {});
+        expect(records.size).toBe(0);
+        expect(conversation.state.getState()).toMatchObject({ turns: [], pendingId: null, draft: '현재 탭의 새 초안' });
+    });
+
+    it('forwards only a public store UUID and one public help title, and remembers an explicit effort for that member', async () => {
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN', termsAgreed: true });
+        const post = streamLocalAiTurn.mockResolvedValueOnce({ message: '이용 안내를 찾았어요.', sources: [
+            { title: '예약 안내', path: '/guide/user' },
+        ] }).mockResolvedValueOnce({ message: '선택 가능한 시간이에요.' });
+        const conversation = getLocalAiConversation(7);
+        const publicId = 'bcd5c1ab-061b-48e2-8fee-7ed2cb799d1f';
+        conversation.setEffort('high');
+        conversation.setDraft('예약 방법');
+        await conversation.ask(publicId.toUpperCase());
+        expect(post.mock.calls[0][0]).toMatchObject({ currentStorePublicId: publicId, reasoningEffort: 'high' });
+        expect(conversation.state.getState().turns[0].answer.sources).toEqual([{ title: '예약 안내', path: '/guide/user' }]);
+        conversation.setDraft('조금 더 알려줘');
+        await conversation.ask('/store/private?view=account');
+        const followUp = post.mock.calls[1][0];
+        expect(followUp).not.toHaveProperty('currentStorePublicId');
+        expect(followUp.previous).toEqual({ question: '예약 방법', answer: '이용 안내를 찾았어요.\n예약 안내' });
+        useAuthStore.getState().login({ id: 8, role: 'ADMIN' });
+        expect(getLocalAiConversation(8).state.getState().effort).toBe('medium');
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN' });
+        expect(getLocalAiConversation(7).state.getState().effort).toBe('high');
+    });
+
+    it('keeps the selected café and its evening window in chat for a party-size follow-up', async () => {
+        useAuthStore.getState().login({ id: 73, role: 'ADMIN', termsAgreed: true });
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
+        const first = { publicId: '1ed68f5c-0988-42c6-a09a-a15429d6b540', name: '모의 솔카페' };
+        const second = { publicId: 'f85e019c-cc30-4dcd-a789-ea6e86d9aec5', name: '모의 숲카페' };
+        const conditions = { keyword: '카페', region: '성수', date: '2026-11-26', guests: 2, fromTime: '18:00', untilTime: '21:00' };
+        const slots = (store, guests, times) => ({ ...store, availability: {
+            date: conditions.date, guests, fromTime: conditions.fromTime, untilTime: conditions.untilTime,
+            dayBooking: false, available: true, times, totalTimes: times.length,
+        } });
+        const selected = { ...conditions, storePublicId: second.publicId };
+        const send = streamLocalAiTurn.mockResolvedValueOnce({ message: '두 곳에 자리가 있어요.', searchContext: conditions,
+            stores: [slots(first, 2, ['18:00']), slots(second, 2, ['18:30', '20:00'])] })
+            .mockResolvedValueOnce({ message: '예약 가능 시간은 18:30, 20:00예요.', searchContext: selected,
+                stores: [slots(second, 2, ['18:30', '20:00'])] })
+            .mockResolvedValueOnce({ message: '세 분은 20:00에 예약할 수 있어요.', searchContext: { ...selected, guests: 3 },
+                stores: [slots(second, 3, ['20:00'])] });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        const input = screen.getByRole('textbox', { name: 'AI 도우미에게 질문' });
+        const submit = () => fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        fireEvent.change(input, { target: { value: '내일 저녁 성수에서 2명 가능한 카페 찾아줘' } });
+        submit();
+        expect(await screen.findByRole('link', { name: /모의 솔카페/ })).toHaveTextContent('예약 가능 · 18:00');
+        expect(screen.getByRole('link', { name: /모의 숲카페/ })).toHaveTextContent('예약 가능 · 18:30 · 20:00');
+        expect(screen.queryByRole('button', { name: /모의 숲카페 선택/ })).not.toBeInTheDocument();
+        fireEvent.change(input, { target: { value: '모의 숲카페' } });
+        submit();
+        await screen.findByText('예약 가능 시간은 18:30, 20:00예요.');
+        fireEvent.change(input, { target: { value: '그럼 3명은?' } });
+        submit();
+        await screen.findByText('세 분은 20:00에 예약할 수 있어요.');
+        expect(send.mock.calls[2][0]).toMatchObject({ question: '그럼 3명은?', previous: { availabilityLookup: true }, searchContext: selected });
+        const reply = within(screen.getAllByRole('group', { name: 'AI 도우미 답변' }).at(-1));
+        expect(reply.queryByRole('link', { name: /모의 숲카페/ })).not.toBeInTheDocument();
+        expect(reply.queryByText(/18:30|모의 솔카페/)).not.toBeInTheDocument();
+        expect(getLocalAiConversation(73).state.getState().searchContext).toEqual({ ...selected, guests: 3 });
+    });
+
+    it.each([
+        [0, false, 'CONFIRMED', '예약이 확정됐어요.'],
+        [10_000, true, 'PENDING', '예약을 신청했어요. 내 예약에서 예약금을 결제해주세요.'],
+    ])('submits an AI booking inline after one confirmation with a %i won deposit', async (depositAmount, needsConsent, status, outcome) => {
+        useAuthStore.getState().login({ id: 73, role: 'ADMIN', termsAgreed: true });
+        const storePublicId = 'f85e019c-cc30-4dcd-a789-ea6e86d9aec5';
+        const date = dayjs().add(2, 'day').format('YYYY-MM-DD');
+        const notice = { version: 'fixture-v1', hash: 'fixture-notice-hash' };
+        vi.spyOn(api, 'get').mockImplementation(async path => {
+            if (path === '/api/ai/status') return { available: true };
+            if (path === '/api/reservations/availability') return [{ time: '11:00', available: true, remainingCapacity: 3 }];
+            if (path === '/api/reservations/notices/381') return { ...notice, enabled: needsConsent };
+            if (path === '/api/reservations/admission') return null;
+            if (path === '/api/service-admission') throw Object.assign(new Error('Optional admission is off'), { status: 404 });
+            throw new Error(`Unexpected read ${path}`);
+        });
+        const post = vi.spyOn(api, 'post').mockImplementation(async path => {
+            if (path === '/api/reservations') return { id: 450, depositAmount, status, depositPaid: false };
+            throw new Error(`Unexpected submission ${path}`);
+        });
+        storeService.getStoreById.mockResolvedValueOnce({ id: 381, publicId: storePublicId, name: '모의 카페', bookingType: 'SESSION', noShowDeposit: depositAmount });
+        streamLocalAiTurn.mockResolvedValueOnce({ message: '예약 조건을 확인하고 신청할 수 있어요.', bookingDraft: {
+            storePublicId, date, time: '11:00', guests: 2, expiresAt: Date.now() + 60_000,
+        } });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        fireEvent.change(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' }), { target: { value: '11시로 예약해줄 수 있어?' } });
+        fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        const reply = within(await screen.findByRole('group', { name: 'AI 도우미 답변' }));
+        await reply.findByText(/‘예약 신청해 주세요’라고 답해 주세요/);
+        expect(reply.queryByRole('button', { name: '예약 신청하기' })).toBeNull();
+        expect(reply.getByText('모의 카페')).toBeInTheDocument();
+        expect(reply.getByText(`${date} · 11:00 · 2명`)).toBeInTheDocument();
+        expect(screen.queryByRole('dialog', { name: '예약 신청' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '예약 확인하기' })).toBeNull();
+        expect(storeService.getStoreById).toHaveBeenCalledWith(storePublicId);
+        expect(post).not.toHaveBeenCalled();
+        const confirmInChat = () => {
+            fireEvent.change(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' }),
+                { target: { value: '네, 예약 신청해 주세요.' } });
+            fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        };
+        if (depositAmount) expect(reply.getByText(/예약금 10,000원/)).toBeInTheDocument();
+        if (needsConsent) {
+            confirmInChat();
+            expect(await reply.findByText('예약 안내와 필수 동의를 먼저 확인해 주세요.')).toBeInTheDocument();
+            expect(post).not.toHaveBeenCalled();
+            fireEvent.click(await reply.findByRole('checkbox', { name: /예약·취소·환불 조건/ }));
+            fireEvent.click(reply.getByRole('checkbox', { name: /가게에 예약 정보를 제공/ }));
+            await reply.findByText(/‘예약 신청해 주세요’라고 답해 주세요/);
+            expect(post).not.toHaveBeenCalled();
+        }
+        confirmInChat();
+        expect(await screen.findByText(outcome)).toBeInTheDocument();
+        expect(streamLocalAiTurn).toHaveBeenCalledTimes(1);
+        expect(post).toHaveBeenCalledExactlyOnceWith('/api/reservations', expect.objectContaining({
+            storeId: 381, reservationDate: date, reservationTime: '11:00', guestCount: 2, requestId: expect.any(String),
+            ...(needsConsent && { legalConsent: { version: notice.version, noticeHash: notice.hash, privacyAccepted: true, conditionsAccepted: true } }),
+        }), undefined);
+        expect(screen.getByRole('heading', { name: 'AI 도우미' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: '내 예약에서 보기' })).toHaveAttribute('href', '/my-reservations');
+    });
+
+    it('selects a booking in chat and asks again when cancellation terms change', async () => {
+        const memberId = 74;
+        const booking = { id: 451, memberId, storeName: '모의 예약 장소', reservationDate: '2030-01-02',
+            reservationTime: '11:00', guestCount: 2, status: 'CONFIRMED', depositPaid: true };
+        useAuthStore.getState().login({ id: memberId, role: 'ADMIN', termsAgreed: true });
+        let refundAmount = 10_000;
+        vi.spyOn(api, 'get').mockImplementation(async path => {
+            if (path === '/api/ai/status') return { available: true };
+            if (path === '/api/reservations/my/page') return page([booking]);
+            if (path === '/api/reservations/451') return booking;
+            if (path === '/api/payment/refund-preview/451') return { refundAmount, reason: '취소 조건' };
+            throw new Error(`Unexpected read ${path}`);
+        });
+        const cancel = vi.spyOn(api, 'patch').mockResolvedValue({ paymentOutcome: 'REFUND_PENDING' });
+        streamLocalAiTurn.mockResolvedValueOnce({ message: '취소할 예약이 몇 번인가요?',
+            reservationAction: { kind: 'CANCEL', expiresAt: Date.now() + 60_000 } });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        const send = text => {
+            fireEvent.change(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' }), { target: { value: text } });
+            fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        };
+        send('예약을 취소하고 싶어요.');
+        await screen.findByText('1번 · 모의 예약 장소');
+        expect(cancel).not.toHaveBeenCalled();
+        send('1번');
+        await screen.findByText(/10,000원 환불 예상/);
+        expect(screen.queryByRole('button', { name: '예약 취소하기' })).toBeNull();
+        expect(cancel).not.toHaveBeenCalled();
+        refundAmount = 5_000;
+        send('예약 취소해 주세요.');
+        await screen.findByText(/5,000원 환불 예상/);
+        expect(cancel).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' })).toBeEnabled());
+        send('네, 취소해 주세요.');
+        expect(await screen.findByText('예약이 취소됐어요. 환불을 진행 중이에요.')).toBeInTheDocument();
+        expect(cancel).toHaveBeenCalledExactlyOnceWith('/api/reservations/451/cancel');
+        expect(streamLocalAiTurn).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['send', 'changed', 'cancel', 'revoked'])('drafts only for the chosen room and checks the confirmed reply (%s)', async mode => {
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN', termsAgreed: true });
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
+        const createdAt = new Date().toISOString();
+        const room = { roomId: 55, type: 'DIRECT', viewerRole: 'OWNER', canSend: true, title: '동행인',
+            messages: [{ id: 10, content: '토요일에 볼까요?', senderRole: 'MEMBER', createdAt },
+                { id: 11, content: '오후 3시는 어때요?', senderRole: 'MEMBER', createdAt }] };
+        chatService.listConversations.mockResolvedValue(page([55, 56].map(roomId => ({
+            type: 'DIRECT', roomId, viewerRole: 'OWNER', counterpartName: roomId === 55 ? '동행인' : '다른 친구', unread: 1,
+        }))));
+        chatService.openDirectRoom.mockResolvedValue(room);
+        chatService.sendDirect.mockResolvedValue({ id: 12, senderRole: 'OWNER', content: '확인한 답장', createdAt });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        if (mode === 'changed') {
+            streamLocalAiTurn.mockResolvedValueOnce({ message: '대화를 선택해 주세요.', controls: { kind: 'reply' }, privateData: true });
+            fireEvent.change(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' }), { target: { value: '답장 초안 만들어줘' } });
+            fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+            await screen.findByText('대화를 선택해 주세요.');
+            expect(streamLocalAiTurn).toHaveBeenCalledOnce();
+            streamLocalAiTurn.mockClear();
+        } else fireEvent.click(await screen.findByRole('button', { name: 'AI 대화 관리' }));
+        fireEvent.click(await screen.findByText('답장할 대화 선택'));
+        await screen.findByText(/답장할 대화를 선택해 주세요/);
+        expect(chatService.openDirectRoom).not.toHaveBeenCalled();
+        fireEvent.click(await screen.findByText('동행인'));
+        const field = await screen.findByRole('textbox', { name: '답장 초안' }, { timeout: 3000 });
+        expect(field.value).toContain('토요일 오후 3시');
+        expect(chatService.openDirectRoom).toHaveBeenCalledWith(55);
+        expect(chatService.openDirectRoom).not.toHaveBeenCalledWith(56);
+        expect(streamLocalAiTurn).not.toHaveBeenCalled();
+        expect(chatService.sendDirect).not.toHaveBeenCalled();
+        fireEvent.change(field, { target: { value: '확인한 답장' } });
+        const dialog = within(field.closest('[role="dialog"]'));
+        if (mode === 'changed') chatService.openDirectRoom.mockResolvedValue({ ...room, messages: [...room.messages,
+            { id: 12, content: '다음에 봐요', senderRole: 'MEMBER', createdAt }] });
+        if (mode === 'revoked') chatService.openDirectRoom.mockRejectedValueOnce({ status: 403 });
+        const submit = dialog.getByRole('button', { name: mode === 'cancel' ? '취소' : '확인 후 전송' });
+        fireEvent.click(submit);
+        if (mode === 'send') {
+            fireEvent.click(submit);
+            await waitFor(() => expect(chatService.sendDirect).toHaveBeenCalledTimes(1));
+            expect(chatService.sendDirect).toHaveBeenCalledWith(55, '확인한 답장', expect.any(String), expect.anything());
+        } else {
+            if (mode === 'changed') await dialog.findByText(/대화가 바뀌었어요/);
+            if (mode === 'revoked') await dialog.findByText(/최신 대화를 확인하지 못했어요/);
+            expect(chatService.sendDirect).not.toHaveBeenCalled();
+        }
+        expect(streamLocalAiTurn).not.toHaveBeenCalled();
+    });
+
+    it('reads browser preferences, waits for confirmation and opens unread conversations without marking a room read', async () => {
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN', termsAgreed: true });
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
+        const old = localStorage.getItem('reserve:chat-color');
+        const target = old === 'rose' ? 'violet' : 'rose';
+        const send = streamLocalAiTurn
+            .mockResolvedValueOnce({ message: '이 브라우저의 설정이에요.', privateData: true, controls: { kind: 'read', setting: 'all' } })
+            .mockResolvedValueOnce({ message: '바꿀까요?', privateData: true, controls: { kind: 'change', setting: 'bubble', value: target, expiresAt: Date.now() + 300000 } })
+            .mockResolvedValueOnce({ message: '안 읽은 메시지 2개가 있어요.', privateData: true, controls: { kind: 'unread' } });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        const ask = text => {
+            fireEvent.change(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' }), { target: { value: text } });
+            fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        };
+        try {
+            ask('내 설정 보여줘');
+            expect(await screen.findByText(/^계절 효과 · /)).toBeVisible();
+            ask('말풍선 색 바꿔줘');
+            const confirm = await screen.findByRole('button', { name: '적용하기' });
+            expect(localStorage.getItem('reserve:chat-color')).toBe(old);
+            fireEvent.click(confirm);
+            await screen.findByText(/설정을 변경했어요/);
+            expect(localStorage.getItem('reserve:chat-color')).toBe(target);
+            expect(screen.queryByRole('button', { name: '적용하기' })).toBeNull();
+            ask('안 읽은 메시지 보여줘');
+            fireEvent.click(await screen.findByRole('button', { name: '안 읽은 대화 보기' }));
+            await waitFor(() => expect(useMessengerStore.getState().view).toBe('conversations'));
+            expect(useMessengerStore.getState().activeThread).toBe(false);
+            expect(chatService.markRead).not.toHaveBeenCalled();
+            expect(send.mock.calls[2][0].previous).toBeUndefined();
+        } finally {
+            if (old === null) localStorage.removeItem('reserve:chat-color');
+            else localStorage.setItem('reserve:chat-color', old);
+            act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'reserve:chat-color', storageArea: localStorage })));
+        }
+    });
+
+    it('continues from one exchange and keeps private reservation rows out of the next model request', async () => {
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN', termsAgreed: true });
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
+        const send = streamLocalAiTurn
+            .mockResolvedValueOnce({ message: '최근 신청한 예약이에요.', reservations: [
+                { storeName: '테스트 공방', date: '2027-02-09', time: '11:30', status: 'CONFIRMED' },
+            ] })
+            .mockResolvedValueOnce({ message: '공개 가게를 찾아드릴 수 있어요.' })
+            .mockResolvedValueOnce({ message: '가게 이름이나 동네를 알려주세요.' });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        const ask = question => {
+            fireEvent.change(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' }), { target: { value: question } });
+            fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        };
+        ask('내 예약 보여줘');
+        expect(screen.getByRole('status', { name: '내 예약에 관한 질문을 읽고 있어요' })).toBeInTheDocument();
+        expect(await screen.findByText('테스트 공방')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: '내 예약에서 보기' })).toHaveAttribute('href', '/my-reservations');
+        ask('다른 도구는 뭐가 있어?');
+        expect(await screen.findByText('공개 가게를 찾아드릴 수 있어요.')).toBeInTheDocument();
+        expect(send.mock.calls[1][0].previous).toEqual({ question: '내 예약 보여줘', answer: '최근 신청한 예약이에요.' });
+        ask('좀 더 자세히 알려줘');
+        expect(await screen.findByText('가게 이름이나 동네를 알려주세요.')).toBeInTheDocument();
+        expect(send.mock.calls[2][0].previous).toEqual({ question: '다른 도구는 뭐가 있어?', answer: '공개 가게를 찾아드릴 수 있어요.' });
+    });
+
+    it('discards an in-flight AI reply and draft when the signed-in member changes', async () => {
+        const member = id => ({ id, role: 'ADMIN', email: `admin${id}@example.test`, termsAgreed: true });
+        useAuthStore.getState().login(member(7));
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
+        let finish;
+        const send = streamLocalAiTurn.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        const input = screen.getByRole('textbox', { name: 'AI 도우미에게 질문' });
+        fireEvent.change(input, { target: { value: '첫 계정 질문' } });
+        fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        await waitFor(() => expect(send).toHaveBeenCalledOnce());
+        fireEvent.change(input, { target: { value: '첫 계정 초안' } });
+        act(() => useAuthStore.getState().login(member(8)));
+        expect(send.mock.calls[0][1].signal.aborted).toBe(true);
+        await act(async () => finish({ message: '첫 계정의 늦은 답변' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        expect(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' })).toHaveValue('');
+        expect(screen.getByRole('log', { name: 'AI 도우미 대화' })).not.toHaveTextContent('첫 계정');
+    });
+
+    it('cancels an AI submission waiting on browser storage as soon as deletion is confirmed', async () => {
+        useAuthStore.getState().login({ id: 7, role: 'ADMIN', email: 'admin7@example.test' });
+        vi.stubGlobal('indexedDB', {});
+        vi.spyOn(aiHistory, 'readAiHistory').mockResolvedValue({ turns: [], hasOlder: false });
+        let saved, deleted;
+        vi.spyOn(aiHistory, 'writeAiTurn').mockImplementation(() => new Promise(resolve => { saved = resolve; }));
+        vi.spyOn(aiHistory, 'deleteAiHistory').mockImplementation(() => new Promise(resolve => { deleted = resolve; }));
+        const send = vi.spyOn(api, 'post').mockRejectedValue(new Error('Unexpected request'));
+        const conversation = getLocalAiConversation(7);
+        conversation.setDraft('저장 중인 질문');
+        const sending = conversation.ask();
+        await waitFor(() => expect(saved).toBeTypeOf('function'));
+        conversation.setDraft('작성 중인 질문');
+        const clearing = conversation.clear();
+        saved(true);
+        await sending;
+        expect(send).not.toHaveBeenCalled();
+        expect(streamLocalAiTurn).not.toHaveBeenCalled();
+        deleted();
+        await clearing;
+        expect(conversation.state.getState()).toMatchObject({ turns: [], pendingId: null, draft: '작성 중인 질문' });
     });
 
     it('사진과 본문을 밀면 기존 초안을 지키고 마지막 답장 대상의 ID만 전송해요', async () => {
@@ -368,6 +1154,12 @@ describe('MessengerContent', () => {
         await waitFor(() => expect(download).toHaveBeenCalledOnce());
         expect(download.mock.instances[0].download).toBe('guide.pdf');
         expect(attachmentService.getFile).toHaveBeenCalledWith('/api/chat/files/10', expect.any(AbortSignal));
+        attachmentService.checkAttachmentAccess.mockResolvedValueOnce(null);
+        fireEvent.click(screen.getByRole('button', { name: '파일 내려받기: guide.pdf' }));
+        await waitFor(() => expect(download).toHaveBeenCalledTimes(2));
+        expect(download.mock.instances[1].download).toBe('guide.pdf');
+        expect(attachmentService.getFile).toHaveBeenCalledOnce();
+        expect(attachmentService.checkAttachmentAccess).toHaveBeenCalledWith('/api/chat/files/10', expect.any(AbortSignal));
     });
 
     it('drags a photo from its delete half without deleting it and sends in the new order', async () => {
@@ -410,95 +1202,6 @@ describe('MessengerContent', () => {
         expect(chatService.sendImage.mock.calls.map(([, file]) => file)).toEqual([photos[1], photos[0]]);
     });
 
-    it.each(['send', 'changed', 'cancel', 'revoked'])('drafts only for the chosen room and checks the confirmed reply (%s)', async mode => {
-        useAuthStore.getState().login({ id: 7, role: 'ADMIN', termsAgreed: true });
-        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
-        const createdAt = new Date().toISOString();
-        const room = { roomId: 55, type: 'DIRECT', viewerRole: 'OWNER', canSend: true, title: '동행인',
-            messages: [{ id: 10, content: '토요일에 볼까요?', senderRole: 'MEMBER', createdAt },
-                { id: 11, content: '오후 3시는 어때요?', senderRole: 'MEMBER', createdAt }] };
-        chatService.listConversations.mockResolvedValue(page([55, 56].map(roomId => ({
-            type: 'DIRECT', roomId, viewerRole: 'OWNER', counterpartName: roomId === 55 ? '동행인' : '다른 친구', unread: 1,
-        }))));
-        chatService.openDirectRoom.mockResolvedValue(room);
-        chatService.sendDirect.mockResolvedValue({ id: 12, senderRole: 'OWNER', content: '확인한 답장', createdAt });
-        renderMessenger({ surface: 'panel' });
-        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
-        if (mode === 'changed') {
-            streamLocalAiTurn.mockResolvedValueOnce({ message: '대화를 선택해 주세요.', controls: { kind: 'reply' }, privateData: true });
-            fireEvent.change(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' }), { target: { value: '답장 초안 만들어줘' } });
-            fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
-            await screen.findByText('대화를 선택해 주세요.');
-            expect(streamLocalAiTurn).toHaveBeenCalledOnce();
-            streamLocalAiTurn.mockClear();
-        } else fireEvent.click(await screen.findByRole('button', { name: 'AI 대화 관리' }));
-        fireEvent.click(await screen.findByText('답장할 대화 선택'));
-        await screen.findByText(/답장할 대화를 선택해 주세요/);
-        expect(chatService.openDirectRoom).not.toHaveBeenCalled();
-        fireEvent.click(await screen.findByText('동행인'));
-        const field = await screen.findByRole('textbox', { name: '답장 초안' }, { timeout: 3000 });
-        expect(field.value).toContain('토요일 오후 3시');
-        expect(chatService.openDirectRoom).toHaveBeenCalledWith(55);
-        expect(chatService.openDirectRoom).not.toHaveBeenCalledWith(56);
-        expect(streamLocalAiTurn).not.toHaveBeenCalled();
-        expect(chatService.sendDirect).not.toHaveBeenCalled();
-        fireEvent.change(field, { target: { value: '확인한 답장' } });
-        const dialog = within(field.closest('[role="dialog"]'));
-        if (mode === 'changed') chatService.openDirectRoom.mockResolvedValue({ ...room, messages: [...room.messages,
-            { id: 12, content: '다음에 봐요', senderRole: 'MEMBER', createdAt }] });
-        if (mode === 'revoked') chatService.openDirectRoom.mockRejectedValueOnce({ status: 403 });
-        const submit = dialog.getByRole('button', { name: mode === 'cancel' ? '취소' : '확인 후 전송' });
-        fireEvent.click(submit);
-        if (mode === 'send') {
-            fireEvent.click(submit);
-            await waitFor(() => expect(chatService.sendDirect).toHaveBeenCalledTimes(1));
-            expect(chatService.sendDirect).toHaveBeenCalledWith(55, '확인한 답장', expect.any(String), expect.anything());
-        } else {
-            if (mode === 'changed') await dialog.findByText(/대화가 바뀌었어요/);
-            if (mode === 'revoked') await dialog.findByText(/최신 대화를 확인하지 못했어요/);
-            expect(chatService.sendDirect).not.toHaveBeenCalled();
-        }
-        expect(streamLocalAiTurn).not.toHaveBeenCalled();
-    });
-
-    it('reads browser preferences, waits for confirmation and opens unread conversations without marking a room read', async () => {
-        useAuthStore.getState().login({ id: 7, role: 'ADMIN', termsAgreed: true });
-        vi.spyOn(api, 'get').mockResolvedValue({ available: true });
-        const old = localStorage.getItem('reserve:chat-color');
-        const target = old === 'rose' ? 'violet' : 'rose';
-        const send = streamLocalAiTurn
-            .mockResolvedValueOnce({ message: '이 브라우저의 설정이에요.', privateData: true, controls: { kind: 'read', setting: 'all' } })
-            .mockResolvedValueOnce({ message: '바꿀까요?', privateData: true, controls: { kind: 'change', setting: 'bubble', value: target, expiresAt: Date.now() + 300000 } })
-            .mockResolvedValueOnce({ message: '안 읽은 메시지 2개가 있어요.', privateData: true, controls: { kind: 'unread' } });
-        renderMessenger({ surface: 'panel' });
-        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
-        const ask = text => {
-            fireEvent.change(screen.getByRole('textbox', { name: 'AI 도우미에게 질문' }), { target: { value: text } });
-            fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
-        };
-        try {
-            ask('내 설정 보여줘');
-            expect(await screen.findByText(/^계절 효과 · /)).toBeVisible();
-            ask('말풍선 색 바꿔줘');
-            const confirm = await screen.findByRole('button', { name: '적용하기' });
-            expect(localStorage.getItem('reserve:chat-color')).toBe(old);
-            fireEvent.click(confirm);
-            await screen.findByText(/설정을 변경했어요/);
-            expect(localStorage.getItem('reserve:chat-color')).toBe(target);
-            expect(screen.queryByRole('button', { name: '적용하기' })).toBeNull();
-            ask('안 읽은 메시지 보여줘');
-            fireEvent.click(await screen.findByRole('button', { name: '안 읽은 대화 보기' }));
-            await waitFor(() => expect(useMessengerStore.getState().view).toBe('conversations'));
-            expect(useMessengerStore.getState().activeThread).toBe(false);
-            expect(chatService.markRead).not.toHaveBeenCalled();
-            expect(send.mock.calls[2][0].previous).toBeUndefined();
-        } finally {
-            if (old === null) localStorage.removeItem('reserve:chat-color');
-            else localStorage.setItem('reserve:chat-color', old);
-            act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'reserve:chat-color', storageArea: localStorage })));
-        }
-    });
-
     it('omits the reservation bell on home and keeps it in the conversations list', async () => {
         useMessengerStore.getState().showHome();
         renderMessenger({ surface: 'page', onClose: vi.fn() });
@@ -513,15 +1216,20 @@ describe('MessengerContent', () => {
         expect(document.getElementById(notificationId)).toHaveAttribute('data-enter-motion', 'none');
     });
 
+    const findLoadedMessage = id => screen.findByText(`이전 ${id}`, { selector: `[data-message-id="${id}"] span` });
+
     it.each(profileLongChats ? [50, 200, 500] : [50])(
         'keeps %i loaded messages out of draft updates and sends the current text', async count => {
             const createdAt = new Date().toISOString();
             chatService.getSupport.mockResolvedValue({ roomId: 1, type: 'SUPPORT', viewerRole: 'MEMBER', canSend: true,
                 messages: Array.from({ length: count }, (_, i) => ({ id: i + 1, senderRole: 'ADMIN', content: `이전 ${i + 1}`, createdAt })) });
             chatService.sendSupport.mockResolvedValue({ id: count + 1, senderRole: 'MEMBER', content: '보낼 메시지 8', createdAt });
-            renderMessenger();
-            await screen.findByText(`이전 ${count}`);
-            const input = screen.getByRole('textbox');
+            const { container } = renderMessenger();
+            await findLoadedMessage(count);
+            expect(container.querySelectorAll('[data-message-id]')).toHaveLength(count);
+            // 말풍선마다 있는 메뉴 버튼을 훑는 시간이 입력 성능 측정에 섞이지 않게 해요.
+            const composer = within(container.querySelector('.reserve-chat-composer'));
+            const input = composer.getByRole('textbox');
             const mount = profileMessages.mock.calls.find(([, phase]) => phase === 'mount')?.[2];
             expect(mount).toBeDefined();
             profileMessages.mockClear();
@@ -533,7 +1241,7 @@ describe('MessengerContent', () => {
             }
             expect(updates).toHaveLength(0);
 
-            fireEvent.click(screen.getByRole('button', { name: '보내기', exact: true }));
+            fireEvent.click(composer.getByRole('button', { name: '보내기', exact: true }));
             await waitFor(() => expect(chatService.sendSupport).toHaveBeenCalledTimes(1));
             expect(chatService.sendSupport.mock.calls[0][0]).toBe('보낼 메시지 8');
             expect(input).toHaveValue('');
@@ -549,14 +1257,15 @@ describe('MessengerContent', () => {
             hasOlderMessages: true, nextBeforeId: 51, messages: messagesFrom(51, 450) });
         chatService.getHistory.mockResolvedValue({ messages: messagesFrom(1, 50), hasMore: false });
         const { container } = renderMessenger();
-        await screen.findByText('이전 500');
+        await findLoadedMessage(500);
         const body = container.querySelector('.reserve-messenger-thread-body');
         Object.defineProperty(body, 'scrollHeight', { get: () => body.querySelectorAll('[data-message-id]').length * 36 });
         body.scrollTop = 180;
         profileMessages.mockClear();
 
-        fireEvent.click(screen.getByRole('button', { name: '이전 메시지 보기' }));
-        await screen.findByText('이전 1');
+        const history = within(body.querySelector('.reserve-messenger-history-action'));
+        fireEvent.click(history.getByRole('button', { name: '이전 메시지 보기' }));
+        await findLoadedMessage(1);
         expect(chatService.getHistory).toHaveBeenCalledExactlyOnceWith(1, 51, 50);
         expect(body.scrollTop).toBe(180 + 50 * 36);
         expect(body.querySelectorAll('[data-message-id]')).toHaveLength(500);
@@ -631,6 +1340,10 @@ describe('MessengerContent', () => {
         expect(screen.getByRole('button', unread)).toBeInTheDocument();
         expect(screen.queryByRole('button', read)).toBeNull();
         expect(screen.queryByRole('button', { name: '대화 더 보기' })).toBeNull();
+        fireEvent.click(filters.getByRole('radio', { name: '안 읽음' }));
+        expect(filters.getByRole('radio', { name: '전체' })).toBeChecked();
+        expect(screen.getByRole('button', inquiry)).toBeInTheDocument();
+        expect(screen.getByRole('button', read)).toBeInTheDocument();
         expect(chatService.listConversations).toHaveBeenCalledExactlyOnceWith(0);
     });
 
@@ -692,6 +1405,15 @@ describe('MessengerContent', () => {
         await user.click(screen.getByRole('button', { name: '대화', exact: true }));
         await user.click(screen.getByRole('button', { name: '채팅 검색' }));
         const input = screen.getByRole('searchbox', { name: '대화 상대, 메시지, 가게 검색' });
+        const search = input.closest('.reserve-messenger-store-search');
+        const filters = search.querySelector('.reserve-messenger-search-filters');
+        expect(search).toHaveClass('reserve-search-page--entering');
+        expect(filters).toHaveClass('reserve-search-motion-content');
+        const stores = within(filters).getByRole('radio', { name: '가게' });
+        fireEvent.click(stores);
+        expect(stores).toBeChecked();
+        fireEvent.click(stores);
+        expect(within(filters).getByRole('radio', { name: '전체' })).toBeChecked();
         expect(storeService.getStores).not.toHaveBeenCalled();
         expect(chatService.getStore).not.toHaveBeenCalled();
         expect(chatService.getSupport).not.toHaveBeenCalled();
@@ -714,12 +1436,20 @@ describe('MessengerContent', () => {
         expect(container.querySelector('.reserve-messenger')).toHaveClass('is-returning-to-list');
         finishThreadAnimation(thread);
         expect(useMessengerStore.getState()).toMatchObject({ activeThread: false, storeSearch: { visible: true } });
-        expect(await screen.findByRole('searchbox', { name: '대화 상대, 메시지, 가게 검색' })).toHaveValue('공방');
+        const restoredInput = await screen.findByRole('searchbox', { name: '대화 상대, 메시지, 가게 검색' });
+        expect(restoredInput).toHaveValue('공방');
         await waitFor(() => expect(screen.getByRole('button', { name: '이웃 공방, 문의 시작' })).toHaveFocus());
         expect(container.querySelector('.reserve-messenger-store-search .reserve-messenger-list-scroll').scrollTop).toBe(88);
         expect(chatService.sendStore).not.toHaveBeenCalled();
-        await user.click(screen.getByRole('button', { name: '취소' }));
+        const restoredSearch = restoredInput.closest('.reserve-messenger-store-search');
+        const restoredFilters = restoredSearch.querySelector('.reserve-messenger-search-filters');
+        fireEvent.click(screen.getByRole('button', { name: '취소' }));
+        expect(restoredSearch).toHaveClass('reserve-search-page--leaving');
+        expect(restoredSearch).toHaveAttribute('inert');
+        expect(restoredFilters).toHaveClass('reserve-search-motion-content');
+        expect(restoredFilters).toBeInTheDocument();
         expect(await screen.findByRole('button', { name: '채팅 검색' })).toBeInTheDocument();
+        expect(restoredFilters).not.toBeInTheDocument();
         expect(useMessengerStore.getState().storeSearch).toBeNull();
     });
 
@@ -815,6 +1545,107 @@ describe('MessengerContent', () => {
         expect(onClose).toHaveBeenCalledOnce();
         expect(useMessengerStore.getState().view).toBe(view);
         await waitFor(() => expect(chatService.listConversations).toHaveBeenCalled());
+    });
+
+    describe('모바일 스와이프', () => {
+        const finger = (clientX, clientY = 140, identifier = 1) => ({ clientX, clientY, identifier });
+        const swipe = (target, from, to, y = 140) => {
+            fireEvent.touchStart(target, { touches: [finger(from)] });
+            const allowed = fireEvent.touchMove(target, { touches: [finger(to, y)] });
+            fireEvent.touchEnd(target, { touches: [], changedTouches: [finger(to, y)] });
+            return allowed;
+        };
+        beforeEach(() => {
+            Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+            useMessengerStore.getState().showHome();
+        });
+
+        it('홈·대화·설정 사이를 한 탭씩 넘기고 맨 끝에서 멈춰요', async () => {
+            const { container } = renderMessenger();
+            const active = () => container.querySelector('.reserve-messenger-footer [aria-current="page"]');
+            const slide = (selector, left) => swipe(container.querySelector(selector), left ? 260 : 100, left ? 100 : 260);
+            expect(slide('.reserve-messenger-home-scroll', false)).toBe(true);
+            expect(active()).toHaveAccessibleName('홈');
+            expect(slide('.reserve-messenger-home-scroll', true)).toBe(false);
+            expect(active()).toHaveAccessibleName('대화');
+            slide('.reserve-messenger-list-scroll', true);
+            expect(active()).toHaveAccessibleName('설정');
+            expect(slide('.reserve-messenger-settings-scroll', true)).toBe(true);
+            slide('.reserve-messenger-settings-scroll', false);
+            expect(active()).toHaveAccessibleName('대화');
+            slide('.reserve-messenger-list-scroll', false);
+            await waitFor(() => expect(active()).toHaveAccessibleName('홈'));
+            expect(chatService.getSupport).not.toHaveBeenCalled();
+        });
+
+        it('화면 가장자리·세로 이동·가로 스크롤·열린 시트와 여러 손가락은 가로채지 않아요', () => {
+            const { container } = renderMessenger();
+            const home = container.querySelector('.reserve-messenger-home-scroll');
+            expect(swipe(home, 380, 140)).toBe(true);
+            expect(swipe(home, 250, 130, 340)).toBe(true);
+            expect(swipe(screen.getByRole('button', { name: '고객지원에 문의' }), 260, 100)).toBe(true);
+            fireEvent.touchStart(home, { touches: [finger(260)] });
+            fireEvent.touchMove(home, { touches: [finger(220)] });
+            fireEvent.scroll(home);
+            fireEvent.touchEnd(home, { touches: [], changedTouches: [finger(100)] });
+            fireEvent.touchStart(home, { touches: [finger(260)] });
+            fireEvent.touchStart(home, { touches: [finger(260), finger(200, 140, 2)] });
+            expect(fireEvent.touchMove(home, { touches: [finger(100)] })).toBe(true);
+            fireEvent.touchEnd(home, { touches: [], changedTouches: [finger(100)] });
+            document.documentElement.dataset.reserveModalOpen = 'true';
+            try { expect(swipe(home, 260, 100)).toBe(true); }
+            finally { delete document.documentElement.dataset.reserveModalOpen; }
+            Object.defineProperties(home, { scrollWidth: { value: 650 }, clientWidth: { value: 390 } });
+            home.style.overflowX = 'auto';
+            expect(swipe(home.querySelector('p'), 260, 100)).toBe(true);
+            expect(useMessengerStore.getState().view).toBe('home');
+        });
+
+        it('일반 대화는 말풍선 답장과 입력을 지키고 여백을 오른쪽으로 밀 때만 목록으로 돌아가요', async () => {
+            chatService.getSupport.mockResolvedValue({
+                roomId: 1, type: 'SUPPORT', viewerRole: 'MEMBER', canSend: true, messageRepliesEnabled: true,
+                messages: [{ id: 21, senderRole: 'ADMIN', content: '답장할 메시지', createdAt: new Date().toISOString() }],
+            });
+            const onClose = vi.fn();
+            const { container } = renderMessenger({ onClose });
+            fireEvent.click(screen.getByRole('button', { name: '고객지원에 문의' }));
+            const text = await screen.findByText('답장할 메시지');
+            const body = text.closest('.reserve-messenger-thread-body');
+            const thread = body.closest('.reserve-messenger-thread');
+            const input = screen.getByRole('textbox', { name: '메시지 입력' });
+            swipe(text, 100, 260);
+            expect(container.querySelector('.reserve-chat-reply-draft')).toHaveTextContent('답장할 메시지');
+            expect(input).toHaveFocus();
+            fireEvent.compositionStart(input);
+            expect(swipe(input, 100, 260)).toBe(true);
+            expect(swipe(body, 100, 260)).toBe(true);
+            fireEvent.compositionEnd(input);
+            input.blur();
+            expect(swipe(body, 18, 260)).toBe(true);
+            expect(swipe(body, 260, 100)).toBe(true);
+            expect(thread.closest('.reserve-messenger')).not.toHaveClass('is-returning-to-list');
+            swipe(body, 100, 260);
+            expect(thread.closest('.reserve-messenger')).toHaveClass('is-returning-to-list');
+            finishThreadAnimation(thread);
+            expect(useMessengerStore.getState().activeThread).toBe(false);
+            expect(onClose).not.toHaveBeenCalled();
+            expect(chatService.sendReply).not.toHaveBeenCalled();
+        });
+
+        it('AI 대화 여백을 오른쪽으로 밀면 대화를 연 홈과 기존 버튼 초점으로 돌아가요', async () => {
+            useAuthStore.getState().login({ id: 7, role: 'ADMIN', name: '관리자' });
+            useMessengerStore.getState().syncIdentity(messengerIdentityOf(useAuthStore.getState()));
+            useMessengerStore.getState().showHome();
+            vi.spyOn(api, 'get').mockResolvedValue({ available: true, pilot: true, providerName: '검증용 AI' });
+            vi.spyOn(aiHistory, 'readAiHistory').mockResolvedValue({ turns: [], hasOlder: false });
+            const { container } = renderMessenger();
+            fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+            const body = container.querySelector('.reserve-messenger-ai .reserve-messenger-thread-body');
+            expect(swipe(body, 260, 100)).toBe(true);
+            swipe(body, 100, 260);
+            expect(await screen.findByRole('button', { name: 'AI 도우미' })).toHaveFocus();
+            expect(streamLocalAiTurn).not.toHaveBeenCalled();
+        });
     });
 
     it('keeps thread back separate from closing the whole mobile messenger', async () => {
@@ -1077,6 +1908,41 @@ describe('MessengerContent', () => {
         expect(chatService.getSupport).toHaveBeenCalledTimes(1);
     });
 
+    it('reopens the conversation with its cached photo once the fresh thread arrives', async () => {
+        const thumbnailUrl = '/api/chat/images/109/thumbnail';
+        const getImage = vi.spyOn(attachmentService, 'getImage').mockResolvedValue({ blob: new Blob(['photo'], { type: 'image/jpeg' }) });
+        vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:thumbnail');
+        vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+        vi.stubGlobal('IntersectionObserver', class {
+            constructor(callback) { this.callback = callback; }
+            observe(target) { this.callback([{ target, isIntersecting: true }]); }
+            disconnect() {}
+        });
+        chatService.listConversations.mockResolvedValue(page([{ roomId: 1, type: 'SUPPORT', viewerRole: 'MEMBER',
+            counterpartName: 'RESERVE 고객지원', unread: 0 }]));
+        chatService.getSupport.mockImplementation(async () => ({ roomId: 1, type: 'SUPPORT', viewerRole: 'MEMBER',
+            title: 'RESERVE 고객지원', canSend: true, messages: [{ id: 109, senderRole: 'ADMIN', content: '',
+                createdAt: '2026-11-27T12:00:00', imageUrl: '/api/chat/images/109', imageThumbnailUrl: thumbnailUrl }] }));
+        useMessengerStore.getState().showConversations();
+        const { container } = renderMessenger({ surface: 'panel' });
+        const open = async () => fireEvent.click(await screen.findByRole('button', { name: /RESERVE 고객지원(?! 대화 메뉴)/ }));
+        const thread = () => container.querySelector('.reserve-messenger-thread');
+
+        await open();
+        fireEvent.load(await screen.findByAltText('대화에 첨부한 사진'));
+        finishThreadAnimation(thread());
+        fireEvent.click(screen.getByRole('button', { name: '대화 목록으로 돌아가기' }));
+        finishThreadAnimation(thread());
+        await waitFor(() => expect(screen.queryByAltText('대화에 첨부한 사진')).toBeNull());
+        await open();
+
+        expect(await screen.findByAltText('대화에 첨부한 사진')).toHaveAttribute('src', 'blob:thumbnail');
+        expect(screen.queryByLabelText('사진을 불러오는 중')).toBeNull();
+        expect(chatService.getSupport).toHaveBeenCalledTimes(2);
+        expect(getImage.mock.calls.map(([url]) => url)).toEqual([thumbnailUrl]);
+        expect(attachmentService.checkAttachmentAccess).not.toHaveBeenCalled();
+    });
+
     it.each([390, 960])('keeps an empty conversation list free of duplicate inquiry actions at %ipx', async width => {
         Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
         useMessengerStore.getState().showConversations();
@@ -1181,6 +2047,78 @@ describe('MessengerContent', () => {
         });
         view.unmount();
         expect(notifications[0].close).toHaveBeenCalled();
+    });
+
+    it('applies quiet mode and silent fixed-copy notifications without changing the conversation list preference', async () => {
+        const NotificationApi = vi.fn(function () { this.close = vi.fn(); });
+        NotificationApi.permission = 'granted';
+        NotificationApi.requestPermission = vi.fn();
+        vi.stubGlobal('Notification', NotificationApi);
+        vi.stubGlobal('isSecureContext', true);
+        vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+        useMessengerStore.getState().showSettings();
+        const view = renderMessenger();
+        const changeFromAnotherTab = (key, value) => act(() => {
+            localStorage.setItem(key, value);
+            window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }));
+        });
+        try {
+            fireEvent.click(screen.getByRole('switch', { name: 'PC 알림음' }));
+            fireEvent.click(screen.getByRole('switch', { name: '방해 금지' }));
+            expect(screen.getByRole('switch', { name: '메시지 미리보기' })).toHaveAttribute('aria-checked', 'true');
+            fireEvent.click(screen.getByRole('button', { name: 'PC 알림 켜기' }));
+            await screen.findByRole('button', { name: 'PC 알림 끄기' });
+            fireEvent.click(screen.getByRole('button', { name: '홈' }));
+            fireEvent.click(await screen.findByRole('button', { name: '고객지원에 문의' }));
+            await waitFor(() => expect(chatService.pollRoom).toHaveBeenCalled());
+            chatService.pollRoom.mockResolvedValueOnce([{ id: 2, senderRole: 'ADMIN', content: '방해 금지 중 받은 글' }]);
+            fireEvent.focus(window);
+            expect(await screen.findByText('방해 금지 중 받은 글')).toBeInTheDocument();
+            expect(NotificationApi).not.toHaveBeenCalled();
+            changeFromAnotherTab('reserve:chat-quiet', 'off');
+            chatService.pollRoom.mockResolvedValueOnce([{ id: 3, senderRole: 'ADMIN', content: '알림음 없이 받은 글' }]);
+            fireEvent.focus(window);
+            await waitFor(() => expect(NotificationApi).toHaveBeenCalledExactlyOnceWith('RESERVE 새 메시지', {
+                body: '새 메시지가 도착했어요. RESERVE에서 확인해주세요.', tag: 'reserve-chat', silent: true,
+            }));
+        } finally {
+            view.unmount();
+            changeFromAnotherTab('reserve:chat-sound', 'on');
+            changeFromAnotherTab('reserve:chat-quiet', 'off');
+        }
+    });
+
+    it('toggles PC alerts in the list and mutes only the current thread from its header', async () => {
+        const NotificationApi = vi.fn();
+        NotificationApi.permission = 'granted';
+        NotificationApi.requestPermission = vi.fn();
+        vi.stubGlobal('Notification', NotificationApi);
+        vi.stubGlobal('isSecureContext', true);
+        vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+        chatService.getSupport.mockResolvedValue({
+            roomId: 1, type: 'SUPPORT', title: 'RESERVE 고객지원', viewerRole: 'MEMBER', canSend: true, messages: [],
+        });
+        const { container } = renderMessenger({ surface: 'page' });
+        const list = within(screen.getByRole('complementary', { name: '대화 목록' }));
+        fireEvent.click(list.getByRole('button', { name: '전체 채팅 알림 켜기' }));
+        const masterOn = await list.findByRole('button', { name: '전체 채팅 알림 끄기' });
+        const thread = within(container.querySelector('.reserve-messenger-thread-heading'));
+        const mute = await thread.findByRole('button', { name: '이 대화 알림 끄기' });
+        await waitFor(() => expect(mute).toBeEnabled());
+        fireEvent.click(mute);
+        expect(thread.getByRole('button', { name: '이 대화 알림 켜기' })).toBeInTheDocument();
+        expect(masterOn).toBeInTheDocument();
+
+        await waitFor(() => expect(chatService.pollRoom).toHaveBeenCalled());
+        chatService.pollRoom.mockResolvedValueOnce([{ id: 2, senderRole: 'ADMIN', content: '음소거 중 새 메시지' }]);
+        fireEvent.focus(window);
+        expect(await screen.findByText('음소거 중 새 메시지')).toBeInTheDocument();
+        expect(NotificationApi).not.toHaveBeenCalled();
+
+        fireEvent.click(masterOn);
+        expect(list.getByRole('button', { name: '전체 채팅 알림 켜기' })).toBeInTheDocument();
+        expect(thread.getByRole('button', { name: '이 대화 알림 켜기' })).toBeInTheDocument();
+        expect(NotificationApi.requestPermission).not.toHaveBeenCalled();
     });
 
     it('reads through the received cursor after focus returns and retries a failed acknowledgement', async () => {

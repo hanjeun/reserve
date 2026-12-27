@@ -330,6 +330,7 @@ public class LoginMethodService {
         changed(current);
     }
 
+    @kr.it.reserve.global.scheduling.SharedSweep("login-challenge-cleanup")
     @Scheduled(fixedDelay = 900_000)
     @Transactional
     public void removeExpiredChallenges() { challenges.deleteByExpiresAtBefore(subjects.now()); }
@@ -371,7 +372,7 @@ public class LoginMethodService {
         String access = CookieUtil.getCookie(request, "access_token");
         if (access != null) {
             try { return memberId.equals(tokens.getUserId(access)); }
-            catch (io.jsonwebtoken.ExpiredJwtException expired) { /* 리프레시 쿠키는 액세스 쿠키보다 오래 남을 수 있다. */ }
+            catch (kr.it.reserve.config.jwt.SignedTokens.Expired expired) { /* 리프레시 쿠키는 액세스 쿠키보다 오래 남을 수 있다. */ }
             catch (RuntimeException invalid) { return false; }
         }
         for (String refresh : CookieUtil.getCookieValues(request, "refresh_token")) {

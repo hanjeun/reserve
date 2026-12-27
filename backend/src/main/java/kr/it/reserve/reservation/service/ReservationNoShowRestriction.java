@@ -215,6 +215,7 @@ public class ReservationNoShowRestriction {
         return record.correct(now);
     }
 
+    @kr.it.reserve.global.scheduling.SharedSweep("reservation-no-show-retention")
     @Scheduled(cron = "0 20 4 * * *", zone = "Asia/Seoul")
     @Transactional
     public void removeExpiredRecords() {
@@ -223,7 +224,7 @@ public class ReservationNoShowRestriction {
         manualRestrictions.deleteExpired(now);
     }
 
-    private static LocalDateTime earliestRelevantTime(LocalDateTime now) {
+    public static LocalDateTime earliestRelevantTime(LocalDateTime now) {
         return now.minusDays(WINDOW_DAYS + RESTRICTION_DAYS);
     }
 }

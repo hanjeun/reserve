@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Flex, Modal, Typography } from 'antd';
+import { Flex, Typography } from 'antd';
+import ResponsiveModal from '../../components/common/ResponsiveModal';
 import { InfoCircleOutlined } from '../../components/common/icons';
 import api from '../../api/axios';
 import { writeSessionCookies } from '../../api/sessionRefresh';
@@ -34,10 +35,8 @@ const OAuthCallback = () => {
     const returnAfterLogin = useCallback(user => {
         rememberLoginFeedback(user);
         const target = consumeLoginRedirect(passkeyReturn?.path);
-        if (passkeyReturn) {
-            const direction = passkeyReturn.prevented && target !== '/' ? 'from-right' : 'from-left';
-            navigate(target, { replace: true, state: { reserveRouteMotion: direction } });
-        } else window.location.replace(target);
+        if (passkeyReturn) navigate(target, { replace: true });
+        else window.location.replace(target);
     }, [navigate, passkeyReturn]);
 
     useEffect(() => {
@@ -114,14 +113,15 @@ const OAuthCallback = () => {
         <div className={offer ? 'reserve-login-choice-wait' : undefined}>
             <RouteLoadingSkeleton />
         </div>
-        <Modal title={<Flex align="center" gap={8}><InfoCircleOutlined aria-hidden="true" />로그인을 유지할까요?</Flex>}
-            open={open} centered okText="로그인 유지" cancelText="이번만 로그인" confirmLoading={saving}
+        <ResponsiveModal title={<Flex align="center" gap={8}><InfoCircleOutlined aria-hidden="true" />로그인을 유지할까요?</Flex>}
+            open={open} centered mobileSheet={false} keepPageLayout
+            okText="로그인 유지" cancelText="이번만 로그인" confirmLoading={saving}
             cancelButtonProps={{ disabled: saving }} closable={!saving} keyboard={!saving} mask={{ closable: false }}
             onOk={remember} onCancel={() => { if (!posting.current) setOpen(false); }}
             afterClose={() => { if (offer && isCurrentSession(offer.epoch)) returnAfterLogin(offer.user); }}>
             <Typography.Paragraph>개인 기기에서만 로그인 유지를 사용해주세요.</Typography.Paragraph>
             {saveError && <Typography.Text type="danger" role="alert">로그인 유지를 적용하지 못했어요. 다시 시도하거나 이번만 로그인할 수 있어요.</Typography.Text>}
-        </Modal>
+        </ResponsiveModal>
     </>;
 };
 

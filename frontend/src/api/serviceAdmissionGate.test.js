@@ -23,7 +23,7 @@ describe('service entry HTTP boundary', () => {
         await expect(api.post('/api/reservations', { form: 'second click' })).rejects.toMatchObject({ isServiceAdmissionRequired: true });
         expect(adapter).toHaveBeenCalledTimes(1);
         expect(listener).toHaveBeenCalledTimes(2);
-        completeServiceAdmission(currentSession().epoch);
+        expect(completeServiceAdmission(currentSession().epoch).resumingReadsOnly).toBe(false);
         expect(adapter).toHaveBeenCalledTimes(1);
         api.defaults.adapter = config => Promise.resolve(ok(config, 'explicitly submitted'));
         expect(await api.post('/api/reservations', {})).toBe('explicitly submitted');
@@ -40,11 +40,20 @@ describe('service entry HTTP boundary', () => {
         const request = api.get('/api/stores', { params: { page: 2 } });
         await vi.waitFor(() => expect(observed).toHaveBeenCalledOnce());
         expect(calls).toHaveLength(1);
-        completeServiceAdmission(currentSession().epoch);
+        expect(completeServiceAdmission(currentSession().epoch).resumingReadsOnly).toBe(true);
         expect(await request).toBe('stores');
         expect(calls).toHaveLength(2);
         expect(calls[1].params).toEqual({ page: 2 });
         expect(calls[1]._serviceAdmissionRetry).toBe(true);
+    });
+
+    it('keeps the manual submit prompt for a write blocked alongside a pending read', async () => {
+        const epoch = currentSession().epoch;
+        observeServiceAdmission({ _sessionEpoch: epoch, url: '/api/stores', method: 'get' }, gate);
+        const read = waitForServiceAdmission(epoch);
+        observeServiceAdmission({ _sessionEpoch: epoch, url: '/api/reservations', method: 'post' }, gate);
+        expect(completeServiceAdmission(epoch).resumingReadsOnly).toBe(false);
+        await read;
     });
 
     it('does not loop if the server rejects the resumed read again', async () => {

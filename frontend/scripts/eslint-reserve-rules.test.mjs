@@ -25,7 +25,7 @@ test('global style elements are rejected but instance style props remain allowed
 });
 
 const lintCopy = (source, filename = 'src/pages/Home.jsx') => new Linter().verify(source, [{
-    files: ['**/*.{js,jsx}'],
+    files: ['**/*.{js,jsx,ts,tsx}'],
     languageOptions: { ecmaVersion: 'latest', parserOptions: { ecmaFeatures: { jsx: true } } },
     plugins: { reserve: { rules } },
     rules: { 'reserve/user-copy-tone': 'error', 'reserve/no-threatening-copy': 'error' },
@@ -50,6 +50,8 @@ test('legal pages may use formal text but cannot introduce legal threats', () =>
 });
 
 test('reservation consent legal notice retains formal copy without exempting ordinary forms', () => {
-    assert.deepEqual(lintCopy('const text = <p>개인정보 제공 내용을 안내합니다.</p>;', 'src/pages/legal/ReservationConsentNotice.jsx'), []);
-    assert.equal(lintCopy('const text = <p>예약 처리가 완료되었습니다.</p>;', 'src/components/reservation/ReservationConsentField.jsx').length, 1);
+    assert.deepEqual(lintCopy('const text = <p>개인정보 제공 내용을 안내합니다.</p>;', 'src/pages/legal/ReservationConsentNotice.tsx'), []);
+    assert.equal(lintCopy('const text = <p>예약 처리가 완료되었습니다.</p>;', 'src/pages/legal/ReservationConsentNotice.jsx').length, 1);
+    const issues = lintCopy('const text = <p>예약 처리가 완료되었습니다.</p>;', 'src/components/reservation/ReservationConsentField.tsx');
+    assert.deepEqual(issues.map(issue => issue.ruleId), ['reserve/user-copy-tone']);
 });

@@ -6,8 +6,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MyPage from './MyPage';
 import useAuthStore from '../../store/useAuthStore';
 import { businessService, memberService } from '../../services';
-vi.mock('../../hooks/useMemberPlan', () => ({ default: () => ({}) }));
 vi.mock('../../components/member/LoginSecuritySection', () => ({ default: () => null }));
+vi.mock('../../components/member/PlanManagement', () => ({ default: () => null }));
+vi.mock('../../hooks/useMemberPlan', () => ({ default: () => ({}) }));
 
 const feedback = vi.hoisted(() => ({
     message: { error: vi.fn(), warning: vi.fn(), success: vi.fn() },
@@ -33,7 +34,6 @@ vi.mock('../../hooks/useImagePreview', () => ({
 }));
 vi.mock('../../components/common', async () => ({
     Button: (await import('../../components/common/Button')).default,
-    RefreshButton: (await import('../../components/common/RefreshButton')).default,
     FormInput: (await import('../../components/common/FormInput')).default,
     PageContainer: ({ children }) => <main>{children}</main>,
     Avatar: () => null,
@@ -153,6 +153,8 @@ describe('MyPage business edit prefill', () => {
     it.each(['USER', 'BUSINESS', 'ADMIN'])('offers browser draft preferences only to eligible %s accounts', role => {
         useAuthStore.setState({ user: { id: 7, role, name: '회원7' } });
         show();
+        fireEvent.click(screen.getByRole('tab', { name: '설정' }));
+        expect(screen.getByRole('region', { name: '내 정보 수정' })).toContainElement(screen.getByRole('group', { name: '알림 설정' }));
         const toggle = screen.queryByRole('switch', { name: '가게 자동 임시저장' });
         if (role === 'USER') {
             expect(toggle).toBeNull();
@@ -169,6 +171,7 @@ describe('MyPage business edit prefill', () => {
     it('keeps notification settings synchronized and preserves concurrent successful updates', async () => {
         useAuthStore.getState().login({ id: 7, role: 'USER', emailNotificationEnabled: true, marketingAgreed: false });
         show();
+        fireEvent.click(screen.getByRole('tab', { name: '설정' }));
         const mail = deferred();
         const marketing = deferred();
         memberService.updateMember.mockReturnValueOnce(mail.promise);
@@ -190,6 +193,7 @@ describe('MyPage business edit prefill', () => {
     it('does not apply an old consent response after a new session for the same account', async () => {
         useAuthStore.setState({ user: { id: 7, role: 'USER', emailNotificationEnabled: true, marketingAgreed: false } });
         show();
+        fireEvent.click(screen.getByRole('tab', { name: '설정' }));
         const request = deferred();
         memberService.updateMember.mockReturnValueOnce(request.promise);
         const mailSwitch = screen.getByRole('switch', { name: '예약 알림 메일' });

@@ -20,6 +20,7 @@ import UnderlinedTextButton from '../../components/common/UnderlinedTextButton';
 import PaymentReceiptLink from '../../components/payment/PaymentReceiptLink';
 import ReservationReceiptDownload from '../../components/payment/ReservationReceiptDownload';
 import paymentService from '../../services/paymentService';
+import paymentResultService from '../../services/paymentResultService';
 import useAuthStore from '../../store/useAuthStore';
 import { useDocumentEntry } from '../../components/layout/loadingPresentation';
 import { consumePaymentReturn } from '../../utils/paymentReturnContext';
@@ -34,20 +35,22 @@ const FINAL_FAILURE_STATUSES = {
 const AD_PAID_STATUSES = new Set(['ACTIVE', 'EXPIRED', 'SUSPENDED']);
 const REFUND_STATUSES = new Set(['REFUNDED', 'PARTIAL_REFUNDED']);
 const validMerchantUid = value => typeof value === 'string' && Boolean(value.trim()) && value.length <= 255;
+const incompleteCheckout = (data, merchantUid) => data?.merchantUid === merchantUid && data?.outcome === 'INCOMPLETE'
+    && Number.isSafeInteger(data.storeId) && data.storeId > 0;
 const recordsPath = isAd => isAd ? '/business?tab=ads' : '/my-reservations';
 
 function statusCopy({ canLookup, isError, status, confirmed, finalFailure, isAd }) {
-    if (!canLookup) return { title: '결제 정보를 확인할 수 없어요',
+    if (!canLookup) return { title: '결제 정보 확인 필요',
         description: '결제 내역에서 해당 건을 확인해주세요.' };
-    if (isError) return { title: '결제 상태를 불러오지 못했어요',
+    if (isError) return { title: '결제 내역 조회 실패',
         description: '서버에서 결제 내역을 확인하지 못했어요. 다시 결제하기 전에 상태를 확인해주세요.' };
     if (confirmed) return { title: '결제 완료', description: isAd ? '광고 결제를 확인했어요.' : '예약금 결제를 확인했어요.' };
     if (status === 'REFUNDED') return { title: '환불 완료', description: '결제 취소를 확인했어요. 실제 입금 시점은 결제 수단에 따라 달라요.' };
     if (status === 'PARTIAL_REFUNDED') return { title: '부분 환불 완료', description: '결제 금액 중 일부가 환불됐어요.' };
     if (status === 'REFUND_PENDING') return { title: '환불 확인 중', description: '환불 요청의 처리 결과를 확인하고 있어요.' };
-    if (status === 'REVIEW_REQUIRED') return { title: '결제 내역 확인이 필요해요', description: '같은 결제를 다시 시작하지 말고 결제 내역을 확인해주세요.' };
-    if (finalFailure) return { title: '결제가 완료되지 않았어요', description: '결제 내역에서 결제 가능한 상태를 확인해주세요.' };
-    return { title: '결제 상태를 확인하고 있어요', description: '아직 결제 결과가 확정되지 않았어요. 확인 중에는 다시 결제하지 마세요.' };
+    if (status === 'REVIEW_REQUIRED') return { title: '결제 내역 확인 필요', description: '같은 결제를 다시 시작하지 말고 결제 내역을 확인해주세요.' };
+    if (finalFailure) return { title: '결제 미완료', description: '결제 내역에서 결제 가능한 상태를 확인해주세요.' };
+    return { title: '결제 확인 중', description: '결제 결과를 확인 중이에요. 같은 주문을 다시 결제하지 마세요.' };
 }
 
 /** URL의 성공 문구 대신 본인 주문의 서버 상태만 사용한다. */
@@ -76,12 +79,11 @@ const PaymentResult = () => {
     const returnMatches = returnResult.data?.merchantUid === merchantUid && !returnResult.isError
         && ['INCOMPLETE', 'STATUS', 'REVIEW_REQUIRED'].includes(returnResult.data?.outcome);
     const returnReady = returnMatches && !returnResult.isFetching;
-    const incomplete = checkoutReturn && returnReady && returnResult.data.outcome === 'INCOMPLETE'
-        && Number.isSafeInteger(returnResult.data.storeId) && returnResult.data.storeId > 0;
+    const incomplete = checkoutReturn && returnReady && incompleteCheckout(returnResult.data, merchantUid);
     const checkingReturn = canLookup && checkoutReturn && (returnResult.isPending || returnResult.isFetching);
     const result = useQuery({
         queryKey: ['payment-result', memberId, type, merchantUid ?? reservationId],
-        queryFn: () => reservationId == null ? paymentService.getStatus(type, merchantUid) : paymentService.getReservationStatus(reservationId),
+        queryFn: () => reservationId == null ? paymentResultService.getStatus(type, merchantUid) : paymentResultService.getReservationStatus(reservationId),
         enabled: canLookup && !checkingReturn && !incomplete, retry: false, staleTime: 0, refetchOnMount: 'always',
     });
     const hasMatchingDetail = canLookup && !result.isError && result.data?.type === type
@@ -98,7 +100,7 @@ const PaymentResult = () => {
     const receiptUid = !verifying && (confirmed || refunded || status === 'REFUND_PENDING') ? detail?.merchantUid : null;
     const receipt = useQuery({
         queryKey: ['payment-receipt', sessionRevision, memberId, type, receiptUid],
-        queryFn: ({ signal }) => paymentService.getReceipt(type, receiptUid, signal),
+        queryFn: ({ signal }) => paymentResultService.getAdReceipt(receiptUid, signal),
         enabled: isAd && Boolean(receiptUid && memberId), gcTime: 0, staleTime: 60_000, retry: false, refetchOnWindowFocus: false,
     });
     const receiptMatches = isAd && receiptUid != null && !receipt.isError && receipt.data?.merchantUid === receiptUid && receipt.data?.type === type;
@@ -129,6 +131,13 @@ const PaymentResult = () => {
     const copy = noRecord ? { title: '결제 내역이 없어요', description: '이 예약에서 확인할 결제 기록이 없어요.' }
         : statusCopy({ canLookup, isError: lookupError, status, confirmed, finalFailure, isAd });
     const canRefresh = canLookup && !settled && !noRecord;
+    const refresh = async () => {
+        if (checkoutReturn) {
+            const returned = await returnResult.refetch();
+            if (!returned.isError && incompleteCheckout(returned.data, merchantUid)) return;
+        }
+        await result.refetch({ cancelRefetch: false });
+    };
     const headingTone = confirmed || refunded ? 'success' : finalFailure || lookupError && !noRecord ? 'warning' : 'neutral';
     const HeadingIcon = headingTone === 'success' ? CheckCircleOutlined
         : headingTone === 'warning' ? WarningOutlined : InfoCircleOutlined;
@@ -141,7 +150,7 @@ const PaymentResult = () => {
             <div className="reserve-payment-result__actions">
                 <Button variant="primary" size="lg" block onClick={goToRecords}>{isAd ? '광고 관리' : '내 예약'}</Button>
                 {canRefresh ? <Button variant="secondary" size="lg" block loading={result.isFetching}
-                    onClick={() => checkoutReturn ? returnResult.refetch().then(() => result.refetch()) : result.refetch()}>다시 확인</Button>
+                    onClick={refresh}>다시 확인</Button>
                     : <Button variant="secondary" size="lg" block onClick={() => navigate('/stores')}>가게 둘러보기</Button>}
             </div>
             {canRefresh && !lookupError && status !== 'REFUND_PENDING' && status !== 'REVIEW_REQUIRED'
@@ -153,7 +162,7 @@ const PaymentResult = () => {
 const PaymentResultHeading = ({ icon, tone, children }) => (
     <PageTitle level={1} className="reserve-payment-result__title">
         <span className={`reserve-payment-result__icon reserve-payment-result__icon--${tone}`} aria-hidden="true">{icon}</span>
-        {children}
+        <span className="reserve-payment-result__title-text">{children}</span>
     </PageTitle>
 );
 PaymentResultHeading.propTypes = { icon: PropTypes.node.isRequired, tone: PropTypes.string.isRequired, children: PropTypes.node.isRequired };
@@ -177,10 +186,12 @@ const PaymentResultFrame = ({ children, busy = false }) => {
 PaymentResultFrame.propTypes = { children: PropTypes.node.isRequired, busy: PropTypes.bool };
 
 const PaymentRecoveryLink = ({ isAd }) => (
-    <p className="reserve-payment-result__recovery">결제창으로 이동하지 못하셨나요?{' '}
-        <TextLink to={recordsPath(isAd)} replace state={{ ...(!isAd && { refetch: true }), reserveRouteMotion: 'from-left' }}>
-            {isAd ? '광고 관리' : '내 예약'}
-        </TextLink>에서 다시 열기
+    <p className="reserve-payment-result__recovery">
+        <span>결제창으로 이동하지 못했나요?</span>
+        <TextLink to={recordsPath(isAd)} replace className="reserve-auth-accent-link" tone="accent"
+            state={{ ...(!isAd && { refetch: true }), reserveRouteMotion: 'from-left' }}>
+            {isAd ? '광고 관리에서 확인' : '내 예약에서 확인'}
+        </TextLink>
     </p>
 );
 PaymentRecoveryLink.propTypes = { isAd: PropTypes.bool.isRequired };
@@ -191,12 +202,12 @@ const PaymentSummary = ({ detail, merchantUid, isAd, receipt, receiptAction }) =
     const href = paymentReceiptHref(receipt?.receiptUrl);
     const rows = [
         reservation?.storeName && { Icon: ShopOutlined, label: '가게', value: reservation.storeName },
-        reservation?.reservationCode && { Icon: FileTextOutlined, label: '예약번호', value: <CopyableText value={reservation.reservationCode} label="예약번호" /> },
+        reservation?.reservationCode && { Icon: FileTextOutlined, label: '예약번호', value: <CopyableText value={reservation.reservationCode} label="예약번호" title={reservation.reservationCode} /> },
         reservation?.reservationDate && { Icon: CalendarOutlined, label: '예약 날짜', value: reservation.reservationDate },
         reservation?.reservationTime && { Icon: ClockCircleOutlined, label: '예약 시간', value: reservation.reservationTime.slice(0, 5) },
         reservation?.guestCount != null && { Icon: TeamOutlined, label: '인원', value: reservation.guestCount + '명' },
         reservation?.memberName && { Icon: UserOutlined, label: '예약자', value: reservation.memberName },
-        merchantUid && { Icon: FileTextOutlined, label: '주문번호', value: <CopyableText value={merchantUid} label="주문번호" wrap /> },
+        merchantUid && { Icon: FileTextOutlined, label: '주문번호', value: <CopyableText value={merchantUid} label="주문번호" title={merchantUid} /> },
         detail?.amount != null && { Icon: DollarOutlined, label: '결제 금액', value: formatCurrency(detail.amount), highlight: true },
         detail?.refundedAmount > 0 && { Icon: UndoOutlined, label: '환불 금액', value: formatCurrency(detail.refundedAmount), highlight: true },
         method && { Icon: CreditCardOutlined, label: '결제 수단', value: formatPayMethod(method, detail?.payProvider ?? receipt?.payProvider) },

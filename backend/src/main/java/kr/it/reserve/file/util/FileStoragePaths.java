@@ -7,9 +7,12 @@ public final class FileStoragePaths {
 
     private static final String USER_ROOT = "users/";
     private static final String STORE_SEGMENT = "/stores/";
-    private static final Pattern STORE_THUMBNAIL_PREFIX = Pattern.compile("users/\\d+/stores/\\d+/thumbnails");
+    private static final String STORE_KEY = "(?:\\d+|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})";
+    private static final String STORE_PREFIX = "users/\\d+/stores/" + STORE_KEY;
+    private static final Pattern STORE_THUMBNAIL_PREFIX = Pattern.compile(STORE_PREFIX + "/thumbnails");
+    private static final Pattern STORE_IMAGE_PREFIX = Pattern.compile(STORE_PREFIX + "/(?:thumbnails|images)");
     private static final Pattern STORE_COVER_KEY = Pattern.compile(
-            "(?:[^/]+/)*users/\\d+/stores/\\d+/thumbnails/[0-9a-f-]{36}\\.cover-v[12]\\.(?:jpg|png)");
+            "(?:[^/]+/)*" + STORE_PREFIX + "/thumbnails/[0-9a-f-]{36}\\.cover-v[12]\\.(?:jpg|png)");
     public static final String STORE_COVER_MARKER = ".cover-v2";
 
     private FileStoragePaths() {}
@@ -24,6 +27,16 @@ public final class FileStoragePaths {
     /** 가게 메인(썸네일) 이미지: users/{memberId}/stores/{storeId}/thumbnails */
     public static String storeThumbnail(Long memberId, Long storeId) {
         return USER_ROOT + memberId + STORE_SEGMENT + storeId + "/thumbnails";
+    }
+
+    // 새 가게는 커밋 전에도 부여할 수 있는 서버 생성 공개 ID로 저장해요.
+    public static String newStoreImage(Long memberId, java.util.UUID publicId, boolean cover) {
+        if (memberId == null || memberId <= 0 || publicId == null) throw new IllegalArgumentException("Missing store photo owner");
+        return USER_ROOT + memberId + STORE_SEGMENT + publicId + (cover ? "/thumbnails" : "/images");
+    }
+
+    public static boolean isStoreImagePrefix(String prefix) {
+        return prefix != null && STORE_IMAGE_PREFIX.matcher(prefix).matches();
     }
 
     public static boolean isStoreThumbnailPrefix(String prefix) {
@@ -75,11 +88,11 @@ public final class FileStoragePaths {
         return USER_ROOT + memberId + "/reviews/images";
     }
 
-    public static final String REVIEW_IMAGE_WITH_THUMBNAIL = ".with-thumb.bin";
+    public static final String ENCRYPTED_IMAGE_WITH_THUMBNAIL = ".with-thumb.bin";
 
-    public static String reviewThumbnailKey(String key) {
-        if (key == null || !key.matches("(?:[^/]+/)*users/\\d+/reviews/images/[0-9a-f-]{36}\\.with-thumb\\.bin")) return null;
-        return key.substring(0, key.length() - REVIEW_IMAGE_WITH_THUMBNAIL.length()) + ".thumb.bin";
+    public static String encryptedImageThumbnailKey(String key) {
+        if (key == null || !key.matches("(?:[^/]+/)*users/\\d+/(?:reviews|feed)/images/[0-9a-f-]{36}\\.with-thumb\\.bin")) return null;
+        return key.substring(0, key.length() - ENCRYPTED_IMAGE_WITH_THUMBNAIL.length()) + ".thumb.bin";
     }
 
     /** 계정 사진과 별도로 선택한 공개 피드 프로필 이미지. */

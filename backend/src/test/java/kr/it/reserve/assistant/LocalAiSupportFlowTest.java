@@ -116,6 +116,12 @@ class LocalAiSupportFlowTest {
             assertThat(ask(assistant, "예약 문의요", UUID.randomUUID()).message()).contains("어느 화면");
             assertThat(inquiryRepository.count()).isEqualTo(total);
 
+            var abandoned = ask(assistant, REFUND_QUESTION, UUID.randomUUID());
+            assertThat(abandoned.supportOffer()).isNotNull();
+            assertThat(ask(assistant, "너 MCP 쓸 수 있어?", UUID.randomUUID()).message()).contains("MCP");
+            assertThat(confirm(assistant, abandoned, "네").message()).contains("만료");
+            assertThat(inquiryRepository.count()).isEqualTo(total);
+
             var key = UUID.randomUUID();
             String refundQuestion = REFUND_QUESTION + " 인증번호: 999999";
             var refund = ask(assistant, refundQuestion, key);
@@ -172,6 +178,9 @@ class LocalAiSupportFlowTest {
     @Test
     void opensTheLocalChatAndInquiryListInChrome() throws Exception {
         assumeTrue("true".equals(System.getenv("RESERVE_AI_CS_BROWSER")));
+        inquiryRepository.save(Inquiry.builder().guestName("메일 발신자").guestEmail("mail@example.test")
+                .resendEmailId(UUID.randomUUID().toString()).category(Inquiry.InquiryCategory.ETC)
+                .title("합성 외부 메일").content("외부 수신 본문").build());
         var assistant = assistant(RestClient.builder().requestInterceptor((request, body, execution) -> {
             throw new IOException("The browser fixture must not call an external provider.");
         }));
@@ -202,7 +211,8 @@ class LocalAiSupportFlowTest {
                 result = chat.perform(post(path).contentType(APPLICATION_JSON).content(exchange.getRequestBody().readNBytes(4096)))
                         .andReturn();
             } else if ("GET".equals(method) && (ADMIN_QUEUE.equals(path) || "/api/inquiries/admin/all".equals(path)
-                    || "/api/admin/mail/sent".equals(path) || path.matches("/api/inquiries/admin/[1-9][0-9]*/photos"))) {
+                    || "/api/admin/mail/sent".equals(path) || path.matches("/api/inquiries/admin/[1-9][0-9]*/photos")
+                    || path.matches("/api/admin/mail/(received|sent)/[1-9][0-9]*/thread"))) {
                 result = mvc.perform(get(exchange.getRequestURI()).with(authentication(session(actor)))).andReturn();
             } else {
                 exchange.sendResponseHeaders(404, -1);

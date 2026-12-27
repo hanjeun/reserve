@@ -175,7 +175,7 @@ const MembersTab = () => {
                         <Button variant="ghost-sm-danger" onClick={() => { setSanctionTarget(r); setBanOpen(true); }}><StopOutlined /> 영구정지</Button>
                     </>)}
                     {(r.status === 'SUSPENDED' || r.status === 'BANNED') && (
-                        <Button variant="ghost-sm-success" loading={unbanMutation.isPending && unbanMutation.variables === r.id} onClick={() => handleUnban(r)}><UndoOutlined /> 정지해제</Button>
+                        <Button variant="ghost-sm-success" icon={<UndoOutlined />} loading={unbanMutation.isPending && unbanMutation.variables === r.id} onClick={() => handleUnban(r)}>정지해제</Button>
                     )}
                 </>)}
             </div>

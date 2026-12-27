@@ -2,6 +2,7 @@ package kr.it.reserve.advertisement.controller;
 
 import kr.it.reserve.advertisement.service.AdvertisementService;
 import kr.it.reserve.global.common.ApiResponse;
+import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
@@ -36,7 +37,8 @@ class AdvertisementMetricControllerTest {
     @Test
     void usesTrustedRealIpAndRecordsWhenQuotaRemains() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("X-Real-IP", "203.0.113.7");
+        IpExtractor.useVerifiedAddress(request, "203.0.113.7");
+        request.addHeader("X-Real-IP", "198.51.100.3");
         request.addHeader("X-Forwarded-For", "198.51.100.1, 198.51.100.2");
         when(rateLimiter.tryConsume("203.0.113.7", RateLimiter.Policy.AD_METRIC)).thenReturn(true);
 
@@ -47,10 +49,12 @@ class AdvertisementMetricControllerTest {
     }
 
     @Test
-    void usesTheLastForwardedHopWhenRealIpIsAbsent() {
+    void directPeerCannotSupplyItsOwnRateLimitAddress() {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("192.0.2.7");
+        request.addHeader("X-Real-IP", "203.0.113.8");
         request.addHeader("X-Forwarded-For", "198.51.100.1, 203.0.113.9");
-        when(rateLimiter.tryConsume("203.0.113.9", RateLimiter.Policy.AD_METRIC)).thenReturn(true);
+        when(rateLimiter.tryConsume("192.0.2.7", RateLimiter.Policy.AD_METRIC)).thenReturn(true);
 
         ApiResponse<Void> response = controller.recordClick(12L, request);
 

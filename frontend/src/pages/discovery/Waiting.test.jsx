@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import Waiting from './Waiting';
+import { finishModalClose } from '../../test/finishModalClose';
 import waitingService from '../../services/waitingService';
 import { DiscoveryPreviewContext } from '../../components/layout/discoveryPreviewContext';
 import useWaitingEvents from '../../hooks/useWaitingEvents';
@@ -87,8 +88,7 @@ it.each([false, true])('keeps view and filters on refresh failure without declar
     await act(() => client.invalidateQueries({ queryKey: ['waiting-stores'] }));
     await screen.findByRole('button', { name: '다시 불러오기' });
     expect(screen.getByPlaceholderText('웨이팅 가게 검색')).toBe(input);
-    expect(screen.getByRole('button', { name: '웨이팅 접수 상태' })).toHaveTextContent('접수 중지');
-    expect(screen.getByRole('button', { name: '가게 정렬' })).toHaveTextContent('리뷰순');
+    expect(screen.getByRole('button', { name: '웨이팅 가게 필터' })).toHaveAttribute('aria-description', '웨이팅 접수 상태 접수 중지, 가게 정렬 리뷰순');
     expect(currentParams().get('view')).toBe('list');
     expect(screen.queryByText('접수 가능한 가게가 없어요.')).toBeNull();
     if (hasRows) {
@@ -109,6 +109,8 @@ it('reserves the view/count and right-hand controls without interactive filters 
     const toolbar = container.querySelector('.reserve-explore-filters');
     expect(toolbar).toHaveAttribute('aria-hidden', 'true');
     expect(toolbar.querySelector('.reserve-explore-filter-controls')).not.toBeNull();
+    expect(toolbar.querySelectorAll('.reserve-explore-filter-controls .reserve-icon-tool--skeleton')).toHaveLength(2);
+    expect(toolbar.querySelector('.reserve-explore-filter-controls [data-icon-kind="navigation"]')).toBeInTheDocument();
     expect(toolbar.querySelector('button,input')).toBeNull();
     expect(screen.queryByText('접수 가능한 가게가 없어요.')).toBeNull();
 });
@@ -121,15 +123,38 @@ it('keeps server count adjacent to the view icon and applies status and sorting 
     expect(toolbar.querySelector('.reserve-store-view-toggle').nextElementSibling).toHaveTextContent('41개 가게');
     const controls = toolbar.querySelector('.reserve-explore-filter-controls');
     expect(within(controls).getByRole('button', { name: '지역 필터, 전체 지역' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '웨이팅 접수 상태' }));
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: '접수 중지' }));
-    await waitFor(() => expect(waitingService.getStores).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'PAUSED', page: 0 }), expect.any(AbortSignal)));
-    await waitFor(() => expect(screen.getByRole('button', { name: '가게 정렬' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: '가게 정렬' }));
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: '리뷰순' }));
+    fireEvent.click(within(controls).getByRole('button', { name: '웨이팅 가게 필터' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '접수 중지' }));
+    fireEvent.click(screen.getByRole('radio', { name: '리뷰순' }));
+    expect(waitingService.getStores).toHaveBeenCalledTimes(1);
+    expect(currentParams().get('page')).toBe('2');
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
     await waitFor(() => expect(waitingService.getStores).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'PAUSED', sort: 'reviewCount', page: 0 }), expect.any(AbortSignal)));
+    expect(waitingService.getStores).toHaveBeenCalledTimes(2);
     expect(currentParams().get('view')).toBe('list'); expect(currentParams().get('utm_source')).toBe('guide');
     expect(currentParams().get('page')).toBe('1');
+});
+
+it('접수 중과 리뷰순을 각각 다시 누르면 전체 상태와 추천순을 함께 적용해요', async () => {
+    waitingService.getStores.mockResolvedValue(page('웨이팅 가게', 41));
+    show('/waiting?view=list&status=OPEN&sort=reviewCount&page=2');
+    await screen.findByText('웨이팅 가게');
+    const tool = screen.getByRole('button', { name: '웨이팅 가게 필터' });
+    fireEvent.click(tool);
+    fireEvent.click(await screen.findByRole('radio', { name: '접수 중' }));
+    expect(screen.getByRole('radio', { name: '전체 상태' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '리뷰순' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: '리뷰순' }));
+    expect(screen.getByRole('radio', { name: '추천순' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '전체 상태' })).toBeChecked();
+    expect(Object.fromEntries(currentParams())).toMatchObject({ status: 'OPEN', sort: 'reviewCount', page: '2' });
+    expect(waitingService.getStores).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    await waitFor(() => expect(waitingService.getStores).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'ALL', sort: 'recommended', page: 0 }), expect.any(AbortSignal)));
+    expect(waitingService.getStores).toHaveBeenCalledTimes(2);
+    expect(Object.fromEntries(currentParams())).toMatchObject({ status: 'all', sort: 'recommended', page: '1', view: 'list' });
+    expect(tool).not.toHaveClass('is-active');
 });
 
 it('기존 웨이팅 가게를 정렬 응답까지 유지해요', async () => {
@@ -137,11 +162,15 @@ it('기존 웨이팅 가게를 정렬 응답까지 유지해요', async () => {
     waitingService.getStores.mockResolvedValueOnce(page('이전 순서 가게')).mockReturnValue(request.promise);
     show('/waiting?view=list');
     await screen.findByText('이전 순서 가게');
-    const sort = screen.getByRole('button', { name: '가게 정렬' });
+    const sort = screen.getByRole('button', { name: '웨이팅 가게 필터' });
+    sort.focus();
     fireEvent.click(sort);
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: '리뷰순' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '리뷰순' }));
+    const dialog = screen.getByRole('dialog', { name: '필터' });
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
     await waitFor(() => expect(sort).toHaveAttribute('aria-busy', 'true'));
-    expect(sort).toHaveFocus();
+    await finishModalClose(dialog);
+    await waitFor(() => expect(sort).toHaveFocus());
     expect(screen.getByText('이전 순서 가게')).toBeInTheDocument();
     expect(screen.queryByRole('status', { name: '웨이팅 가게를 불러오는 중' })).toBeNull();
     await act(async () => request.resolve({ content: [{ id: 2, name: '새 순서 가게' }], page: { totalElements: 1 } }));

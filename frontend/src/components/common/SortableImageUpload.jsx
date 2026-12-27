@@ -6,6 +6,14 @@ import LoadingUpload from './LoadingUpload';
 import PhotoUploadThumbnail from './PhotoUploadThumbnail';
 import SortablePhotoList, { SortablePhotoItem } from './SortablePhotoList';
 
+/**
+ * @template {{uid: string, name: string, url?: string, thumbUrl?: string, originFileObj?: File}} T
+ * @param {Omit<import('antd').UploadProps, 'fileList' | 'onPreview' | 'onRemove'> & {
+ *   fileList?: T[], onReorder?: (items: T[]) => void, onDiscard?: (id: string) => void, showTrigger?: boolean,
+ *   onPreview?: (item: T) => void, onRemove?: (item: T) => boolean | void | Promise<boolean | void>,
+ *   onClickCapture?: import('react').MouseEventHandler<HTMLElement>
+ * }} props
+ */
 const SortableImageUpload = ({ fileList = [], onReorder, onDiscard, className, children, itemRender, disabled: disabledProp, ...uploadProps }) => {
     const { componentDisabled } = ConfigProvider.useConfig();
     // 기존 가게 Form의 disabled도 그대로 상속한다. 업로드와 드래그가 같은 잠금을 쓴다.

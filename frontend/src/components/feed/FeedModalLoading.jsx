@@ -1,13 +1,14 @@
 import PropTypes from 'prop-types';
 import FormModal from '../common/FormModal';
 import Bone from '../common/Bone';
+import FieldRequirement from '../common/FieldRequirement';
 import SkeletonText from '../common/SkeletonText';
 
 /** 작성기 다운로드 중에도 실제 모달의 폭·필드 위치를 유지한다. */
 export default function FeedModalLoading({ open, onClose, kind = 'compose' }) {
     const profile = kind === 'profile';
     const report = kind === 'report';
-    const fields = profile ? ['공개 닉네임', '소개'] : report ? ['신고 이유', '추가 설명'] : ['글', '지역 (선택)'];
+    const fields = profile ? ['공개 닉네임', '소개'] : report ? ['신고 이유', '추가 설명'] : ['글', '지역'];
     return (
         <FormModal
             title={profile ? '프로필' : report ? '게시물 신고' : '피드 글쓰기'}
@@ -26,7 +27,7 @@ export default function FeedModalLoading({ open, onClose, kind = 'compose' }) {
                 )}
                 {fields.map((label, index) => (
                     <div key={label} style={{ marginBottom: 24 }} aria-hidden="true">
-                        <SkeletonText>{label}</SkeletonText>
+                        <SkeletonText>{label}{index === 1 && <> <FieldRequirement /></>}</SkeletonText>
                         <Bone
                             height={
                                 !profile && !report && index === 0 ? 160 : index === 1 && (profile || report) ? 96 : 44

@@ -34,17 +34,23 @@ public final class ChatDocumentValidator {
             byte[] bytes = input.readNBytes(MAX_BYTES + 1);
             if (bytes.length > MAX_BYTES) throw tooLarge();
             if (bytes.length == 0) throw FileException.invalid("비어 있는 파일은 첨부할 수 없어요.");
-            if (PDF.equals(type)) {
-                String header = new String(bytes, 0, Math.min(bytes.length, 8), StandardCharsets.US_ASCII);
-                if (!header.matches("%PDF-(?:1\\.[0-7]|2\\.0)")) {
-                    throw FileException.invalid("PDF 형식을 확인할 수 없어요.");
-                }
-            } else {
-                verifyText(bytes);
-            }
+            verifyContent(bytes, type);
             return new Document(bytes, type);
         } catch (IOException exception) {
             throw FileException.invalid("첨부 파일을 읽지 못했어요.");
+        }
+    }
+
+    public static void verifyContent(byte[] bytes, String type) {
+        if (PDF.equals(type)) {
+            String header = new String(bytes, 0, Math.min(bytes.length, 8), StandardCharsets.US_ASCII);
+            if (!header.matches("%PDF-(?:1\\.[0-7]|2\\.0)")) {
+                throw FileException.invalid("PDF 형식을 확인할 수 없어요.");
+            }
+        } else if (TEXT.equals(type)) {
+            verifyText(bytes);
+        } else {
+            throw FileException.invalid("지원하지 않는 문서 형식이에요.");
         }
     }
 

@@ -188,10 +188,15 @@ function FeaturedCarousel({ region = '' }) {
         if (typeof IntersectionObserver === 'undefined') return undefined;
         const featured = featuredRef.current;
         if (!featured) return undefined;
-        const observer = new IntersectionObserver(([entry]) => setIsInViewport(entry.intersectionRatio >= 0.25), {
-            threshold: 0.25,
-        });
+        const observer = new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                if (entry.target === featured) setIsInViewport(entry.intersectionRatio >= 0.25);
+                // 가로로 가려진 지연 로딩 사진이 문서 전체의 골격 애니메이션을 계속 돌리지 않게 해요.
+                else entry.target.toggleAttribute('data-skeleton-offscreen', !entry.isIntersecting);
+            }
+        }, { threshold: [0, 0.25] });
         observer.observe(featured);
+        trackRef.current.querySelectorAll('img').forEach(image => observer.observe(image));
         return () => observer.disconnect();
     }, []);
 

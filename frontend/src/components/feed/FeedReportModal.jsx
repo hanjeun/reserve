@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { Form } from 'antd';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FormModal, FormSelect, FormTextArea } from '../common';
+import FieldRequirement from '../common/FieldRequirement';
 import { invalidateFeed } from '../../hooks/feedQueries';
 import { invalidateStoreNews } from '../../hooks/storeNewsQueries';
 import useMessage from '../../hooks/useMessage';
@@ -42,7 +43,7 @@ export default function FeedReportModal({ postId, newsId, commentId, onClose }) 
             <Form.Item name="reason" label="신고 이유" rules={[{ required: true, message: '신고 이유를 선택해주세요.' }]}>
                 <FormSelect options={FEED_REPORT_REASONS} aria-label="신고 이유" placeholder="이유 선택" />
             </Form.Item>
-            <Form.Item name="detail" label="추가 설명" rules={[{ max: 500, message: '설명은 500자 이하로 입력해주세요.' }]}>
+            <Form.Item name="detail" label={<span>추가 설명 <FieldRequirement /></span>} rules={[{ max: 500, message: '설명은 500자 이하로 입력해주세요.' }]}>
                 <FormTextArea maxLength={500} rows={4} aria-label="신고 추가 설명" />
             </Form.Item>
         </Form>

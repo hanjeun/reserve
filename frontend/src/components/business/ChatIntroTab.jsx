@@ -65,6 +65,7 @@ export default function ChatIntroTab() {
     return (
         <div className="reserve-chat-intro-tab">
             <FilterToolbar
+                selectorMode="menu"
                 selects={stores.length > 1 ? [{
                     key: 'store',
                     value: store ? String(store.id) : undefined,

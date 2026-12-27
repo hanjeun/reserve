@@ -25,7 +25,10 @@ final class TrustedClientIp {
         if (peer == null) return null;
         if (proxies.stream().noneMatch(proxy -> proxy.matches(peer))) return peer;
         // 허용한 프록시가 덮어쓰는 헤더만 읽고 클라이언트가 보낸 XFF는 쓰지 않아요.
-        return literal(request.getHeader("X-Real-IP"));
+        var headers = request.getHeaders("X-Real-IP");
+        if (headers == null || !headers.hasMoreElements()) return null;
+        String address = headers.nextElement();
+        return headers.hasMoreElements() ? null : literal(address);
     }
 
     static String literal(String value) {

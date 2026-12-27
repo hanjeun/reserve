@@ -3,7 +3,6 @@ import WorkspaceLayout from '../../components/layout/WorkspaceLayout';
 import WorkspacePanels from '../../components/layout/WorkspacePanels';
 import useWorkspaceNavigate from '../../hooks/useWorkspaceNavigate';
 import { PERSONAL_SPACE_GROUPS, personalSpaceTab } from '../../constants/workspaces';
-import { spaceSort } from '../../components/store/spaceColumns';
 import SpaceReservationsSkeleton from '../../components/store/SpaceReservationsSkeleton';
 import React, { useState, useCallback } from 'react';
 import { Typography, Modal, Flex } from 'antd';
@@ -197,10 +196,12 @@ const resolveOwnerSort = (params) => (OWNER_SORT_OPTIONS.some(option => option.v
     ? params.get('sort') : 'recent');
 
 // 같은 위계의 선택은 기본값도 URL에 표시한다. 빈 분야 값은 전체 분야다.
-const withToolbarParam = (current, key, value) => {
+const withToolbarParams = (current, changes) => {
     const next = new URLSearchParams(current);
-    if (value != null) next.set(key, String(writeQuerySelection(key, value)));
-    else next.delete(key);
+    for (const [key, value] of Object.entries(changes)) {
+        if (value != null) next.set(key, String(writeQuerySelection(key, value)));
+        else next.delete(key);
+    }
     return next;
 };
 
@@ -277,7 +278,7 @@ const OwnedStores = () => {
         setDeleteModalOpen(false); setTargetStore(null);
     }
 
-    const setToolbarParam = (key, value) => setUrlSearchParams(current => withToolbarParam(current, key, value));
+    const applyFilters = changes => setUrlSearchParams(current => withToolbarParams(current, changes));
     const resetOwnedFilters = () => setUrlSearchParams(current => {
         const next = new URLSearchParams(current);
         next.delete('region'); // 지역 필터가 포함된 진입 URL은 초기화할 때 함께 정리한다.
@@ -343,9 +344,8 @@ const OwnedStores = () => {
                 onViewChange={setView}
                 count={loading ? 0 : hasData && !blockingError ? visibleStores.length : undefined}
                 domain={domain}
-                onDomainChange={nextDomain => setToolbarParam('domain', nextDomain)}
                 sort={sort}
-                onSortChange={nextSort => setToolbarParam('sort', nextSort)}
+                onApply={applyFilters}
                 sortOptions={OWNER_SORT_OPTIONS}
                 disabled={loading}
                 initialLoading={loading}
@@ -380,11 +380,11 @@ const OwnedStores = () => {
     const space = stores.find(store => store.personalRegistration && user.id != null && store.ownerId === user.id);
     let reservations;
     if (loading) {
-        reservations = <SpaceReservationsSkeleton sort={spaceSort(urlSearchParams)} />;
+        reservations = <SpaceReservationsSkeleton />;
     } else if (blockingError || accessDenied) {
         reservations = storesContent;
     } else if (space) {
-        reservations = <React.Suspense fallback={<SpaceReservationsSkeleton sort={spaceSort(urlSearchParams)} />}>
+        reservations = <React.Suspense fallback={<SpaceReservationsSkeleton />}>
             <SpaceReservations store={space} />
         </React.Suspense>;
     } else {

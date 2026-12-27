@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import PublicProfile from './PublicProfile';
+import { finishModalClose } from '../../test/finishModalClose';
 import chatService from '../../services/chatService';
 import useMessengerStore from '../../store/useMessengerStore';
 import { advanceSession } from '../../api/sessionScope';
@@ -95,8 +96,9 @@ it('uses the normal store card and row and filters by a selected store public ID
     const second = { publicId: '00000000-0000-4000-8000-000000000003', id: 3, name: '두 번째 가게', rating: 5, reviewCount: 4 };
     feedService.config.mockResolvedValue({ enabled: true });
     feedService.author.mockResolvedValue({ nickname: '예시 계정', mine: false, activityAccess: { stores: true } });
+    let finishSelection;
     feedService.authorStores.mockImplementation(async (_, { store }) => store
-        ? { content: [second], totalElements: 1 } : { content: [first, second], totalElements: 2 });
+        ? new Promise(resolve => { finishSelection = resolve; }) : { content: [first, second], totalElements: 2 });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { unmount } = render(<QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[`/profile/${owner}?tab=stores`]}>
@@ -104,14 +106,58 @@ it('uses the normal store card and row and filters by a selected store public ID
         </MemoryRouter>
     </QueryClientProvider>);
     try {
-        expect((await screen.findByRole('link', { name: '첫 가게 상세 보기' })).closest('.reserve-store-card-shell')).toBeTruthy();
+        expect(screen.getByLabelText('프로필을 불러오는 중')).toHaveStyle({ maxWidth: '640px' });
+        const firstCard = await screen.findByRole('link', { name: '첫 가게 상세 보기' });
+        expect(firstCard.closest('.reserve-store-card-shell')).toBeTruthy();
+        expect(firstCard.closest('.reserve-page-container')).toHaveStyle({ maxWidth: '640px' });
         fireEvent.click(screen.getByRole('button', { name: '목록형 보기로 전환' }));
         await waitFor(() => expect(screen.getByRole('link', { name: '첫 가게 상세 보기' })).toHaveClass('reserve-store-list-row-link'));
-        fireEvent.click(screen.getByRole('button', { name: '가게 선택' }));
-        fireEvent.click(await screen.findByRole('menuitemradio', { name: '두 번째 가게' }));
+        expect(screen.getByRole('link', { name: '첫 가게 상세 보기' }).closest('.reserve-page-container')).toHaveStyle({ maxWidth: '640px' });
+        const filter = screen.getByRole('button', { name: '프로필 가게 필터' });
+        filter.focus();
+        fireEvent.click(filter);
+        fireEvent.click(await screen.findByRole('radio', { name: '두 번째 가게' }));
+        const dialog = screen.getByRole('dialog', { name: '필터' });
+        fireEvent.click(screen.getByRole('button', { name: '적용' }));
+        await finishModalClose(dialog);
+        await waitFor(() => expect(filter).toHaveFocus());
+        expect(screen.queryByRole('link', { name: '첫 가게 상세 보기' })).toBeNull();
+        await act(async () => finishSelection({ content: [second], totalElements: 1 }));
         await screen.findByRole('link', { name: '두 번째 가게 상세 보기' });
         expect(screen.queryByRole('link', { name: '첫 가게 상세 보기' })).toBeNull();
         expect(feedService.authorStores).toHaveBeenCalledWith(owner, { store: second.publicId, size: 12, page: 0 }, expect.any(AbortSignal));
+    } finally {
+        unmount();
+        client.clear();
+    }
+});
+
+it('가게를 더 불러오는 동안 선택은 남아 있고 적용 전에는 목록을 바꾸지 않아요', async () => {
+    const owner = '00000000-0000-4000-8000-000000000001';
+    const first = { publicId: '00000000-0000-4000-8000-000000000002', id: 2, name: '첫 가게' };
+    const second = { publicId: '00000000-0000-4000-8000-000000000003', id: 3, name: '둘째 가게' };
+    const last = { publicId: '00000000-0000-4000-8000-000000000004', id: 4, name: '마지막 가게' };
+    feedService.config.mockResolvedValue({ enabled: true });
+    feedService.author.mockResolvedValue({ nickname: '예시 계정', mine: false, activityAccess: { stores: true } });
+    feedService.authorStores.mockReset().mockImplementation(async (_, { page, size }) => ({
+        content: size === 100 && page === 1 ? [last] : [first, second], totalElements: 101,
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(<QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/profile/${owner}?tab=stores`]}>
+            <Routes><Route path="/profile/:publicId" element={<PublicProfile />} /></Routes>
+        </MemoryRouter>
+    </QueryClientProvider>);
+    try {
+        fireEvent.click(await screen.findByRole('button', { name: '프로필 가게 필터' }));
+        const more = await screen.findByRole('button', { name: '가게 더 보기' });
+        fireEvent.click(screen.getByRole('radio', { name: '둘째 가게' }));
+        fireEvent.click(more);
+        expect(await screen.findByRole('radio', { name: '마지막 가게' })).toBeEnabled();
+        expect(screen.getByRole('radio', { name: '둘째 가게', checked: true })).toBeEnabled();
+        expect(screen.queryByRole('button', { name: '가게 더 보기' })).toBeNull();
+        expect(feedService.authorStores).toHaveBeenCalledWith(owner, { size: 100, page: 1 }, expect.any(AbortSignal));
+        expect(feedService.authorStores.mock.calls.filter(([, params]) => params.size === 12)).toHaveLength(1);
     } finally {
         unmount();
         client.clear();
@@ -133,9 +179,11 @@ it('가게 필터 조회 권한이 사라지면 이전 가게와 필터를 함�
         </MemoryRouter>
     </QueryClientProvider>);
     try {
+        const placeholder = screen.getByLabelText('프로필을 불러오는 중');
+        expect(placeholder.querySelectorAll('.reserve-favorites-toolbar .reserve-icon-tool--skeleton')).toHaveLength(2);
         const retry = await screen.findByRole('button', { name: '다시 불러오기' });
         expect(screen.queryByRole('link', { name: '예시 가게 상세 보기' })).toBeNull();
-        expect(screen.queryByRole('button', { name: '가게 선택' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '프로필 가게 필터' })).toBeNull();
         fireEvent.click(retry);
         expect(await screen.findByRole('link', { name: '예시 가게 상세 보기' })).toBeVisible();
         expect(feedService.authorStores.mock.calls.map(([, params]) => params.size)).toEqual([12, 100, 100]);

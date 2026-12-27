@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useContext, lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, matchPath, useLocation, useNavigationType } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, matchPath, useLocation, useNavigationType } from 'react-router-dom';
 import SessionQueryProvider from './components/common/SessionQueryProvider';
 import ServiceAdmissionProvider from './components/common/ServiceAdmissionProvider';
+import RequestDelayNotice from './components/common/RequestDelayNotice';
 import WorkspaceNavigationProvider from './components/layout/WorkspaceNavigationProvider';
 import WorkspaceMenuProvider from './components/layout/WorkspaceMenuProvider';
 import { isWorkspacePath } from './components/layout/workspaceMenu';
@@ -14,19 +15,20 @@ import useAuthStore from './store/useAuthStore';
 import { colors } from './styles/tokens';
 import { appMessageConfig, buildThemeConfig, validateMessages } from './components/common/appProviderConfig';
 import useTheme from './hooks/useTheme';
+import { GlassPreviewContext } from './components/common/glassPreviewContext';
+import { useSharedGlassPreview } from './components/member/useMyPageGlassPreview';
 import useImagePreviewSwipe from './hooks/useImagePreviewSwipe';
 import useModalScrollLock from './hooks/useModalScrollLock';
 import { useWindowWidth } from './hooks/useWindowWidth';
 import useRouteSeo from './hooks/useRouteSeo';
 import { installRecentSearchPrivacyBoundary } from './utils/recentSearches';
+import { lazyPublicPage, preloadInitialPage } from './components/layout/publicPageLoader';
 
 // 페이지는 처음 방문할 때 청크를 요청하고 공통 앱 셸은 정적으로 가져온다.
 
-const initialPageLoaders = [];
-const lazyPublicPage = (path, loadPage) => {
-    initialPageLoaders.push({ path, loadPage });
-    return lazy(loadPage);
-};
+const LiquidGlassSurface = import.meta.env.VITE_RESERVE_GLASS_PREVIEW
+    ? lazy(() => import('./components/common/LiquidGlassSurface').catch(() => ({ default: () => null })))
+    : null;
 
 const Home = lazyPublicPage('/', () => import('./pages/Home'));
 const SearchPage = lazyPublicPage('/search', () => import('./pages/Search'));
@@ -40,10 +42,10 @@ const BenefitDetail = lazyPublicPage('/benefits/:id', () => import('./pages/disc
 const Login = lazyPublicPage('/login', () => import('./pages/auth/Login'));
 const ApproveQrLogin = lazy(() => import('./pages/auth/ApproveQrLogin'));
 const CheckInQr = lazy(() => import('./pages/reservation/CheckInQr'));
-const WithdrawalRecovery = lazy(() => import('./pages/auth/WithdrawalRecovery'));
 const Signup = lazyPublicPage('/signup', () => import('./pages/auth/Signup'));
 const SignupLegalLayout = lazy(() => import('./components/layout/SignupLegalLayout'));
 const RecoveryPage = lazyPublicPage('/forgot-password', () => import('./pages/auth/RecoveryPage'));
+const WithdrawalRecovery = lazy(() => import('./pages/auth/WithdrawalRecovery'));
 const OAuthCallback = lazy(() => import('./pages/auth/OAuthCallback'));
 const StoreList = lazyPublicPage('/stores', () => import('./pages/store/StoreList'));
 const StoreDetail = lazyPublicPage('/store/:id', () => import('./pages/store/StoreDetail'));
@@ -75,25 +77,18 @@ const LegacyDomainNotice = lazy(() => import('./components/layout/LegacyDomainNo
 const MessengerShell = lazy(() => import('./components/chat/MessengerShell'));
 const DiscoverySwipe = lazy(() => import('./components/layout/DiscoverySwipe'));
 
-const preloadInitialPage = pathname => {
-    // 고정된 보호 경로가 공개 상세 경로의 :id로 잡히지 않게 한다.
-    if (matchPath('/store/register', pathname)) return;
-    const page = initialPageLoaders.find(candidate => matchPath(candidate.path, pathname));
-    if (!page) return;
-    // 미리 읽기 오류를 React.lazy에 남기지 않아 실제 렌더에서 다시 시도한다.
-    void page.loadPage().catch(() => null);
-};
-
 import Header, { HeaderPlaceholder } from './components/layout/Header';
 import DiscoveryNav from './components/layout/DiscoveryNav';
 import RouteLoadingSkeleton from './components/layout/RouteLoadingSkeleton';
 import { resolveRouteSkeletonLocation } from './components/layout/routeSkeletonKind';
-import { applyRouteEntryMotion, clearRouteEntryMotion, getRouteHistoryIndex, resolveRouteEntryMotion } from './components/layout/routeEntryMotion';
+import { applyRouteEntryMotion, clearRouteEntryMotion, getRouteHistoryIndex, isSearchPath, resolveRouteEntryMotion } from './components/layout/routeEntryMotion';
 import { SEARCH_MOTION_DURATION_MS } from './components/layout/searchTransition';
 import { TooltipScopeContext } from './components/common/tooltipScope';
 import { LoadingPresentationContext, useRouteLoadingPresentation, useDocumentEntry, useSkeletonShown } from './components/layout/loadingPresentation';
 import { DISCOVERY_NAV_ITEMS, isDiscoveryRootPath } from './constants/discovery';
 import AppFooter from './components/layout/Footer';
+import { PublicGuideFooter } from './components/layout/FooterContent';
+import { prerenderedGuide } from './pages/legal/guideRoutes';
 import OfflineBanner from './components/layout/OfflineBanner';
 import { loadingConfig } from './components/common/loadingConfig';
 import PrivateRoute from './components/PrivateRoute';
@@ -105,7 +100,6 @@ const renderDiscoveryRoutes = () => Object.entries({ '/': Home, '/stores': Store
     .map(([path, Page]) => <Route key={path} path={path} element={<Page />} />);
 const renderDiscoveryNeighbor = location => <Routes location={location}>{renderDiscoveryRoutes()}</Routes>;
 
-const isSearchPath = pathname => /^\/search\/?$/.test(pathname);
 const isMessagesPath = pathname => /^\/messages\/?$/.test(pathname);
 const appLayoutStyle = { backgroundColor: colors.background.default, '--reserve-search-motion-duration': `${SEARCH_MOTION_DURATION_MS}ms` };
 
@@ -122,9 +116,10 @@ function AppContent() {
     const location = useLocation();
     const { pathname, search } = location;
     const loginCompleting = Boolean(matchPath('/oauth2/callback', pathname));
-    const initialPathnameRef = useRef(pathname);
+    const authEntry = /^\/(?:login|signup(?:\/social)?|forgot-password|account-recovery)\/?$/i.test(pathname);
     const presentation = useRouteLoadingPresentation(location, useNavigationType());
     const initializeAuth = useAuthStore(state => state.initializeAuth);
+    const signedIn = useAuthStore(state => state.isLoggedIn);
     const sessionRevision = useAuthStore(state => state.sessionRevision);
     const workspaceRole = useAuthStore(state => state.user?.role);
     const browserRegistrationReference = useAuthStore(state => state.browserRegistrationReference);
@@ -136,8 +131,6 @@ function AppContent() {
     }, [browserRegistrationReference, pathname]);
 
     useEffect(() => {
-        // 현재 공개 페이지의 코드만 인증 복구와 병렬로 받는다. 마운트와 API 조회는 인증 뒤에 유지한다.
-        preloadInitialPage(initialPathnameRef.current);
         const initAuth = async () => {
             try {
                 await initializeAuth();
@@ -163,6 +156,7 @@ function AppContent() {
                 <Content>
                     <RouteLoadingSkeleton />
                 </Content>
+                {presentation.documentEntry && prerenderedGuide(pending.pathname) && <PublicGuideFooter />}
             </Layout>
             </LoadingPresentationContext.Provider>
         );
@@ -171,8 +165,9 @@ function AppContent() {
     return (
         <LoadingPresentationContext.Provider value={presentation}>
         <AntApp message={appMessageConfig}>
+            <RequestDelayNotice />
             <LoginFeedback />
-            <SessionQueryProvider key={sessionRevision} liveUpdatesEnabled={!loginCompleting}>
+            <SessionQueryProvider key={sessionRevision} liveUpdatesEnabled={!loginCompleting && (signedIn || !authEntry)}>
                 <ServiceAdmissionProvider enabled={!loginCompleting}>
                     <WorkspaceNavigationProvider><WorkspaceMenuProvider><AppRoutes /></WorkspaceMenuProvider></WorkspaceNavigationProvider>
                 </ServiceAdmissionProvider>
@@ -228,7 +223,7 @@ function AppRoutes() {
         const previousPathname = previousPathnameRef.current;
         const previousTabIndex = previousDiscoveryTabRef.current;
         const historyIndex = getRouteHistoryIndex();
-        const resolvedRouteMotion = resolveRouteEntryMotion({
+        const routeMotion = resolveRouteEntryMotion({
             previousPathname,
             pathname,
             previousDiscoveryTabIndex: previousTabIndex,
@@ -238,13 +233,10 @@ function AppRoutes() {
             navigationType,
             explicitDirection: locationState?.reserveRouteMotion,
         });
-        // 자체 진입 효과가 있는 화면에는 공통 가로 전환을 겹치지 않는다.
-        const routeMotion = isSearchPage ? null : resolvedRouteMotion;
-
         // 검색 뒤 복원되는 헤더와 본문에 같은 진입 표식을 둔다. 쿼리 정규화에서는 유지한다.
         if (previousPathname !== pathname) {
             content?.parentElement?.toggleAttribute('data-search-restored',
-                /^\/search\/?$/.test(previousPathname || '') && !isSearchPage);
+                isSearchPath(previousPathname) && !isSearchPage);
         }
 
         applyRouteEntryMotion(content, {
@@ -304,6 +296,7 @@ function AppRoutes() {
 
                     {/* OWNER / ADMIN 전용 */}
                     <Route element={<PrivateRoute allowedRoles={['ADMIN', 'BUSINESS']} />}>
+                        <Route path="/qr/check-in" element={<CheckInQr />} />
                         <Route path="/profile/chat/:roomId" element={<ChatParticipantProfile />} />
                         <Route path="/business" element={<BusinessPanel />} />
                     </Route>
@@ -315,6 +308,8 @@ function AppRoutes() {
 
                     {/* 로그인 유저 공통 */}
                     <Route element={<PrivateRoute />}>
+                        <Route path="/qr/approve" element={<ApproveQrLogin />} />
+                        <Route path="/withdrawal-recovery" element={<WithdrawalRecovery />} />
                         <Route path="/reservation-notice/:storeId" element={<ReservationNotice />} />
                         <Route path="/feed/notifications" element={<FeedNotifications />} />
                         <Route path="/my-stores" element={<MyStores />} />
@@ -327,9 +322,6 @@ function AppRoutes() {
                         <Route path="/drafts" element={<Drafts />} />
                         <Route path="/payment/result" element={<PaymentResult />} />
                         <Route path="/my-page" element={<MyPage />} />
-                        <Route path="/qr/approve" element={<ApproveQrLogin />} />
-                        <Route path="/qr/check-in" element={<CheckInQr />} />
-                        <Route path="/withdrawal-recovery" element={<WithdrawalRecovery />} />
                         <Route path="/messages" element={<MessagesPage />} />
                     </Route>
 
@@ -361,6 +353,7 @@ function App() {
     // 테마의 색 리터럴과 AntD 알고리즘을 함께 전환한다.
 
     const { resolvedTheme, accentColors } = useTheme();
+    const glass = useSharedGlassPreview();
     // 훅·직접 미리보기 두 경로를 지원하도록 DOM 기준 스와이프 처리기를 한 번 설치한다.
 
     useImagePreviewSwipe();
@@ -384,7 +377,12 @@ function App() {
                 >
                     {/* 앱 셸 오류도 경계에서 처리해 전체 화면이 비지 않게 한다. */}
                     <AppErrorBoundary>
-                        <AppContent />
+                        {import.meta.env.VITE_RESERVE_GLASS_PREVIEW
+                            ? <GlassPreviewContext value={glass}><AppContent /></GlassPreviewContext>
+                            : <AppContent />}
+                        {LiquidGlassSurface && glass && <Suspense fallback={null}>
+                            <LiquidGlassSurface dark={resolvedTheme === 'dark'} />
+                        </Suspense>}
                     </AppErrorBoundary>
                 </ConfigProvider>
             </BrowserRouter>

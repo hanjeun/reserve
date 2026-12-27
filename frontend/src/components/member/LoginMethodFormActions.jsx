@@ -1,11 +1,13 @@
 import PropTypes from 'prop-types';
+import Button from '../common/Button';
 import PrerequisiteButton from '../common/PrerequisiteButton';
 
-export default function LoginMethodFormActions({ submitLabel, submitText = submitLabel, busy = false, unavailableReason = '' }) {
-    return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
-        <PrerequisiteButton variant="primary" size="sm" htmlType="submit" aria-label={submitLabel}
-            style={{ flex: 1, minWidth: 0 }} loading={busy} unavailableReason={unavailableReason}>{submitText}</PrerequisiteButton>
+export default function LoginMethodFormActions({ submitLabel, submitText = submitLabel, busy = false, unavailableReason = '', onCancel, cancelDisabled = false }) {
+    return <div className="reserve-login-actions">
+        {onCancel && <Button variant="secondary" size="md" htmlType="button" disabled={busy || cancelDisabled} onClick={onCancel}>닫기</Button>}
+        <PrerequisiteButton variant="primary" size={onCancel ? 'md' : 'sm'} htmlType="submit" aria-label={submitLabel}
+            loading={busy} unavailableReason={unavailableReason}>{submitText}</PrerequisiteButton>
     </div>;
 }
 LoginMethodFormActions.propTypes = { submitLabel: PropTypes.string.isRequired, submitText: PropTypes.string, busy: PropTypes.bool,
-    unavailableReason: PropTypes.string };
+    unavailableReason: PropTypes.string, onCancel: PropTypes.func, cancelDisabled: PropTypes.bool };

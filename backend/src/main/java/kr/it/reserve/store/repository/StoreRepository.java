@@ -1,9 +1,9 @@
 package kr.it.reserve.store.repository;
 
 import kr.it.reserve.member.entity.Member;
-import kr.it.reserve.store.entity.StoreStatus;
 import kr.it.reserve.member.service.MemberPlanService.StoreCounts;
 import kr.it.reserve.store.entity.Store;
+import kr.it.reserve.store.entity.StoreStatus;
 import kr.it.reserve.store.dto.StoreSitemapEntry;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -20,6 +20,8 @@ import java.util.Optional;
 
 public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecificationExecutor<Store>, StoreCounts {
 
+    Optional<Store> findByPublicId(String publicId);
+
     @Query("""
             SELECT s FROM Store s WHERE s.deletedAt IS NULL
               AND s.status = kr.it.reserve.store.entity.StoreStatus.ACTIVE
@@ -27,9 +29,6 @@ public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecific
             ORDER BY s.id
             """)
     List<Store> findPublicByExactName(@Param("name") String name, Pageable pageable);
-
-
-    Optional<Store> findByPublicId(String publicId);
 
     /**
      * 예약 생성·수정·광고 신청·가게 영업 종료의 공통 비관적 락 조회.
@@ -39,6 +38,10 @@ public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecific
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM Store s WHERE s.id = :id")
     Optional<Store> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT s FROM Store s WHERE s.id = :id")
+    Optional<Store> findByIdForBooking(@Param("id") Long id);
 
     /** 가게 행을 먼저 잠근 리뷰 변경에서만 호출하며 RR의 오래된 조회 snapshot을 사용하지 않는다. */
     @Modifying(flushAutomatically = true)
@@ -64,15 +67,13 @@ public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecific
     List<Store> findByOwnerAndDeletedAtIsNullOrderByCreatedAtDesc(Member owner);
     List<Store> findByOwnerOrderByCreatedAtDesc(Member owner); // 내부 로직용
     List<Store> findByOwnerId(Long ownerId);
+    List<Store> findByOwnerIdAndDeletedAtIsNotNullOrderByCreatedAtDesc(Long ownerId);
     @Override
     long countByOwnerIdAndDeletedAtIsNull(Long ownerId);
     List<Store> findByOwnerIdAndDeletedAtIsNullAndPersonalRegistrationFalseOrderByCreatedAtDescIdDesc(Long ownerId, Pageable pageable);
     Page<Store> findByOwnerIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(Long ownerId, StoreStatus status, Pageable pageable);
-    Optional<Store> findByPublicIdAndOwnerIdAndStatusAndDeletedAtIsNull(String publicId, Long ownerId, StoreStatus status);
 
-    @Override
-    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "owner")
-    Page<Store> findAll(org.springframework.data.jpa.domain.Specification<Store> spec, Pageable pageable);
+    Optional<Store> findByPublicIdAndOwnerIdAndStatusAndDeletedAtIsNull(String publicId, Long ownerId, StoreStatus status);
 
     // 관리자용 — 삭제되지 않은 전체 가게 목록
     Page<Store> findByDeletedAtIsNullOrderByCreatedAtDesc(Pageable pageable);
@@ -117,8 +118,5 @@ public interface StoreRepository extends JpaRepository<Store, Long>, JpaSpecific
                AND s.status = kr.it.reserve.store.entity.StoreStatus.ACTIVE
             """)
     List<StoreSitemapEntry> findPublicSitemapEntries(Pageable pageable);
-
-    List<Store> findByOwnerIdAndDeletedAtIsNotNullOrderByCreatedAtDesc(Long ownerId);
-
 
 }

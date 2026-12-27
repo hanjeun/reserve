@@ -15,8 +15,10 @@ import java.io.IOException;
 import java.util.regex.Pattern;
 
 final class PublicReadRateLimitFilter extends OncePerRequestFilter {
-    private static final Pattern STORE_REVIEWS = Pattern.compile("/api/reviews/store/[^/]+(?:/stats)?/?");
+    private static final Pattern REVIEW_READS = Pattern.compile("/api/reviews/(?:store/[^/]+(?:/stats)?|[0-9]+/comments)/?");
     private static final Pattern REVIEW_PHOTOS = Pattern.compile("/api/reviews/[^/]+/photos/[^/]+/?");
+    private static final Pattern PUBLIC_DETAILS = Pattern.compile("(?:/api/stores|/api/promotions/public)/[0-9a-fA-F-]+/?"
+            + "|/api/feed/(?:posts/[0-9a-fA-F-]+(?:/comments)?|comments/[0-9a-fA-F-]+(?:/replies)?)/?");
     private final RateLimiter limiter;
     private final ObjectMapper mapper;
 
@@ -38,15 +40,20 @@ final class PublicReadRateLimitFilter extends OncePerRequestFilter {
         RateLimiter.Policy policy = switch (path) {
             case "/api/stores", "/api/stores/regions", "/api/feed/posts", "/api/feed/regions",
                  "/api/waiting/stores", "/api/promotions/public" -> RateLimiter.Policy.PUBLIC_DIRECTORY_READ;
-            case "/api/reservations/availability", "/api/reservations/calendar" ->
+            case "/api/reservations/availability", "/api/reservations/calendar", "/api/holidays" ->
                     RateLimiter.Policy.PUBLIC_AVAILABILITY_READ;
             default -> REVIEW_PHOTOS.matcher(path).matches() ? RateLimiter.Policy.AD_METRIC
-                    : STORE_REVIEWS.matcher(path).matches() ? RateLimiter.Policy.PUBLIC_REVIEW_READ : null;
+                    : REVIEW_READS.matcher(path).matches() ? RateLimiter.Policy.PUBLIC_REVIEW_READ
+                    : PUBLIC_DETAILS.matcher(path).matches() ? RateLimiter.Policy.PUBLIC_DETAIL_READ : null;
         };
+        if (policy == null) {
+            chain.doFilter(request, response);
+            return;
+        }
         String ip = IpExtractor.extract(request);
         // 피드 사진과 같은 IP 예산을 써 공개 사진 종류를 바꿔도 저장소 읽기 한도를 우회하지 못한다.
         String key = policy == RateLimiter.Policy.AD_METRIC ? "feed-image-read:" + ip : ip;
-        if (policy == null || limiter.tryConsume(key, policy)) {
+        if (limiter.tryConsume(key, policy)) {
             chain.doFilter(request, response);
             return;
         }

@@ -1,5 +1,6 @@
 package kr.it.reserve.chat;
 
+import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.chat.controller.ChatIntroController;
 import kr.it.reserve.chat.dto.ChatIntroRequest;
 import kr.it.reserve.chat.dto.ChatIntroResponse;
@@ -8,9 +9,9 @@ import kr.it.reserve.chat.entity.ChatIntro;
 import kr.it.reserve.chat.entity.ChatIntroItem;
 import kr.it.reserve.chat.repository.ChatIntroRepository;
 import kr.it.reserve.chat.service.ChatIntroService;
-import kr.it.reserve.chat.service.StoreReplyMatcher;
 import kr.it.reserve.global.error.ChatException;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
+import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.global.ratelimit.RedisResourceRateLimiter;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
@@ -227,7 +228,7 @@ class ChatIntroServiceTest {
         var environment = new MockEnvironment().withProperty("reserve.redis.enabled", "true");
         environment.setActiveProfiles("local");
         var limits = new ResourceRateLimiter(beans.getBeanProvider(RedisResourceRateLimiter.class), "synthetic-test-key",
-                environment);
+                new RateLimiter(), environment);
         var service = new ChatIntroService(introRepository, storeRepository, fileStorageService,
                 fileDeletionOutboxService, storeNewsService, memberPlans, limits);
         var mvc = standaloneSetup(new ChatIntroController(service, beans.getBeanProvider(StoreReplyMatcher.class))).build();

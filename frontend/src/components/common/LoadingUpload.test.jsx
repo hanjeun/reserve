@@ -81,6 +81,22 @@ it.each([
     expect(onPreview).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ url: file.url }));
 });
 
+it('switches photo tools back to pointer input while retaining the restored preview focus', () => {
+    const first = { uid: '1', name: 'first.jpg', status: 'done', url: 'https://example.test/1.jpg' };
+    const second = { uid: '2', name: 'second.jpg', status: 'done', url: 'https://example.test/2.jpg' };
+    render(<LoadingUpload listType="picture-card" fileList={[first, second]} />);
+    const preview = screen.getByRole('button', { name: 'first.jpg 미리보기' });
+    const firstTile = preview.closest('.reserve-photo-upload-thumbnail');
+    const nextPhoto = screen.getByRole('img', { name: 'second.jpg' });
+    preview.focus();
+    fireEvent.keyDown(preview, { key: 'Escape' });
+    expect(firstTile).toHaveAttribute('data-input-modality', 'keyboard');
+
+    fireEvent.pointerMove(nextPhoto, { pointerType: 'mouse' });
+    expect(firstTile).toHaveAttribute('data-input-modality', 'pointer');
+    expect(preview).toHaveFocus();
+});
+
 it('collapses the same upload trigger at capacity and reopens it after a photo is removed', () => {
     const first = { uid: '1', name: 'first.jpg', status: 'done', url: 'https://example.test/1.jpg' };
     const second = { uid: '2', name: 'second.jpg', status: 'done', url: 'https://example.test/2.jpg' };

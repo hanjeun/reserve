@@ -1,13 +1,14 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Feed from './Feed';
 import PublicProfile from '../member/PublicProfile';
 import FeedDetail from './FeedDetail';
 import FeedNotifications from './FeedNotifications';
 
 const state = vi.hoisted(() => ({ config: {}, profile: {}, list: {}, author: {}, post: {}, activities: {}, activityReads: new Map() }));
+const account = vi.hoisted(() => ({ isLoggedIn: true, user: { id: 7 }, sessionRevision: 1 }));
 vi.mock('@tanstack/react-query', () => ({
     useQuery: ({ queryKey: key, enabled }) => {
         if (key[1] === 'config' || key[2] === 'config') return state.config;
@@ -30,7 +31,6 @@ vi.mock('@tanstack/react-query', () => ({
     useInfiniteQuery: () => ({ isError: false, isFetching: false, hasNextPage: false }),
 }));
 vi.mock('../../store/useAuthStore', () => {
-    const account = { isLoggedIn: true, user: { id: 7 }, sessionRevision: 1 };
     return { default: Object.assign(selector => selector(account), {
         getState: () => account,
         subscribe: () => () => {},
@@ -48,7 +48,6 @@ vi.mock('../../components/common', async () => ({
     DataState: (await import('../../components/common/DataState')).default,
     PageContainer: ({ children, ref }) => <main ref={ref}>{children}</main>,
     PageTitle: ({ children }) => <h1>{children}</h1>,
-    FilterMenu: () => null,
     Avatar: () => null,
     FavoriteButton: () => null,
     Card: Object.assign(({ children }) => <div>{children}</div>, {
@@ -57,8 +56,8 @@ vi.mock('../../components/common', async () => ({
     }),
 }));
 vi.mock('../../components/common/AnimatedContent', () => ({ default: ({ children }) => children }));
-vi.mock('../../components/common/IconTool', () => ({ default: ({ label, to, unavailableReason }) => to
-    ? <a href={to}>{label}</a> : <button disabled={Boolean(unavailableReason)}>{label}</button> }));
+vi.mock('../../components/common/IconTool', () => ({ default: ({ label, to, unavailableReason, onClick }) => to
+    ? <a href={to}>{label}</a> : <button disabled={Boolean(unavailableReason)} onClick={onClick}>{label}</button> }));
 vi.mock('../../components/common/Pagination', () => ({ default: () => null }));
 vi.mock('../../components/feed/FeedPostCard', () => ({ default: ({ post }) => <article>{post?.title}</article> }));
 vi.mock('../../components/feed/FeedSkeleton', () => ({ default: () => null, FeedPageSkeleton: () => null, FeedNotificationsPageSkeleton: () => null }));
@@ -75,6 +74,7 @@ const show = (element, path = '/feed', route = '/feed') => render(<MemoryRouter 
 </MemoryRouter>);
 
 beforeEach(() => {
+    Object.assign(account, { isLoggedIn: true, user: { id: 7 } });
     state.config = query({ enabled: true, notificationsEnabled: true });
     state.profile = query({ publicId });
     state.author = query({ publicId, nickname: '합성 작성자' });
@@ -82,6 +82,57 @@ beforeEach(() => {
     state.post = query({ id: 3, title: '합성 게시물', state: 'PUBLISHED' });
     state.activities = {};
     state.activityReads.clear();
+});
+
+it('sends legacy feed draft links to the same page in the unified draft workspace', () => {
+    function DraftDestination() {
+        const { search } = useLocation();
+        return <output>{search}</output>;
+    }
+    render(<MemoryRouter initialEntries={['/feed?view=drafts&page=2']}><Routes>
+        <Route path="/feed" element={<Feed />} />
+        <Route path="/drafts" element={<DraftDestination />} />
+    </Routes></MemoryRouter>);
+    expect(screen.getByText('?tab=posts&page=2&view=list')).toBeInTheDocument();
+});
+
+it.each([
+    ['/feed', <Feed />, '피드 필터', '인기순', 'popular'],
+    ['/feed/notifications', <FeedNotifications />, '피드 알림 필터', '안 읽은 알림', 'unread'],
+])('%s 필터를 적용하면 첫 페이지로 이동하고 나머지 주소 조건은 유지해요', async (path, element, label, choice, view) => {
+    function RouteProbe() {
+        return <output data-testid="feed-route">{useLocation().search}</output>;
+    }
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    state.list = query({ content: [], totalElements: 75 });
+    show(<>{element}<RouteProbe /></>, path + '?view=all&page=2&utm_source=keep', path);
+    const params = () => new URLSearchParams(screen.getByTestId('feed-route').textContent);
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    fireEvent.click(await screen.findByRole('radio', { name: choice }));
+    expect(params().get('view')).toBe('all');
+    expect(params().get('page')).toBe('2');
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    expect(params().get('view')).toBe(view);
+    expect(params().get('page')).toBe('1');
+    expect(params().get('utm_source')).toBe('keep');
+    if (path === '/feed') expect(scroll).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
+    scroll.mockRestore();
+});
+
+it.each(['관심 가게', '내 게시물'])('비로그인 상태에서 %s 필터를 적용하면 로그인 안내를 표시해요', async choice => {
+    Object.assign(account, { isLoggedIn: false, user: null });
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    try {
+        show(<Feed />);
+        fireEvent.click(screen.getByRole('button', { name: '피드 필터' }));
+        fireEvent.click(await screen.findByRole('radio', { name: choice }));
+        fireEvent.click(screen.getByRole('button', { name: '적용' }));
+        expect(screen.getByText('로그인하면 이용할 수 있어요.')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: '로그인' })).toHaveAttribute('href', '/login');
+        expect(screen.queryByText('합성 게시물')).toBeNull();
+    } finally {
+        scroll.mockRestore();
+    }
 });
 
 describe('feed read failure ownership', () => {

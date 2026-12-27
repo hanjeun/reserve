@@ -13,9 +13,10 @@ export const field = {
     paddingInline: '11px',
     /** 입력칸 모서리. AntD borderRadius 토큰과 같은 값이어야 한다. */
     radius: radius.lg,              // '14px'
-    /** 채움형 배경. 비활성일 때는 한 단계 진하게. */
+    /** 채움형 폼은 테마의 중립 색을 사용한다. */
     bg: colors.gray[50],
     bgDisabled: colors.gray[100],
+    border: '1px solid transparent',
     /** 자리표시자 글자색 — AntD colorTextPlaceholder 와 같은 값. */
     placeholderColor: colors.text.placeholder,
     /* 선택 전에도 읽어야 하는 날짜·시간 안내는 비활성 글자와 구분해요. */
@@ -28,7 +29,7 @@ export const field = {
      */
     iconSize: 16,
     /*
-     * 채움형 입력 오류는 공통 안쪽 그림자로 표시해 필드 크기를 바꾸지 않는다.
+     * 커스텀 입력 오류는 공통 안쪽 그림자로 표시해 필드 크기를 바꾸지 않는다.
      */
     errorRing: `inset 0 0 0 1px ${colors.error.main}`,
 };

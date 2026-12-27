@@ -134,6 +134,7 @@ const HeaderAccountMenu = () => {
         <Dropdown
             menu={{ items: getMenuItems() }}
             classNames={{ root: 'reserve-header-account-popup' }}
+            transitionName="reserve-modal-fade"
             onOpenChange={setOpen}
             placement="bottomRight"
             arrow={{ pointAtCenter: true }}

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { finishModalClose } from '../../test/finishModalClose';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import BusinessPanel from './BusinessPanel';
@@ -66,11 +67,15 @@ it('정렬 응답 전에는 사업자 예약과 도구를 유지하고 응답 �
     const list = first.parentElement;
     const animate = vi.fn(() => ({ cancel: vi.fn() }));
     list.animate = animate;
-    const sort = screen.getByRole('button', { name: '예약 정렬' });
+    const sort = screen.getByRole('button', { name: '사업자 예약 목록 필터' });
+    sort.focus();
     fireEvent.click(sort);
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: '오래된 예약순' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '오래된 예약순' }));
+    const dialog = screen.getByRole('dialog', { name: '필터' });
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
     await waitFor(() => expect(read.mock.lastCall[0]).toMatchObject({ page: 0, sort: 'oldest' }));
-    expect(sort).toHaveFocus();
+    await finishModalClose(dialog);
+    await waitFor(() => expect(sort).toHaveFocus());
     expect(sort).toHaveAttribute('aria-busy', 'true');
     expect(list).toContainElement(first);
     expect(animate).not.toHaveBeenCalled();
@@ -80,4 +85,23 @@ it('정렬 응답 전에는 사업자 예약과 도구를 유지하고 응답 �
     expect(list.firstElementChild).toHaveTextContent('사업자 예약 둘째');
     expect(animate).toHaveBeenCalledOnce();
     expect(sort).toHaveFocus();
+});
+
+it('사업자 예약의 가게·상태·정렬 선택을 한 번에 첫 페이지부터 조회해요', async () => {
+    show('/business?tab=reservations&reservationPage=2');
+    const first = await screen.findByText('사업자 예약 첫째');
+    const transition = vi.fn(() => ({ cancel: vi.fn() }));
+    first.closest('.reserve-list-view-motion').animate = transition;
+    read.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '사업자 예약 목록 필터' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '가게' }));
+    fireEvent.click(screen.getByRole('radio', { name: '확인 필요' }));
+    fireEvent.click(screen.getByRole('radio', { name: '방문일 빠른순' }));
+    expect(read).not.toHaveBeenCalled();
+    expect(transition).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    await waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        storeId: 1, status: 'UNCONFIRMED', sort: 'visit', page: 0,
+    }), expect.any(AbortSignal)));
+    await waitFor(() => expect(transition).toHaveBeenCalledOnce());
 });

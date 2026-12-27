@@ -3,8 +3,10 @@ set -euo pipefail
 
 contracts=()
 images=()
+login_mfa=false
 for argument in "$@"; do
   case "$argument" in
+    --login-mfa) login_mfa=true ;;
     --business-plan=true) contracts+=(--business-plan --plan-badges-v2) ;;
     --profile-controls=true) contracts+=(--profile-controls) ;;
     --business-plan=false|--profile-controls=false) ;;
@@ -12,6 +14,10 @@ for argument in "$@"; do
     *) images+=("$argument") ;;
   esac
 done
+# 필수 로그인 설정을 받기 시작하면 복구 이미지도 같은 정책을 강제해야 한다.
+if [[ "$login_mfa" == true || -e /home/ubuntu/reserve-compat/login-mfa-v1 ]]; then
+  contracts+=(--login-mfa)
+fi
 if [ "${#images[@]}" -eq 0 ]; then
   echo 'Actual release compatibility requires immutable image references' >&2
   exit 2

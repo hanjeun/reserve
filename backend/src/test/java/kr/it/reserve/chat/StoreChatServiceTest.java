@@ -77,12 +77,14 @@ class StoreChatServiceTest {
     }
 
     @Test
-    void customerStoreConversationUsesCurrentRepresentativeImageInListAndThread() {
+    void administratorStoreConversationShowsItsPictureShieldAndPublicDestination() {
         Member customer = member(7L);
         ChatRoom room = ChatRoom.builder()
                 .id(21L).member(customer).type(ChatRoom.RoomType.STORE).storeId(31L)
                 .storeNameSnapshot("가게31").lastMessagePreview("최근 문의").build();
-        Store store = Store.builder().id(31L).owner(member(8L)).name("가게31")
+        String publicId = "00000000-0000-4000-8000-000000000031";
+        Member admin = Member.builder().id(8L).role(kr.it.reserve.member.entity.Role.ADMIN).build();
+        Store store = Store.builder().id(31L).publicId(publicId).owner(admin).name("가게31")
                 .mainImageUrl("/uploads/current-store.jpg").status(StoreStatus.ACTIVE).build();
         when(roomRepository.findForMember(7L, PageRequest.of(0, 20)))
                 .thenReturn(new PageImpl<>(List.of(room)));
@@ -90,6 +92,7 @@ class StoreChatServiceTest {
 
         var summary = chatService.listMyConversations(customer, 0).getContent().getFirst();
         assertThat(summary.getStoreImageUrl()).isEqualTo("/uploads/current-store.jpg");
+        assertThat(summary.getCounterpartBadges().administrator()).isTrue();
 
         when(memberRepository.findActiveByIdForUpdate(7L)).thenReturn(Optional.of(customer));
         when(roomRepository.findStoreChatForUpdate(7L, ChatRoom.RoomType.STORE, 31L))
@@ -101,6 +104,9 @@ class StoreChatServiceTest {
         var thread = chatService.openStoreConversation(customer, 31L);
         assertThat(thread.getStoreImageUrl()).isEqualTo("/uploads/current-store.jpg");
         assertThat(thread.getTitle()).isEqualTo("가게31");
+        assertThat(thread.getStorePublicId()).isEqualTo(publicId);
+        assertThat(thread.getCounterpartBadges().administrator()).isTrue();
+        assertThat(thread.getCounterpartPublicProfileId()).isNull();
     }
 
     @Test
@@ -283,5 +289,32 @@ class StoreChatServiceTest {
         return Store.builder()
                 .id(id).owner(owner).name("가게" + id).status(StoreStatus.ACTIVE)
                 .build();
+    }
+
+    @Test
+    void customerStoreConversationUsesCurrentRepresentativeImageInListAndThread() {
+        Member customer = member(7L);
+        ChatRoom room = ChatRoom.builder()
+                .id(21L).member(customer).type(ChatRoom.RoomType.STORE).storeId(31L)
+                .storeNameSnapshot("가게31").lastMessagePreview("최근 문의").build();
+        Store store = Store.builder().id(31L).owner(member(8L)).name("가게31")
+                .mainImageUrl("/uploads/current-store.jpg").status(StoreStatus.ACTIVE).build();
+        when(roomRepository.findForMember(7L, PageRequest.of(0, 20)))
+                .thenReturn(new PageImpl<>(List.of(room)));
+        when(storeRepository.findAllById(List.of(31L))).thenReturn(List.of(store));
+
+        var summary = chatService.listMyConversations(customer, 0).getContent().getFirst();
+        assertThat(summary.getStoreImageUrl()).isEqualTo("/uploads/current-store.jpg");
+
+        when(memberRepository.findActiveByIdForUpdate(7L)).thenReturn(Optional.of(customer));
+        when(roomRepository.findStoreChatForUpdate(7L, ChatRoom.RoomType.STORE, 31L))
+                .thenReturn(Optional.of(room));
+        when(storeRepository.findById(31L)).thenReturn(Optional.of(store));
+        when(messageRepository.findByRoomIdOrderByIdDesc(21L, PageRequest.of(0, 50)))
+                .thenReturn(new SliceImpl<>(List.of()));
+
+        var thread = chatService.openStoreConversation(customer, 31L);
+        assertThat(thread.getStoreImageUrl()).isEqualTo("/uploads/current-store.jpg");
+        assertThat(thread.getTitle()).isEqualTo("가게31");
     }
 }

@@ -53,6 +53,9 @@ function renderSearch(entries = ['/search'], initialIndex = entries.length - 1, 
 
 const field = () => screen.getByRole('searchbox', { name: '가게 이름, 지역 또는 서비스 검색' });
 const path = () => screen.getByLabelText('현재 경로').textContent;
+const finishAnimation = element => {
+    for (const type of ['animationend', 'webkitAnimationEnd']) fireEvent(element, new Event(type, { bubbles: true }));
+};
 
 describe('dedicated search submission and result editing', () => {
     beforeEach(() => {
@@ -318,6 +321,44 @@ describe('dedicated search submission and result editing', () => {
         expect(screen.getByText('최근 검색한 내용이 없어요.')).toBeInTheDocument();
         expect(readRecentSearches(owner)).toEqual([]);
     });
+
+    it('removes the saved term immediately, keeps its row during exit and moves focus to the next delete control', () => {
+        reducedMotionMock.value = false;
+        const owner = recentSearchOwner(useAuthStore.getState().user);
+        addRecentSearch(owner, '안산 공방');
+        addRecentSearch(owner, '서울 스튜디오');
+        renderSearch();
+        const button = screen.getByRole('button', { name: '최근 검색 삭제: 서울 스튜디오', exact: true });
+        const row = button.closest('li');
+        button.focus();
+        fireEvent.click(button);
+        expect(path()).toBe('/search');
+        expect(readRecentSearches(owner)).toEqual(['안산 공방']);
+        expect(row).toHaveAttribute('data-closing', 'true');
+        expect(row).toHaveAttribute('inert');
+        expect(screen.queryByRole('button', { name: '최근 검색 삭제: 서울 스튜디오', exact: true })).toBeNull();
+        expect(screen.getByRole('button', { name: '최근 검색 삭제: 안산 공방', exact: true })).toHaveFocus();
+        finishAnimation(row);
+        expect(row).not.toBeInTheDocument();
+        const remaining = screen.getByRole('button', { name: '최근 검색 삭제: 안산 공방', exact: true }).closest('li');
+        fireEvent.click(screen.getByRole('button', { name: '전체 삭제', exact: true }));
+        expect(readRecentSearches(owner)).toEqual([]);
+        expect(remaining).toHaveAttribute('data-closing', 'true');
+        finishAnimation(remaining);
+        expect(screen.getByText('최근 검색한 내용이 없어요.')).toBeInTheDocument();
+    });
+
+    it('discards a recent-search exit immediately when the session changes', () => {
+        reducedMotionMock.value = false;
+        addRecentSearch('guest', '안산 공방');
+        const { container } = renderSearch();
+        const button = screen.getByRole('button', { name: '최근 검색 삭제: 안산 공방', exact: true });
+        fireEvent.click(button);
+        expect(container.querySelector('li[data-closing]')).toBeInTheDocument();
+        act(() => useAuthStore.setState({ user: { id: 2 }, isLoggedIn: true, sessionRevision: 32 }));
+        expect(container.querySelector('li[data-closing]')).toBeNull();
+        expect(screen.getByText('최근 검색한 내용이 없어요.')).toBeInTheDocument();
+    });
     it('keeps modified result clicks open and slides down before selecting an existing destination', () => {
         vi.useFakeTimers();
         try {
@@ -389,6 +430,23 @@ describe('dedicated search submission and result editing', () => {
         fireEvent.click(screen.getByRole('button', { name: '검색어 지우기' }));
         expect(screen.queryByLabelText('통합 검색 결과')).toBeNull();
         expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(3);
+    });
+
+    it('animates the blank content after a clear without replaying the search page entry', () => {
+        reducedMotionMock.value = false;
+        const presentation = createLoadingPresentation('clear-search', { documentEntry: true });
+        const { container } = renderSearch(['/search?keyword=' + encodeURIComponent('공방')], 0, presentation);
+        const body = container.querySelector('.reserve-search-body');
+        const animate = vi.fn(() => ({ cancel: vi.fn() }));
+        Object.defineProperty(body, 'animate', { value: animate });
+        fireEvent.click(screen.getByRole('button', { name: '검색어 지우기' }));
+        expect(body.querySelector('.reserve-search-overview')).toBeInTheDocument();
+        expect(animate).toHaveBeenCalledExactlyOnceWith([
+            { opacity: 0.5, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translateY(0)' },
+        ], expect.objectContaining({ duration: 220 }));
+        expect(container.querySelector('.reserve-search-page')).not.toHaveClass('reserve-search-page--entering');
+        expect(path()).toBe('/search');
+        expect(field()).toHaveFocus();
     });
     it('renders the curated reservation phrase as one existing icon row while typing', () => {
         useAuthStore.setState({ user: { id: 7, role: 'USER', termsAgreed: true }, isLoggedIn: true });

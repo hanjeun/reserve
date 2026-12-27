@@ -1,4 +1,4 @@
-import { transitions } from '../../frontend/src/styles/tokens/spacing.js';
+import { transitions } from '../../frontend/src/styles/tokens/spacing.ts';
 
 export function installFaqMotion(document, motion) {
     const view = document.defaultView;

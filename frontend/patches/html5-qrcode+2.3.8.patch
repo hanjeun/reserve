@@ -1,0 +1,57 @@
+diff --git a/node_modules/html5-qrcode/esm/zxing-html5-qrcode-decoder.js b/node_modules/html5-qrcode/esm/zxing-html5-qrcode-decoder.js
+--- a/node_modules/html5-qrcode/esm/zxing-html5-qrcode-decoder.js
++++ b/node_modules/html5-qrcode/esm/zxing-html5-qrcode-decoder.js
+@@ -63,5 +63,13 @@
+         var zxingDecoder = new ZXing.MultiFormatReader(this.verbose, this.hints);
+         var luminanceSource = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+-        var binaryBitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource));
+-        var result = zxingDecoder.decode(binaryBitmap);
++        var result;
++        try {
++            result = zxingDecoder.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource)));
++        }
++        catch (error) {
++            if (!this.hints.get(ZXing.DecodeHintType.POSSIBLE_FORMATS).includes(ZXing.BarcodeFormat.QR_CODE)) {
++                throw error;
++            }
++            result = zxingDecoder.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource.invert())));
++        }
+         return {
+diff --git a/node_modules/html5-qrcode/cjs/zxing-html5-qrcode-decoder.js b/node_modules/html5-qrcode/cjs/zxing-html5-qrcode-decoder.js
+--- a/node_modules/html5-qrcode/cjs/zxing-html5-qrcode-decoder.js
++++ b/node_modules/html5-qrcode/cjs/zxing-html5-qrcode-decoder.js
+@@ -66,5 +66,13 @@
+         var zxingDecoder = new ZXing.MultiFormatReader(this.verbose, this.hints);
+         var luminanceSource = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+-        var binaryBitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource));
+-        var result = zxingDecoder.decode(binaryBitmap);
++        var result;
++        try {
++            result = zxingDecoder.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource)));
++        }
++        catch (error) {
++            if (!this.hints.get(ZXing.DecodeHintType.POSSIBLE_FORMATS).includes(ZXing.BarcodeFormat.QR_CODE)) {
++                throw error;
++            }
++            result = zxingDecoder.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource.invert())));
++        }
+         return {
+diff --git a/node_modules/html5-qrcode/es2015/zxing-html5-qrcode-decoder.js b/node_modules/html5-qrcode/es2015/zxing-html5-qrcode-decoder.js
+--- a/node_modules/html5-qrcode/es2015/zxing-html5-qrcode-decoder.js
++++ b/node_modules/html5-qrcode/es2015/zxing-html5-qrcode-decoder.js
+@@ -62,5 +62,13 @@
+         const zxingDecoder = new ZXing.MultiFormatReader(this.verbose, this.hints);
+         const luminanceSource = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+-        const binaryBitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource));
+-        let result = zxingDecoder.decode(binaryBitmap);
++        let result;
++        try {
++            result = zxingDecoder.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource)));
++        }
++        catch (error) {
++            if (!this.hints.get(ZXing.DecodeHintType.POSSIBLE_FORMATS).includes(ZXing.BarcodeFormat.QR_CODE)) {
++                throw error;
++            }
++            result = zxingDecoder.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource.invert())));
++        }
+         return {

@@ -1,5 +1,5 @@
 /*
- * @deprecated 호환용 선택기다. 목록 필터는 FilterMenu, 입력 선택은 FormSelect를 사용한다.
+ * @deprecated 호환용 선택기예요. 목록 필터는 ListFilter, 입력 선택은 FormSelect를 사용해요.
  */
 
 import React from 'react';

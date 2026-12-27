@@ -30,6 +30,7 @@ it('links native booking controls and labels custom time and guest groups withou
     expect(screen.getByRole('group', { name: '예약 시간' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: '인원 수' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '인원 늘리기' })).toBeDisabled();
+    expect(screen.getByLabelText('요청 사항 선택').tagName).toBe('TEXTAREA');
     for (const label of container.querySelectorAll('label[for]')) {
         const control = document.getElementById(label.htmlFor);
         expect(control).not.toBeNull();

@@ -6,6 +6,7 @@ import io.sentry.Sentry;
 import io.sentry.SentryLevel;
 import kr.it.reserve.file.entity.FileDeletionTask;
 import kr.it.reserve.file.repository.FileDeletionTaskRepository;
+import kr.it.reserve.global.outbox.OutboxHandlers;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,11 +22,12 @@ import java.time.LocalDateTime;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class FileDeletionTaskProcessor {
+public class FileDeletionTaskProcessor implements OutboxHandlers.FileDeletion {
 
     private final FileDeletionTaskRepository taskRepository;
     private final FileStorageService fileStorageService;
 
+    @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void process(Long taskId, LocalDateTime now) {
         FileDeletionTask task = taskRepository.findByIdForUpdate(taskId).orElse(null);

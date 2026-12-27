@@ -48,9 +48,10 @@ public class PromotionApiController {
     public ResponseEntity<ApiResponse<Page<PromotionDto.PublicPromotionSummaryResponse>>> getPublicPromotions(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size, @RequestParam(required = false) Long storeId,
-            @RequestParam(required = false) String newsType, @RequestParam(defaultValue = "ONGOING") String period) {
+            @RequestParam(required = false) String newsType, @RequestParam(defaultValue = "ONGOING") String period,
+            @RequestParam(required = false) String keyword) {
         Long viewerId = SecurityUtil.isLoggedIn() ? SecurityUtil.getCurrentMemberId() : null;
-        return publicResponse(news.publicList(page, size, storeId, newsType, period, viewerId), "가게 소식 목록 조회 성공");
+        return publicResponse(news.publicList(page, size, storeId, newsType, period, keyword, viewerId), "가게 소식 목록 조회 성공");
     }
 
     @GetMapping("/public/{promotionId:[0-9]+}")

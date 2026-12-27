@@ -2,14 +2,12 @@ import { useState } from 'react';
 import { Flex } from 'antd';
 import { CalendarOutlined, ClockCircleOutlined, PlusOutlined, MinusOutlined } from '../../../../components/common/icons';
 import { colors, radius, fontWeight, fontSize } from '../../../../styles/tokens';
-import { Button } from '../../../../components/common';
-// 목업 폭은 Home.styles.js 의 HOME_MOCKUP_WIDTH 하나에서 온다 — 섹션마다 달라지면 간격이 어긋난다.
+import { Button, FormTextArea } from '../../../../components/common';
 import { mockInputBase, mockFormLabel, HOME_MOCKUP_WIDTH } from '../../Home.styles';
 
 export default function MockBookingForm() {
     const [count, setCount] = useState(1);
     const [text, setText] = useState('');
-    const [pressed, setPressed] = useState(false);
     const pickerIcon = { color: colors.text.tertiary, fontSize: 14, flexShrink: 0 };
 
     return (
@@ -22,7 +20,6 @@ export default function MockBookingForm() {
             border: `1px solid ${colors.border.light}`,
             boxSizing: 'border-box',
         }}>
-            {/* 예약 날짜 — 표시만 */}
             <div style={{ marginBottom: 16 }}>
                 <span style={mockFormLabel}>예약 날짜</span>
                 <div style={{ ...mockInputBase, justifyContent: 'space-between', cursor: 'not-allowed' }}>
@@ -31,7 +28,6 @@ export default function MockBookingForm() {
                 </div>
             </div>
 
-            {/* 예약 시간 — 표시만 */}
             <div style={{ marginBottom: 16 }}>
                 <span style={mockFormLabel}>예약 시간</span>
                 <div style={{ ...mockInputBase, justifyContent: 'space-between', cursor: 'not-allowed' }}>
@@ -40,43 +36,23 @@ export default function MockBookingForm() {
                 </div>
             </div>
 
-            {/* 인원 수 — 실제 동작 */}
             <div style={{ marginBottom: 16 }}>
                 <span style={mockFormLabel}>인원 수</span>
                 <div style={{ ...mockInputBase, justifyContent: 'space-between' }}>
                     <span style={{ fontWeight: fontWeight.medium, fontSize: fontSize.base }}>{count}명</span>
                     <Flex gap={8}>
-                        {[
-                            { key: 'decrease', Icon: MinusOutlined, fn: () => setCount(c => Math.max(1, c - 1)), disabled: count <= 1 },
-                            { key: 'increase', Icon: PlusOutlined,  fn: () => setCount(c => c + 1), disabled: false },
-                        ].map(item => (
-                            <button
-                                key={item.key}
-                                type="button"
-                                onClick={!item.disabled ? item.fn : undefined}
-                                style={{
-                                    width: 32, height: 32,
-                                    borderRadius: radius.md,
-                                    background: colors.gray[100],
-                                    border: 'none',
-                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    cursor: item.disabled ? 'not-allowed' : 'pointer',
-                                    opacity: item.disabled ? 0.35 : 1,
-                                    color: colors.text.secondary,
-                                    transition: 'background 0.15s',
-                                    flexShrink: 0,
-                                }}
-                                onMouseEnter={e => { if (!item.disabled) e.currentTarget.style.background = colors.gray[200]; }}
-                                onMouseLeave={e => { e.currentTarget.style.background = colors.gray[100]; }}
-                            >
-                                <item.Icon style={{ fontSize: 11 }} />
-                            </button>
-                        ))}
+                        <button type="button" className="rsv-tap-btn reserve-guest-count-step" aria-label="인원 줄이기"
+                            onClick={() => setCount(c => Math.max(1, c - 1))} disabled={count <= 1}>
+                            <MinusOutlined style={{ fontSize: 12 }} />
+                        </button>
+                        <button type="button" className="rsv-tap-btn reserve-guest-count-step" aria-label="인원 늘리기"
+                            onClick={() => setCount(c => c + 1)}>
+                            <PlusOutlined style={{ fontSize: 12 }} />
+                        </button>
                     </Flex>
                 </div>
             </div>
 
-            {/* 요청 사항 — 실제 입력 가능 */}
             <div style={{ marginBottom: 20 }}>
                 <label htmlFor="reserve-home-booking-request" style={mockFormLabel}>요청 사항</label>
                 <div
@@ -87,7 +63,7 @@ export default function MockBookingForm() {
                         overflow: 'hidden',
                     }}
                 >
-                    <textarea
+                    <FormTextArea
                         id="reserve-home-booking-request"
                         value={text}
                         onChange={e => setText(e.target.value)}
@@ -97,7 +73,6 @@ export default function MockBookingForm() {
                             height: 76,
                             background: 'transparent',
                             border: 'none',
-                            outline: 'none',
                             resize: 'none',
                             padding: '10px 14px',
                             fontSize: '14px',
@@ -117,22 +92,12 @@ export default function MockBookingForm() {
                 </div>
             </div>
 
-            {/* 예약 신청하기 — 디자인 시스템 Button, active 시 scale */}
             <Button
                 variant="primary"
                 size="lg"
                 block
                 htmlType="button"
-                onMouseDown={() => setPressed(true)}
-                onMouseUp={() => setPressed(false)}
-                onMouseLeave={() => setPressed(false)}
-                onTouchStart={() => setPressed(true)}
-                onTouchEnd={() => setPressed(false)}
-                style={{
-                    borderRadius: radius.lg,
-                    transform: pressed ? 'scale(0.97)' : 'scale(1)',
-                    transition: 'transform 0.12s, opacity 0.12s',
-                }}
+                style={{ borderRadius: radius.lg }}
             >
                 예약 신청하기
             </Button>

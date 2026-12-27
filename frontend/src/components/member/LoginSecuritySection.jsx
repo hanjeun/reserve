@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import GlassPreviewFace from '../common/GlassPreviewFace';
 import PropTypes from 'prop-types';
 import { Divider, Typography } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -345,6 +346,7 @@ export default function LoginSecuritySection({ user, initialPasswordOpen = false
         && (panel.kind !== 'setup-password' || status.socialProofFresh));
     const { shouldRender: renderPanel, isClosing: panelClosing } = useExitAnimation(panelOpen, reducedMotion ? 0 : 200);
     const devicesOpen = panelOpen && panel?.kind === 'devices';
+    const methodsDisabled = busy || devicesOpen;
     const needsSocialProof = Boolean(status?.socialProvider && !status.socialProofFresh);
     const proofOpen = Boolean(ready && needsSocialProof && proofPanel?.key === loadKey && proofPanel.open);
     const { shouldRender: renderProof, isClosing: proofClosing } = useExitAnimation(proofOpen, reducedMotion ? 0 : 200);
@@ -393,7 +395,7 @@ export default function LoginSecuritySection({ user, initialPasswordOpen = false
                 submit: () => memberService.unlinkSocialLogin(panel.owner.id, password),
                 onComplete: () => changed('소셜 로그인 연결을 해제했어요. 이메일로 다시 로그인해주세요.'),
             })} />}
-        {panel.kind === 'setup-password' && status?.socialProofFresh && <LoginMethodPasswordSetup email={status.email} busy={pending}
+        {panel.kind === 'setup-password' && status?.socialProofFresh && <LoginMethodPasswordSetup email={status.email} busy={pending} onCancel={closePanel}
             onError={text => message.error(text)}
             onSend={email => perform(panel.owner, () => memberService.sendLoginMethodCode(panel.owner.id, email), () => message.success('인증 코드를 발송했어요.'))}
             onSubmit={data => performChange(panel.owner, {
@@ -407,6 +409,7 @@ export default function LoginSecuritySection({ user, initialPasswordOpen = false
     </div>;
 
     return <section ref={sectionRef} id="login-security" className="reserve-settings-card" tabIndex={-1} aria-label="로그인 및 보안" style={{ ...styles.tabsCard, marginTop: 24 }} aria-busy={busy && !sensitive.confirming}>
+        <GlassPreviewFace />
         <Text strong style={styles.sectionTitle}>로그인 및 보안</Text>
         <Text style={{ ...hintStyle, marginTop: -8, marginBottom: 16 }}>로그인 방법을 바꿔도 회원 정보와 이용 내역은 유지돼요.</Text>
         {loading && <div aria-label="로그인 방법을 불러오는 중">{[0, 1, 2, 3].map(row => <Bone key={row} height={44} style={{ marginBottom: 12 }} />)}</div>}
@@ -421,13 +424,13 @@ export default function LoginSecuritySection({ user, initialPasswordOpen = false
             <div style={rowStyle}><div style={methodLabelStyle}><Text strong>이메일 로그인</Text><Text style={hintStyle}>{status.passwordEnabled ? status.email : '설정하지 않음'}</Text></div>
                 <div style={methodActionsStyle}>
                     {status.passwordEnabled ? <>
-                        <IconTool label="비밀번호 변경" icon={<EditOutlined aria-hidden="true" />} disabled={busy}
+                        <IconTool label="비밀번호 변경" icon={<EditOutlined aria-hidden="true" />} disabled={methodsDisabled}
                             active={panelOpen && panel?.kind === 'change-password'} expanded={panelOpen && panel?.kind === 'change-password'}
                             controls={methodPanelId} onClick={event => togglePanel('change-password', event)} />
                         {status.socialProvider && <IconTool label="이메일 로그인 해제" icon={<DisconnectOutlined aria-hidden="true" />}
-                            disabled={busy} active={proofOpen} expanded={needsSocialProof ? proofOpen : undefined}
+                            disabled={methodsDisabled} active={proofOpen} expanded={needsSocialProof ? proofOpen : undefined}
                             controls={needsSocialProof ? proofPanelId : undefined} onClick={needsSocialProof ? toggleProof : () => confirmPasswordRemoval(scope(), status.socialProvider)} />}
-                    </> : <IconTool label="이메일 로그인 설정" icon={<PlusOutlined aria-hidden="true" className={`reserve-login-setup-icon${setupOpen ? ' is-open' : ''}`} />} disabled={busy}
+                    </> : <IconTool label="이메일 로그인 설정" icon={<PlusOutlined aria-hidden="true" className={`reserve-login-setup-icon${setupOpen ? ' is-open' : ''}`} />} disabled={methodsDisabled}
                         active={setupOpen} expanded={setupOpen}
                         controls={needsSocialProof ? proofPanelId : methodPanelId} onClick={togglePasswordSetup} />}
                 </div>
@@ -455,16 +458,16 @@ export default function LoginSecuritySection({ user, initialPasswordOpen = false
                 </div>
                 <div style={methodActionsStyle}>
                 {status.socialProvider === provider
-                    ? <IconTool label={`${label} 로그인 연결 해제`} icon={<DisconnectOutlined aria-hidden="true" />} disabled={busy}
+                    ? <IconTool label={`${label} 로그인 연결 해제`} icon={<DisconnectOutlined aria-hidden="true" />} disabled={methodsDisabled}
                         active={panelOpen && panel?.kind === 'unlink'} expanded={panelOpen && panel?.kind === 'unlink'} controls={methodPanelId}
                         unavailableReason={emailSetupReason} onClick={event => togglePanel('unlink', event)} />
                     : <Tooltip title={`${label} 연결`}><SocialLoginButton provider={provider.toLowerCase()}
-                        label={`${label} 연결`} disabled={busy} aria-expanded={panelOpen && panel?.kind === `link:${provider}`}
+                        label={`${label} 연결`} disabled={methodsDisabled} aria-expanded={panelOpen && panel?.kind === `link:${provider}`}
                         aria-controls={methodPanelId} onClick={event => togglePanel(`link:${provider}`, event)} /></Tooltip>}
                 </div>
                 {(panel?.kind === `link:${provider}` || panel?.kind === 'unlink' && status.socialProvider === provider) && methodPanel}
             </div>)}
-            <MfaSecuritySection loginMethods={status} disabled={busy || devicesOpen} resumeRequest={mfaResume?.key === loadKey ? mfaResume : null} onIntentChange={onMfaIntentChange}
+            <MfaSecuritySection loginMethods={status} disabled={methodsDisabled} resumeRequest={mfaResume?.key === loadKey ? mfaResume : null} onIntentChange={onMfaIntentChange}
                 onSettingsChange={onSettingsChange} onSocialProof={() => oauth(scope(), status.socialProvider, undefined, true, 'mfa')} />
             <div style={rowStyle}>
                 <div style={methodLabelStyle}><Text strong>로그인 기기</Text><Text style={hintStyle}>

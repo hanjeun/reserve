@@ -306,8 +306,8 @@ class LoginMethodServiceTest {
             request.setCookies(expiredCookiePresent
                     ? new Cookie[]{new Cookie("access_token", "test-session"), new Cookie("refresh_token", "test-refresh")}
                     : new Cookie[]{new Cookie("refresh_token", "test-refresh")});
-            when(tokens.getUserId("test-session")).thenThrow(new io.jsonwebtoken.ExpiredJwtException(
-                    mock(io.jsonwebtoken.Header.class), mock(io.jsonwebtoken.Claims.class), "Synthetic expired access"));
+            when(tokens.getUserId("test-session")).thenThrow(new kr.it.reserve.config.jwt.SignedTokens.Expired(
+                    new com.nimbusds.jwt.JWTClaimsSet.Builder().build()));
             service.cancelOAuth(request);
             request.getSession(false).invalidate();
             return subject;

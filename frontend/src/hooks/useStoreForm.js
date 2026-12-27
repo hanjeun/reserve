@@ -24,6 +24,7 @@ import {
     serializeStoreFormValues,
 } from '../utils/storeDraftStorage';
 import { clearRegistrationNavigation, readRegistrationNavigation, rememberRegistrationNavigation } from '../utils/storeRegistrationNavigation';
+import { takeStoreTransfer } from '../utils/assistantStoreTransfer';
 import { invalidateStoreData } from './invalidateAfterWrite';
 
 const AUTO_SAVE_IDLE_MS = 1000;
@@ -272,9 +273,19 @@ export const useStoreForm = ({
         if (!navigation) message.info('임시저장한 내용을 불러왔어요.');
     }, [form, message, mode, revokeRestoredUrls]);
 
+    const [assistantEntry, setAssistantEntry] = useState();
     useEffect(() => {
         const ready = form && formReady && draftKey && isCurrentDraftSession() && (mode === 'create' || initialData);
-        if (!ready || restoredKeyRef.current === draftKey) return;
+        if (!ready) return;
+        const token = location.state?.assistantStoreEntry;
+        if (restoredKeyRef.current === draftKey) {
+            // 채팅에서 이미 열린 작성 화면을 다시 선택해도 입력 중인 값은 유지해요.
+            if (token && assistantEntry?.token !== token
+                && takeStoreTransfer(token, useAuthStore.getState(), mode, initialData) !== undefined) {
+                message.info('기존 작성 내용이 있어 채팅의 제안을 입력하지 않았어요.');
+            }
+            return;
+        }
         restoredKeyRef.current = draftKey;
         const navigationDraft = mode === 'create' && readRegistrationNavigation(navigationKey);
         let cancelled = false;
@@ -293,6 +304,7 @@ export const useStoreForm = ({
                 await purgeExpiredStoreDrafts();
                 const draft = await readStoreDraft(draftKey);
                 if (cancelled || !isCurrentDraftSession()) return;
+                if (token) setAssistantEntry({ token, navigationKey, existing: Boolean(draft || resumeDraft) });
                 const resumeRequested = resumeDraft?.key === draftKey;
                 if (!draft) {
                     if (resumeRequested) message.info('임시저장한 내용을 찾을 수 없어요.');
@@ -350,7 +362,7 @@ export const useStoreForm = ({
             // StrictMode의 effect 재실행 중 첫 비동기 조회가 취소됐으면 두 번째 setup이 다시 읽게 한다.
             if (!settled && restoredKeyRef.current === draftKey) restoredKeyRef.current = null;
         };
-    }, [applyDraft, draftKey, form, formReady, initialData, isCurrentDraftSession, message, mode, navigationKey, resumeDraft]);
+    }, [applyDraft, assistantEntry?.token, draftKey, form, formReady, initialData, isCurrentDraftSession, location.state?.assistantStoreEntry, message, mode, navigationKey, resumeDraft]);
 
     const persistDraft = useCallback(({ announce = false, automatic = false } = {}) => {
         if (automatic && (!isCurrentDraftSession() || !getStoreDraftAutoSaveEnabled(useAuthStore.getState().user))) {
@@ -433,6 +445,21 @@ export const useStoreForm = ({
     }, [cancelAutoSave, isCurrentDraftSession, persistDraft]);
 
     const handleValuesChange = useCallback(() => scheduleDraftSave(), [scheduleDraftSave]);
+
+    // 저장된 초안과 조회 도중 직접 바꾼 값은 채팅에서 확인한 제안보다 우선해요.
+    useEffect(() => {
+        if (assistantEntry?.navigationKey !== navigationKey || !isCurrentDraftSession()) return;
+        const values = takeStoreTransfer(assistantEntry.token, useAuthStore.getState(), mode, initialData);
+        if (values === undefined) return;
+        if (!values || assistantEntry.existing || hasChangesRef.current) {
+            message.info(assistantEntry.existing || hasChangesRef.current ? '기존 작성 내용이 있어 채팅의 제안을 입력하지 않았어요.'
+                : '가게 정보나 요청이 바뀌어 채팅의 제안을 입력하지 않았어요.');
+            return;
+        }
+        form.setFieldsValue(values);
+        scheduleDraftSave();
+        message.info('채팅에서 확인한 내용을 입력했어요. 저장 전에 다시 확인해 주세요.');
+    }, [assistantEntry, navigationKey, isCurrentDraftSession, mode, initialData, message, form, scheduleDraftSave]);
 
     const handleMainImageChange = useCallback(({ fileList }) => {
         const next = fileList.slice(-1);
@@ -547,7 +574,11 @@ export const useStoreForm = ({
             // 서버 저장 뒤 캐시 갱신 오류를 저장 실패로 처리해 중복 제출하지 않게 한다.
 
             // 가게 변경은 이름·대표 사진을 참조하는 즐겨찾기·광고 캐시도 무효화한다.
-            await invalidateStoreData(queryClient).catch(() => undefined);
+            await Promise.all([
+                invalidateStoreData(queryClient),
+                queryClient.invalidateQueries({ queryKey: ['waiting-stores'] }),
+                queryClient.invalidateQueries({ queryKey: ['unified-search', 'public'] }),
+            ]).catch(() => undefined);
             hasChangesRef.current = false;
             // 제출 직전에 이미 시작된 IndexedDB write가 delete보다 늦게 끝나 초안을 되살리는
             // 경합을 막는다. 타이머는 위에서 취소했으므로 현재 큐까지만 비운 뒤 삭제하면 된다.

@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { Checkbox, Typography } from 'antd';
 import FormModal from '../common/FormModal';
 import Button from '../common/Button';
+import FieldRequirement from '../common/FieldRequirement';
 import UnderlinedTextButton from '../common/UnderlinedTextButton';
 import CopyableText from '../common/CopyableText';
 import AnimatedContent from '../common/AnimatedContent';
@@ -16,6 +17,9 @@ import { formatCurrency } from '../../utils/common';
 import { CARD_COMPANIES, cardCompanyLabel, cardCompanySupported, paymentMethodAvailability, paymentMethodBrand, readPaymentDevice, selectedPaymentMethod } from '../../utils/paymentMethods';
 
 const { Paragraph } = Typography;
+const paymentTitles = {
+    RESERVATION: '예약 및 결제 확인', ADVERTISEMENT: '광고 및 결제 확인',
+};
 const choiceStyle = { height: 'auto', border: '1px solid var(--reserve-payment-choice-border, transparent)', color: 'var(--reserve-payment-choice-text, var(--c-text-secondary))' };
 const reservationRows = (prepared, summary) => [
     { Icon: ShopOutlined, label: summary.kind === 'RESERVATION' ? '가게' : '상품', value: summary.storeName || prepared.productName },
@@ -96,6 +100,7 @@ export function PaymentMethodSelection({ methods, selectedId, onChange, cardComp
 PaymentMethodSelection.propTypes = { methods: PropTypes.array.isRequired, selectedId: PropTypes.string,
     onChange: PropTypes.func.isRequired, cardCompany: PropTypes.string.isRequired, onCardCompanyChange: PropTypes.func.isRequired, device: PropTypes.object.isRequired };
 
+/** @param {import('prop-types').InferProps<typeof PaymentMethodDialog.propTypes>} props */
 export default function PaymentMethodDialog({ open, prepared, summary = {}, methods, selectedId, onChange, onConfirm, onClose, afterClose, paymentDevice, onViewTerms }) {
     const [cardCompany, setCardCompany] = useState('');
     const [acknowledged, setAcknowledged] = useState(false);
@@ -108,19 +113,21 @@ export default function PaymentMethodDialog({ open, prepared, summary = {}, meth
     const reservation = summary.kind === 'RESERVATION';
     const advertisement = summary.kind === 'ADVERTISEMENT';
     const refundOnAttendance = reservation && summary.attendanceRefundEnabled;
+    const { checkoutTerms } = prepared;
     const rows = advertisement ? advertisementPaymentRows({
         ...summary,
-        ...(prepared.checkoutTerms && { startDate: prepared.checkoutTerms.startDate, endDate: prepared.checkoutTerms.endDate }),
+        ...(checkoutTerms && { startDate: checkoutTerms.startDate, endDate: checkoutTerms.endDate }),
         productName: prepared.productName, merchantUid: prepared.merchantUid, buyerName: prepared.buyerName,
     }) : reservationRows(prepared, summary);
     const selectedLabel = card && cardCompanyLabel(cardCompany) ? '카드 · ' + cardCompanyLabel(cardCompany) : selected?.label || '선택해주세요.';
     const confirm = () => { if (ready) onConfirm(payment); };
-    return <FormModal title={reservation ? '예약 및 결제 확인' : advertisement ? '광고 및 결제 확인' : '결제 정보 확인'} open={open}
+    return <FormModal title={paymentTitles[summary.kind] ?? '결제 정보 확인'} open={open}
         rootClassName="reserve-payment-modal" onClose={onClose} afterClose={afterClose}
         onSubmit={confirm} submitText={amount + ' 결제하기'} submitDisabled={!ready} width={820}
         footer={<div className="reserve-payment-footer">
             <Checkbox checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)}>
-                [필수] {reservation ? '예약' : advertisement ? '광고 신청' : '주문'} 내용과 <TextLink to="/terms#payments" onClick={event => {
+                <FieldRequirement required />{' '}
+                {reservation ? '예약' : advertisement ? '광고 신청' : '주문'} 내용과 <TextLink to="/terms#payments" onClick={event => {
                     event.stopPropagation();
                     if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onViewTerms?.();
                 }}>결제·취소·환불 안내</TextLink>를 확인했어요.

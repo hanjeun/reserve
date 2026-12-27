@@ -1,4 +1,6 @@
 import React from 'react';
+import { webcrypto } from 'node:crypto';
+import useAuthStore from '../../store/useAuthStore';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -114,7 +116,11 @@ function fillMail() {
     fireEvent.change(screen.getByPlaceholderText('메일 제목'), { target: { value: '시험 안내' } });
     fireEvent.change(screen.getByPlaceholderText('메일 내용을 입력하세요...'), { target: { value: '안내 내용' } });
 }
-it('closes a successful nonmarketing mail draft and refreshes the sent cache', async () => {
+it('closes a successful nonmarketing mail draft and refreshes the sent cache', async ({ onTestFinished }) => {
+    const previous = useAuthStore.getState();
+    vi.stubGlobal('crypto', webcrypto);
+    useAuthStore.setState({ user: { id: 19, role: 'ADMIN' }, isLoggedIn: true, authRestoring: false });
+    onTestFinished(() => { vi.unstubAllGlobals(); useAuthStore.setState(previous); });
     api.get.mockResolvedValue({ content: [], page: { totalElements: 0 } });
     api.post.mockResolvedValueOnce({ html: '<!DOCTYPE html><html><body>안내 내용</body></html>' });
     const client = mount(<MailboxTab />);

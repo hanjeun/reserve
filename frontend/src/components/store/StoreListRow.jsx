@@ -9,10 +9,17 @@ import { normalizeStoreRating } from '../../utils/storeRating';
 import { storeDetailPath } from '../../utils/storePublicAddress';
 import { storeCoverUrl } from '../../utils/storeImages';
 import adService from '../../services/adService';
-import FittedTitle from '../common/FittedTitle';
 import StoreIdentityText from './StoreIdentityText';
 import LoadingImage from '../common/LoadingImage';
+import FittedTitle from '../common/FittedTitle';
 
+/**
+ * @param {{
+ *   itemKey?: string, className?: string, detailPath?: string, detailLabel?: string,
+ *   onOpenDetail?: () => void, detailDisabled?: boolean, title?: React.ReactNode, cover?: React.ReactNode,
+ *   children?: React.ReactNode, actions?: React.ReactNode, trailing?: React.ReactNode, status?: React.ReactNode
+ * }} props
+ */
 export function StoreListRowLayout({
     itemKey, className, detailPath, detailLabel, onOpenDetail, detailDisabled = false, title, cover, children, actions, trailing, status,
 }) {
@@ -23,6 +30,7 @@ export function StoreListRowLayout({
             {children}
         </span>
     </>;
+    const rowActions = actions ? <div className="reserve-list-row-actions">{actions}</div> : null;
     return <article className={['reserve-store-list-row', className].filter(Boolean).join(' ')} data-list-item-id={itemKey}>
         {detailPath ? <Link to={detailPath} className="reserve-store-list-row-link" aria-label={detailLabel}>{content}</Link>
             : onOpenDetail ? <button type="button" className="reserve-store-list-row-link" aria-label={detailLabel}
@@ -30,8 +38,8 @@ export function StoreListRowLayout({
                 : <div className="reserve-store-list-row-link">{content}</div>}
         {status ? <div className="reserve-store-list-row-tools">
             <strong className="reserve-store-list-row-status">{status}</strong>
-            {actions && <div className="reserve-list-row-actions">{actions}</div>}
-        </div> : actions ? <div className="reserve-store-list-row-actions">{actions}</div> : trailing}
+            {rowActions}
+        </div> : rowActions ?? trailing}
     </article>;
 }
 
@@ -54,7 +62,7 @@ StoreListRowLayout.propTypes = {
  * 가게 목록 한 줄 — 가게 목록·홈 추천·내 가게 관리·광고 미리보기가 모두 이 컴포넌트를 재사용한다.
  * actions 를 주면 하트 자리에 관리 버튼(수정·삭제 등)을 둔다.
  */
-const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, adId, preview = false, actions, className, metadata, extraTools, openingObservedAt }) => {
+const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, adId, preview = false, actions, className, metadata, extraTools, openingObservedAt, imageLoading = 'lazy' }) => {
     const name = store.name || '가게';
     const detailPath = storeDetailPath(store);
     const { rating, reviewCount } = normalizeStoreRating(store.rating, store.reviewCount);
@@ -87,11 +95,12 @@ const StoreListRow = React.memo(({ store, userLocation, isAdvertised = false, ad
         </div>
     );
 
-    return <StoreListRowLayout itemKey={`store:${store.id}`} className={className} title={<FittedTitle>{name}</FittedTitle>}
+    return <StoreListRowLayout itemKey={`store:${store.id}`} className={className}
+        title={<FittedTitle>{name}</FittedTitle>}
         detailPath={preview ? undefined : detailPath} detailLabel={`${name} 상세 보기`}
         actions={actions && <>{actions}{extraTools}</>} trailing={favorite}
         cover={<LoadingImage src={compactImage} alt={`${name} 대표 이미지`} className="reserve-store-list-row-photo"
-            data-square={store.squareListImage === true || undefined} loading="lazy" decoding="async" draggable
+            data-square={store.squareListImage === true || undefined} loading={imageLoading} decoding="async" draggable
             onError={handleImageError} onDragStart={handleImageDrag} />}>
         {store.description && <span className="reserve-store-list-row-description">{store.description}</span>}
         <span className="reserve-store-list-row-meta">
@@ -111,9 +120,9 @@ StoreListRow.propTypes = {
     store: PropTypes.shape({
         id: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired,
         name: PropTypes.string,
+        verifiedBusiness: PropTypes.bool,
         category: PropTypes.string,
         description: PropTypes.string,
-        verifiedBusiness: PropTypes.bool,
         mainImageUrl: PropTypes.string,
         squareListImage: PropTypes.bool,
         rating: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
@@ -129,6 +138,7 @@ StoreListRow.propTypes = {
     isAdvertised: PropTypes.bool,
     adId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     preview: PropTypes.bool,
+    imageLoading: PropTypes.oneOf(['lazy', 'eager']),
     actions: PropTypes.arrayOf(PropTypes.node),
     className: PropTypes.string,
     metadata: PropTypes.node,

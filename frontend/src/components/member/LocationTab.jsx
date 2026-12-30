@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { Typography, Form, Input } from 'antd';
 import { Button } from '../../components/common';
 import AddressSearch from '../../components/store/StoreForm/AddressSearch';
@@ -26,22 +26,32 @@ const LocationTab = ({ user }) => {
         zipCode: user?.locationZipCode ?? '',
         addressDetail: user?.locationAddressDetail ?? '',
     }), [user?.locationAddress, user?.locationZipCode, user?.locationAddressDetail]);
-    const position = useRef(null);
+    const [selection, setSelection] = useState(null);
     const [edit, setEdit] = useState(0);
-    const markEdited = () => setEdit(current => current + 1);
+    const position = edit ? selection : hasSaved ? { latitude, longitude } : null;
+    const markEdited = () => {
+        if (!edit) setSelection(position);
+        setEdit(current => current + 1);
+    };
     const { loading, save } = useMemberSave(user, 'location');
 
     useLayoutEffect(() => {
         if (edit) return;
-        position.current = hasSaved ? { latitude, longitude } : null;
         form.setFieldsValue(savedAddress);
-    }, [edit, form, hasSaved, latitude, longitude, savedAddress]);
+    }, [edit, form, savedAddress]);
 
     // 좌표만 저장된 회원은 표시할 주소가 없으므로 별도 안내를 사용한다.
     const savedWithoutAddress = hasSaved && !user?.locationAddress;
 
+    // 같은 주소를 다시 골라도 기준점이나 상세주소가 달라지면 저장해요.
+    const unchanged = (road, zipCode, detail) => Boolean(position && hasSaved && savedAddress.address
+        && position.latitude === latitude && position.longitude === longitude
+        && road === savedAddress.address && (zipCode ?? '') === savedAddress.zipCode
+        && (detail ?? '').trim() === savedAddress.addressDetail.trim());
+
     const onFinish = values => {
-        const coords = position.current;
+        const coords = position;
+        if (unchanged(values.address, values.zipCode, values.addressDetail)) return;
         // 좌표는 Form 외부 값이므로 직접 검증하고 주소 필드에 오류를 표시한다.
         if (!coords) {
             form.setFields([{ name: 'address', errors: ['검색 결과에서 주소를 선택해주세요'] }]);
@@ -53,7 +63,7 @@ const LocationTab = ({ user }) => {
                 longitude: coords.longitude,
                 address: values.address,
                 zipCode: values.zipCode ?? '',
-                addressDetail: values.addressDetail ?? '',
+                addressDetail: values.addressDetail?.trim() ?? '',
             }),
             select: saved => Number.isFinite(saved.latitude) && Number.isFinite(saved.longitude) && saved.locationAddress
                 ? { latitude: saved.latitude, longitude: saved.longitude, locationAddress: saved.locationAddress,
@@ -107,8 +117,8 @@ const LocationTab = ({ user }) => {
                         addressDetail={edit ? (watchedAddressDetail ?? '') : savedAddress.addressDetail}
                         onMeta={(meta) => {
                             markEdited();
-                            position.current = Number.isFinite(meta.latitude) && Number.isFinite(meta.longitude)
-                                ? { latitude: meta.latitude, longitude: meta.longitude } : null;
+                            setSelection(Number.isFinite(meta.latitude) && Number.isFinite(meta.longitude)
+                                ? { latitude: meta.latitude, longitude: meta.longitude } : null);
                             form.setFieldsValue({ zipCode: meta.zipCode ?? '', addressDetail: meta.addressDetail ?? '' });
                         }}
                         onDetailChange={(v) => form.setFieldsValue({ addressDetail: v })}
@@ -117,9 +127,14 @@ const LocationTab = ({ user }) => {
                 </Form.Item>
                 <Form.Item name="zipCode" hidden><Input /></Form.Item>
                 <Form.Item name="addressDetail" hidden><Input /></Form.Item>
-                <Button variant="primary" htmlType="submit" loading={loading} block>
-                    위치 저장
-                </Button>
+                <Form.Item noStyle shouldUpdate>
+                    {({ getFieldValue }) => (
+                        <Button variant="primary" htmlType="submit" loading={loading} block disabled={loading ||
+                            unchanged(getFieldValue('address'), getFieldValue('zipCode'), getFieldValue('addressDetail'))}>
+                            위치 저장
+                        </Button>
+                    )}
+                </Form.Item>
             </Form>
         </div>
     );

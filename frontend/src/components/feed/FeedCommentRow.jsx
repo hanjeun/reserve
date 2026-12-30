@@ -10,7 +10,7 @@ import FeedMediaStrip from './FeedMediaStrip';
 import { authorPath, feedDate, feedGalleryImages, feedRelativeDate } from '../../utils/feed';
 import { normalizePublicId } from '../../utils/publicAddress';
 
-export default function FeedCommentRow({ item, actions, onAction, children, replies, threadPath }) {
+export default function FeedCommentRow({ item, actions, onAction, onMention, children, replies, threadPath }) {
     const removed = item.state !== 'PUBLISHED';
     const publicId = normalizePublicId(item.publicId);
     const profilePath = authorPath(item.author?.publicId);
@@ -41,7 +41,7 @@ export default function FeedCommentRow({ item, actions, onAction, children, repl
                     {menu.length > 0 && <FeedItemMenu label="댓글 메뉴" actions={menu} />}
                 </header>}
                 <p className={removed ? 'reserve-feed-note' : 'reserve-feed-post-text'}>{removed ? '삭제되거나 숨겨진 댓글이에요.' : <>
-                    {mentionName && (mentionPath ? <Link className="reserve-feed-reply-mention" to={mentionPath}>@{mentionName}</Link>
+                    {mentionName && (mentionPath ? <Link className="reserve-feed-reply-mention" to={mentionPath} onClick={onMention}>@{mentionName}</Link>
                         : <span className="reserve-feed-reply-mention">@{mentionName}</span>)}{mentionName && item.content ? ' ' : null}{item.content}
                 </>}</p>
                 {!removed && children}
@@ -52,7 +52,7 @@ export default function FeedCommentRow({ item, actions, onAction, children, repl
 }
 
 FeedCommentRow.propTypes = { item: PropTypes.object.isRequired, actions: PropTypes.array, onAction: PropTypes.func, children: PropTypes.node,
-    replies: PropTypes.node, threadPath: PropTypes.string };
+    replies: PropTypes.node, threadPath: PropTypes.string, onMention: PropTypes.func };
 
 export function FeedCommentContent({ item, threadPath, onReply }) {
     return <>

@@ -68,6 +68,28 @@ it('저장을 누른 뒤 입력한 새 이름은 이전 저장 응답으로 덮�
     expect(nameInput().value).toBe('작성 중');
 });
 
+it('저장된 위치와 같거나 편집 후 되돌리면 전송이나 성공 안내가 없고 상세주소 삭제는 저장해요', async () => {
+    const saved = located(1);
+    useAuthStore.getState().login(saved);
+    const { container } = render(<MemberForm location />);
+    const button = screen.getByRole('button', { name: '위치 저장' });
+    await waitFor(() => expect(button).toBeDisabled());
+    edit(detailInput(), '변경할 상세주소');
+    expect(button).toBeEnabled();
+    edit(detailInput(), `  ${saved.locationAddressDetail}  `);
+    expect(button).toBeDisabled();
+    await act(async () => { fireEvent.submit(container.querySelector('form')!); });
+    expect(fixture.memberService.updateLocation).not.toHaveBeenCalled();
+    expect(fixture.message.success).not.toHaveBeenCalled();
+
+    fixture.memberService.updateLocation.mockResolvedValueOnce({ ...saved, locationAddressDetail: null });
+    edit(detailInput(), '');
+    fireEvent.click(button);
+    await waitFor(() => expect(fixture.message.success).toHaveBeenCalledOnce());
+    expect(fixture.memberService.updateLocation).toHaveBeenCalledExactlyOnceWith(saved.id, expect.objectContaining({ addressDetail: '' }));
+    expect(button).toBeDisabled();
+});
+
 it('미편집 위치는 주소와 좌표를 함께 교체하고, 저장 대기 중 지운 상세주소는 유지해요', async () => {
     let finish!: (result: Member) => void;
     fixture.memberService.updateLocation.mockImplementationOnce(() => new Promise<Member>(resolve => { finish = resolve; }));

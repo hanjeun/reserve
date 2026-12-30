@@ -3,13 +3,15 @@ import PropTypes from 'prop-types';
 import { Dropdown } from 'antd';
 import Tooltip from '../common/Tooltip';
 import InterfaceIcon from '../common/InterfaceIcon';
+import useDropdownFocus from '../../hooks/useDropdownFocus';
 
 export default function FeedItemMenu({ label, actions }) {
     const [open, setOpen] = useState(false);
     const trigger = useRef(null);
+    const menuFocus = useDropdownFocus();
     const available = actions.filter(Boolean);
     if (!available.length) return null;
-    return <Dropdown trigger={['click']} placement="bottomRight" autoFocus open={open} onOpenChange={setOpen}
+    return <Dropdown trigger={['click']} placement="bottomRight" {...menuFocus} open={open} onOpenChange={setOpen}
         menu={{ className: 'reserve-feed-item-menu', items: available.map(item => ({ key: item.key, label: item.label,
             danger: item.danger, disabled: item.disabled, icon: <InterfaceIcon name={item.icon} /> })), onClick: ({ key, domEvent }) => {
             // 메뉴를 선택한 Enter가 이어서 편집 폼을 제출하지 않게 한다.

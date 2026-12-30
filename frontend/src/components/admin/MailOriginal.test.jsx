@@ -7,6 +7,30 @@ vi.mock('../../hooks', () => ({ useMessage: () => ({ confirm: vi.fn() }) }));
 vi.mock('../../hooks/useImagePreview', () => ({ default: () => ({ handlePreview: vi.fn(), previewNode: null }) }));
 afterEach(() => vi.unstubAllGlobals());
 
+it.each(['<span style="font-size:20px;font-weight:800;color:#3182f6;">RESERVE</span>',
+    '<span style="font-size:20px;font-weight:800;color:#3182f6;font-family:Pretendard,sans-serif;">RESERVE</span>'])(
+    'keeps the original HTML and styles only our outgoing wordmark (%#)', wordmark => {
+        const html = '<html><head></head><body>' + wordmark + '<p style="font-family:serif">RESERVE</p></body></html>';
+        const original = mailDocument(html);
+        const props = { html, initialDocument: original, cidImages: new Map() };
+        const { rerender, container } = render(<MailOriginal {...props} entry={{ received: false }} mode="design" />);
+        const frame = screen.getByTitle('보낸 메일 원본');
+        expect(frame).toHaveAttribute('sandbox', 'allow-same-origin');
+        const preview = frame.getAttribute('srcdoc');
+        expect(preview).toContain("default-src 'none'; font-src data:; script-src 'none'");
+        expect(preview).toContain('img-src data:');
+        expect(preview).toContain('@font-face{font-family:ReserveMail;src:url("data:font/woff2;base64,');
+        expect(preview).toContain('.reserve-mail-wordmark{font-family:ReserveMail,');
+        expect(preview).toContain('<p style="font-family:serif">RESERVE</p>');
+        expect(preview.match(/class="reserve-mail-wordmark"/g)).toHaveLength(1);
+        rerender(<MailOriginal {...props} entry={{ received: false }} mode="html" />);
+        expect(container.querySelector('code').textContent).toBe(html);
+        rerender(<MailOriginal {...props} entry={{ received: true }} mode="design" />);
+        expect(screen.getByTitle('받은 메일 원본').getAttribute('srcdoc')).toBe(original.srcDoc);
+        expect(original.srcDoc).not.toContain('font-src');
+        expect(original.srcDoc).not.toContain('@font-face');
+    });
+
 // jsdom은 srcDoc 레이아웃을 계산하지 않아 합성 메일의 표시 폭과 본문 실측값을 주입해요.
 function openMail({ observe = true } = {}) {
     let resize;

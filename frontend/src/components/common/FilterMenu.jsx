@@ -6,6 +6,8 @@ import { CheckOutlined, DownOutlined } from './icons';
 import { SpinIndicator } from './Loading';
 import { renderRollingChoiceLabel } from './rollingChoiceLabel';
 import useReducedMotion from '../../hooks/useReducedMotion';
+import useDropdownFocus from '../../hooks/useDropdownFocus';
+import { getInputModality } from '../../hooks/inputModality';
 import { useGlassPreview } from './glassPreviewContext';
 
 /** 입력 없는 목록 조작 메뉴. 모바일 키보드와 Select 내부 입력의 포커스 링을 만들지 않는다. */
@@ -14,6 +16,7 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
     const reducedMotion = useReducedMotion();
     const glass = useGlassPreview();
     const triggerRef = useRef(null);
+    const menuFocus = useDropdownFocus();
     const popupRef = useRef(null);
     const selected = options.find(option => option.value === value);
 
@@ -25,6 +28,7 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
             const active = list.querySelector('.ant-dropdown-menu-item-selected');
             const overflow = active ? active.offsetTop + active.offsetHeight - list.clientHeight : 0;
             list.scrollTop = overflow > 0 ? overflow + 4 : 0;
+            if (getInputModality() !== 'keyboard') return;
             const available = '[role="menuitemradio"]:not([aria-disabled="true"])';
             (active?.matches(available) ? active : list.querySelector(available))?.focus({ preventScroll: true });
         });
@@ -72,7 +76,7 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
             trigger={['click']}
             transitionName={reducedMotion ? '' : undefined}
             placement={placement ?? (appearance === 'chip' ? 'bottomLeft' : 'bottomRight')}
-            autoFocus
+            {...menuFocus}
             open={open && !disabled}
             disabled={disabled}
             onOpenChange={nextOpen => setOpen(nextOpen)}

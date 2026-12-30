@@ -32,6 +32,7 @@ type ThreadProps = {
     onReply?: (target: ReplyTarget) => void;
     onTrash?: (message: Entry) => void;
     trashing?: boolean;
+    back?: ReactNode;
     children?: ReactNode;
 };
 type HeaderProps = Pick<ThreadProps, 'formatDate' | 'onReply' | 'onTrash' | 'trashing' | 'selectedName'> & {
@@ -44,7 +45,7 @@ type ToolProps = {
     formatted?: boolean;
     toggle?: (next: MailView) => void;
 };
-type Files = Omit<MailAttachmentsState, 'html' | 'document' | 'cidImages'>;
+type Files = Omit<MailAttachmentsState, 'html' | 'document' | 'cidImages' | 'inlineLoading'>;
 const EMPTY_FILES: MailAttachmentInfo[] = [];
 
 function directionLabel(received: boolean, inboundEmail?: boolean | null, reply = false) {
@@ -53,9 +54,10 @@ function directionLabel(received: boolean, inboundEmail?: boolean | null, reply 
     return inboundEmail === false ? '받은 문의' : '받은 메일';
 }
 
-function Subject({ direction, value }: { direction: string; value?: string | null }) {
+function Subject({ direction, value, back }: { direction: string; value?: string | null; back?: ReactNode }) {
+    const label = <h5 className="reserve-mail-direction">{direction}</h5>;
     return <>
-        <h5 className="reserve-mail-direction">{direction}</h5>
+        {back ? <div className="reserve-mail-heading">{back}{label}</div> : label}
         <h4 className="reserve-mail-subject">{value?.trim() || '(제목 없음)'}</h4>
     </>;
 }
@@ -65,7 +67,7 @@ function HtmlGlyph() { return <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16" />
 
 function ThreadMessage({ entry, active, ownerId, ...header }: HeaderProps & { active: boolean; ownerId?: ThreadProps['ownerId'] }) {
     const [view, setView] = useState<MailView>('design');
-    const { html, document, cidImages, ...attachments } = useMailAttachments({
+    const { html, document, cidImages, inlineLoading, ...attachments } = useMailAttachments({
         received: entry.received, id: entry.id, ownerId, enabled: active,
         files: entry.attachments ?? EMPTY_FILES, originalHtml: entry.html,
         originalAvailable: entry.originalAvailable === true && entry.inboundEmail !== false,
@@ -76,7 +78,8 @@ function ThreadMessage({ entry, active, ownerId, ...header }: HeaderProps & { ac
         <MessageHeader entry={entry} attachments={attachments} {...header}
             mode={mode} toggle={toggle} formatted={Boolean(document)} />
         <div className="reserve-mail-entry-body">
-            <MailOriginal html={html} entry={entry} initialDocument={document} cidImages={cidImages} mode={mode} />
+            <MailOriginal html={html} entry={entry} initialDocument={document} cidImages={cidImages} mode={mode}
+                allowRemote={active && header.selected && !inlineLoading} />
         </div>
     </>;
 }
@@ -148,7 +151,7 @@ function threadRows(pages: MailThreadPage[]) {
     return Array.from(entries).reverse();
 }
 
-export default function MailThread({ received, mailId, ownerId, mail, selectedName, formatDate, onReply, onTrash, trashing, children }: ThreadProps) {
+export default function MailThread({ received, mailId, ownerId, mail, selectedName, formatDate, onReply, onTrash, trashing, back, children }: ThreadProps) {
     const active = useContext(WorkspaceActivityContext);
     const thread = useInfiniteQuery({
         queryKey: adminKeys.mailThread(received, mailId, ownerId),
@@ -168,7 +171,7 @@ export default function MailThread({ received, mailId, ownerId, mail, selectedNa
         email: received ? mail.memberEmail : mail.toEmail, at: mail.mailInstant ?? (received ? mail.createdAt : mail.sentAt),
         subject: received ? mail.title : mail.subject, text: received ? mail.content : mail.body,
     };
-    const title = <Subject direction={directionLabel(received, summary?.inboundEmail)} value={summary?.subject} />;
+    const title = <Subject direction={directionLabel(received, summary?.inboundEmail)} value={summary?.subject} back={back} />;
     const blocked = [401, 403, 404].includes(Number(error?.response?.status ?? error?.status));
     const entries = threadRows(thread.data?.pages ?? []);
     const selectionVisible = entries.some(([, entry]) => entry.received === received && entry.id === mailId);
@@ -203,7 +206,8 @@ export default function MailThread({ received, mailId, ownerId, mail, selectedNa
                 const direction = directionLabel(item.received, item.inboundEmail, reply);
                 return <article key={key} ref={selected ? selection : undefined} className="reserve-mail-entry"
                     aria-current={selected ? 'true' : undefined} aria-label={direction}>
-                    <Subject direction={direction} value={selected ? summary?.subject ?? item.subject : item.subject} />
+                    <Subject direction={direction} value={selected ? summary?.subject ?? item.subject : item.subject}
+                        back={selected ? back : null} />
                     <ThreadMessage entry={item} active={active} ownerId={ownerId} formatDate={formatDate} selected={selected}
                         selectedName={selected ? selectedName : undefined} onReply={onReply}
                         onTrash={onTrash} trashing={trashing} />

@@ -140,6 +140,7 @@ function createConversation(memberId, threadId) {
     let flight;
     let stoppedAttempt;
     let retry;
+    let restoredDraftId;
     let channel;
 
     function syncContextPreference(event) {
@@ -228,6 +229,10 @@ function createConversation(memberId, threadId) {
         const pendingRemoved = pendingId && !merged.has(pendingId);
         if (pendingRemoved) stopRequest(Boolean(deletedElsewhere || missingSavedRequest));
         if (retry && !merged.has(retry.id)) retry = null;
+        if (restoredDraftId && !merged.has(restoredDraftId)) {
+            restoredDraftId = undefined;
+            changes.draft = '';
+        }
         if ((!readFailed || deletedElsewhere) && !localContext && contextRevision === startingRevision) {
             contextRevision = page.context?.revision ?? null;
             contextExpiresAt = page.context?.expiresAt ?? 0;
@@ -439,6 +444,7 @@ function createConversation(memberId, threadId) {
             return persist(request.stoppedTurn ?? request.turn, !original, memoryOnly || interruptedStorage === 'memory');
         });
         flight = request;
+        restoredDraftId = undefined;
         if (!resumed) stoppedAttempt = null;
         show(request.turn, { draft: '', pendingId: id, phase: null, sentId: original ? null : id, arrivedId: null, error: '' });
         const stored = await request.initialSave;
@@ -524,6 +530,7 @@ function createConversation(memberId, threadId) {
             const failed = { ...request.turn, partialText, error, ...(resumed ? { stopped: true } : {}) };
             if (resumed) stoppedAttempt = { request };
             flight = null;
+            if (!resumed && !state.getState().draft) restoredDraftId = id;
             show(failed, { pendingId: null, phase: null, ...(!resumed && { draft: state.getState().draft || question }) });
             await persist(failed, false, stored === 'memory');
         } finally {
@@ -548,7 +555,11 @@ function createConversation(memberId, threadId) {
             if (state.getState().historyLoading) void restore();
             else void refresh();
         },
-        setDraft(draft) { if (active) state.setState({ draft }); },
+        setDraft(draft) {
+            if (!active) return;
+            restoredDraftId = undefined;
+            state.setState({ draft });
+        },
         setEffort(effort) {
             if (!active || flight || state.getState().clearing) return;
             // 로컬 선택은 현재 대화에서만 유지하고 다른 대화의 응답 설정을 바꾸지 않아요.
@@ -631,13 +642,14 @@ function createConversation(memberId, threadId) {
             sessionContextPreference = preference;
             state.setState({ contextEnabled: enabled, appearanceGrant: null });
         },
-        async clear() {
-            if (!active || state.getState().clearing) return;
+        async clear({ leave = false, createdAt } = {}) {
+            if (!active || state.getState().clearing) return false;
+            const emptyAt = leave ? undefined : (state.getState().turns.at(-1)?.createdAt ?? createdAt ?? Date.now());
             void cancel();
             state.setState({ clearing: true, pendingId: null });
             try {
-                if (typeof indexedDB !== 'undefined') await deleteAiHistory(storageId);
-                if (!active) return;
+                if (typeof indexedDB !== 'undefined') await deleteAiHistory(storageId, emptyAt);
+                if (!active) return false;
                 ++readVersion;
                 editsDuringRead = null;
                 ++pageGeneration;
@@ -651,9 +663,15 @@ function createConversation(memberId, threadId) {
                 localContext = false;
                 stoppedAttempt = null;
                 retry = null;
-                state.setState(({ draft, effort, speed, memory, localOnly }) => ({ ...empty, draft, effort, speed, memory, localOnly, historyLoading: false, contextEnabled: contextEnabled() }));
+                state.setState(({ draft, effort, speed, memory, localOnly }) => ({
+                    ...empty, draft: leave || restoredDraftId ? '' : draft, effort, speed, memory, localOnly, historyLoading: false,
+                    contextEnabled: contextEnabled(), emptyAt: typeof indexedDB === 'undefined' ? emptyAt : null,
+                }));
+                restoredDraftId = undefined;
                 finishFirstRead?.();
                 channel?.postMessage('cleared');
+                notifyThreadList(memberId);
+                return true;
             } finally {
                 if (active) state.setState({ clearing: false });
             }
@@ -686,25 +704,57 @@ function endSession() {
     current = undefined;
 }
 
-export function activeAiThreads(memberId) {
+const listChannelName = memberId => `reserve-local-ai-list:${memberId}`;
+
+function notifyThreadList(memberId) {
+    if (typeof window.BroadcastChannel !== 'function') return;
+    const channel = new window.BroadcastChannel(listChannelName(memberId));
+    channel.postMessage('cleared');
+    channel.close();
+}
+
+export function listenForAiClears(memberId, refresh) {
+    if (typeof window.BroadcastChannel !== 'function') return undefined;
+    const channel = new window.BroadcastChannel(listChannelName(memberId));
+    channel.onmessage = event => { if (event.data === 'cleared') refresh(); };
+    return () => channel.close();
+}
+
+export function activeAiThreads(memberId, includeSaved = true) {
     const rows = [];
     for (const session of sessions.values()) {
         if (session.memberId !== memberId) continue;
-        const last = session.state.getState().turns.at(-1);
+        const { turns, emptyAt, pendingId, storageWarning } = session.state.getState();
+        if (!includeSaved && !storageWarning && !pendingId && emptyAt == null) continue;
+        const last = turns.at(-1);
         if (last) {
             const { question, createdAt } = persistableAiTurn(last);
             rows.push({ threadId: session.threadId, question, createdAt });
-        }
+        } else if (emptyAt != null) rows.push({ threadId: session.threadId, createdAt: emptyAt });
     }
     return rows;
+}
+
+export async function clearAiThread(memberId, threadId, leave, createdAt) {
+    const session = sessions.get(threadId);
+    if (session?.memberId === memberId) return session.clear({ leave, createdAt });
+    const key = threadKey(memberId, threadId);
+    await deleteAiHistory(key, leave ? undefined : createdAt);
+    if (typeof window.BroadcastChannel === 'function') {
+        const channel = new window.BroadcastChannel(`reserve-local-ai:${key}`);
+        channel.postMessage('cleared');
+        channel.close();
+    }
+    notifyThreadList(memberId);
+    return true;
 }
 
 export function getLocalAiConversation(memberId, threadId) {
     if (current?.memberId !== memberId) endSession();
     const key = threadId ?? current?.threadId ?? 'legacy';
     for (const [id, session] of sessions) {
-        const { pendingId, clearing, draft, storageWarning } = session.state.getState();
-        if (id === key || pendingId || clearing || draft || storageWarning) continue;
+        const { pendingId, clearing, draft, storageWarning, emptyAt } = session.state.getState();
+        if (id === key || pendingId || clearing || draft || storageWarning || emptyAt != null) continue;
         session.dispose();
         sessions.delete(id);
     }

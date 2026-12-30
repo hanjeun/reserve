@@ -1,8 +1,25 @@
 import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import postcss from 'postcss';
+import surfaceCss from '../../styles/global/feature-surfaces.css?raw';
 import StoreInfoSection from './StoreInfoSection';
 
 const paid = { noShowDeposit: 3000, allowLatePayment: false, paymentTimeoutMinutes: 60, fullRefundDays: 3, partialRefundDays: 1, partialRefundRate: 50 };
+
+it('가게 상세 주소는 정보 값의 색을 따르고 마우스를 올린 동안만 연해져요', () => {
+    render(<div className="reserve-store-detail"><StoreInfoSection store={{ address: '합성 주소' }} /></div>);
+    const link = screen.getByRole('link');
+    const rules = [];
+    postcss.parse(surfaceCss).walkDecls('color', decl => {
+        if (decl.parent.selector?.includes('.reserve-store-info-link')) rules.push(decl);
+    });
+    const [normal, hover] = rules;
+    expect(link.matches(normal.parent.selector)).toBe(true);
+    expect(normal.value).toBe('inherit');
+    expect(hover.parent.parent.params).toContain('(hover: hover)');
+    expect(hover.parent.selector).toContain(':hover:not(:focus-visible)');
+    expect(hover.value).toContain('var(--c-text-tertiary');
+});
 
 it('shows the full address but searches Kakao with the same base address as the map', () => {
     const store = { address: '합성로 3', addressDetail: '예시관 가상층', latitude: 1, longitude: 2 };

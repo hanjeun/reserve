@@ -126,6 +126,43 @@ class DirectChatAccessTest {
                 .isInstanceOf(ChatException.class);
     }
 
+    @Test void leavingRemovesOnlyMyRoomUntilTheNextMessageAndNeverRestoresOldSearchHits() {
+        var first = member("leave-first", Role.USER);
+        var second = member("leave-second", Role.USER);
+        var stranger = member("leave-stranger", Role.ADMIN);
+        profile(first, "대화 상대", Visibility.PUBLIC, true);
+        var target = profile(second, "참여자", Visibility.PUBLIC, true);
+        var room = chats.openDirectConversation(first, target.publicId()).getRoomId();
+        chats.sendDirect(second, room, "이전대화 첫 번째", "prior-first");
+        chats.sendDirect(first, room, "이전대화 두 번째", "prior-second");
+        assertThatThrownBy(() -> moderation.clearMessages(stranger, room, "OWNER")).isInstanceOf(ChatException.class);
+        assertThatThrownBy(() -> moderation.leave(first, room, "OWNER")).isInstanceOf(ChatException.class);
+        assertThat(chats.totalUnreadCount(second)).isOne();
+
+        moderation.leave(second, room, "OWNER");
+        moderation.leave(second, room, "OWNER");
+        em.flush();
+        em.clear();
+        assertThat(chats.totalUnreadCount(second)).isZero();
+        assertThat(chats.listMyConversations(second, 0)).isEmpty();
+        assertThat(chats.listMyConversations(second, 0, true)).isEmpty();
+        assertThat(chats.listMyConversations(first, 0)).hasSize(1);
+        assertThat(chats.readDirectConversation(second, room).getMessages()).isEmpty();
+        assertThat(chats.listMyConversations(second, 0)).isEmpty();
+
+        var sent = chats.sendDirect(first, room, "다시 도착", "after-leave");
+        assertThat(chats.listMyConversations(second, 0).getContent()).singleElement().satisfies(summary -> {
+            assertThat(summary.getLastMessagePreview()).isEqualTo(sent.getContent());
+            assertThat(summary.getUnread()).isOne();
+        });
+        assertThat(chats.readDirectConversation(second, room).getMessages()).singleElement()
+                .satisfies(item -> assertThat(item.getId()).isEqualTo(sent.getId()));
+        assertThat(chats.readDirectConversation(first, room).getMessages()).hasSize(3);
+        assertThat(search.search(second, "이전대화", "messages", 0).messages()).isEmpty();
+        assertThat(search.search(first, "이전대화", "messages", 0).messages()).hasSize(2);
+        assertThat(search.search(second, "다시 도착", "messages", 0).messages()).hasSize(1);
+    }
+
     @Test void profileFavoritesAreIdempotentAndRespectVisibilityOnEveryRead() {
         var viewer = member("fixture-viewer", Role.USER);
         var other = member("fixture-other", Role.USER);

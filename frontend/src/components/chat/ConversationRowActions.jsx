@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { EyeInvisibleOutlined, EyeOutlined, LogoutOutlined } from '../common/icons';
+import { DeleteOutlined, EyeInvisibleOutlined, EyeOutlined, LogoutOutlined } from '../common/icons';
+import { conversationConfirmation } from './conversationConfirmation';
 import Button from '../common/Button';
 import { useMessage } from '../../hooks';
 
@@ -9,7 +10,7 @@ const REVEAL_DISTANCE = 32;
 const ROW_EDGE_INSET = 12;
 const DRAG_OFFSET = '--reserve-messenger-row-drag-offset';
 
-export default function ConversationRowActions({ children, title, hidden = false, onVisibilityChange, onLeave }) {
+export default function ConversationRowActions({ children, title, hidden = false, onVisibilityChange, onLeave, onClear }) {
     const [side, setSide] = useState(0);
     const [dragging, setDragging] = useState(false);
     const [pending, setPending] = useState(null);
@@ -21,8 +22,10 @@ export default function ConversationRowActions({ children, title, hidden = false
     const mounted = useRef(true);
     const instructionsId = useId();
     const { confirm, message } = useMessage();
-    const visibilityLabel = hidden ? '복원' : '숨기기';
-    const visibilityIcon = hidden ? <EyeOutlined aria-hidden="true" /> : <EyeInvisibleOutlined aria-hidden="true" />;
+    const leftAction = onClear ? 'clear' : 'visibility';
+    const visibilityLabel = onClear ? '내용 삭제' : hidden ? '복원' : '숨기기';
+    const visibilityIcon = onClear ? <DeleteOutlined aria-hidden="true" />
+        : hidden ? <EyeOutlined aria-hidden="true" /> : <EyeInvisibleOutlined aria-hidden="true" />;
     useEffect(() => {
         mounted.current = true;
         return () => {
@@ -62,7 +65,7 @@ export default function ConversationRowActions({ children, title, hidden = false
                 && (distance >= fullDistance || (reachedEdge && distance >= start.limit))) {
                 setSide(0);
                 root.current?.querySelector('.reserve-messenger-row')?.focus({ preventScroll: true });
-                confirmAction(direction > 0 ? 'leave' : 'visibility');
+                confirmAction(direction > 0 ? 'leave' : leftAction);
             } else {
                 setSide(Math.abs(offset) >= REVEAL_DISTANCE ? direction : 0);
             }
@@ -119,11 +122,13 @@ export default function ConversationRowActions({ children, title, hidden = false
         const returnFocus = root.current?.closest('.reserve-messenger')?.querySelector('.reserve-messenger-list-heading [aria-pressed]');
         try {
             if (action === 'leave') await onLeave();
+            else if (action === 'clear') await onClear();
             else await onVisibilityChange(!hidden);
             if (mounted.current) setSide(0);
             if (returnFocus?.isConnected && (document.activeElement === document.body || root.current?.contains(document.activeElement))) returnFocus.focus();
         } catch {
             if (mounted.current) message.error(action === 'leave' ? '채팅방에서 나가지 못했어요. 다시 시도해주세요.'
+                : action === 'clear' ? '대화를 지우지 못했어요. 다시 시도해주세요.'
                 : '대화 표시를 변경하지 못했어요. 다시 시도해주세요.');
         } finally {
             busy.current = false;
@@ -133,14 +138,26 @@ export default function ConversationRowActions({ children, title, hidden = false
     const confirmAction = action => {
         if (confirmation.current || busy.current) return;
         const leaving = action === 'leave';
+        const row = root.current?.querySelector('.reserve-messenger-row');
+        const fallback = root.current?.nextElementSibling?.querySelector('.reserve-messenger-row')
+            ?? root.current?.previousElementSibling?.querySelector('.reserve-messenger-row')
+            ?? root.current?.closest('.reserve-messenger')?.querySelector('.reserve-messenger-mobile-back, .reserve-messenger-list-heading [aria-pressed]');
+        row?.focus({ preventScroll: true });
+        setSide(0);
         confirmation.current = confirm({
-            title: leaving ? '채팅방에서 나갈까요?' : hidden ? '대화를 목록에 복원할까요?' : '대화를 목록에서 숨길까요?',
-            content: leaving ? '내 대화와 숨긴 대화 목록에서 사라져요. 새 메시지가 오면 이전 대화와 함께 다시 표시돼요.'
-                : hidden ? '대화 목록에서 다시 볼 수 있어요.' : '숨긴 대화에서 다시 볼 수 있어요.',
-            okText: leaving ? '나가기' : visibilityLabel,
-            okButtonProps: leaving ? { danger: true } : undefined,
+            ...(leaving || onClear ? conversationConfirmation(leaving, Boolean(onClear)) : {
+                title: hidden ? '대화를 목록에 복원할까요?' : '대화를 목록에서 숨길까요?',
+                content: hidden ? '대화 목록에서 다시 볼 수 있어요.' : '숨긴 대화에서 다시 볼 수 있어요.',
+                okText: visibilityLabel,
+            }),
             onOk: () => runAction(action),
-            afterClose: () => { confirmation.current = null; },
+            afterClose: () => {
+                confirmation.current = null;
+                const target = row?.isConnected ? row : fallback;
+                if (target?.isConnected && (document.activeElement === document.body || root.current?.contains(document.activeElement))) {
+                    target.focus({ preventScroll: true });
+                }
+            },
         });
     };
     const actionVisible = Boolean(side) && !dragging;
@@ -194,8 +211,8 @@ export default function ConversationRowActions({ children, title, hidden = false
         <div className="reserve-messenger-row-front">{children}</div>
         <div className="reserve-messenger-row-swipe-action reserve-messenger-row-visibility"
             inert={!visibilityVisible || undefined} aria-hidden={!visibilityVisible}>
-            <Button variant="ghost-sm" size="sm" loading={pending === 'visibility'} disabled={pending !== null} tabIndex={visibilityVisible ? undefined : -1}
-                onClick={() => runAction('visibility')}
+            <Button variant={onClear ? 'ghost-sm-danger' : 'ghost-sm'} size="sm" loading={pending === leftAction} disabled={pending !== null} tabIndex={visibilityVisible ? undefined : -1}
+                onClick={() => onClear ? confirmAction('clear') : runAction('visibility')}
                 aria-label={`${title} ${visibilityLabel}`}>
                 {visibilityIcon}{visibilityLabel}
             </Button>
@@ -213,5 +230,5 @@ export default function ConversationRowActions({ children, title, hidden = false
 
 ConversationRowActions.propTypes = {
     children: PropTypes.node.isRequired, title: PropTypes.string.isRequired,
-    hidden: PropTypes.bool, onVisibilityChange: PropTypes.func.isRequired, onLeave: PropTypes.func,
+    hidden: PropTypes.bool, onVisibilityChange: PropTypes.func, onLeave: PropTypes.func, onClear: PropTypes.func,
 };

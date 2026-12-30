@@ -231,6 +231,31 @@ func TestResolvedAndMixed(t *testing.T) {
 	}
 }
 
+func TestWordmarkAndActions(t *testing.T) {
+	data := sampleMessage()
+	const mark = "https://app.reserve.it.kr/icons/reserve-mail-wordmark.png"
+	for _, withGuide := range []bool{true, false} {
+		if !withGuide {
+			delete(data.Alerts.Firing[0].Annotations, "runbook_url")
+		}
+		body := render(t, data)
+		if strings.Count(body, `src="`+mark+`"`) != 1 || !strings.Contains(body, `alt="RESERVE"`) {
+			t.Fatal("the public wordmark must not include recipient parameters")
+		}
+		if strings.Contains(body, "text-decoration:underline") || !strings.Contains(body, "border-bottom:1px solid transparent") ||
+			!strings.Contains(body, `class="footer-link"`) || !strings.Contains(body, ".footer-link:hover, .footer-link:focus, .footer-link:active") ||
+			!strings.Contains(body, "color:#1a1f27 !important; border-bottom-color:#1a1f27 !important") {
+			t.Fatal("the footer link should darken and reveal one continuous rule on hover or focus")
+		}
+		if strings.Contains(body, "확인 방법") != withGuide || strings.Contains(body, `width="10"`) != withGuide {
+			t.Fatal("a second action or its spacer appeared without a runbook")
+		}
+		if strings.Count(body, "알림 상세 확인") != 1 || strings.Count(body, "전체 알림 보기") != 1 {
+			t.Fatal("missing or duplicate navigation")
+		}
+	}
+}
+
 func TestBackupWarningKeepsOneSummary(t *testing.T) {
 	data := sampleMessage()
 	report := &data.Alerts.Firing[0]

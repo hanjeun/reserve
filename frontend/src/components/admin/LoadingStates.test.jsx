@@ -493,6 +493,16 @@ it('offers an explicit retry when the shared partner store lookup fails', async 
     expect(await screen.findByRole('radio', { name: '전체 가게' })).toBeEnabled();
 });
 
+it('좁은 화면의 인증 대기는 승인·거절 옆에 상세보기 아이콘을 유지해요', () => {
+    state.width = 575;
+    state.renderBusinessRows = true;
+    state.query.data = { items: [{ id: 73, status: 'PENDING' }], totalElements: 1 };
+    render(<BusinessVerificationTab mode="pending" />);
+    expect(screen.getByRole('button', { name: '상세보기' })).toHaveClass('reserve-icon-tool');
+    expect(screen.getByRole('button', { name: /승인$/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /거절$/ })).toBeEnabled();
+});
+
 it.each([575, 576])('keeps a failed business verification detail open and retries only that item at %ipx', async width => {
     state.width = width;
     state.renderBusinessRows = true;
@@ -503,11 +513,11 @@ it.each([575, 576])('keeps a failed business verification detail open and retrie
     state.apiGet
         .mockRejectedValueOnce(new Error('offline'))
         .mockResolvedValueOnce({ id: 73, memberName: '테스트 회원', memberEmail: 'member@example.com', businessName: '테스트 상호', status: 'APPROVED' });
-    render(<BusinessVerificationTab />);
+    render(<BusinessVerificationTab mode="all" />);
 
     const detail = screen.getByRole('button', { name: '상세보기' });
-    if (width === 575) expect(detail).toHaveClass('reserve-icon-tool');
-    else expect(detail).toHaveTextContent('상세보기');
+    expect(detail).toHaveTextContent('상세보기');
+    expect(detail.querySelector('svg')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /자격취소/ })).toHaveTextContent('자격취소');
     fireEvent.click(detail);
     expect(await screen.findByRole('alert')).toHaveTextContent('상세 정보를 불러오지 못했어요.');

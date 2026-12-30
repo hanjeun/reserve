@@ -303,6 +303,14 @@ class ChatControllerResponseContractTest {
                     assertSuccess(f.chat.setVisibility(ROOM_ID, "OWNER", true), null, "내 목록에서 숨겼어요.");
                     verify(f.moderationService).setHidden(same(f.member), eq(ROOM_ID), eq("OWNER"), eq(true));
                 }),
+                success("ChatApi.clearConversationMessages", f -> {
+                    assertSuccess(f.chat.clearConversationMessages(ROOM_ID, "OWNER"), null, "내 대화 내용을 삭제했어요.");
+                    verify(f.moderationService).clearMessages(same(f.member), eq(ROOM_ID), eq("OWNER"));
+                }),
+                success("ChatApi.leaveConversation", f -> {
+                    assertSuccess(f.chat.leaveConversation(ROOM_ID, "MEMBER"), null, "채팅방에서 나갔어요.");
+                    verify(f.moderationService).leave(same(f.member), eq(ROOM_ID), eq("MEMBER"));
+                }),
                 success("ChatApi.setVisibility restored", f -> {
                     assertSuccess(f.chat.setVisibility(ROOM_ID, "MEMBER", false), null, "대화를 복원했어요.");
                     verify(f.moderationService).setHidden(same(f.member), eq(ROOM_ID), eq("MEMBER"), eq(false));
@@ -340,6 +348,8 @@ class ChatControllerResponseContractTest {
                 login("ChatApi.setConversationBlocked",
                         f -> f.chat.setConversationBlocked(ROOM_ID, "MEMBER", true)),
                 login("ChatApi.setVisibility", f -> f.chat.setVisibility(ROOM_ID, "OWNER", true)),
+                login("ChatApi.clearConversationMessages", f -> f.chat.clearConversationMessages(ROOM_ID, "MEMBER")),
+                login("ChatApi.leaveConversation", f -> f.chat.leaveConversation(ROOM_ID, "OWNER")),
                 login("ChatApi.reportConversation",
                         f -> f.chat.reportConversation(ROOM_ID, "MEMBER", f.createReportRequest)),
                 login("ChatApi.totalUnread", f -> f.chat.totalUnread()),

@@ -274,6 +274,7 @@ const BusinessVerificationTab = ({ mode = 'pending' }) => {
     // 검색은 서버 전체 신청 집합에서 수행한다. 검색어 변경 시 페이지를 초기화한다.
     const handleSearchChange = search => setQuery({ search, page: '1' });
 
+    const busyDetailId = detailOpen && detailLoading ? detailRequestId : null;
     const columns = [
         {
             title: '신청자', key: 'member', width: 200,
@@ -321,10 +322,11 @@ const BusinessVerificationTab = ({ mode = 'pending' }) => {
                             icon={<StopOutlined />} loading={revokeMutation.isPending && revokeMutation.variables === r.memberId}
                             onClick={() => handleRevoke(r)}>자격취소</Button>
                     )}
-                    {mobile
+                    {mobile && r.status !== 'APPROVED'
                         ? <IconTool label="상세보기" icon={<EyeOutlined aria-hidden="true" style={{ color: colors.primary.main }} />}
-                            busy={detailOpen && detailLoading && detailRequestId === r.id} onClick={() => openDetail(r)} />
-                        : <Button variant="ghost-sm-primary" onClick={() => openDetail(r)}><EyeOutlined aria-hidden="true" /> 상세보기</Button>}
+                            busy={busyDetailId === r.id} onClick={() => openDetail(r)} />
+                        : <Button variant="ghost-sm-primary" aria-busy={busyDetailId === r.id || undefined}
+                            onClick={() => openDetail(r)}><EyeOutlined aria-hidden="true" /> 상세보기</Button>}
                 </div>
             ),
         },

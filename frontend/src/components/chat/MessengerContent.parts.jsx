@@ -30,7 +30,7 @@ import ChatReplyQuote from './ChatReplyQuote';
 import useMessengerStore from '../../store/useMessengerStore';
 import ChatModerationMenu from './ChatModerationMenu';
 import ChatRetentionNotice from './ChatRetentionNotice';
-import { matchesSelection, viewerRoleOf } from './messengerContentModel';
+import { matchesSelection, selectionForRoom, viewerRoleOf } from './messengerContentModel';
 import { filesFromTransfer, hasFileTransfer } from '../../utils/chatAttachments';
 
 // PC 패널의 X는 Shell이 제공한다. 모바일 페이지는 내부 화면과 무관하게 같은 닫기 관문을 쓴다.
@@ -59,9 +59,10 @@ export function MessengerHomeView({
         && assistantSession?.fromSettings === isSettings;
     const openThread = threadId => motion.navigate('forward', () => {
         if (settingsScroll.current) settingsScrollTop.current = settingsScroll.current.scrollTop;
-        setAssistantSession({ revision: sessionRevision, fromSettings: isSettings, threadId });
+        setAssistantSession({ revision: sessionRevision, fromSettings: isSettings, threadId,
+            fromHistory: isSettings || (showAssistant && !assistantSession.threadId) });
     });
-    const openAssistant = assistantAvailable ? () => openThread(canSend ? newClientMessageId() : 'legacy') : undefined;
+    const openAssistant = assistantAvailable ? () => openThread(canSend ? newClientMessageId() : access.hasHistory ? null : 'legacy') : undefined;
     const closeAssistant = () => motion.navigate('back', () => {
         restoreAiFocus.current = true;
         setAssistantSession(null);
@@ -79,7 +80,8 @@ export function MessengerHomeView({
         <div ref={screenRef} className={`reserve-messenger reserve-messenger--${surface} is-home${showAssistant ? ' is-ai-thread' : ''}`}>
             {showAssistant && !assistantSession.threadId ? <section className="reserve-messenger-ai" aria-label="AI 대화 기록">
                 <header className="reserve-messenger-thread-heading">
-                    <button type="button" className="reserve-messenger-mobile-back" aria-label="메시지 설정으로 돌아가기" onClick={closeAssistant}>
+                    <button type="button" className="reserve-messenger-mobile-back"
+                        aria-label={isSettings ? '메시지 설정으로 돌아가기' : '메시지 홈으로 돌아가기'} onClick={closeAssistant}>
                         <ArrowLeftOutlined aria-hidden="true" />
                     </button>
                     <strong className="reserve-messenger-ai-heading">AI 대화 기록</strong>
@@ -89,10 +91,10 @@ export function MessengerHomeView({
                 memberId={memberId} threadId={assistantSession.threadId} canSend={canSend}
                 localModel={import.meta.env.DEV && !status?.pilot ? status?.localModel : undefined}
                 localAutomation={import.meta.env.DEV && status?.localAutomation === true && !status.pilot}
-                backLabel={isSettings ? 'AI 대화 기록으로 돌아가기' : undefined}
+                backLabel={assistantSession.fromHistory ? 'AI 대화 기록으로 돌아가기' : undefined}
                 onOpenUnread={() => onChoose({ kind: 'unread' })}
                 onPrepareReply={access.admin ? () => onChoose({ kind: 'reply' }) : undefined}
-                headingLevel={headingLevel} onBack={isSettings ? () => motion.navigate('back', () => {
+                headingLevel={headingLevel} onBack={assistantSession.fromHistory ? () => motion.navigate('back', () => {
                     setAssistantSession({ ...assistantSession, threadId: null });
                 }) : closeAssistant} /> : <>
                 {closeAction}
@@ -194,9 +196,7 @@ function CustomerSection({ query, rows, customerRows, more, showHidden, hasHidde
                         onVisibilityChange={onVisibilityChange}
                         onLeave={onLeave}
                         selected={showThread && matchesSelection(row, selection)}
-                        onSelect={() => onChoose(row.type === 'SUPPORT'
-                            ? { kind: 'support' }
-                            : row.type === 'DIRECT' ? { kind: 'direct', roomId: row.roomId } : { kind: 'store', storeId: row.storeId })}
+                        onSelect={() => onChoose(selectionForRoom(row))}
                     />
                 ))}
             </ListRows>
@@ -221,7 +221,7 @@ function OwnerInboxSection({ query, rows, more, showHidden, showThread, selectio
                         onVisibilityChange={onVisibilityChange}
                         onLeave={onLeave}
                         selected={showThread && matchesSelection(row, selection)}
-                        onSelect={() => onChoose({ kind: 'owner', roomId: row.roomId })}
+                        onSelect={() => onChoose(selectionForRoom(row))}
                     />
                 ))}
             </ListRows>

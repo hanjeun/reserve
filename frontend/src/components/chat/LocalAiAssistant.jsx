@@ -11,6 +11,8 @@ import { currentAiStorePublicId, storeDetailPath } from '../../utils/storePublic
 import { benefitPath, publicPath } from '../../utils/publicAddress';
 import { readAiReservationReply } from '../../utils/aiBookingDraft';
 import useMessage from '../../hooks/useMessage';
+import useDropdownFocus from '../../hooks/useDropdownFocus';
+import { conversationConfirmation } from './conversationConfirmation';
 import useTheme from '../../hooks/useTheme';
 import { useChatBackground, useChatFlag, useChatFont } from '../../hooks/useChatPreferences';
 import { replyMode } from './aiReplyOptions';
@@ -318,6 +320,7 @@ export default function LocalAiAssistant({ headingLevel, memberId, threadId, can
     const confirmation = useRef(null);
     const menuButton = useRef(null);
     const [menuOpen, setMenuOpen] = useState(false);
+    const menuFocus = useDropdownFocus();
     const actionRef = useRef(null);
     const [busyRevision, setBusyRevision] = useState(null);
     const sessionRevision = useAuthStore(state => state.sessionRevision);
@@ -412,23 +415,33 @@ export default function LocalAiAssistant({ headingLevel, memberId, threadId, can
         conversation.completeReservationAction(turnId, text);
     };
 
-    const manage = ({ key }) => {
+    const manage = async ({ key }) => {
         setMenuOpen(false);
-        if (key === 'leave') { onBack(); return; }
         if (key === 'revoke') { conversation.revokeAppearanceGrant(); return; }
         if (key === 'reply') { if (canSend && !pendingId && !clearing && !reservationBusy) onPrepareReply?.(); return; }
-        if (key !== 'clear') return;
-        if (confirmation.current) return;
+        const leave = key === 'leave';
+        if ((!leave && key !== 'clear') || confirmation.current || clearing || reservationBusy) return;
+        let left = false;
         confirmation.current = confirm({
-            title: 'AI 대화 내용을 삭제할까요?',
-            content: '이 브라우저에서 현재 대화의 질문과 답변만 지워요. 삭제한 대화는 복구할 수 없어요.',
-            okText: '삭제', okButtonProps: { danger: true }, focusable: { autoFocusButton: 'cancel' },
+            ...conversationConfirmation(leave, true),
             onOk: async () => {
-                try { await conversation.clear(); }
+                if (useAuthStore.getState().sessionRevision !== sessionRevision) return;
+                try {
+                    if (!await conversation.clear({ leave })) return;
+                    left = leave;
+                    void queryClient?.invalidateQueries({ queryKey: ['local-ai-history-exists', memberId, sessionRevision] });
+                    void queryClient?.invalidateQueries({ queryKey: ['local-ai-threads', memberId, sessionRevision] });
+                }
                 catch (failure) { message.error('대화를 지우지 못했어요. 다시 시도해주세요.'); throw failure; }
             },
-            afterClose: () => { confirmation.current = null; menuButton.current?.focus({ preventScroll: true }); },
+            afterClose: () => {
+                confirmation.current = null;
+                if (!menuButton.current?.isConnected || useAuthStore.getState().sessionRevision !== sessionRevision) return;
+                if (left) onBack();
+                else menuButton.current.focus({ preventScroll: true });
+            },
         });
+        await confirmation.current;
     };
 
     const closeForLink = (event, store) => {
@@ -442,16 +455,17 @@ export default function LocalAiAssistant({ headingLevel, memberId, threadId, can
                 <ArrowLeftOutlined aria-hidden="true" />
             </button>
             <Heading id={titleId} className="reserve-messenger-ai-heading"><SparkleOutlined className="reserve-messenger-ai-sparkle" aria-hidden="true" /> AI 도우미</Heading>
-            <Dropdown trigger={['click']} open={menuOpen} onOpenChange={setMenuOpen} autoFocus menu={{ onClick: manage, items: [
+            <Dropdown trigger={['click']} open={menuOpen} onOpenChange={setMenuOpen} {...menuFocus} menu={{ onClick: manage, items: [
                 ...(onPrepareReply && canSend ? [{ key: 'reply', label: '답장할 대화 선택', icon: <SparkleOutlined aria-hidden="true" />,
                     disabled: Boolean(pendingId) || clearing || reservationBusy }] : []),
                 ...(appearanceGrant ? [{ key: 'revoke', label: '디자인 변경 허용 취소' }] : []),
                 { key: 'clear', label: '대화 내용 삭제', icon: <DeleteOutlined aria-hidden="true" />, disabled: !turns.length || clearing || reservationBusy, danger: true },
-                { key: 'leave', label: '채팅방 나가기', icon: <LogoutOutlined aria-hidden="true" /> },
+                { key: 'leave', label: '채팅방 나가기', icon: <LogoutOutlined aria-hidden="true" />, disabled: clearing || reservationBusy },
             ] }}>
                 <Tooltip title="대화 관리" disabled={menuOpen}><button ref={menuButton} type="button" className="reserve-chat-icon-button"
                     aria-label="AI 대화 관리" aria-haspopup="menu" aria-expanded={menuOpen}
                     onKeyDown={event => {
+                        if (!menuOpen && ['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); setMenuOpen(true); }
                         if (menuOpen && event.key === 'Escape') { event.stopPropagation(); setMenuOpen(false); }
                     }}>
                     <MoreOutlined aria-hidden="true" />

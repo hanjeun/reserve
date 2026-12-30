@@ -37,11 +37,17 @@ export function createTransactions(databaseName: string, version: number, upgrad
         const database = await openDatabase();
         return new Promise<Result>((resolve, reject) => {
             const transaction = database.transaction(name, mode);
-            transaction.oncomplete = () => resolve(result);
-            transaction.onerror = () => reject(transaction.error ?? new Error('로컬 임시저장 처리에 실패했어요.'));
-            transaction.onabort = () => reject(transaction.error ?? new Error('로컬 임시저장이 중단됐어요.'));
             const names = Array.isArray(name) ? name : [name];
-            const result = operation(...names.map(store => transaction.objectStore(store)));
+            try {
+                const result = operation(...names.map(store => transaction.objectStore(store)));
+                // 요청 오류가 전파되는 동안에는 transaction.error가 아직 없을 수 있어 종료 시 한 번만 처리해요.
+                transaction.oncomplete = () => resolve(result);
+                transaction.onabort = () => reject(transaction.error ?? new Error('로컬 임시저장이 중단됐어요.'));
+            } catch (error) {
+                // 앞서 등록한 쓰기까지 취소하되 이미 종료된 트랜잭션의 오류로 원인을 덮지 않아요.
+                try { transaction.abort(); } catch { /* 이미 종료됨 */ }
+                reject(error);
+            }
         });
     };
 }

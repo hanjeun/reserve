@@ -45,6 +45,8 @@ public class JwtAuthenticationFilter implements Filter {
                         verified.oauthAuthenticatedAt(), verified.loginMethod(), verified.sessionId(), verified.persistent()));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }
+        } catch (SignedTokens.Expired expired) {
+            log.debug("Access token expired");
         } catch (AuthException e) {
             log.warn("Authentication failed: errorType={}", e.getClass().getSimpleName());
         } catch (Exception e) {

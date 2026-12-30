@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import useModalScrollLock from '../../hooks/useModalScrollLock';
 import ResponsiveModal from './ResponsiveModal';
 
 const Harness = () => {
@@ -95,6 +96,35 @@ describe('ResponsiveModal focus and viewport boundary', () => {
         expect(removeListener).toHaveBeenCalledWith('resize', expect.any(Function));
         expect(removeListener).toHaveBeenCalledWith('scroll', expect.any(Function));
         expect(root.style.getPropertyValue('--reserve-modal-viewport-height')).toBe('');
+    });
+
+    it('iOS 시트는 배경을 고정 위치로 바꾸지 않고 브라우저 바와 키보드 이동을 따라간다', async () => {
+        vi.stubGlobal('CSS', { ...globalThis.CSS, supports: property => property === '-webkit-touch-callout' });
+        const viewport = Object.assign(new EventTarget(), { height: 688, offsetTop: 0 });
+        vi.stubGlobal('visualViewport', viewport);
+        const view = render(<ResponsiveModal open title="예약 상세" footer={null} />);
+        const dialog = screen.getByRole('dialog');
+        vi.spyOn(dialog, 'getClientRects').mockReturnValue([dialog.getBoundingClientRect()]);
+        const root = dialog.closest('.ant-modal-root');
+        const height = () => root.style.getPropertyValue('--reserve-modal-viewport-height');
+        const top = () => root.style.getPropertyValue('--reserve-modal-viewport-top');
+        const lock = renderHook(useModalScrollLock);
+        expect(document.documentElement.dataset.reserveModalOpen).toBe('true');
+        expect(document.body.style.position).not.toBe('fixed');
+        expect(root.querySelector('.ant-modal-mask')).toBeInTheDocument();
+        await waitFor(() => expect(height()).toBe('688px'));
+        Object.assign(viewport, { height: 778, offsetTop: -22 });
+        act(() => viewport.dispatchEvent(new Event('scrollend')));
+        await waitFor(() => expect([height(), top()]).toEqual(['778px', '-22px']));
+        Object.assign(viewport, { height: 370, offsetTop: 150 });
+        act(() => viewport.dispatchEvent(new Event('resize')));
+        await waitFor(() => expect([height(), top()]).toEqual(['370px', '150px']));
+        viewport.height = 0;
+        act(() => viewport.dispatchEvent(new Event('resize')));
+        await waitFor(() => expect([height(), top()]).toEqual(['', '']));
+        view.unmount();
+        await waitFor(() => expect(document.documentElement.dataset.reserveModalOpen).toBeUndefined());
+        lock.unmount();
     });
 
     it('keeps an opted-out decision modal centered and honors its explicit motion', async () => {

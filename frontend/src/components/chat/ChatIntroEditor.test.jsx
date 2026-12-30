@@ -1,6 +1,8 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import postcss from 'postcss';
+import introCss from '../../styles/global/chat-intro.css?raw';
 import ChatIntroEditor from './ChatIntroEditor';
 const notices = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn() }));
 vi.mock('../../hooks/useMessage', () => ({ default: () => ({ message: notices }) }));
@@ -170,7 +172,13 @@ describe('chat intro editor', () => {
 
         fireEvent.click(screen.getByRole('button', { name: '기본 사진으로' }));
         expect(previewPhoto()).toHaveAttribute('src', '/icons/RESERVE_logo.png');
-        expect(screen.getByRole('button', { name: '고객지원 사진 파일 선택' })).toBeEnabled();
+        const upload = screen.getByRole('button', { name: '고객지원 사진 파일 선택' });
+        expect(upload).toBeEnabled();
+        expect(upload).toHaveTextContent('업로드');
+        expect(upload.querySelector('svg')).toBeInTheDocument();
+        const rule = postcss.parse(introCss).nodes.find(node => node.selector?.includes('.reserve-profile-image-button'));
+        expect(upload.matches(rule.selector)).toBe(true);
+        expect(rule.nodes.find(node => node.prop === 'color').value).toContain('var(--c-text-primary');
         expect(onSave).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));

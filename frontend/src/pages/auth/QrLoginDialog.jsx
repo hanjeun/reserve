@@ -8,6 +8,13 @@ import RollingFieldValue from '../../components/common/RollingFieldValue';
 import UnderlinedTextButton from '../../components/common/UnderlinedTextButton';
 import { isQrLoginId, qrLoginUrl, QR_LOGIN_EXCHANGE, QR_LOGIN_REQUESTS } from '../../utils/qrLoginLink';
 
+const DEFAULT_INTERVAL = 5_000;
+const APPROVAL_GRACE = 5_000;
+const MAX_AUTOMATIC_TIME = 2 * 120_000 + APPROVAL_GRACE;
+const MAX_FAILURES = 3;
+const EXPIRED = 'QR이 만료됐어요. 새로고침해주세요.';
+const UNAVAILABLE = 'QR을 사용할 수 없어요. 새로고침해주세요.';
+
 const validChallenge = value => isQrLoginId(value?.id) && /^[0-9]{6}$/.test(value.code)
     && Number.isInteger(value.expiresIn) && value.expiresIn > 0 && value.expiresIn <= 120
     && Number.isInteger(value.interval) && value.interval >= 5 && value.interval <= 60;
@@ -45,7 +52,8 @@ export default function QrLoginDialog({ open, rememberMe, onClose, onOutcome }) 
     const [challenge, setChallenge] = useState(null);
     const [error, setError] = useState('');
     const [retryManually, setRetryManually] = useState(false);
-    const [preparing, setPreparing] = useState(false);
+    const [refreshLocked, setRefreshLocked] = useState(false);
+    const refreshAfter = useRef(0);
     const refreshAction = useRef(null);
     const outcome = useRef(onOutcome);
     useEffect(() => { outcome.current = onOutcome; }, [onOutcome]);
@@ -54,39 +62,81 @@ export default function QrLoginDialog({ open, rememberMe, onClose, onOutcome }) 
         if (!open) return undefined;
         const controller = new AbortController();
         const config = { signal: controller.signal, skipAuthRefresh: true, timeout: 8000 };
-        let current;
-        let nextAt = Date.now();
+        let current = null;
+        let nextAt = Math.max(Date.now(), refreshAfter.current);
+        let stopAt = Date.now() + MAX_AUTOMATIC_TIME;
+        let renewed = false;
         let timer;
         let busy = false;
         let stopped = false;
+        let paused = false;
         let failures = 0;
         let rotate = false;
         let previousId;
-        let retryNotBefore = 0;
+        const deadline = () => current ? Math.min(stopAt, current.expiresAt + APPROVAL_GRACE) : stopAt;
+        const clearCode = () => {
+            previousId = current?.id ?? previousId;
+            current = null;
+            rotate = false;
+            setChallenge(null);
+        };
+        const pause = message => {
+            clearCode();
+            paused = true;
+            setRetryManually(true);
+            setError(message);
+        };
+        const replace = manual => {
+            if (!manual && (renewed || Date.now() >= deadline())) {
+                pause(EXPIRED);
+                return;
+            }
+            clearCode();
+            nextAt = Date.now();
+            if (manual) stopAt = nextAt + MAX_AUTOMATIC_TIME;
+            renewed = !manual;
+            failures = 0;
+            paused = false;
+            setRetryManually(false);
+            setError('');
+        };
+
+        // 하나의 시계로 다음 요청, QR 표시 만료, 수동 버튼 대기를 관리한다.
         const arm = () => {
             clearTimeout(timer);
-            if (!stopped && !busy && !document.hidden) timer = setTimeout(run, Math.max(0, nextAt - Date.now()));
+            if (stopped || document.hidden) return;
+            const now = Date.now();
+            if (!busy && !paused && now >= deadline()) pause(EXPIRED);
+            if (current && now >= current.expiresAt) {
+                setChallenge(null);
+                setError('휴대폰 승인을 확인하고 있어요.');
+            }
+            setRefreshLocked(rotate || now < refreshAfter.current);
+            let wakeAt = busy || paused ? Infinity : Math.min(nextAt, deadline());
+            if (current && now < current.expiresAt) wakeAt = Math.min(wakeAt, current.expiresAt);
+            if (now < refreshAfter.current) wakeAt = Math.min(wakeAt, refreshAfter.current);
+            if (Number.isFinite(wakeAt)) timer = setTimeout(run, Math.min(2_147_483_647, Math.max(0, wakeAt - now)));
         };
         async function run() {
-            if (stopped || busy || document.hidden) return;
+            if (stopped || document.hidden) return;
+            const started = Date.now();
+            if (busy || paused || started < nextAt || started >= deadline()) {
+                arm();
+                return;
+            }
             busy = true;
+            arm();
             try {
-                if (rotate) {
-                    previousId = current?.id ?? previousId;
-                    current = null;
-                    rotate = false;
-                }
-                if (!current || Date.now() > current.expiresAt + current.intervalMs) {
-                    current = null;
-                    setPreparing(true);
+                if (!current) {
+                    refreshAfter.current = started + DEFAULT_INTERVAL;
                     const data = await api.post(QR_LOGIN_REQUESTS, { rememberMe, previousId }, config);
                     if (stopped) return;
                     if (!validChallenge(data)) throw new Error('QR 정보를 불러오지 못했어요.');
-                    current = { ...data, expiresAt: Date.now() + data.expiresIn * 1000, intervalMs: data.interval * 1000 };
+                    current = { ...data, expiresAt: started + data.expiresIn * 1000, intervalMs: data.interval * 1000 };
                     previousId = undefined;
-                    setPreparing(false);
-                    setRetryManually(false);
-                    setChallenge(current);
+                    nextAt = started + current.intervalMs;
+                    refreshAfter.current = nextAt;
+                    if (Date.now() < current.expiresAt) setChallenge(current);
                 } else {
                     const result = await api.post(QR_LOGIN_EXCHANGE, { id: current.id }, config);
                     if (stopped) return;
@@ -97,49 +147,52 @@ export default function QrLoginDialog({ open, rememberMe, onClose, onOutcome }) 
                         return;
                     }
                     if (result?.state !== 'PENDING') throw new Error('로그인 결과를 확인하지 못했어요.');
-                    if (Date.now() >= current.expiresAt) current = null;
+                    // 만료 전에 시작한 조회의 지연 응답으로 마지막 승인을 놓치지 않는다.
+                    if (rotate || started >= current.expiresAt) {
+                        replace(rotate);
+                        return;
+                    }
+                    nextAt = started + current.intervalMs;
                 }
                 failures = 0;
-                retryNotBefore = 0;
                 setError('');
-                nextAt = current ? Date.now() + current.intervalMs : Date.now();
             } catch (failure) {
                 if (stopped) return;
-                setPreparing(false);
                 const status = failure.status ?? failure.response?.status;
-                if (status === 410 && current && (rotate || Date.now() + 1000 >= current.expiresAt)) {
-                    current = null;
-                    nextAt = Date.now();
-                } else if (status === 429 || failure.isResponseUnconfirmed) {
-                    const retrySeconds = failure.retryAfterSeconds;
-                    const delay = Number.isFinite(retrySeconds) && retrySeconds > 0 ? retrySeconds * 1000
-                        : Math.min(60_000, 5_000 * 2 ** Math.min(failures++, 4));
+                if (status === 410 && current && (rotate || started + 1000 >= current.expiresAt)) {
+                    replace(rotate);
+                } else if (status === 429 || status === 503 || failure.isResponseUnconfirmed) {
+                    rotate = false;
+                    const serverWait = Number.isFinite(failure.retryAfterSeconds) ? failure.retryAfterSeconds * 1000 : 0;
+                    const delay = Math.max(serverWait, Math.min(60_000, (current?.intervalMs ?? DEFAULT_INTERVAL) * 2 ** failures));
                     nextAt = Date.now() + delay;
-                    retryNotBefore = nextAt;
-                    setError('연결을 기다리고 있어요. 잠시 후 자동으로 다시 확인해요.');
+                    refreshAfter.current = nextAt;
+                    failures += 1;
+                    if (failures >= MAX_FAILURES || nextAt >= deadline() || delay > 60_000) {
+                        pause('QR 확인을 멈췄어요. 잠시 후 새로고침해주세요.');
+                    } else setError('연결을 기다리고 있어요. 잠시 후 자동으로 다시 확인해요.');
                 } else {
-                    stopped = true;
-                    setChallenge(null);
-                    setRetryManually(true);
-                    setError(status === 410 ? 'QR을 사용할 수 없어요. 새 QR을 표시해주세요.'
-                        : failure.message || 'QR을 불러오지 못했어요.');
+                    pause(status === 410 ? UNAVAILABLE : failure.message || 'QR을 불러오지 못했어요.');
                 }
             } finally {
                 busy = false;
-                if (rotate && !stopped) nextAt = Math.max(Date.now(), retryNotBefore);
                 arm();
             }
         }
         refreshAction.current = () => {
-            // 이미 보낸 교환 요청은 먼저 끝내고 새 코드로 바꿔요.
-            rotate = true;
-            if (busy) return;
-            stopped = false;
-            nextAt = Math.max(Date.now(), retryNotBefore);
+            if (stopped || document.hidden || rotate || (!current && !paused) || Date.now() < refreshAfter.current) return;
+            // 교환 중에는 승인·추가 인증 결과가 새로고침보다 우선한다.
+            if (busy) rotate = true;
+            else replace(true);
             arm();
         };
         document.addEventListener('visibilitychange', arm);
-        arm();
+        timer = setTimeout(() => {
+            setChallenge(null);
+            setRetryManually(false);
+            setError('');
+            run();
+        }, 0);
         return () => {
             stopped = true;
             refreshAction.current = null;
@@ -152,12 +205,12 @@ export default function QrLoginDialog({ open, rememberMe, onClose, onOutcome }) 
     const refresh = () => {
         refreshAction.current?.();
     };
-    const qrPlaceholder = retryManually && !preparing
+    const qrPlaceholder = retryManually
         ? <span role="status">{error}</span>
-        : <ModalLoading text={preparing ? 'QR을 불러오는 중이에요' : error || 'QR을 불러오는 중이에요'} minHeight="0px" />;
+        : <ModalLoading text={error || 'QR을 불러오는 중이에요'} minHeight="0px" />;
     return <ResponsiveModal title="QR로 로그인" open={open} onCancel={onClose} footer={null} rootClassName="reserve-qr-modal"
         width={400} mobileSize="content" centered afterClose={() => {
-            setChallenge(null); setError(''); setRetryManually(false); setPreparing(false);
+            setChallenge(null); setError(''); setRetryManually(false);
         }}>
         <div className="reserve-qr-login-content" data-sentry-block>
             <QrSymbol value={challenge ? qrLoginUrl(challenge.id) : ''} size={224} title="휴대폰으로 스캔할 RESERVE 로그인 QR"
@@ -173,7 +226,7 @@ export default function QrLoginDialog({ open, rememberMe, onClose, onOutcome }) 
                 {challenge ? <QrCountdown expiresAt={challenge.expiresAt} open={open} />
                     : <span className="reserve-qr-countdown reserve-qr-login-pending">00:00</span>}
                 <UnderlinedTextButton className={challenge || retryManually ? undefined : 'reserve-qr-login-pending'}
-                    onClick={refresh} disabled={preparing || !challenge && !retryManually}>새로고침</UnderlinedTextButton>
+                    onClick={refresh} disabled={refreshLocked || !challenge && !retryManually}>새로고침</UnderlinedTextButton>
             </div>
             {challenge && error && <div role="status">{error}</div>}
         </div>

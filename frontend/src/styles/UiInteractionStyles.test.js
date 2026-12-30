@@ -23,6 +23,9 @@ describe('scoped UI interaction styles', () => {
         const sheet = '.reserve-modal-sheet-root';
         const panel = sheet + ' .ant-modal';
         const inset = 'max(20px, env(safe-area-inset-bottom, 0px))';
+        const mask = mobile('.ant-modal-root' + sheet + ' .ant-modal-mask');
+        expect(mask).toMatchObject({ top: 'min(0px, var(--reserve-modal-viewport-top, 0px))', bottom: '0', height: 'auto' });
+        expect(mask['min-height']).toContain('max(100dvh, calc(var(--reserve-modal-viewport-height');
         expect(mobile('.ant-modal-root' + sheet + ' .ant-modal-wrap')).toMatchObject({
             'align-items': 'flex-end', height: 'var(--reserve-modal-viewport-height, 100dvh)',
         });

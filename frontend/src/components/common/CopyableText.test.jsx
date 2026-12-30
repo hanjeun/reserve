@@ -1,7 +1,13 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { App, ConfigProvider } from 'antd';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import CopyableText from './CopyableText';
+
+afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+});
 
 describe('CopyableText', () => {
     it('uses the same labeled copy control for a displayed value', () => {
@@ -26,6 +32,82 @@ describe('CopyableText', () => {
 
         expect(screen.getByText('없음')).toBeInTheDocument();
         expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it('shows one notice and a check mark for keyboard copies without revealing the value', async () => {
+        const user = userEvent.setup();
+        render(<ConfigProvider theme={{ token: { motion: false } }}>
+            <App><CopyableText value="TEST-ONLY" label="복구코드" /></App>
+        </ConfigProvider>);
+        const button = screen.getByRole('button', { name: '복구코드 복사' });
+        await user.tab();
+        await user.keyboard('{Enter}');
+        expect(await screen.findByText('복사했어요.')).toBeVisible();
+        expect(button.querySelector('.anticon-check svg')).toBeInTheDocument();
+        expect(button).toHaveFocus();
+        expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'off');
+        await user.keyboard(' ');
+        expect(screen.getAllByText('복사했어요.')).toHaveLength(1);
+        expect(document.querySelector('.ant-message')).not.toHaveTextContent('TEST-ONLY');
+    });
+
+    it('ignores extra clicks and stale completion while a copy is pending', async () => {
+        userEvent.setup();
+        const pending = Promise.withResolvers();
+        const write = vi.spyOn(navigator.clipboard, 'writeText').mockReturnValueOnce(pending.promise);
+        const { rerender } = render(<CopyableText value="first" />);
+        const button = screen.getByRole('button', { name: '내용 복사' });
+        fireEvent.click(button);
+        fireEvent.click(button);
+        expect(write).toHaveBeenCalledExactlyOnceWith('first');
+        rerender(<CopyableText value="second" />);
+        await act(async () => pending.resolve());
+        expect(button).toHaveAccessibleName('내용 복사');
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('cleans up the protected selection fallback and restores focus even when the browser denies it', async () => {
+        const user = userEvent.setup();
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('blocked'));
+        const original = Object.getOwnPropertyDescriptor(document, 'execCommand');
+        let selection;
+        const command = vi.fn(() => {
+            selection = document.querySelector('textarea[data-sentry-block]');
+            selection.focus();
+            throw new Error('denied');
+        });
+        Object.defineProperty(document, 'execCommand', { value: command, configurable: true });
+        try {
+            render(<ConfigProvider theme={{ token: { motion: false } }}>
+                <App><CopyableText value="synthetic" /></App>
+            </ConfigProvider>);
+            const button = screen.getByRole('button', { name: '내용 복사' });
+            await user.click(button);
+            expect(await screen.findByText(/복사하지 못했어요/)).toBeVisible();
+            expect(command).toHaveBeenCalledExactlyOnceWith('copy');
+            expect(selection).toHaveValue('');
+            expect(selection).not.toBeInTheDocument();
+            expect(button).toHaveFocus();
+            expect(button).toHaveAccessibleName('내용 복사');
+        } finally {
+            if (original) Object.defineProperty(document, 'execCommand', original);
+            else Reflect.deleteProperty(document, 'execCommand');
+        }
+    });
+
+    it('restarts the check mark timeout on a second successful copy', async () => {
+        userEvent.setup();
+        vi.useFakeTimers();
+        vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+        render(<CopyableText value="example" />);
+        const button = screen.getByRole('button', { name: '내용 복사' });
+        await act(async () => { fireEvent.click(button); });
+        act(() => vi.advanceTimersByTime(1000));
+        await act(async () => { fireEvent.click(button); });
+        act(() => vi.advanceTimersByTime(1000));
+        expect(button).toHaveAccessibleName('내용 복사됨');
+        act(() => vi.advanceTimersByTime(600));
+        expect(button).toHaveAccessibleName('내용 복사');
     });
 
     it('copies the full order number when the last character stays with the inline button', async () => {

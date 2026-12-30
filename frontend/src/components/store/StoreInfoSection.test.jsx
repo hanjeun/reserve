@@ -4,6 +4,15 @@ import StoreInfoSection from './StoreInfoSection';
 
 const paid = { noShowDeposit: 3000, allowLatePayment: false, paymentTimeoutMinutes: 60, fullRefundDays: 3, partialRefundDays: 1, partialRefundRate: 50 };
 
+it('shows the full address but searches Kakao with the same base address as the map', () => {
+    const store = { address: '합성로 3', addressDetail: '예시관 가상층', latitude: 1, longitude: 2 };
+    const { rerender } = render(<StoreInfoSection store={store} />);
+    const url = 'https://map.kakao.com/link/search/' + encodeURIComponent(store.address);
+    expect(screen.getByRole('link', { name: '합성로 3 예시관 가상층' })).toHaveAttribute('href', url);
+    rerender(<StoreInfoSection store={{ ...store, addressDetail: '합성관' }} />);
+    expect(screen.getByRole('link', { name: '합성로 3 합성관' })).toHaveAttribute('href', url);
+});
+
 it('shows the actual expiry policy for immediate paid reservations', () => {
     render(<StoreInfoSection store={paid} />);
     expect(screen.getByText('3,000원 (신청할 때 결제)')).toBeInTheDocument();

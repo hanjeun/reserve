@@ -94,7 +94,7 @@ class StoreSearchOrderingTest {
                 .latitude(38.0).longitude(127.0).build();
         Store outsideCandidateBox = Store.builder().owner(owner).name("거리DB검증 해외원거리")
                 .latitude(55.0).longitude(127.0).build();
-        Store missingCoordinates = Store.builder().owner(owner).name("거리DB검증 좌표없음").build();
+        Store missingCoordinates = Store.builder().owner(owner).name("거리DB검증 좌표없음").address("검증도로 42").build();
         em.persist(sameDistanceOlder);
         em.persist(sameDistanceNewer);
         em.persist(farther);
@@ -107,6 +107,8 @@ class StoreSearchOrderingTest {
         assertThat(result.getTotalElements()).isEqualTo(3);
         assertThat(result.getContent()).extracting(StoreResponse::getId)
                 .containsExactly(sameDistanceNewer.getId(), sameDistanceOlder.getId(), farther.getId());
+        assertThat(service.searchStoresPaged("검증도로 42", "recent", 0, 20, null, null).getContent())
+                .extracting(StoreResponse::getId).containsExactly(missingCoordinates.getId());
     }
 
     @Test void distanceBoundingBoxKeepsDatelineAndPoleCrossingCandidates() {

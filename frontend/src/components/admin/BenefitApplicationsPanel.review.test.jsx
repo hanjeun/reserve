@@ -16,7 +16,7 @@ vi.mock('../../hooks/storeNewsQueries', () => ({
 }));
 vi.mock('../common', async () => ({
     Card: (await import('../common/Card')).default,
-    Button: ({ children, onClick, disabled }) => <button onClick={onClick} disabled={disabled}>{children}</button>,
+    Button: ({ children, onClick, disabled, loading }) => <button onClick={onClick} disabled={disabled} aria-busy={loading || undefined}>{children}</button>,
     DataState: ({ title, onRetry }) => <div>{title}{onRetry && <button onClick={onRetry}>다시 조회</button>}</div>,
     RefreshButton: ({ onReload, 'aria-label': label }) => <button onClick={onReload} aria-label={label}>새로고침</button>,
     FormModal: ({ open, children, footer }) => open && <section role="dialog">{children}{footer}</section>,
@@ -48,6 +48,24 @@ beforeEach(() => {
 });
 
 describe('benefit review snapshot boundary', () => {
+    it('반려 중에는 반려 버튼만 로딩하고 승인도 잠가요', async () => {
+        const pending = Promise.withResolvers();
+        api.review.mockReturnValueOnce(pending.promise);
+        const user = userEvent.setup();
+        setup();
+        await user.click(await screen.findByRole('button', { name: '검토', exact: true }));
+        await user.type(await screen.findByLabelText('혜택 심사 사유'), '조건 변경 필요');
+        const reject = screen.getByRole('button', { name: '반려', exact: true });
+        const approve = screen.getByRole('button', { name: '승인', exact: true });
+        await user.click(reject);
+        await waitFor(() => expect(reject).toHaveAttribute('aria-busy', 'true'));
+        expect(approve).not.toHaveAttribute('aria-busy');
+        expect(approve).toBeDisabled();
+        expect(api.review).toHaveBeenCalledWith(7, { revision: 1, approved: false, note: '조건 변경 필요' });
+        await act(async () => pending.resolve({ ...news(2), benefitState: 'REJECTED' }));
+        await waitFor(() => expect(reject).not.toBeInTheDocument());
+    });
+
     it('승인 상태 변경은 적용 후에 목록만 조회하고 비공개 검토 자료는 열지 않아요', async () => {
         const user = userEvent.setup();
         setup();

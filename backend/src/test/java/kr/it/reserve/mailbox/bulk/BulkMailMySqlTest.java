@@ -33,7 +33,7 @@ class BulkMailMySqlTest extends BulkMailTest {
         assertThat(isolated.queryForObject("SELECT DATABASE()", String.class)).isEqualTo("reserve_bulk_test");
         assertThat(isolated.queryForObject("SELECT VERSION()", String.class)).startsWith("8.4.");
         // 매 시험이 전용 컨테이너의 빈 스키마에서 실제 배포 DDL로 시작한다.
-        isolated.execute("DROP TABLE IF EXISTS admin_mail_outbox, admin_mail_batch");
+        isolated.execute("DROP TABLE IF EXISTS admin_mail_outbox, admin_mail_batch, marketing_consent_history, member");
         return pool;
     }
 

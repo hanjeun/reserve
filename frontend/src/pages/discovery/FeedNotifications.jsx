@@ -85,7 +85,7 @@ export default function FeedNotifications() {
     return <PageContainer ref={listRef} size="md" className="reserve-feed-page reserve-feed-notifications-page" style={{ maxWidth: 640 }}>
         <PageTitle level={1}>피드 알림</PageTitle>
         <div className="reserve-feed-notification-tools"><div className="reserve-feed-notification-back"><IconTool kind="navigation" label="이전 화면으로 돌아가기" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={goBack} /></div>
-            <IconTool label="모두 읽음" icon={<CheckOutlined aria-hidden="true" />} loading={mark.isPending} disabled={!enabled || unavailable} onClick={() => mark.mutate({ session: currentSession().epoch })} />
+            <IconTool label="모두 읽음" icon={<CheckOutlined aria-hidden="true" />} loading={mark.isPending && !mark.variables?.id} disabled={!enabled || unavailable || mark.isPending} onClick={() => mark.mutate({ session: currentSession().epoch })} />
             <ListFilter label="피드 알림 필터" selects={[{ key: 'view', ariaLabel: '알림 보기', value: view, options: FEED_NOTIFICATION_VIEWS,
                 onChange: value => setParams(previous => {
                     const next = new URLSearchParams(previous); next.set('view', value); next.set('page', '1'); return next;

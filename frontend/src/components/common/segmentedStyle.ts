@@ -1,13 +1,4 @@
-import { createContext, useContext } from 'react';
-
-// 페이지 밖에 그리는 대화상자에도 해당 화면의 선택 색을 전달해요.
-export const FilledChoicesContext = createContext(false);
-
-export function usesFilledChoices(pathname: string) {
-    return ['/my-reservations', '/my-page', '/admin', '/business'].includes(pathname);
-}
-
-export function useSegmentedClassName(extra = '') {
-    const filled = useContext(FilledChoicesContext);
-    return ['reserve-segmented', extra, filled && 'reserve-segmented--filled'].filter(Boolean).join(' ');
+// 본문·골격·포털에 같은 선택 색을 적용해요.
+export function segmentedClassName(...extra: string[]) {
+    return ['reserve-segmented', 'reserve-segmented--filled', ...extra].filter(Boolean).join(' ');
 }

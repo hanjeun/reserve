@@ -124,6 +124,9 @@ it('발송 중 중복 클릭을 잠그고 실패하면 코드 입력을 열지 �
     await waitFor(() => expect(fixture.onSend).toHaveBeenCalledTimes(1));
     expect(send).toBeDisabled();
     expect(send).toHaveAttribute('aria-busy', 'true');
+    const submit = screen.getByRole('button', { name: '이메일 로그인 설정' });
+    expect(submit).toBeDisabled();
+    expect(submit).not.toHaveAttribute('aria-busy');
     reject(new Error('발송하지 못했어요.'));
     await waitFor(() => expect(fixture.onError).toHaveBeenCalledWith('발송하지 못했어요.'));
     expect(screen.queryByLabelText('인증 코드')).toBeNull();

@@ -129,6 +129,20 @@ it('소개 장면마다 첫 화면 사진이 있고 사업자 통계는 통계 �
     }
 });
 
+it('탐색 예시의 가게별 소개와 사진이 필터를 바꿔도 목록과 상세에서 일치해요', async () => {
+    const { adapter } = createPreviewTransport({ scene: 'explore', now: () => NOVEMBER_NOW });
+    const get = async (url, params) => (await adapter({ method: 'GET', url, params })).data.data;
+    const { content } = await get('/api/stores');
+    expect(content).toHaveLength(2);
+    expect(new Set(content.map(item => item.description)).size).toBe(content.length);
+    for (const item of content) {
+        const { content: filtered } = await get('/api/stores', { domain: item.serviceDomain });
+        expect(filtered).toEqual([item]);
+        const { name, description, mainImageUrl, squareListImage } = item;
+        expect(await get('/api/stores/' + item.publicId)).toMatchObject({ name, description, mainImageUrl, squareListImage });
+    }
+});
+
 it('사업자 장면은 소유 가게의 예시 통계를 기간별로 읽어요', async () => {
     const options = { scene: 'business', now: () => NOVEMBER_NOW };
     const { adapter, member } = createPreviewTransport(options);

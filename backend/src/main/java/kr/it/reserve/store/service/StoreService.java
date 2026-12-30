@@ -53,6 +53,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
@@ -84,6 +85,8 @@ public class StoreService {
     private final ApplicationEventPublisher events;
     @Autowired(required = false)
     private StoreUpdates updates;
+    @Autowired(required = false)
+    private JusoDistanceIndex jusoDistances;
 
     /**
      * MySQL ngram=2와 일치하는 인덱스에서만 후보를 사용하고 원문 동등성이 맞지 않으면 LIKE로 복귀한다. false이면 탐지하지 않는다.
@@ -350,11 +353,7 @@ public class StoreService {
     private void applyStoreDetails(Store store, StoreUpdateRequest request) {
         if (request.getName() != null) store.setName(request.getName());
         if (request.getDescription() != null) store.setDescription(request.getDescription());
-        if (request.getAddress() != null) store.setAddress(request.getAddress());
-        if (request.getZipCode() != null) store.setZipCode(request.getZipCode());
-        if (request.getAddressDetail() != null) store.setAddressDetail(request.getAddressDetail());
-        if (request.getLatitude() != null) store.setLatitude(request.getLatitude());
-        if (request.getLongitude() != null) store.setLongitude(request.getLongitude());
+        applyStoreAddress(store, request);
         if (request.getPhone() != null) store.setPhone(request.getPhone());
         if (request.getCategory() != null) store.setCategory(request.getCategory());
         if (request.getServiceDomain() != null && !request.getServiceDomain().isBlank()) {
@@ -362,6 +361,28 @@ public class StoreService {
         } else if (store.getServiceDomain() == null) {
             // 구버전 클라이언트가 기존 행을 수정해도 이후 탐색 결과가 안정되도록 한 번만 고정한다.
             store.setServiceDomain(ServiceDomain.inferFromCategory(store.getCategory()));
+        }
+    }
+
+    private void applyStoreAddress(Store store, StoreUpdateRequest request) {
+        String address = request.getAddress();
+        String zip = request.getZipCode();
+        boolean streetChanged = address != null && !address.strip().equals(
+                store.getAddress() == null ? "" : store.getAddress().strip());
+        boolean zipChanged = zip != null && !zip.strip().equals(
+                store.getZipCode() == null ? "" : store.getZipCode().strip());
+        if (address != null) store.setAddress(address);
+        if (streetChanged || zip != null) store.setZipCode(zip);
+        if (streetChanged || request.getAddressDetail() != null) store.setAddressDetail(request.getAddressDetail());
+        // 오래된 초안의 숨은 필드가 이전 좌표 쌍을 그대로 재전송할 수 있다.
+        boolean samePair = Objects.equals(request.getLatitude(), store.getLatitude())
+                && Objects.equals(request.getLongitude(), store.getLongitude());
+        if ((streetChanged || zipChanged) && (samePair || request.getLatitude() == null || request.getLongitude() == null)) {
+            store.setLatitude(null);
+            store.setLongitude(null);
+        } else {
+            if (request.getLatitude() != null) store.setLatitude(request.getLatitude());
+            if (request.getLongitude() != null) store.setLongitude(request.getLongitude());
         }
     }
 
@@ -535,7 +556,7 @@ public class StoreService {
     }
 
     private StoreDirectory directory() {
-        return new StoreDirectory(storeRepository, storeFulltextSearch, fulltextEnabled, waitingCounts);
+        return new StoreDirectory(storeRepository, storeFulltextSearch, fulltextEnabled, waitingCounts, jusoDistances);
     }
 
     private StoreImages images() {

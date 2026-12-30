@@ -4,6 +4,7 @@ import { Typography } from 'antd';
 import { DataState, PageContainer } from '../../components/common';
 import { colors, fontSize, fontWeight } from '../../styles/tokens';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
+import useTermsAnchorScroll from './useTermsAnchorScroll';
 import TextLink from '../../components/common/TextLink';
 import { useQuery } from '@tanstack/react-query';
 import chatRetentionService from '../../services/chatRetentionService';
@@ -32,11 +33,11 @@ const WaitingNoticeDate = ({ data }) => {
     return <Paragraph>고객 웨이팅 개인정보 고지 게시: {publishedAt}</Paragraph>;
 };
 
-const Section = ({ title, children }) => (
-    <div style={{ marginBottom: 32 }}>
+const Section = ({ id, title, children }) => (
+    <section id={id} tabIndex={id ? -1 : undefined} style={{ marginBottom: 32, scrollMarginTop: 88 }}>
         <Title level={4} style={{ fontWeight: fontWeight.bold, color: colors.text.primary, marginBottom: 12 }}>{title}</Title>
         <div style={{ fontSize: fontSize.base, color: colors.text.secondary, lineHeight: 1.8 }}>{children}</div>
-    </div>
+    </section>
 );
 
 const FeedPrivacy = ({ data, news, interactions }) => {
@@ -53,6 +54,7 @@ const FeedPrivacy = ({ data, news, interactions }) => {
 };
 
 const Privacy = () => {
+    useTermsAnchorScroll(['marketing', 'location']);
     // 색인 대상 경로다 — 위 Terms.jsx 와 같은 이유로 설명을 직접 준다.
     useDocumentTitle('개인정보 처리방침', 'RESERVE 개인정보 처리방침 — 수집하는 항목, 이용 목적, 보관 기간, 파기 절차와 이용자 권리를 안내합니다.');
     const chat = useQuery({ queryKey: ['public', 'chatRetentionPolicy'], queryFn: chatRetentionService.policy,
@@ -68,7 +70,7 @@ const Privacy = () => {
         <PageContainer size="md" paddingTop="60px">
             <div style={{ marginBottom: 40 }}>
                 <PageTitle>개인정보 처리방침</PageTitle>
-                <Text style={{ color: colors.text.tertiary, fontSize: fontSize.sm }}>시행일: 2026년 5월 17일 · 최종 수정: 2026년 12월 15일</Text>
+                <Text style={{ color: colors.text.tertiary, fontSize: fontSize.sm }}>시행일: 2026년 5월 17일 · 최종 수정: 2026년 12월 29일</Text>
             </div>
             {failure && <DataState compact state="error" title="최신 개인정보 안내를 확인하지 못했어요."
                 error={failure.error} onRetry={() => refetchFailedReads(policies)} retrying={policies.some(query => query.isFetching)} />}
@@ -79,6 +81,8 @@ const Privacy = () => {
                     <li style={{ marginBottom: 6 }}><strong>회원가입 시:</strong> 이메일 주소, 이름, 비밀번호(일방향 해시 저장)</li>
                     <li style={{ marginBottom: 6 }}><strong>소셜 로그인 시:</strong> 이메일, 이름, 프로필 사진 (Google/Naver/Kakao 제공 정보)</li>
                     <li style={{ marginBottom: 6 }}><strong>예약 시:</strong> 예약 정보(날짜, 시간, 인원), 요청사항</li>
+                    <li style={{ marginBottom: 6 }}><strong>주소 검색 시:</strong> 검색어를 가게·공간 등록과 수정에는 행정안전부에, 회원 위치 설정에는 카카오에 전달합니다. 회원이 저장한 주소와 좌표는 계정에 보관합니다.</li>
+                    <li style={{ marginBottom: 6 }}><strong>거리순 이용 시:</strong> 기기에서 허용한 현재 위치를 사용하며, 확인할 수 없으면 회원이 저장한 위치를 사용할 수 있습니다. 정렬 기준 위도와 경도는 소수 셋째 자리까지 반올림해 목록 주소와 서버 요청에 포함하므로 방문 기록이나 공유한 링크에 남을 수 있습니다.</li>
                     <li style={{ marginBottom: 6 }}><strong>채팅·신고 시:</strong> 대화 내용, 첨부 파일(사진·문서)과 원래 파일명, 신고 내용·처리 기록 및 검토에 필요한 대화 증거</li>
                     <li style={{ marginBottom: 6 }}><strong>가게 소식 작성 시:</strong> 작성자와 가게 연결, 제목·본문·사진·소식 종류·기간·조건, 공개 여부와 작성·수정·삭제 시각</li>
                     <li style={{ marginBottom: 6 }}><strong>웨이팅 접수 시:</strong> 회원 식별자와 이름(고객 접수), 선택한 팀 표시명(직원 접수), 접수 방식, 인원, 접수 번호와 접수·호출·입장·취소 시각. 대기 명단에서 연락처는 수집하지 않습니다.</li>
@@ -90,17 +94,28 @@ const Privacy = () => {
 
             <Section title="2. 개인정보 수집 및 이용 목적">
                 <ul style={{ paddingLeft: 20 }}>
-                    {['회원 가입 및 서비스 이용 관리', '예약 서비스 제공 및 예약 확인 안내', '웨이팅 접수·순서 확인·호출·입장 관리', '결제 처리 및 환불', '서비스 이용 관련 공지 및 고객 문의 응대', '서비스 개선을 위한 통계 분석'].map((t) => (
+                    {['회원 가입 및 서비스 이용 관리', '주소 검색과 가게 거리순 정렬', '예약 서비스 제공 및 예약 확인 안내', '웨이팅 접수·순서 확인·호출·입장 관리', '결제 처리 및 환불', '서비스 이용 관련 공지 및 고객 문의 응대', '서비스 개선을 위한 통계 분석'].map((t) => (
                         <li key={t} style={{ marginBottom: 6 }}>{t}</li>
                     ))}
                 </ul>
+            </Section>
+
+            <Section id="marketing" title="이메일 마케팅 수신 동의 (선택)">
+                <Paragraph>RESERVE는 동의한 회원에게만 <strong>이벤트와 새 기능 등 광고성 정보</strong>를 보냅니다. 계정에 등록된 최신 이메일 주소를 <strong>동의 철회 또는 회원 탈퇴 시까지</strong> 이 목적으로 이용합니다. 주소가 바뀌면 새 주소의 소유가 확인될 때까지 광고와 수신동의 확인 메일을 보류합니다.</Paragraph>
+                <Paragraph>동의하지 않아도 가입·예약을 이용할 수 있습니다. 마이페이지 → 내 정보 수정 → 설정에서 ‘이메일 마케팅 수신’을 꺼서 언제든지 철회할 수 있습니다. 예약 알림 메일은 따로 설정합니다.</Paragraph>
+                <Paragraph>선택한 내용과 처리 시각, 동의 경로 및 안내문 버전을 기록합니다. 주소를 인증할 때 발급한 식별값은 주소 변경 또는 회원 탈퇴 시 폐기합니다. 주소 변경이나 수신동의 확인으로 동의일이 바뀌지 않습니다.</Paragraph>
+            </Section>
+
+            <Section id="location" title="현재 위치와 저장한 위치">
+                <Paragraph>거리순을 선택하면 가까운 가게를 찾기 위해 현재 위치 또는 계정에 저장한 위치를 서버에서 사용합니다. 위치 권한을 허용하지 않아도 지역을 직접 골라 가게를 찾을 수 있습니다.</Paragraph>
+                <Paragraph>브라우저에서 위치 권한을 해제하면 새 기기 위치 조회가 중단됩니다. 계정에 저장한 주소와 좌표는 별도로 관리됩니다. 마이페이지에서 위치를 변경하거나 아래 연락처로 저장 정보의 삭제·이용 중지를 요청할 수 있습니다.</Paragraph>
             </Section>
 
             <Section title="3. 개인정보 보유 및 이용 기간">
                 <Paragraph>처리 목적과 자료 종류에 따라 다음 기간 동안 보유합니다.</Paragraph>
                 <ul style={{ paddingLeft: 20 }}>
                     <li style={{ marginBottom: 6 }}>일반 감사 로그(Audit Log): 90일 보관 후 파기. 신고 자료의 열람·처리 기록은 아래의 별도 기간을 적용합니다.</li>
-                    <li style={{ marginBottom: 6 }}>계정 식별정보(이메일, 비밀번호, 위치, 소셜 로그인 토큰): 탈퇴 처리 시 제거 또는 비식별 값으로 치환</li>
+                    <li style={{ marginBottom: 6 }}>계정 식별정보(이메일, 비밀번호, 위치, 소셜 로그인 토큰)는 탈퇴 처리 시 회원 정보에서 제거하거나 비식별 값으로 치환합니다. 소셜 계정 연결 해제에 필요한 토큰은 별도로 암호화해 보관하며, 해제가 실패하면 재시도·확인을 위해 유지하고 해제 완료 시 파기합니다.</li>
                     <li style={{ marginBottom: 6 }}>일반 채팅의 글·첨부 파일·원래 파일명: 전송일로부터 90일. 만료되면 원문과 첨부 참조를 제거하고 첨부 파일을 파기합니다.</li>
                     <li style={{ marginBottom: 6 }}>처리된 일반 채팅 신고·증거: 처리 완료일로부터 1년</li>
                     <li style={{ marginBottom: 6 }}>소비자 불만·거래 분쟁 처리 기록: 처리 완료일로부터 3년</li>
@@ -141,7 +156,7 @@ const Privacy = () => {
 
             <Section title="6. 개인정보의 제3자 제공">
                 <Paragraph>고객 웨이팅을 접수하면 이용자가 선택한 가게의 운영자에게 회원 이름, 인원, 접수 번호·상태와 처리 시각을 제공합니다. 접수·호출·입장 관리에 사용하며, 연락처와 회원 식별자는 명단에 표시하지 않습니다. 진행 접수는 처리할 때까지 보관하고, 종료 팀 이름은 다음 한국 시간 날짜에 제거하며 종료 기록은 7일 후 파기합니다. 접수 화면에서 제공 동의를 받으며, 동의하지 않으면 앱에서 고객 웨이팅을 접수할 수 없습니다.</Paragraph>
-                <Paragraph>예약을 접수하면 선택한 가게 운영자에게 예약자 이름, 예약 일시·인원·요청사항과 예약·결제 상태를 예약 접수·이용 관리를 위해 제공합니다. 일반 공개 화면에는 예약자의 개인정보를 표시하지 않습니다.</Paragraph>
+                <Paragraph>예약을 접수하면 선택한 가게 운영자에게 예약자 이름과 이메일 주소, 예약 일시·인원·요청사항과 예약·결제 상태를 예약 접수·이용 관리를 위해 제공합니다. 예약자 이메일 주소는 가게에 보내는 예약 안내 메일과 답장 주소에 포함될 수 있습니다. 일반 공개 화면에는 예약자의 개인정보를 표시하지 않습니다.</Paragraph>
                 <Paragraph>위 예약·고객 웨이팅 제공과 다음 경우를 제외하고 이용자의 개인정보를 외부에 제공하지 않습니다.</Paragraph>
                 <ul style={{ paddingLeft: 20 }}>
                     <li style={{ marginBottom: 6 }}>이용자가 사전에 동의한 경우</li>
@@ -161,6 +176,9 @@ const Privacy = () => {
                     <tbody>
                         {[
                             ['AWS (Amazon Web Services)', '서버 인프라 운영 및 데이터 저장 (Lightsail, S3)'],
+                            ['Resend', '메일 발송 및 수신을 위해 발신·수신 주소, 메일 본문과 첨부 파일 처리'],
+                            ['Sentry', '오류 분석이 켜진 경우 접속 환경, 오류 기록과 화면 동작 표본 처리'],
+                            ['OpenAI', '외부 AI 검색을 사용하는 경우 질문, 검색 조건과 공유를 허용한 대화 문맥 처리'],
                             ['포트원', '결제 연동 및 결과 확인'],
                             ['토스페이먼츠', '선택한 카드·간편결제 처리'],
                             ['주식회사 카카오페이', '선택한 간편결제 처리'],
@@ -183,6 +201,7 @@ const Privacy = () => {
             </Section>
 
             <Section title="9. 이용자의 권리">
+                <Paragraph>다른 곳에서 수집한 개인정보의 출처와 처리 목적, 처리 정지나 동의 철회 방법을 요청할 수 있습니다. 만 14세 미만 아동의 개인정보 처리에 동의가 필요한 경우 법정대리인의 동의와 확인이 필요하며, 법정대리인도 아동을 대신하여 열람·정정·삭제·처리 정지 및 동의 철회를 요청할 수 있습니다.</Paragraph>
                 <Paragraph>이용자는 언제든지 자신의 개인정보 조회, 수정, 삭제, 처리 정지를 요청할 수 있습니다. 마이페이지에서 직접 수정하거나 아래 연락처로 요청하실 수 있습니다. 요청은 10일 이내 처리됩니다.</Paragraph>
             </Section>
 

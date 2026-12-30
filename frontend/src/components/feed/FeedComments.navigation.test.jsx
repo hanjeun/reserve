@@ -1,6 +1,7 @@
+import { StrictMode, Suspense } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Link, MemoryRouter, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import FeedComments from './FeedComments';
 import PostInteractionBar from './PostInteractionBar';
@@ -44,12 +45,15 @@ afterEach(() => { clients.splice(0).forEach(client => client.clear()); vi.unstub
 
 function Harness() {
     const location = useLocation();
+    const navigate = useNavigate();
     return <><Link to="/feed/posts/00000000-0000-4000-8000-000000000023">게시물 열기</Link>
+        <button type="button" onClick={() => navigate(-1)}>뒤로</button>
+        {location.pathname.startsWith('/profile/') && <h1>공개 프로필</h1>}
         <PostInteractionBar targetId={23} postPublicId="00000000-0000-4000-8000-000000000023" />
         {location.pathname === '/feed/posts/00000000-0000-4000-8000-000000000023' && <FeedComments postId={23} postPublicId="00000000-0000-4000-8000-000000000023" />}</>;
 }
-function view(path = '/feed', cached = false, configCached = false) {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: 0 } } });
+function view(path = '/feed', cached = false, configCached = false, gcTime = 0) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime } } });
     clients.push(client);
     if (cached) client.setQueryData(interactionKeys.comments(23), { pages: [empty], pageParams: [0] });
     if (configCached) client.setQueryData(interactionKeys.config(), { enabled: true });
@@ -175,6 +179,164 @@ it('addresses a first reply to the author of its root comment', async () => {
     await waitFor(() => expect(fixture.create).toHaveBeenCalledWith(23, expect.objectContaining({
         parentId: root.id, replyToId: root.id, content: '노아님 안녕하세요?',
     })));
+});
+
+const postRoute = '/feed/posts/00000000-0000-4000-8000-000000000023';
+const author = { publicId: '00000000-0000-4000-8000-000000000007', nickname: '합성 작성자' };
+const thread = { id: 10, postId: 23, state: 'PUBLISHED', content: '원 댓글', replyCount: 1, author, images: [] };
+const mention = { ...thread, id: 11, parentId: 10, content: '프로필 연결 답글', replyCount: 0,
+    replyMention: { nickname: '대상', profilePublicId: author.publicId } };
+const pageOf = (row, totalElements = 1) => ({ content: [row], page: { totalElements } });
+const back = () => fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+
+async function openMention() {
+    fireEvent.click(await screen.findByRole('link', { name: '@대상' }));
+    await screen.findByRole('heading', { name: '공개 프로필' });
+}
+
+it('restores the same reply when backing out of a still loading profile in StrictMode', async () => {
+    fixture.comments.mockResolvedValue(pageOf(thread));
+    fixture.replies.mockResolvedValue(pageOf(mention));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    clients.push(client);
+    const loading = new Promise(() => {});
+    function Detail() {
+        if (useLocation().pathname.startsWith('/profile/')) throw loading;
+        return <FeedComments postId={23} postPublicId="00000000-0000-4000-8000-000000000023" />;
+    }
+    function Loading() {
+        const navigate = useNavigate();
+        return <button type="button" onClick={() => navigate(-1)}>뒤로</button>;
+    }
+    render(<StrictMode><QueryClientProvider client={client}><MemoryRouter initialEntries={[postRoute]} useTransitions={false}>
+        <Suspense fallback={<Loading />}><Detail /></Suspense>
+    </MemoryRouter></QueryClientProvider></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '답글 1개 보기' }));
+    const link = await screen.findByRole('link', { name: '@대상' });
+    const shift = vi.fn();
+    vi.stubGlobal('scrollBy', shift);
+    link.getBoundingClientRect = () => ({ top: 250 });
+    fireEvent.click(link);
+    await screen.findByRole('button', { name: '뒤로' });
+    link.getBoundingClientRect = () => ({ top: 600 });
+    back();
+    await waitFor(() => expect(link).toHaveFocus());
+    expect(shift).toHaveBeenCalledExactlyOnceWith({ top: 350, behavior: 'instant' });
+    expect(screen.getByRole('button', { name: '답글 접기' })).toBeVisible();
+});
+
+it('restores open replies and both page depths after a mention even when the query cache expired', async () => {
+    const first = { ...thread, id: 8, content: '첫 번째 원 댓글' };
+    const other = { ...first, id: 9, parentId: 8, content: '다른 답글' };
+    const pages = [{ ...other, id: 12, parentId: 10, content: '먼저 읽은 답글' }, mention,
+        { ...other, id: 13, parentId: 10, content: '아직 안 읽은 답글' }];
+    fixture.comments.mockImplementation(async (_, { page }) => pageOf(page ? { ...thread, replyCount: 3 } : first, 2));
+    fixture.replies.mockImplementation(async (id, { page }) => id === 8 ? pageOf(other) : pageOf(pages[page], 3));
+    const shift = vi.fn();
+    vi.stubGlobal('scrollBy', shift);
+    const client = view(postRoute + '#comments');
+    fireEvent.click(await screen.findByRole('button', { name: '댓글 더 보기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '답글 1개 보기' }));
+    await screen.findByText(other.content);
+    fireEvent.click(await screen.findByRole('button', { name: '답글 3개 보기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '답글 더 보기' }));
+    const link = await screen.findByRole('link', { name: '@대상' });
+    link.getBoundingClientRect = () => ({ top: 120 });
+    await openMention();
+    scroll.mockClear();
+    fixture.replies.mockClear();
+    client.removeQueries({ queryKey: interactionKeys.comments(23) });
+    client.removeQueries({ queryKey: interactionKeys.replies(8) });
+    client.removeQueries({ queryKey: interactionKeys.replies(10) });
+    back();
+    await waitFor(() => expect(screen.getByRole('link', { name: '@대상' })).toHaveFocus());
+    expect(screen.getAllByRole('button', { name: '답글 접기' })).toHaveLength(2);
+    expect(screen.getByText(other.content)).toBeVisible();
+    expect(screen.getByText(pages[0].content)).toBeVisible();
+    expect(screen.queryByText(pages[2].content)).toBeNull();
+    expect(fixture.replies.mock.calls.map(([id, { page }]) => [id, page])).toEqual([[8, 0], [10, 0], [10, 1]]);
+    expect(scroll).not.toHaveBeenCalled();
+    expect(shift).toHaveBeenCalledWith({ top: -120, behavior: 'instant' });
+    fireEvent.click(screen.getByRole('button', { name: '답글 더 보기' }));
+    await screen.findByText(pages[2].content);
+});
+
+it('keeps pages local to a history entry and consumes the return before an ordinary author link', async () => {
+    const extra = { ...thread, id: 12, parentId: thread.id, content: '새 방문에서만 읽은 답글' };
+    fixture.comments.mockResolvedValue(pageOf({ ...thread, replyCount: 2 }));
+    fixture.replies.mockImplementation(async (_, { page }) => pageOf(page ? extra : mention, 2));
+    view(postRoute, false, false, Infinity);
+    fireEvent.click(await screen.findByRole('button', { name: '답글 2개 보기' }));
+    await openMention();
+    fireEvent.click(screen.getByRole('link', { name: '게시물 열기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '답글 2개 보기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '답글 더 보기' }));
+    await screen.findByText(extra.content);
+    back();
+    await screen.findByRole('heading', { name: '공개 프로필' });
+    back();
+    const link = await screen.findByRole('link', { name: '@대상' });
+    expect(screen.queryByText(extra.content)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '답글 더 보기' }));
+    await screen.findByText(extra.content);
+    expect(fixture.replies).toHaveBeenCalledTimes(2);
+    fireEvent.click(link.closest('article').querySelector('a.reserve-feed-post-name'));
+    await screen.findByRole('heading', { name: '공개 프로필' });
+    back();
+    expect(await screen.findByRole('button', { name: '답글 2개 보기' })).toHaveAttribute('aria-expanded', 'false');
+});
+
+it.each([{ user: { id: 8 } }, { sessionRevision: 1 }])('does not restore a mention after an account or session change %o', async next => {
+    useAuthStore.setState({ user: { id: 7 }, isLoggedIn: true });
+    fixture.comments.mockResolvedValue(pageOf(thread));
+    fixture.replies.mockResolvedValue(pageOf(mention));
+    view(postRoute);
+    fireEvent.click(await screen.findByRole('button', { name: '답글 1개 보기' }));
+    await openMention();
+    act(() => useAuthStore.setState(next));
+    back();
+    expect(await screen.findByRole('button', { name: '답글 1개 보기' })).toHaveAttribute('aria-expanded', 'false');
+    expect(fixture.replies).toHaveBeenCalledTimes(1);
+});
+
+it.each(['touchstart', 'keydown'])('does not move focus after %s while the restored replies are loading', async type => {
+    fixture.comments.mockResolvedValue(pageOf(thread));
+    let finish;
+    fixture.replies.mockResolvedValueOnce(pageOf(mention)).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const client = view(postRoute);
+    fireEvent.click(await screen.findByRole('button', { name: '답글 1개 보기' }));
+    await openMention();
+    client.removeQueries({ queryKey: interactionKeys.replies(thread.id) });
+    back();
+    await waitFor(() => expect(finish).toBeDefined());
+    fireEvent(window, new Event(type));
+    await act(async () => finish(pageOf(mention)));
+    const link = await screen.findByRole('link', { name: '@대상' });
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    expect(link).not.toHaveFocus();
+});
+
+it('respects a collapsed deep link and skips a removed branch after a mention', async () => {
+    const publicId = '00000000-0000-4000-8000-000000000024';
+    const other = { ...thread, id: 20, content: '링크 원 댓글', replyCount: 2 };
+    const linked = { ...other, id: 24, publicId, parentId: 20, content: '직접 연결한 답글' };
+    fixture.comments.mockResolvedValue({ content: [other, thread] });
+    fixture.comment.mockImplementation(async id => id === publicId ? linked : other);
+    fixture.replies.mockImplementation(async id => pageOf(id === 20 ? linked : mention));
+    const client = view(postRoute + '#comment-' + publicId);
+    await screen.findByText(linked.content);
+    fireEvent.click(screen.getByRole('button', { name: '답글 접기' }));
+    fireEvent.click(screen.getByRole('button', { name: '답글 1개 보기' }));
+    await openMention();
+    fixture.comments.mockResolvedValue({ content: [other, { ...thread, replyCount: 0 }] });
+    client.removeQueries({ queryKey: interactionKeys.all() });
+    fixture.replies.mockClear();
+    back();
+    await screen.findByText(thread.content);
+    await waitFor(() => expect(client.getQueryData(interactionKeys.comment(20))).toMatchObject({ id: 20 }));
+    expect(screen.getByRole('button', { name: '답글 2개 보기' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('link', { name: '@대상' })).toBeNull();
+    expect(fixture.replies).not.toHaveBeenCalled();
 });
 
 it('leaves a normal post visit at the post instead of jumping to its comments', async () => {

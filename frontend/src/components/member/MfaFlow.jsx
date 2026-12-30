@@ -4,6 +4,7 @@ import { Form, Typography, Flex, Checkbox } from 'antd';
 import { QRCodeSVG } from 'qrcode.react';
 import Button from '../common/Button';
 import FormInput from '../common/FormInput';
+import VerificationTime from '../common/VerificationTime';
 import AnimatedContent from '../common/AnimatedContent';
 import CopyableText from '../common/CopyableText';
 import IconTool from '../common/IconTool';
@@ -18,6 +19,8 @@ import { AUTHENTICATION_BACK, AUTHENTICATION_HOME } from '../../utils/authentica
 import { fontSize } from '../../styles/tokens';
 import useMessage from '../../hooks/useMessage';
 import useReducedMotion from '../../hooks/useReducedMotion';
+import { useDeadlineSeconds } from '../../hooks/useReservationPaymentState';
+import { formatTimer, mfaDeadline } from '../../utils/verificationTime';
 import { revealSecurityPanel } from '../../utils/securityReturn';
 import { isCurrentSession, currentSession } from '../../api/sessionScope';
 
@@ -47,12 +50,25 @@ export default function MfaFlow({
     const [rememberBrowser, setRememberBrowser] = useState(initialView?.rememberedBrowser === true);
     const [setup, setSetup] = useState(null);
     const [codes, setCodes] = useState(null);
-    const [busy, setBusy] = useState(false);
+    const [pending, setPending] = useState(null);
+    const busy = pending != null;
+    const submitting = pending === 'submit';
+    const finishing = pending === 'finish';
+    const checkingPasskey = pending === 'passkey';
     const [loadFailure, setLoadFailure] = useState(null);
     const [statusRetry, setStatusRetry] = useState(0);
     const initialNotice = useRef(null);
     const [method, setMethod] = useState(chooseVerificationMethod ? null : initialView?.preferredFactor || null);
-    const [emailSent, setEmailSent] = useState(false);
+    const [emailForm] = Form.useForm();
+    const [sent, setSent] = useState(null);
+    const emailSent = Boolean(sent && sent.reference === view?.completionId && sent.expiresAt === view?.expiresAt);
+    // 이메일을 다시 보내도 로그인 요청 자체의 유효시간은 연장되지 않아요.
+    const emailDeadline = view?.emailAvailable && !view.verified && !browserRegistrationReference
+        ? mfaDeadline(view.expiresAt) : null;
+    const timeLeft = useDeadlineSeconds(emailDeadline);
+    const resendIn = useDeadlineSeconds(emailSent && emailDeadline != null ? sent.resendAt : null);
+    const timedOut = timeLeft === 0 && !busy;
+    const restart = loadFailure?.restart || timedOut;
     const active = useRef(false);
     const controller = useRef(null);
     const completion = useRef(initialView?.completionState || {});
@@ -79,6 +95,7 @@ export default function MfaFlow({
     };
     const releaseEnrollment = () => { enrollmentHold.current?.(); enrollmentHold.current = null; };
     const finish = async (defer = false, verifiedView = view) => {
+        const epoch = currentSession().epoch;
         const purpose = verifiedView?.purpose;
         const reference = verifiedView?.completionId;
         if (reference && completion.current.reference !== reference) completion.current = { reference };
@@ -86,10 +103,14 @@ export default function MfaFlow({
         let member;
         if (purpose === 'MANAGE') {
             // 복구코드 재발급은 이미 세션을 교체했으므로 관리 요청만 닫는다.
-            if (!completion.current.closed) { await post('cancel'); completion.current.closed = true; }
+            if (!completion.current.closed) {
+                await post('cancel');
+                if (!mounted.current || !isCurrentSession(epoch)) return;
+                completion.current.closed = true;
+            }
             member = await api.get('/api/member/me', config);
         } else member = await finishMfaSession(controller.current?.signal, defer, completion.current);
-        if (!mounted.current) return;
+        if (!mounted.current || !isCurrentSession(epoch)) return;
         releaseEnrollment();
         if (completion.current.browserRegistrationAvailable) {
             // 계정 캐시 경계에서 화면이 다시 만들어져도 같은 로그인에서만 선택을 이어줘요.
@@ -100,14 +121,15 @@ export default function MfaFlow({
             onDone?.(member);
         }
     };
-    const perform = async (action, { factor, totpAvailable = view?.totpAvailable } = {}) => {
+    const perform = async (action, { factor, totpAvailable = view?.totpAvailable, operation = 'submit' } = {}) => {
         if (active.current) return;
         active.current = true;
-        setBusy(true);
+        setPending(operation);
         const session = currentSession().epoch;
-        try { await action(); }
+        const current = () => mounted.current && isCurrentSession(session);
+        try { await action(current); }
         catch (failure) {
-            if (!mounted.current || !isCurrentSession(session) || failure.isSessionExpired || failure.isStaleSession) return;
+            if (!current() || failure.isSessionExpired || failure.isStaleSession) return;
             const cancelled = ['NotAllowedError', 'AbortError'].includes(failure.name);
             if (deviceManagement && onCancel) {
                 if (cancelled || failure.name === 'CanceledError') message.info('패스키 인증을 취소했어요.');
@@ -132,9 +154,19 @@ export default function MfaFlow({
         finally {
             if (!completion.current.enrollmentPending && !completion.current.enrollmentConfirmed) releaseEnrollment();
             active.current = false;
-            if (mounted.current) setBusy(false);
+            if (mounted.current) setPending(null);
         }
     };
+    const sendEmail = () => perform(async current => {
+        const requestedAt = Date.now();
+        if (emailDeadline != null && requestedAt >= emailDeadline) { setLoadFailure({ restart: true }); return; }
+        await post('email/send');
+        if (!current()) return;
+        if (emailDeadline != null && Date.now() >= emailDeadline) { setLoadFailure({ restart: true }); return; }
+        emailForm.setFieldValue('code', '');
+        setSent({ reference: view.completionId, expiresAt: view.expiresAt, resendAt: requestedAt + 60_000 });
+        message.success('인증 코드를 발송했어요.');
+    }, { operation: 'send' });
     const enrolled = async (result, kind) => {
         if (!mounted.current) return;
         completion.current.enrollmentConfirmed = true;
@@ -175,26 +207,26 @@ export default function MfaFlow({
             useAuthStore.getState().logout();
             onCancel?.();
         }
-    }));
-    const verify = (kind, proof) => perform(async () => {
+    }), { operation: path === 'remove' ? 'remove:' + body.id : path });
+    const verify = (kind, proof) => perform(async current => {
         completion.current.reference ??= view?.completionId;
         const request = () => verifyMfaProof(kind, proof, controller.current?.signal, completion.current);
         const result = kind === 'BACKUP' ? await useAuthStore.getState().withAuthTransition(request) : await request();
-        if (!mounted.current) return;
+        if (!current()) return;
         setView(result);
         if (result.completionId && completion.current.reference !== result.completionId)
             completion.current = { reference: result.completionId };
         if (result.purpose === 'MANAGE') { if (onVerified) await onVerified({ ...result, rememberBrowser }); }
         else await finish(false, result);
     }, { factor: kind });
-    const passkey = (registration, availableView = view) => perform(async () => {
+    const passkey = (registration, availableView = view) => perform(async current => {
         controller.current = new AbortController();
         completion.current.reference ??= availableView?.completionId;
         if (registration) holdEnrollment();
         const result = registration && canChoosePolicy
             ? await authenticateWithPasskey(true, controller.current.signal, completion.current, undefined, loginRequired)
             : await authenticateWithPasskey(registration, controller.current.signal, completion.current);
-        if (!mounted.current) return;
+        if (!current()) return;
         if (registration) await enrolled(result, 'PASSKEY');
         else {
             setView(result);
@@ -203,10 +235,10 @@ export default function MfaFlow({
             if (result.purpose === 'MANAGE') { if (onVerified) await onVerified({ ...result, rememberBrowser }); }
             else await finish(false, result);
         }
-    }, { factor: registration ? undefined : 'PASSKEY', totpAvailable: availableView?.totpAvailable });
+    }, { factor: registration ? undefined : 'PASSKEY', totpAvailable: availableView?.totpAvailable, operation: registration ? 'register' : 'passkey' });
     const resumeRiskLogin = useEffectEvent(result => {
         if (page && result?.purpose === 'RISK_LOGIN' && result.verified && !completion.current.issued)
-            void perform(() => finish(false, result));
+            void perform(() => finish(false, result), { operation: 'finish' });
     });
     const receiveInitial = useEffectEvent(result => {
         setLoadFailure(null);
@@ -268,14 +300,14 @@ export default function MfaFlow({
     };
     const cancel = () => {
         if (deviceChoice) { chooseDevice(false); return; }
-        if (deviceManagement || loadFailure?.restart) { onCancel?.(); return; }
-        void perform(async () => { await post('cancel'); releaseEnrollment(); if (mounted.current) onCancel?.(); });
+        if (deviceManagement || restart) { onCancel?.(); return; }
+        void perform(async current => { await post('cancel'); releaseEnrollment(); if (current()) onCancel?.(); }, { operation: 'cancel' });
     };
     useImperativeHandle(ref, () => ({ cancel }));
     const back = () => {
         if (active.current) return;
         if (setup) { setSetup(null); return; }
-        if (chooseVerificationMethod && method && !view?.verified && !loadFailure) { setMethod(null); return; }
+        if (chooseVerificationMethod && method && !view?.verified && !loadFailure && !restart) { setMethod(null); return; }
         cancel();
     };
     const goBack = useEffectEvent(back);
@@ -298,7 +330,6 @@ export default function MfaFlow({
     const changing = settings && view?.purpose === 'MANAGE' && view?.verified;
     const verifiedAction = onVerified && view?.verified;
     const verifiedLogin = view?.verified && view?.purpose !== 'MANAGE';
-    const restart = loadFailure?.restart;
     const selected = chooseVerificationMethod ? method : view?.passkeyOnly ? 'PASSKEY'
         : method || (view?.emailAvailable ? 'EMAIL' : view?.passkeyAvailable || view?.purpose === 'PASSKEY_LOGIN' ? 'PASSKEY' : 'TOTP');
     const title = page && restart ? '인증을 다시 시작해주세요' : page && loadFailure ? '인증 정보를 불러오지 못했어요'
@@ -306,7 +337,8 @@ export default function MfaFlow({
         : changing ? '인증 수단 관리' : view?.enrollmentRequired ? '패스키 등록하기'
             : deviceChoice ? '자주 사용하는 기기로 등록하시겠어요?'
                 : view?.purpose === 'RISK_LOGIN' ? '접속 환경 확인' : view?.purpose === 'PASSKEY_LOGIN' ? '패스키로 로그인' : '추가 인증';
-    const description = restart ? '접속 환경이 바뀌었거나 인증 시간이 지났어요.'
+    const description = timedOut ? '인증 시간이 지났어요.'
+        : restart ? '접속 환경이 바뀌었거나 인증 시간이 지났어요.'
         : loadFailure ? (loadFailure.description || '잠시 후 다시 불러와주세요.')
         : adminProtection ? '등록한 패스키나 인증 앱으로 이 작업을 확인해주세요.'
         : deviceManagement ? '등록된 기기를 확인하고 관리하려면 본인 확인을 완료해주세요.'
@@ -340,7 +372,7 @@ export default function MfaFlow({
     const verificationButtonSize = page ? 'lg' : 'md';
     const stepActions = (label, canSubmit = true) => <div className="reserve-login-actions">
         <Button size={verificationButtonSize} variant="secondary" disabled={busy} onClick={back}>이전</Button>
-        <Button size={verificationButtonSize} htmlType="submit" loading={busy} disabled={!canSubmit}>{label}</Button>
+        <Button size={verificationButtonSize} htmlType="submit" loading={submitting} disabled={!canSubmit || (busy && !submitting)}>{label}</Button>
     </div>;
     const codeActions = (canSubmit = true) => {
         const otherMethods = !page && selected !== 'EMAIL' && alternatives;
@@ -349,16 +381,16 @@ export default function MfaFlow({
             {otherMethods}
         </>;
         return <div className="reserve-mfa-verification-actions">
-            {canSubmit && <MfaAction page={page} text label="확인" htmlType="submit" icon={<CheckOutlined aria-hidden="true" />} loading={busy} />}
+            {canSubmit && <MfaAction page={page} text label="확인" htmlType="submit" icon={<CheckOutlined aria-hidden="true" />} loading={submitting} disabled={busy && !submitting} />}
             {otherMethods}
         </div>;
     };
     const closeSettings = !adminProtection && !codes && !setup && (onCancel || !settings) ? cancel : undefined;
     const registrationActions = <>
-        <MfaAction page={page} label="패스키 추가" icon={<PlusOutlined aria-hidden="true" />} disabled={busy} onClick={() => passkey(true)} />
+        <MfaAction page={page} label="패스키 추가" icon={<PlusOutlined aria-hidden="true" />} disabled={busy} loading={pending === 'register'} onClick={() => passkey(true)} />
         {(!settings || !settings.credentials.some(value => value.kind === 'TOTP')) && <MfaAction page={page} label="인증 앱 연결"
-            variant="secondary" icon={<MobileOutlined aria-hidden="true" />} disabled={busy}
-            onClick={() => perform(async () => { const result = await post('totp/setup'); if (mounted.current) setSetup(result); })} />}
+            variant="secondary" icon={<MobileOutlined aria-hidden="true" />} disabled={busy} loading={pending === 'setup'}
+            onClick={() => perform(async current => { const result = await post('totp/setup'); if (current()) setSetup(result); }, { operation: 'setup' })} />}
     </>;
     return <AnimatedContent motionKey={motionKey}><section ref={sectionRef} tabIndex={-1} aria-label="추가 인증" data-sentry-block aria-busy={busy} className={`reserve-mfa-flow${!page ? ' reserve-mfa-flow--settings' : ''}`}>
         {page ? <>
@@ -375,24 +407,28 @@ export default function MfaFlow({
             <br /><Typography.Text type="secondary">공용 기기에서는 선택하지 마세요.</Typography.Text>
         </Typography.Paragraph>}
         {restart ? <Flex justify={page ? 'center' : 'end'}>
-            <Button size={page ? 'lg' : 'sm'} onClick={cancel}>{page ? '로그인 다시 시작' : '본인 확인 다시 시작'}</Button>
+            <Button size={page ? 'lg' : 'sm'} block={page} onClick={cancel}>{page ? '로그인 다시 시작' : '본인 확인 다시 시작'}</Button>
         </Flex> : loadFailure ? <Flex justify={page ? 'center' : 'end'}>
             <IconTool label="인증 정보 다시 불러오기" icon={<ReloadOutlined aria-hidden="true" />} disabled={busy}
                 onClick={() => { setLoadFailure(null); setStatusRetry(value => value + 1); }} />
         </Flex> : codes ? <>
             <ul aria-label="복구코드" className="reserve-mfa-recovery-codes">{codes.map(code => <li key={code}><code>{code}</code></li>)}</ul>
-            <div className={!page ? 'reserve-mfa-verification-actions' : undefined}><MfaAction page={page} text label="보관했어요" icon={<CheckOutlined aria-hidden="true" />} loading={busy} onClick={() => perform(() => finish())} /></div>
+            <div className={!page ? 'reserve-mfa-verification-actions' : undefined}>
+                <MfaAction page={page} text label="보관했어요" icon={<CheckOutlined aria-hidden="true" />} loading={finishing}
+                    disabled={busy && !finishing} onClick={() => perform(() => finish(), { operation: 'finish' })} />
+            </div>
         </> : setup ? <>
             <div className="reserve-mfa-qr"><QRCodeSVG value={setup.uri} size={180} marginSize={4} title="인증 앱 등록 QR" /></div>
             <div className="reserve-mfa-manual-key">
                 <Typography.Text type="secondary">QR을 스캔할 수 없나요? 아래 키를 직접 입력해주세요.</Typography.Text>
                 <CopyableText value={setup.secret} label="인증 앱 등록 키" />
             </div>
-            <Form layout="vertical" requiredMark={false} onFinish={({ code }) => perform(async () => {
+            <Form layout="vertical" requiredMark={false} onFinish={({ code }) => perform(async current => {
                 completion.current.reference ??= view?.completionId;
                 holdEnrollment();
                 const body = canChoosePolicy ? { code, loginRequired } : { code };
-                await enrolled(await confirmMfaEnrollment('totp', body, controller.current?.signal, completion.current), 'TOTP');
+                const result = await confirmMfaEnrollment('totp', body, controller.current?.signal, completion.current);
+                if (current()) await enrolled(result, 'TOTP');
             })}>
                 <Form.Item name="code" label="인증 앱 코드" rules={[{ pattern: /^[0-9]{6}$/, required: true, message: '6자리 코드를 입력해주세요.' }]}>
                     <FormInput inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6자리 인증 코드" />
@@ -400,57 +436,64 @@ export default function MfaFlow({
                 {stepActions('등록')}
             </Form>
         </> : verifiedAction ? <div className={!page ? 'reserve-mfa-verification-actions' : undefined}>
-            <MfaAction page={page} text label={deviceManagement ? '기기 목록 보기' : '변경 계속하기'} icon={<CheckOutlined aria-hidden="true" />} loading={busy}
-                onClick={() => perform(() => onVerified({ ...view, rememberBrowser }))} />
+            <MfaAction page={page} text label={deviceManagement ? '기기 목록 보기' : '변경 계속하기'} icon={<CheckOutlined aria-hidden="true" />} loading={finishing}
+                disabled={busy && !finishing} onClick={() => perform(() => onVerified({ ...view, rememberBrowser }), { operation: 'finish' })} />
         </div> : deviceChoice ? <div className="reserve-login-actions">
-            <Button size="lg" block loading={busy} disabled={busy} onClick={() => chooseDevice(true)}>등록</Button>
+            <Button size="lg" block loading={submitting} disabled={busy} onClick={() => chooseDevice(true)}>등록</Button>
             <Button size="lg" variant="outline" block disabled={busy} onClick={() => chooseDevice(false)}>괜찮아요</Button>
         </div> : verifiedLogin ? <div className={!page ? 'reserve-mfa-verification-actions' : undefined}>
-            <MfaAction page={page} text label="로그인 계속하기" icon={<CheckOutlined aria-hidden="true" />} loading={busy} onClick={() => perform(() => finish())} />
+            <MfaAction page={page} text label="로그인 계속하기" icon={<CheckOutlined aria-hidden="true" />} loading={finishing}
+                disabled={busy && !finishing} onClick={() => perform(() => finish(), { operation: 'finish' })} />
         </div> : view?.enrollmentRequired || changing ? <>
             {canChoosePolicy && <Checkbox checked={loginRequired} disabled={busy}
                 onChange={event => setLoginRequired(event.target.checked)}>로그인 시 추가 인증 필수</Checkbox>}
             {!changing && <div className={!page ? 'reserve-mfa-management-actions' : (!settings || !settings.credentials.some(value => value.kind === 'TOTP')) ? 'reserve-login-actions' : undefined}>{registrationActions}</div>}
             {!changing && view.canDeferEnrollment && <div className="reserve-auth-secondary-actions">
-                <Button variant="ghost-sm" disabled={busy} onClick={() => perform(() => finish(true))}>다음에 할게요</Button>
+                <Button variant="ghost-sm" disabled={busy} loading={pending === 'defer'} onClick={() => perform(() => finish(true), { operation: 'defer' })}>다음에 할게요</Button>
             </div>}
             {changing && <>
-                {settings.credentials.map(value => <MfaCredentialRow key={value.id} credential={value} busy={busy}
+                {settings.credentials.map(value => <MfaCredentialRow key={value.id} credential={value} busy={busy} removing={pending === 'remove:' + value.id}
                     lastRequired={settings.required && !settings.localAdminResetAvailable && settings.credentials.length <= 1}
                     onRemove={id => changeCredential('remove', { id }, value.kind === 'PASSKEY' ? '패스키를 해제했어요.' : '인증 앱을 해제했어요.')} />)}
                 <div className="reserve-mfa-management-actions reserve-mfa-management-actions--secondary">
                     {registrationActions}
                     {settings.credentials.length > 0 && <>
-                        <IconTool label="복구코드 재발급" icon={<ReloadOutlined aria-hidden="true" />} disabled={busy}
-                            onClick={() => perform(() => useAuthStore.getState().withAuthTransition(async () => {
-                                const result = await post('recovery'); if (mounted.current) setCodes(result.codes);
-                            }))} />
-                        {!settings.required && <IconTool label="추가 인증 전체 해제" icon={<DisconnectOutlined aria-hidden="true" />} disabled={busy}
+                        <IconTool label="복구코드 재발급" icon={<ReloadOutlined aria-hidden="true" />} disabled={busy} loading={pending === 'recovery'}
+                            onClick={() => perform(current => useAuthStore.getState().withAuthTransition(async () => {
+                                const result = await post('recovery'); if (current()) setCodes(result.codes);
+                            }), { operation: 'recovery' })} />
+                        {!settings.required && <IconTool label="추가 인증 전체 해제" icon={<DisconnectOutlined aria-hidden="true" />} disabled={busy} loading={pending === 'disable'}
                             onClick={() => changeCredential('disable', { keepCurrentSession: true }, '추가 인증을 해제했어요.')} />}
                     </>}
                 </div>
             </>}
         </> : view && <>
             {chooseVerificationMethod && !selected ? <div role="group" aria-label="인증 수단" className="reserve-login-actions">
-                {(view.passkeyAvailable || passkeyOnly) && <Button size={verificationButtonSize} loading={busy}
-                    onClick={() => passkey(false)}>패스키로 확인</Button>}
+                {(view.passkeyAvailable || passkeyOnly) && <Button size={verificationButtonSize} loading={checkingPasskey} disabled={busy && !checkingPasskey}
+                    aria-label="패스키로 확인" onClick={() => passkey(false)}>패스키</Button>}
                 {!passkeyOnly && view.totpAvailable && <Button size={verificationButtonSize} variant="secondary" disabled={busy}
-                    onClick={() => setMethod('TOTP')}>인증 앱 코드로 확인</Button>}
+                    aria-label="인증 앱 코드로 확인" onClick={() => setMethod('TOTP')}>인증 앱 코드</Button>}
                 {!passkeyOnly && view.emailAvailable && <Button size={verificationButtonSize} variant="secondary" disabled={busy}
-                    onClick={() => setMethod('EMAIL')}>이메일 코드로 확인</Button>}
+                    aria-label="이메일 코드로 확인" onClick={() => setMethod('EMAIL')}>이메일 코드</Button>}
                 {!passkeyOnly && !view.emailAvailable && recoveryCodeAvailable && <Button size={verificationButtonSize} variant="secondary" disabled={busy}
-                    onClick={() => setMethod('BACKUP')}>복구코드로 확인</Button>}
-            </div> : selected === 'EMAIL' ? <Form layout="vertical" requiredMark={false}
-                onFinish={({ code }) => { if (emailSent) verify('EMAIL', code); }}>
+                    aria-label="복구코드로 확인" onClick={() => setMethod('BACKUP')}>복구코드</Button>}
+            </div> : selected === 'EMAIL' ? <Form form={emailForm} layout="vertical" requiredMark={false} preserve={false}
+                onFinish={({ code }) => {
+                    if (emailDeadline != null && Date.now() >= emailDeadline) { setLoadFailure({ restart: true }); return; }
+                    if (emailSent && !busy) verify('EMAIL', code);
+                }}>
                 <Typography.Paragraph type="secondary">{emailSent ? '인증 코드를 보냈어요. 계정 이메일에서 확인해주세요.' : '코드발송을 누르면 계정 이메일로 인증 코드를 보내요.'}</Typography.Paragraph>
-                <Form.Item name="code" label="이메일 인증 코드" rules={[{ pattern: /^[0-9]{6}$/, required: true, message: '6자리 코드를 입력해주세요.' }]}>
+                <Form.Item name="code" label="이메일 인증 코드" rules={[{ pattern: /^[0-9]{6}$/, required: true, message: '6자리 코드를 입력해주세요.' }]}
+                    extra={timeLeft != null && <VerificationTime warning={timeLeft <= 60}
+                        text={`남은 시간 ${formatTimer(timeLeft)}${resendIn > 0 && resendIn < timeLeft ? ` · ${resendIn}초 후 재발송` : ''}`} />}>
                     <FormInput.WithButton inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6자리 인증 코드"
-                        buttonText={emailSent ? '재발송' : '코드발송'} buttonWidthLabel="코드발송" buttonLoading={busy}
-                        onButtonClick={() => perform(async () => { await post('email/send'); if (mounted.current) setEmailSent(true); })} />
+                        buttonText={emailSent ? '재발송' : '코드발송'} buttonWidthLabel="코드발송" buttonLoading={pending === 'send'}
+                        disabled={busy} buttonDisabled={submitting || resendIn > 0} onButtonClick={sendEmail} />
                 </Form.Item>
                 {(emailSent || chooseVerificationMethod) && codeActions(emailSent)}
             </Form> : selected === 'PASSKEY' ? <div className={!page ? 'reserve-mfa-verification-actions' : undefined}>
-                <MfaAction page={page} text={!deviceManagement} label="패스키로 확인" icon={<LockOutlined aria-hidden="true" />} loading={busy} onClick={() => passkey(false)} />
+                <MfaAction page={page} text={!deviceManagement} label="패스키로 확인" icon={<LockOutlined aria-hidden="true" />}
+                    loading={checkingPasskey} disabled={busy && !checkingPasskey} onClick={() => passkey(false)} />
                 {!page && alternatives}
             </div>
                 : <Form key={selected} layout="vertical" requiredMark={false}

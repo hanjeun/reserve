@@ -14,8 +14,10 @@ import {
     ModalLoading,
     RefreshButton,
 } from '../common';
+import IconTool from '../common/IconTool';
+import { EyeOutlined } from '../common/icons';
 import ListFilter from '../common/ListFilter';
-import { useMessage } from '../../hooks';
+import { useMessage, useWindowWidth } from '../../hooks';
 import { adminKeys } from '../../hooks/queryKeys';
 import { chatService } from '../../services';
 import { listRows } from '../../utils/listResponse';
@@ -60,6 +62,7 @@ const formatDateTime = (value) => {
 /** 자동 제재 없이 관리자가 신고 상태와 처리 근거를 명시적으로 남기는 목록. */
 const ChatReportsPanel = ({ initialContextId = null }) => {
     const active = useContext(WorkspaceActivityContext);
+    const mobile = useWindowWidth() < 576;
     const { message } = useMessage();
     const client = useQueryClient();
     const [queryState, setQuery] = useQueryParamsState({ chatReportStatus: 'ALL', chatReportPage: '1' });
@@ -168,10 +171,11 @@ const ChatReportsPanel = ({ initialContextId = null }) => {
             </Tag> },
         { title: '접수 시각', dataIndex: 'createdAt', width: 180, render: formatDateTime },
         { title: '처리', width: 260, fixed: 'right', render: (_, record) => (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <Button variant="ghost-sm" size="sm" onClick={() => setContextReportId(record.id)}>
-                    내용 보기
-                </Button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {mobile
+                    ? <IconTool label="내용 보기" icon={<EyeOutlined aria-hidden="true" />}
+                        busy={contextReportId === record.id && contextQuery.isFetching} onClick={() => setContextReportId(record.id)} />
+                    : <Button variant="ghost-sm" size="sm" onClick={() => setContextReportId(record.id)}>내용 보기</Button>}
                 <Button variant="ghost-sm" size="sm" onClick={() => setRetentionReportId(record.id)}>
                     보존 설정
                 </Button>

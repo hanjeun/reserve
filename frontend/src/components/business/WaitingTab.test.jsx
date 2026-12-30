@@ -22,7 +22,7 @@ vi.mock('../common', () => {
     Card.Body = ({ children }) => <div>{children}</div>;
     return {
     Card,
-    Button: ({ children, onClick, disabled, loading, ...props }) => <button onClick={onClick} disabled={disabled || loading} aria-label={props['aria-label']}>{children}</button>,
+    Button: ({ children, onClick, disabled, loading, ...props }) => <button onClick={onClick} disabled={disabled || loading} aria-busy={loading || undefined} aria-label={props['aria-label']}>{children}</button>,
     DataState: ({ title, error, compact, onRetry }) => <div data-compact={Boolean(compact)}>{title || error?.message}
         {onRetry && <button onClick={onRetry}>다시 불러오기</button>}</div>,
     FilterToolbar: ({ search }) => <input placeholder={search.placeholder} value={search.value} onChange={search.onChange} />,
@@ -166,15 +166,21 @@ it('pauses new intake while keeping existing call actions and preserves the chos
         return Promise.resolve(saved);
     });
     const view = setup();
+    const qr = await screen.findByRole('button', { name: '현장 접수 QR' });
+    expect(qr.closest('.reserve-waiting-board-info')).toHaveTextContent('대기 명단');
+    expect(qr).not.toBeDisabled();
+    expect(view.container.querySelectorAll('.reserve-waiting-summary .reserve-waiting-actions button')).toHaveLength(2);
     fireEvent.click(await screen.findByRole('button', { name: '접수 중지' }));
     await screen.findByRole('button', { name: '접수 시작' });
     expect(waitingService.updateIntake).toHaveBeenLastCalledWith(5, true, expect.any(AbortSignal));
+    expect(screen.getByRole('button', { name: '현장 접수 QR' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '대기 접수' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '1번 호출' })).not.toBeDisabled();
     expect(view.client.getQueryData(['waiting', 1, 5]).waitingIntakeMode).toBe('BOTH');
     fireEvent.click(screen.getByRole('button', { name: '접수 시작' }));
     await screen.findByRole('button', { name: '접수 중지' });
     expect(waitingService.updateIntake).toHaveBeenLastCalledWith(5, false, expect.any(AbortSignal));
+    expect(screen.getByRole('button', { name: '현장 접수 QR' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: '대기 접수' })).not.toBeDisabled();
     view.unmount(); view.client.clear();
 });
@@ -201,6 +207,21 @@ it('blocks duplicate submissions, reuses the retry ID and changes it only after 
     expect(waitingService.create.mock.calls[2][1]).toMatchObject({ displayName: '새 접수', partySize: 1,
         clientRequestId: 'a4312550-4294-4af2-b069-2797f8f81b78' });
     expect(uuid).toHaveBeenCalledTimes(2);
+    view.unmount(); view.client.clear();
+});
+
+it('접수 취소 요청이 끝나기 전까지 호출을 잠그되 호출 스피너는 띄우지 않아요', async () => {
+    waitingService.getBoard.mockResolvedValue(board([entry(1)]));
+    const pending = Promise.withResolvers();
+    waitingService.updateStatus.mockReturnValueOnce(pending.promise);
+    const view = setup();
+    const call = await screen.findByRole('button', { name: '1번 호출' });
+    fireEvent.click(screen.getByRole('button', { name: '1번 접수 취소' }));
+    act(() => { void state.confirm.mock.calls[0][0].onOk(); });
+    expect(call).toBeDisabled();
+    expect(call).not.toHaveAttribute('aria-busy');
+    expect(waitingService.updateStatus).toHaveBeenCalledWith(5, 1, 'CANCELLED', expect.any(AbortSignal));
+    await act(async () => pending.resolve(entry(1, 'CANCELLED')));
     view.unmount(); view.client.clear();
 });
 

@@ -138,6 +138,7 @@ describe.each([
     it('선택한 항목으로 한 번만 진입하고 다음 Tab은 그룹을 벗어나요', async () => {
         const user = userEvent.setup();
         render(<><button>이전 도구</button><ControlledChoice Choice={Choice} initialValue="last" aria-label="목록 분류" /><button>다음 도구</button></>);
+        expect(screen.getByRole('radiogroup', { name: '목록 분류' })).toHaveClass('reserve-segmented--filled');
         await user.tab();
         expect(screen.getByRole('button', { name: '이전 도구' })).toHaveFocus();
         await user.tab();

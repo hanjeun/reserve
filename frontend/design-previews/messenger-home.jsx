@@ -70,7 +70,7 @@ export default function MessengerHomePreview() {
                     </div>
                 </section>
             ) : view === 'home' ? (
-                <MessengerHome operator={OPERATOR} coverImageSrc="/og-image.png" onChoose={choose} />
+                <MessengerHome operator={OPERATOR} coverImageSrc="/images/messenger-cover-light.png" onChoose={choose} />
             ) : view === 'settings' ? (
                 <MessengerSettings user={USER} notificationControl={mobile ? null : <div className="reserve-messenger-notification-control"><strong>PC 세션 알림</strong><p>디자인 프리뷰에서는 권한을 요청하거나 설정을 저장하지 않습니다.</p><button type="button" className="reserve-messenger-preview-disabled-control" disabled>프리뷰 · 알림 설정 비활성</button></div>} />
             ) : (

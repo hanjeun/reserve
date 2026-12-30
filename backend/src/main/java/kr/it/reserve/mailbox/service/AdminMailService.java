@@ -10,8 +10,7 @@ import kr.it.reserve.mailbox.dto.AdminSentMailSummary;
 import kr.it.reserve.mailbox.dto.ComposeMailRequest;
 import kr.it.reserve.mailbox.entity.AdminSentMail;
 import kr.it.reserve.mailbox.repository.AdminSentMailRepository;
-import kr.it.reserve.member.entity.Member;
-import kr.it.reserve.member.repository.MemberRepository;
+import kr.it.reserve.mailbox.service.MarketingMailRecipients.Consent;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
@@ -55,7 +54,7 @@ public class AdminMailService {
 
     private final AdminSentMailRepository sentMailRepository;
     private final JavaMailSender mailSender;
-    private final MemberRepository memberRepository;
+    private final MarketingMailRecipients marketingRecipients;
     private final AuditLogService auditLogService;
     private final ResourceRateLimiter resourceLimits;
     private final SupportMailPhotos mailPhotos;
@@ -73,31 +72,35 @@ public class AdminMailService {
 
     @Transactional
     public void compose(long adminId, UUID requestId, ComposeMailRequest request, List<MultipartFile> uploads) {
-        if (request.isMarketing()) {
-            requireMarketingConsent(request.getToEmail());
-        }
+        String email = request.getToEmail();
+        Consent consent = request.isMarketing() ? marketingRecipients.consent(email).orElseThrow(this::consentUnavailable) : null;
         String key = "compose:" + adminId + ":" + (requestId == null ? UUID.randomUUID() : requestId);
-        sendAndSave(adminId, key, request.isMarketing(), request.getToEmail(), request.getSubject(), request.getBody(),
+        sendAndSave(adminId, key, consent, email, request.getSubject(), request.getBody(),
                 null, null, null, MailAttachment.validateUploads(uploads));
     }
 
     @Transactional
     public void sendInquiryReply(long adminId, long inquiryId, String email, String subject, String answer, boolean inbound, String messageId,
             List<MailAttachment> attachments) {
-        sendAndSave(adminId, "inquiry:" + inquiryId, false, email, subject, answer,
+        sendAndSave(adminId, "inquiry:" + inquiryId, null, email, subject, answer,
                 inquiryId, inbound ? inboundAddress : null, messageId, attachments);
     }
 
-    private void sendAndSave(long adminId, String key, boolean marketing, String email, String subject, String body,
+    private void sendAndSave(long adminId, String key, Consent consent, String email, String subject, String body,
                              Long inquiryId, String replyTo, String parentId, List<MailAttachment> attachments) {
-        var attempt = deliveries.begin(key, () -> fingerprint(attachments, Boolean.toString(marketing), email, subject, body, replyTo, parentId));
+        // 기존 일반 메일의 요청 키는 유지하고 광고는 같은 주소의 재할당·재인증까지 구분해요.
+        var attempt = deliveries.begin(key, consent != null, () -> consent == null
+                ? fingerprint(attachments, "false", email, subject, body, replyTo, parentId)
+                : fingerprint(attachments, "compose-marketing-v2", Long.toString(consent.memberId()),
+                        Long.toString(consent.historyId()), consent.addressVersion(), Boolean.toString(marketingRecipients.requiresEvidence()),
+                        email, subject, body, replyTo, parentId));
         if (attempt.isEmpty()) return;
         resourceLimits.adminMail(adminId);
         AdminSentMail sent = saveSent(email, subject, body, attachments);
         String html = buildReplyHtml(body);
         String messageId = "<" + UUID.randomUUID() + "@" + fromEmail.substring(fromEmail.lastIndexOf('@') + 1) + ">";
         String references = archive.recordSent(sent, inquiryId, messageId, html);
-        sendReplyEmail(email, subject, html, replyTo, parentId, messageId, references, attachments, attempt.get());
+        sendReplyEmail(email, subject, html, replyTo, parentId, messageId, references, attachments, attempt.get(), consent);
 
         log.info("Mail composed and saved: mailId={}", sent.getId());
     }
@@ -139,25 +142,9 @@ public class AdminMailService {
         digest.update(bytes);
     }
 
-    /**
-     * 정보통신망법상 광고성 정보는 사전 동의가 필요하다.
-     * 회원이 아니거나 동의를 확인할 수 없는 주소에는 광고 메일을 보내지 않는다.
-     */
-    private void requireMarketingConsent(String toEmail) {
-        // 탈퇴 회원을 제외하는 조회를 쓴다. findByEmail 은 소프트 삭제된 회원도 잡는데,
-        //   탈퇴한 사람에게 광고를 보내는 건 동의 없이 보내는 것보다 나쁘다.
-        Member member = memberRepository.findByEmailAndDeletedAtIsNull(toEmail).orElse(null);
-
-        if (member == null) {
-            log.warn("Marketing mail blocked - recipient is not an active member");
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "회원이 아닌 주소로는 광고성 메일을 보낼 수 없어요. 광고가 아니라면 '광고성 정보' 체크를 해제해주세요.");
-        }
-        if (!member.isMarketingAgreed()) {
-            log.warn("Marketing mail blocked - consent not given: memberId={}", member.getId());
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "이 회원은 마케팅 정보 수신에 동의하지 않았어요. 광고가 아니라면 '광고성 정보' 체크를 해제해주세요.");
-        }
+    private ResponseStatusException consentUnavailable() {
+        log.warn("Marketing mail blocked - consent unavailable");
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "광고 수신 동의를 확인할 수 없는 주소예요.");
     }
 
     public Page<AdminSentMailResponse> getSentMailList(int page, int size, String search) {
@@ -202,7 +189,8 @@ public class AdminMailService {
     }
 
     private void sendReplyEmail(String toEmail, String subject, String html, String replyTo, String parentId,
-            String messageId, String references, List<MailAttachment> attachments, AdminMailDeliveryLedger.Attempt attempt) {
+            String messageId, String references, List<MailAttachment> attachments, AdminMailDeliveryLedger.Attempt attempt,
+            Consent consent) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -217,6 +205,7 @@ public class AdminMailService {
             for (MailAttachment attachment : attachments) {
                 helper.addAttachment(attachment.filename(), new ByteArrayResource(attachment.bytes()), attachment.contentType());
             }
+            if (consent != null && !marketingRecipients.stillAllows(toEmail, consent)) throw consentUnavailable();
             attempt.enterTransport();
             mailSender.send(message);
         } catch (MessagingException | UnsupportedEncodingException | MailException e) {
@@ -232,14 +221,15 @@ public class AdminMailService {
                               .replace(">", "&gt;")
                               .replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br>");
 
-        return "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"></head>"
+        return "<!DOCTYPE html><html><head><meta charset=\"UTF-8\">"
+            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>"
             + "<body style=\"margin:0;padding:0;font-family:" + FONT_FAMILY + ";background:#f9fafb;\">"
             + "<div style=\"width:100%;background:#f9fafb;padding:40px 0;\">"
             + "  <div style=\"max-width:500px;margin:0 auto;background:#fff;border-radius:24px;padding:48px 32px;box-shadow:0 4px 12px rgba(0,0,0,0.05);\">"
             + "    <div style=\"margin-bottom:24px;\">"
             + "      <span style=\"font-size:20px;font-weight:800;color:#3182f6;\">RESERVE</span>"
             + "    </div>"
-            + "    <p style=\"font-family:" + FONT_FAMILY + ";font-size:15px;font-weight:500;color:#191f28;line-height:1.8;white-space:pre-wrap;\">" + htmlBody + "</p>"
+            + "    <p style=\"font-family:" + FONT_FAMILY + ";font-size:15px;font-weight:500;color:#191f28;line-height:1.8;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;\">" + htmlBody + "</p>"
             + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;margin-top:32px;\">"
             + "      © 2026 RESERVE. All rights reserved."
             + "    </div>"

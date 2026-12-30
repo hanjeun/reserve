@@ -156,13 +156,19 @@
 .reserve-mail-source__tag { color: color-mix(in srgb, var(--c-primary) 72%, var(--c-text-primary)); }
 .reserve-mail-source__attr { color: color-mix(in srgb, var(--c-error) 64%, var(--c-text-primary)); }
 .reserve-mail-source__value { color: color-mix(in srgb, var(--c-success) 48%, var(--c-text-primary)); }
+.reserve-mail-viewport {
+    min-width: 0;
+    overflow: clip;
+    border-radius: 12px;
+}
 .reserve-mail-original {
     display: block;
     width: 100%;
     min-width: 0;
+    max-width: none;
     height: 96px;
     border: 0;
-    border-radius: 12px;
+    transform-origin: top left;
     background: white;
     color-scheme: light;
 }

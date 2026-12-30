@@ -16,9 +16,9 @@ type ComposeOptions = {
     draftKey: QueryKey;
     onSendError: (error: Error) => void;
 };
-type Send = { form: MailDraftForm; photos: File[]; epoch: number; draftId?: string; draftSavedAt?: number };
+type Send = { form: MailDraftForm; photos: File[]; epoch: number; editor: number; draftId?: string; draftSavedAt?: number };
 
-const EMPTY_FORM: MailDraftForm = { toEmail: '', subject: '', body: '', marketing: false };
+const EMPTY_FORM: MailDraft['form'] = { toEmail: '', subject: '', body: '', marketing: null };
 
 export default function useComposeMail({ message, ownerId, draftKey, onSendError }: ComposeOptions) {
     const queryClient = useQueryClient();
@@ -72,7 +72,7 @@ export default function useComposeMail({ message, ownerId, draftKey, onSendError
             if (ownerId == null) throw new Error('관리자 정보를 확인할 수 없어요.');
             return sendAdminMailDraft(API_ENDPOINTS.MAIL.COMPOSE, form, photos, ownerId, epoch);
         },
-        onSuccess: async (result, { form, draftId, draftSavedAt, epoch }) => {
+        onSuccess: async (result, { form, draftId, draftSavedAt, epoch, editor }) => {
             if (!isCurrentSession(epoch)) return;
             const batch = mailRecipients(form.toEmail).length > 1 ? readBulkReceipt(result) : null;
             let removed = true;
@@ -84,11 +84,13 @@ export default function useComposeMail({ message, ownerId, draftKey, onSendError
             const notice = batch ? (batch.localOnly ? '모의 발송을 접수했어요.' : '일괄 발송을 접수했어요.') : '메일을 보냈어요.';
             if (removed) message.success(notice);
             else message.warning(notice + ' 남은 초안은 임시보관함에서 확인해주세요.');
-            resetCompose();
+            if (readCounter.current === editor) resetCompose();
             if (draftId) void queryClient.invalidateQueries({ queryKey: draftKey });
             if (!batch) void queryClient.invalidateQueries({ queryKey: adminKeys.sentMails() });
         },
-        onError: (error, { epoch }) => { if (isCurrentSession(epoch)) onSendError(error); },
+        onError: (error, { epoch, editor }) => {
+            if (isCurrentSession(epoch) && readCounter.current === editor) onSendError(error);
+        },
     });
 
     const validateCompose = () => {
@@ -97,13 +99,14 @@ export default function useComposeMail({ message, ownerId, draftKey, onSendError
             const error = recipientError(trimmedEmail);
             if (error) fields.toEmail = error;
             if (!composeForm.subject.trim()) fields.subject = '제목을 입력해주세요.';
+            if (typeof composeForm.marketing !== 'boolean') fields.marketing = '메일 유형을 선택해주세요.';
             if (!composeForm.body.trim()) fields.body = '내용을 입력해주세요.';
         });
     };
     const handleComposeSend = (photos: File[]) => {
-        if (sendMutation.isPending) return;
-        sendMutation.mutate({ form: { ...composeForm, toEmail: composeForm.toEmail.trim() }, photos,
-            draftId: draft?.id, draftSavedAt: draft?.savedAt, epoch: currentSession().epoch });
+        if (sendMutation.isPending || !validateCompose() || typeof composeForm.marketing !== 'boolean') return;
+        sendMutation.mutate({ form: { ...composeForm, marketing: composeForm.marketing, toEmail: composeForm.toEmail.trim() }, photos,
+            draftId: draft?.id, draftSavedAt: draft?.savedAt, epoch: currentSession().epoch, editor: readCounter.current });
     };
     const changed = (Object.keys(EMPTY_FORM) as (keyof MailDraftForm)[]).some(field => composeForm[field] !== (draft?.form || EMPTY_FORM)[field]);
 

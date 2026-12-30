@@ -1,11 +1,12 @@
 import { PageTitle, PageDescription } from '../../components/common/PageTypography';
 import React, { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import api from "../../api/axios";
 import useAuthStore from "../../store/useAuthStore";
-import { Form, Typography, Flex, Checkbox } from 'antd';
+import { Form, Typography, Flex } from 'antd';
 import { PageContainer, Button, FormInput } from '../../components/common';
-import FieldRequirement from '../../components/common/FieldRequirement';
+import SignupAgreements from './SignupAgreements';
+import marketingReceipt from '../../utils/marketingReceipt';
 import TextLink from '../../components/common/TextLink';
 import { UserOutlined } from '../../components/common/icons';
 import { useMessage, useEmailVerification, useFormErrors } from '../../hooks';
@@ -13,15 +14,30 @@ import useDocumentTitle from '../../hooks/useDocumentTitle';
 import { API_ENDPOINTS } from '../../constants';
 import { VALIDATION_RULES } from '../../utils/validation';
 import { SCROLL_TO_FIRST_ERROR } from '../../utils/form';
-import { colors, fontSize, animation, agreement as A } from '../../styles/tokens';
+import { fontSize, animation } from '../../styles/tokens';
+import VerificationTime from '../../components/common/VerificationTime';
 
 const { Text } = Typography;
 
+const ConsentPreview = import.meta.env.DEV ? React.lazy(() => import('./SignupConsentPreview')) : null;
+
 const Signup = () => {
+    const visible = useMatch('/signup');
+    const [params] = useSearchParams();
+    const requested = Boolean(ConsentPreview && typeof window !== 'undefined'
+        && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+        && params.get('consent-preview') === '1');
+    // 약관의 쿼리는 무시하고 가입 화면에 돌아왔을 때만 시연과 실제 폼을 전환해요.
+    const [preview, setPreview] = React.useState(requested);
+    if (visible && preview !== requested) setPreview(requested);
+    return preview && ConsentPreview ? <ConsentPreview /> : <SignupForm />;
+};
+
+const SignupForm = () => {
     const navigate = useNavigate();
     const [form] = Form.useForm();
     const { message } = useMessage();
-    const { isLoggedIn } = useAuthStore();
+    const { isLoggedIn, isLoggingOut, authRestoring, sessionRevision } = useAuthStore();
     useDocumentTitle('회원가입');
 
     const {
@@ -43,16 +59,20 @@ const Signup = () => {
     // 그렇다고 토스트로 밀면 약관 블록에서 눈을 떼야 이유를 볼 수 있다 — 블록 아래에 붙인다.
     const { errors: agreeErrors, validate: agreeValidate, clearError: clearAgreeError } = useFormErrors();
     const allRequired = agreements.terms && agreements.privacy;
-    const allChecked  = agreements.terms && agreements.privacy && agreements.marketing;
-
-    const toggleAll = (checked) => setAgreements({ terms: checked, privacy: checked, marketing: checked });
-    const toggle    = (key) => setAgreements(prev => ({ ...prev, [key]: !prev[key] }));
+    const submitting = React.useRef(false);
+    const sessionBusy = isLoggedIn || isLoggingOut || authRestoring;
+    const locked = submitLoading || sessionBusy;
+    const isCurrent = () => {
+        const current = useAuthStore.getState();
+        return current.sessionRevision === sessionRevision && !current.isLoggedIn && !current.isLoggingOut;
+    };
 
     useEffect(() => {
         if (isLoggedIn) navigate('/', { replace: true });
     }, [isLoggedIn, navigate]);
 
     const onSignupSubmit = async (values) => {
+        if (submitting.current || !isCurrent() || useAuthStore.getState().authRestoring) return;
         // 버튼을 누른 뒤 Form 검증 중에도 인증이 만료될 수 있어 제출 시 다시 확인한다.
         const verificationTicket = getVerificationTicket();
         if (!verificationTicket) {
@@ -63,6 +83,7 @@ const Signup = () => {
             if (!allRequired) e.agreements = '필수 약관에 동의해주세요.';
         })) return;
 
+        submitting.current = true;
         setSubmitLoading(true);
         try {
             const res = await api.post(API_ENDPOINTS.AUTH.SIGNUP, {
@@ -71,23 +92,27 @@ const Signup = () => {
                 verificationTicket,
                 password:        values.password,
                 passwordConfirm: values.confirmPassword,
-                termsAgreed:     true,                    // UI에서 이미 필수 체크 강제
-                marketingAgreed: agreements.marketing,    // 선택 동의 여부 전달
+                termsAgreed: allRequired,
+                marketingAgreed: agreements.marketing,
             });
+            if (!isCurrent()) return;
             if (res) {
                 const { login } = useAuthStore.getState();
-                login(res);
-                message.success(`${res.name || ''}님, 환영해요!`);
+                const { marketingConsentOn, ...account } = res;
+                login(account);
+                const welcome = `${account.name || ''}님, 환영해요!`;
+                message.success(account.marketingAgreed ? `${welcome} ${marketingReceipt(true, marketingConsentOn)}` : welcome);
                 // 가입 완료 → 홈. 홈으로 가는 다른 이동(로고·로그아웃)과 같은 방향.
                 navigate('/', { replace: true, state: { reserveRouteMotion: 'from-left' } });
             } else {
                 navigate('/login', { state: { signupSuccess: true } });
             }
         } catch (err) {
-            if (err?.isSessionExpired) return;
+            if (!isCurrent() || err?.isSessionExpired || err?.isStaleSession) return;
             const msg = typeof err === 'string' ? err : err?.message;
             message.error(msg || '가입에 실패했어요.');
         } finally {
+            submitting.current = false;
             setSubmitLoading(false);
         }
     };
@@ -113,11 +138,11 @@ const Signup = () => {
                             name="email"
                             autoComplete="email"
                             placeholder="이메일 주소"
-                            disabled={isVerified}
+                            disabled={locked || isVerified}
                             buttonText={isCodeSent ? '재발송' : '코드발송'}
                             buttonWidthLabel="코드발송"
                             buttonLoading={sendLoading}
-                            buttonDisabled={isVerified}
+                            buttonDisabled={locked || isVerified || verifyLoading}
                             onButtonClick={sendCode}
                         />
                     </Form.Item>
@@ -128,22 +153,18 @@ const Signup = () => {
                             name="verificationCode"
                             rules={[{ required: true, message: '인증번호를 입력해주세요' }]}
                             style={{ animation: animation.slideUpIn }}
-                            extra={
-                                timerInfo
-                                    ? <span style={{ color: timerInfo.isWarning ? colors.error.main : colors.text.tertiary, fontSize: 12 }}>{timerInfo.text}</span>
-                                    : null
-                            }
+                            extra={timerInfo && <VerificationTime text={timerInfo.text} warning={timerInfo.isWarning} />}
                         >
                             <FormInput.WithButton
                                 name="verificationCode"
                                 inputMode="numeric"
                                 autoComplete="one-time-code"
                                 placeholder="6자리 인증번호"
-                                disabled={isVerified}
+                                disabled={locked || isVerified}
                                 buttonText={isVerified ? '인증됨' : '확인'}
                                 buttonWidthLabel="인증됨"
                                 buttonLoading={verifyLoading}
-                                buttonDisabled={isVerified}
+                                buttonDisabled={locked || isVerified || sendLoading}
                                 onButtonClick={verifyCode}
                                 verified={isVerified}
                             />
@@ -172,44 +193,9 @@ const Signup = () => {
                         <FormInput type="password" name="confirmPassword" autoComplete="new-password" placeholder="비밀번호 확인" />
                     </Form.Item>
 
-                    {/* 약관 동의 */}
-                    <div style={A.section}>
-                        <div style={A.divider} />
-
-                        <button type="button" style={{ ...A.allRow, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left', width: '100%' }}
-                            onClick={() => toggleAll(!allChecked)}>
-                            <Checkbox name="allAgreements" checked={allChecked} onChange={e => { toggleAll(e.target.checked); clearAgreeError('agreements'); }} onClick={e => e.stopPropagation()} />
-                            <span style={A.allText}>전체 동의하기</span>
-                        </button>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            {[
-                                { key: 'terms',     label: '서비스 이용약관',    required: true,  path: '/terms' },
-                                { key: 'privacy',   label: '개인정보 처리방침',   required: true,  path: '/privacy' },
-                                { key: 'marketing', label: '이메일 마케팅 수신',  required: false, path: null },
-                            ].map(({ key, label, required, path }) => (
-                                <div key={key} style={A.itemRow}>
-                                    <button type="button" style={{ ...A.itemLeft, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' }}
-                                        onClick={() => toggle(key)}>
-                                        <Checkbox name={key} checked={agreements[key]} onChange={() => { toggle(key); clearAgreeError('agreements'); }} onClick={e => e.stopPropagation()} />
-                                        <span style={A.itemText}>
-                                            <FieldRequirement required={required} /> {label}
-                                        </span>
-                                    </button>
-                                    {path && (
-                                        <TextLink to={path} style={A.viewLink} aria-label={`${label} 보기`}>
-                                            보기
-                                        </TextLink>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
-                        {/* 스타일 출처는 index.css 의 .reserve-field-error 하나다 —
-                            AntD Form.Item 의 에러와 같은 모양이 되도록 클래스만 붙인다. */}
-                        {agreeErrors.agreements && (
-                            <span className="reserve-field-error" role="alert">{agreeErrors.agreements}</span>
-                        )}
-                    </div>
+                    <SignupAgreements value={agreements} disabled={locked}
+                        onChange={next => { setAgreements(next); clearAgreeError('agreements'); }}
+                        error={agreeErrors.agreements} />
 
                     <div style={{ marginTop: '20px' }}>
                         <Button
@@ -218,7 +204,7 @@ const Signup = () => {
                             icon={<UserOutlined />}
                             loading={submitLoading}
                             block
-                            disabled={!isVerified}
+                            disabled={sessionBusy || !isVerified}
                         >
                             가입 완료
                         </Button>

@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -28,16 +29,54 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class QrLoginIntegrationTest {
     private static final String BASE = "/api/auth/qr-login";
+    private static final String V1 = "/api/v1/auth/qr-login";
+    private static final String MEMBER_HEADER = "X-Reserve-Member-Id";
     @Autowired MockMvc browser;
     @Autowired ObjectMapper json;
     @Autowired MemberRepository members;
     @Autowired RefreshTokenRepository sessions;
     @Autowired TokenProvider tokens;
 
+    @Test void localLoginPolicyOffersQrLogin() throws Exception {
+        String path = "/api/auth/login-policy";
+        browser.perform(get(path).servletPath(path)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.qrLoginEnabled").value(true));
+    }
+
+    @Test void approvalRequiresTheSameAccountAsThePhoneScreenAndLeavesTheChallengePendingOnConflict() throws Exception {
+        var original = member(false);
+        var other = member(false);
+        var originalSession = tokens.issueVerifiedSession(original, null, "PASSKEY", false);
+        var otherSession = tokens.issueVerifiedSession(other, null, "PASSKEY", false);
+        var challenge = create(BASE, false);
+        var approval = new QrLoginController.Approve(challenge.id(), challenge.code());
+        for (String path : new String[]{BASE + "/approve", V1 + "/approve"}) {
+            browser.perform(send(path, approval).cookie(new Cookie("access_token", originalSession.accessToken())))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value("로그인 상태가 변경됐어요. 새로고침 후 다시 시도해주세요."));
+            browser.perform(send(path, approval).cookie(new Cookie("access_token", otherSession.accessToken()))
+                            .header(MEMBER_HEADER, original.getId()))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value("로그인 상태가 변경됐어요. 새로고침 후 다시 시도해주세요."));
+            browser.perform(send(path, approval).cookie(new Cookie("access_token", originalSession.accessToken()))
+                            .header(MEMBER_HEADER, original.getId(), other.getId()))
+                    .andExpect(status().isConflict());
+        }
+        exchange(challenge, BASE).andExpect(jsonPath("$.data.state").value("PENDING"));
+
+        browser.perform(send(V1 + "/approve", approval).cookie(new Cookie("access_token", originalSession.accessToken()))
+                        .header(MEMBER_HEADER, original.getId()))
+                .andExpect(status().isOk());
+        exchange(challenge, V1).andExpect(jsonPath("$.data.state").value("COMPLETE"))
+                .andExpect(jsonPath("$.data.member.id").value(original.getId()));
+        assertThat(sessions.findByMemberId(original.getId())).hasSize(2);
+        assertThat(sessions.findByMemberId(other.getId())).hasSize(1);
+    }
+
     @Test void oneBrowserGetsOneNewSessionAfterThePhoneMatchesTheCode() throws Exception {
         var phone = member(false);
         var existing = tokens.issueVerifiedSession(phone, null, "PASSKEY", false);
-        var challenge = create("/api/v1/auth/qr-login", false);
+        var challenge = create(V1, false);
         assertThat(challenge.proof().isHttpOnly()).isTrue();
         assertThat(challenge.proof().getMaxAge()).isEqualTo(125);
         exchange(challenge, BASE).andExpect(jsonPath("$.data.state").value("PENDING"));
@@ -117,6 +156,7 @@ class QrLoginIntegrationTest {
 
     private ResultActions approve(Challenge challenge, TokenProvider.IssuedSession session, String code) throws Exception {
         return browser.perform(send(BASE + "/approve", new QrLoginController.Approve(challenge.id(), code))
+                .header(MEMBER_HEADER, tokens.getUserId(session.accessToken()))
                 .cookie(new Cookie("access_token", session.accessToken())));
     }
 

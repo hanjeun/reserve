@@ -1,68 +1,97 @@
 import { PageTitle, PageDescription } from '../../components/common/PageTypography';
-import React, { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Typography, Checkbox } from 'antd';
+import React, { useRef, useState } from 'react';
+import { Navigate, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageContainer, Button } from '../../components/common';
-import FieldRequirement from '../../components/common/FieldRequirement';
-import TextLink from '../../components/common/TextLink';
+import RouteLoadingSkeleton from '../../components/layout/RouteLoadingSkeleton';
+import SignupAgreements from './SignupAgreements';
+import marketingReceipt from '../../utils/marketingReceipt';
 import { useMessage } from '../../hooks';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import api from '../../api/axios';
+import { memberScope } from '../../api/sessionScope';
 import useAuthStore from '../../store/useAuthStore';
+import { logoutSession, LOGOUT_UNCONFIRMED } from '../../services/logoutSession';
 import { consumeRedirect, clearRedirect } from '../../utils/redirect';
 import { API_ENDPOINTS } from '../../constants';
-import { agreement as A } from '../../styles/tokens';
 
-const { Text } = Typography;
+const emptyChoices = { terms: false, privacy: false, marketing: false };
 
 const SocialAgreement = () => {
     const navigate = useNavigate();
+    const visible = useMatch('/signup/social');
     const [params] = useSearchParams();
     const { message } = useMessage();
-    const { logout, updateUser, user } = useAuthStore();
+    const { user, sessionRevision, isLoggingOut, authRestoring } = useAuthStore();
     useDocumentTitle('서비스 이용 동의');
 
-    const [agreements, setAgreements] = useState({ terms: false, privacy: false, marketing: false });
-    const [loading, setLoading] = useState(false);
+    // 약관을 읽고 돌아올 때도 같은 계정과 세션에서 선택한 항목만 유지해요.
+    const owner = `${sessionRevision}:${user?.id}`;
+    const [selection, setSelection] = useState(null);
+    const agreements = selection?.owner === owner ? selection.value : emptyChoices;
+    const [pending, setPending] = useState(null);
+    const loading = pending === owner;
+    const busy = loading || isLoggingOut || authRestoring;
 
     const allRequired = agreements.terms && agreements.privacy;
-    const allChecked  = allRequired && agreements.marketing;
+    const submitting = useRef(null);
+    const isCurrent = () => {
+        const current = useAuthStore.getState();
+        return user?.id != null && current.user?.id === user.id && current.sessionRevision === sessionRevision;
+    };
 
-    const handleAll = (checked) => setAgreements({ terms: checked, privacy: checked, marketing: checked });
+    if (user?.id == null) {
+        if (!visible) return null;
+        return authRestoring || isLoggingOut ? <RouteLoadingSkeleton />
+            : <Navigate to="/login" replace state={{ prevented: true }} />;
+    }
+
+    if (user.termsAgreed === true && !loading) {
+        if (!visible) return null;
+        if (authRestoring || isLoggingOut) return <RouteLoadingSkeleton />;
+        return <Navigate to={params.get('remember') === '1' ? '/oauth2/callback?remember=1' : '/'} replace />;
+    }
+
+    const canAct = () => visible && submitting.current !== owner && isCurrent()
+        && useAuthStore.getState().user?.termsAgreed !== true
+        && !useAuthStore.getState().authRestoring && !useAuthStore.getState().isLoggingOut;
 
     const handleSubmit = async () => {
-        // 필수 동의 검사는 아래 "시작하기" 버튼의 disabled={!allRequired} 가 이미 막는다 —
-        // 여기서 다시 검사해도 도달할 수 없는 죽은 코드라 지운다.
-        // (죽은 검사를 남겨두면 "검증이 여기 있다"고 오해해서 진짜 관문을 못 찾는다)
-        setLoading(true);
+        if (!allRequired || !canAct()) return;
+        submitting.current = owner;
+        setPending(owner);
         try {
-            // marketingAgreed(선택) 여부를 서버에 전달
-            await api.post(API_ENDPOINTS.AUTH.AGREE_TERMS, {
+            const result = await api.post(API_ENDPOINTS.AUTH.AGREE_TERMS, {
+                termsAgreed: allRequired,
                 marketingAgreed: agreements.marketing,
-            });
-            // 로컬 스토어도 동기화 (termsAgreed + marketingAgreed 반영)
-            updateUser({ ...user, termsAgreed: true, marketingAgreed: agreements.marketing });
+            }, memberScope(user.id));
+            if (!isCurrent() || useAuthStore.getState().isLoggingOut) return;
+            const auth = useAuthStore.getState();
+            const marketingAgreed = result?.marketingAgreed ?? agreements.marketing;
+            auth.updateUser({ ...auth.user, termsAgreed: true, marketingAgreed });
+            if (marketingAgreed) message.success(marketingReceipt(true, result?.marketingConsentOn));
             if (params.get('remember') === '1') {
                 navigate('/oauth2/callback?remember=1', { replace: true });
                 return;
             }
-            message.success('환영해요! RESERVE를 시작해보세요.');
-            // 약관 동의 완료 후 저장된 복귀 경로로 이동한다.
-
+            if (!marketingAgreed) message.success('환영해요! RESERVE를 시작해보세요.');
             const target = consumeRedirect();
-            // 가려던 곳이 있으면 이어서(오른쪽에서), 없으면 홈으로(왼쪽에서).
             navigate(target || '/', { replace: true, state: { reserveRouteMotion: target ? 'from-right' : 'from-left' } });
-        } catch {
-            message.error('오류가 발생했어요. 다시 시도해주세요.');
+        } catch (error) {
+            if (isCurrent() && !error?.isSessionExpired) message.error(error?.message || '오류가 발생했어요. 다시 시도해주세요.');
         } finally {
-            setLoading(false);
+            if (submitting.current === owner) {
+                submitting.current = null;
+                setPending(null);
+            }
         }
     };
 
-    const handleLogout = () => {
-        // 동의를 거절하고 나가는 경우라 복귀 경로도 같이 버린다(다음 로그인 때 엉뚜한 곳으로 가는 걸 방지)
+    const handleLogout = async () => {
+        if (!canAct()) return;
+        const result = await logoutSession(sessionRevision);
+        if (result === 'stale') return;
         clearRedirect();
-        logout();
+        if (result === 'unconfirmed') message.warning(LOGOUT_UNCONFIRMED);
         navigate('/login', { replace: true });
     };
 
@@ -74,58 +103,16 @@ const SocialAgreement = () => {
                     서비스 시작을 위해 아래 약관에 동의해주세요.
                 </PageDescription>
 
-                <div style={A.section}>
-                    <button type="button" style={{ ...A.allRow, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left', width: '100%' }}
-                        onClick={() => handleAll(!allChecked)}>
-                        <Checkbox style={{ flexShrink: 0 }} checked={allChecked} onChange={e => handleAll(e.target.checked)} />
-                        <Text style={A.allText}>RESERVE 서비스 이용에 모두 동의해요</Text>
-                    </button>
-                    <div style={A.divider} />
+                <SignupAgreements social value={agreements} onChange={value => setSelection({ owner, value })} disabled={busy} />
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        <div style={A.itemRow}>
-                            <button type="button" style={{ ...A.itemLeft, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' }}
-                                onClick={() => setAgreements(p => ({ ...p, terms: !p.terms }))}>
-                                <Checkbox checked={agreements.terms} onChange={e => setAgreements(p => ({ ...p, terms: e.target.checked }))} />
-                                <Text style={A.itemText}><FieldRequirement required /> 서비스 이용약관</Text>
-                            </button>
-                            <TextLink to="/terms" style={A.viewLink} aria-label="서비스 이용약관 보기">보기</TextLink>
-                        </div>
-                        <div style={A.itemRow}>
-                            <button type="button" style={{ ...A.itemLeft, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' }}
-                                onClick={() => setAgreements(p => ({ ...p, privacy: !p.privacy }))}>
-                                <Checkbox checked={agreements.privacy} onChange={e => setAgreements(p => ({ ...p, privacy: e.target.checked }))} />
-                                <Text style={A.itemText}><FieldRequirement required /> 개인정보 처리방침</Text>
-                            </button>
-                            <TextLink to="/privacy" style={A.viewLink} aria-label="개인정보 처리방침 보기">보기</TextLink>
-                        </div>
-                        <div style={A.itemRow}>
-                            <button type="button" style={{ ...A.itemLeft, background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' }}
-                                onClick={() => setAgreements(p => ({ ...p, marketing: !p.marketing }))}>
-                                <Checkbox checked={agreements.marketing} onChange={e => setAgreements(p => ({ ...p, marketing: e.target.checked }))} />
-                                <Text style={A.itemText}><FieldRequirement /> 이메일 마케팅 수신 동의</Text>
-                            </button>
-                        </div>
-                    </div>
+                <div className="reserve-login-actions" style={{ marginTop: 40 }}>
+                    <Button variant="secondary" block disabled={loading || authRestoring} loading={isLoggingOut} onClick={handleLogout}>
+                        로그아웃
+                    </Button>
+                    <Button variant="primary" block loading={loading} disabled={!allRequired || isLoggingOut || authRestoring} onClick={handleSubmit}>
+                        시작하기
+                    </Button>
                 </div>
-
-                <Button
-                    variant="primary" block
-                    style={{ marginTop: 40 }}
-                    loading={loading}
-                    disabled={!allRequired}
-                    onClick={handleSubmit}
-                >
-                    시작하기
-                </Button>
-
-                <Button
-                    variant="ghost" block
-                    style={{ marginTop: 12 }}
-                    onClick={handleLogout}
-                >
-                    로그아웃
-                </Button>
             </div>
         </PageContainer>
     );

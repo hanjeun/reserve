@@ -211,7 +211,10 @@ function StoreReplies({ scope, store }) {
             {categories && <p>받은 문의에서 ‘답변이 필요한 문의’와 ‘AI가 답변한 문의’를 구분해요. 해당 가게의 사업자 계정에서 확인해 주세요.</p>}
             {!categories && <>
                 <p>고객 자동 답변과 채팅 첫 안내는 가게의 사업자 계정에서 설정해요.</p>
-                <Button variant="ghost-sm-primary" size="sm" onClick={() => { if (matchesStoreTask(scope)) setPreview(true); }}>첫 안내 미리보기</Button>
+                <div className="reserve-messenger-ai-preference-actions">
+                    <Button variant="ghost-sm-primary" size="sm" onClick={() => { if (matchesStoreTask(scope)) setPreview(true); }}>첫 안내 미리보기</Button>
+                    {!plan.isError && !plan.isPending && allowed && <Button size="sm" onClick={edit}>답변 자료 편집</Button>}
+                </div>
                 {preview !== undefined && <FormModal title="첫 안내 미리보기" open={preview} onClose={() => setPreview(false)}
                     footer={null} rootClassName="sentry-block">
                     {intro.isError ? <Failure query={intro} subject="채팅 첫 안내" /> : intro.isLoading ? loading
@@ -221,8 +224,7 @@ function StoreReplies({ scope, store }) {
                         </Suspense>}
                 </FormModal>}
                 {plan.isError ? <Failure query={plan} subject="요금제" /> : plan.isPending ? loading
-                    : allowed ? <Button size="sm" onClick={edit}>답변 자료 편집</Button>
-                        : <p>현재 계정에는 가게 AI 답변 자료를 편집할 권한이 없어요.</p>}
+                    : !allowed && <p>현재 계정에는 가게 AI 답변 자료를 편집할 권한이 없어요.</p>}
             </>}
         </>}
         {loaded && <FormModal title={store.name + ' · 답변 자료'} open={open} onClose={close} footer={null} rootClassName="sentry-block">
@@ -266,10 +268,10 @@ export default function AssistantOwnerContent({ kind, memberId, revision, task, 
         {store && kind === 'businessChat' && <StoreReplies key={store.publicId} store={store} scope={scope} />}
         {active && store && (kind === 'news'
             ? <TextLink onClick={onNavigate} to={'/business?tab=news&newsStore=' + store.id}>가게 소식 관리</TextLink>
-            : <>
+            : <div className="reserve-messenger-ai-preference-actions">
                 <TextLink onClick={onNavigate} to={'/business?tab=chat-intro&chatIntroStore=' + store.id}>채팅 관리</TextLink>
                 <TextLink onClick={onNavigate} to={'/business?tab=ai-support&aiSupportStore=' + store.id}>가게 AI 답변</TextLink>
-            </>)}
+            </div>)}
     </div>;
 }
 AssistantOwnerContent.propTypes = {

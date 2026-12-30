@@ -25,6 +25,8 @@ describe('Sentry 11 production collection boundary', () => {
             expect(boot.preload).toHaveBeenCalledBefore(boot.render);
             const options = sentry.init.mock.calls[0][0];
             expect(options.enabled).toBe(true);
+            expect(options.transport).toEqual(expect.any(Function));
+            expect(options.beforeSend({ extra: { entX: 'private' } })).toBeNull();
             expect(options.dataCollection).toEqual({
                 userInfo: false,
                 cookies: false,

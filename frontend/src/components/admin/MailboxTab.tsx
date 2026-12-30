@@ -1,12 +1,13 @@
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore,
     type ComponentProps, type CSSProperties, type ReactNode } from 'react';
-import { Typography, Divider, Checkbox } from 'antd';
+import { Typography, Divider } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Pagination from '../common/Pagination';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SendOutlined, InboxOutlined, ArrowLeftOutlined, FolderOutlined } from '../common/icons';
 import { Button, DataState, FormTextArea, FormInput, FormField, FilterToolbar, SegmentedControl } from '../common';
 import MailDraftModal from '../common/MailDraftModal';
+import FieldRequirement from '../common/FieldRequirement';
 import MailPhotoStrip from '../common/MailPhotoStrip';
 import AnimatedContent from '../common/AnimatedContent';
 import IconTool from '../common/IconTool';
@@ -31,6 +32,10 @@ import { draftPath } from '../../pages/drafts/draftWorkspace';
 import { workspaceHandoff } from '../../utils/workspaceHandoff';
 
 const { Text, Paragraph } = Typography;
+const MAIL_TYPES = [
+    { value: 'notice', label: '일반 안내', marketing: false },
+    { value: 'marketing', label: '광고성 메일', marketing: true },
+] as const;
 
 type SearchProps = {
     folder: MailFolder;
@@ -192,6 +197,7 @@ const MailboxTab = ({ siteInquiries = false }: { siteInquiries?: boolean }) => {
     const { ownerId, queryKey: draftKey } = useMailDrafts(false);
     const send = useComposeMail({ message, ownerId, draftKey,
         onSendError: error => message.error(mailErrorStatus(error) === 429 ? MAIL_LIMIT_MESSAGE : '메일 발송에 실패했어요.') });
+    const mailType = MAIL_TYPES.find(type => type.marketing === send.composeForm.marketing);
     const resumeId = location.state?.mailDraftResume;
     const resume = useEffectEvent((id: string) => {
         const state = { ...location.state };
@@ -357,6 +363,7 @@ const MailboxTab = ({ siteInquiries = false }: { siteInquiries?: boolean }) => {
                 previewFields={[
                     { label: '받는 사람', value: send.composeForm.toEmail.trim() },
                     { label: '제목', value: send.composeForm.subject },
+                    { label: '메일 유형', value: mailType?.label },
                 ]}>
                 <FormField label="받는 사람" error={send.errors.toEmail}>
                     <FormInput aria-label="받는 사람" placeholder="example@email.com" value={send.composeForm.toEmail}
@@ -366,18 +373,15 @@ const MailboxTab = ({ siteInquiries = false }: { siteInquiries?: boolean }) => {
                     <FormInput aria-label="제목" placeholder="메일 제목" value={send.composeForm.subject}
                         onChange={(e) => { send.setComposeForm(f => ({ ...f, subject: e.target.value })); send.clearError('subject'); }} maxLength={500} showCount />
                 </FormField>
-                <FormField label="광고성 정보">
-                    <Checkbox
-                        checked={send.composeForm.marketing}
-                        onChange={(e) => send.setComposeForm(f => ({ ...f, marketing: e.target.checked }))}
-                    >
-                        <Text style={{ fontSize: fontSize.sm }}>
-                            광고·홍보 메일이에요
-                            <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary, display: 'block' }}>
-                                입력한 주소의 회원이 광고 메일 수신에 동의한 경우에만 발송돼요.
-                            </Text>
-                        </Text>
-                    </Checkbox>
+                <FormField label={<><FieldRequirement required /> 메일 유형</>} error={send.errors.marketing}>
+                    <SegmentedControl aria-label="메일 유형" options={MAIL_TYPES} value={mailType?.value}
+                        disabled={send.composeSending} onChange={value => {
+                            send.setComposeForm(form => ({ ...form, marketing: value === 'marketing' }));
+                            send.clearError('marketing');
+                        }} />
+                    <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary, display: 'block', marginTop: 8 }}>
+                        광고성 메일은 입력한 주소의 회원이 광고 메일 수신에 동의한 경우에만 발송돼요.
+                    </Text>
                 </FormField>
                 <FormField label="내용" error={send.errors.body}>
                     <FormTextArea aria-label="내용" rows={8} placeholder="메일 내용을 입력하세요..." value={send.composeForm.body}

@@ -3,6 +3,8 @@
 .reserve-waiting-view-toggle { flex: 0 0 auto; }
 .reserve-waiting-filter-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; margin-left: auto; }
 .reserve-waiting-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.reserve-waiting-board-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.reserve-waiting-board-info > div { min-width: 0; }
 .reserve-waiting-summary h3 { margin: 0; color: var(--c-text-primary); font-size: 18px; font-weight: 700; line-height: 28px; }
 .reserve-waiting-summary p { margin: 4px 0 0; color: var(--c-text-secondary); font-size: 13px; line-height: 20px; }
 .reserve-waiting-summary > .reserve-btn { flex: 0 0 auto; }
@@ -47,9 +49,13 @@
 .reserve-waiting-join-steps > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; counter-increment: waiting-step; }
 .reserve-waiting-join-steps > li::before { content: counter(waiting-step); display: grid; place-items: center; align-self: start; height: 24px; margin-block-start: 1px; border-radius: 8px; background: var(--c-gray-100); color: var(--c-text-secondary); font-size: 12px; font-weight: 600; line-height: 24px; }
 .reserve-waiting-join-steps strong { display: flex; align-items: center; min-height: 24px; margin: 0; color: var(--c-text-primary); font-size: 14px; font-weight: 600; line-height: 24px; }
-.reserve-waiting-join-steps p { margin: 4px 0 0; color: var(--c-text-secondary); font-size: 13px; line-height: 21px; overflow-wrap: anywhere; }
-.reserve-waiting-join-actions { display: flex; flex-direction: column; align-items: stretch; gap: 16px; margin-top: 24px; }
-.reserve-waiting-my-link { align-self: center; padding: 4px 0; font-size: 13px; line-height: 20px; }
+.reserve-waiting-join-steps p { margin: 4px 0 0; color: var(--c-text-secondary); font-size: 13px; line-height: 21px; word-break: keep-all; overflow-wrap: anywhere; }
+.reserve-waiting-join-actions { margin-top: 24px; }
+.reserve-waiting-join-actions > .reserve-btn { word-break: keep-all; }
+.reserve-waiting-my-link { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 4px 0; font-size: 13px; line-height: 20px; }
+@media (max-width: 360px) {
+    .reserve-waiting-join-actions > .reserve-btn:not(:only-child) { font-size: 14px !important; }
+}
 .reserve-waiting-qr { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 12px 0 4px; }
 .reserve-waiting-qr p { margin: 0; color: var(--c-text-secondary); font-size: 13px; text-align: center; }
 .reserve-waiting-entry-content > .reserve-waiting-form-help { margin-top: 4px; }
@@ -61,8 +67,8 @@
 .reserve-waiting-detail-fields dt { color: var(--c-text-tertiary); }
 .reserve-waiting-detail-fields dd { margin: 0; color: var(--c-text-primary); overflow-wrap: anywhere; }
 @media (max-width: 575px) {
-    .reserve-waiting-summary { gap: 12px; }
-    .reserve-waiting-summary { flex-wrap: wrap; }
+    .reserve-waiting-summary { gap: 12px; flex-wrap: wrap; }
+    .reserve-waiting-board-info { width: 100%; justify-content: space-between; }
     .reserve-waiting-summary h3 { font-size: 16px; }
     .reserve-waiting-entry { align-items: stretch; flex-direction: column; gap: 12px; padding: 16px 0; }
     .reserve-waiting-entries--list .reserve-waiting-entry { padding: 16px; }

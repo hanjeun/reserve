@@ -85,7 +85,6 @@ import { resolveRouteSkeletonLocation } from './components/layout/routeSkeletonK
 import { applyRouteEntryMotion, clearRouteEntryMotion, getRouteHistoryIndex, isSearchPath, resolveRouteEntryMotion, trackAccountEntry } from './components/layout/routeEntryMotion';
 import { SEARCH_MOTION_DURATION_MS } from './components/layout/searchTransition';
 import { TooltipScopeContext } from './components/common/tooltipScope';
-import { FilledChoicesContext, usesFilledChoices } from './components/common/segmentedStyle';
 import { LoadingPresentationContext, useRouteLoadingPresentation, useDocumentEntry, useSkeletonShown } from './components/layout/loadingPresentation';
 import { DISCOVERY_NAV_ITEMS, isDiscoveryRootPath } from './constants/discovery';
 import AppFooter from './components/layout/Footer';
@@ -279,7 +278,6 @@ function AppRoutes() {
                 {/* 라우트 콘텐츠의 렌더 오류는 여기서 멈춘다 — 헤더·푸터는 남아 다른 화면으로 갈 수 있다. */}
                 <RouteErrorBoundary>
                 {isLegacyAppOrigin() && <Suspense fallback={null}><LegacyDomainNotice /></Suspense>}
-                <FilledChoicesContext.Provider value={usesFilledChoices(displayLocation.pathname)}>
                 <Suspense fallback={<RouteLoadingSkeleton />}>
                 <Routes>
                     {/* 공용 페이지 */}
@@ -341,7 +339,6 @@ function AppRoutes() {
                     <Route path="*" element={<NotFound />} />
                 </Routes>
                 </Suspense>
-                </FilledChoicesContext.Provider>
                 </RouteErrorBoundary>
             </Content>
             {mobileDiscovery && <Suspense fallback={null}>

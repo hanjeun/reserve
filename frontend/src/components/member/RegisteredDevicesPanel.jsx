@@ -17,7 +17,7 @@ function deviceName({ os, browser, current, registered }) {
     return BROWSERS[browser] ? `${type} · ${BROWSERS[browser]}` : type;
 }
 
-export default function RegisteredDevicesPanel({ devices, busy, status, providerName, directProof, factors,
+export default function RegisteredDevicesPanel({ devices, busy, registering = false, status, providerName, directProof, factors,
     codesRequirePrimary, passwordSelected, onUsePassword, onBackToChoices, onProof, onSocialProof, onRegister, onForget, onSignOut, onClose }) {
     if (!devices) {
         const provider = providerName ? status.socialProvider.toLowerCase() : undefined;
@@ -76,7 +76,7 @@ export default function RegisteredDevicesPanel({ devices, busy, status, provider
         </ul>}
         {canRegister && !devices.some(device => device.current && device.registered !== false)
             && <div className="reserve-mfa-management-actions reserve-mfa-management-actions--secondary">
-            <Button size="sm" loading={busy} onClick={onRegister}>이 기기 등록</Button>
+            <Button size="sm" loading={registering} disabled={busy && !registering} onClick={onRegister}>이 기기 등록</Button>
         </div>}
     </>;
 }
@@ -86,7 +86,7 @@ RegisteredDevicesPanel.propTypes = {
         sessionState: PropTypes.oneOf(Object.keys(SESSION_STATES)).isRequired, current: PropTypes.bool,
         registered: PropTypes.bool, signedInAt: PropTypes.string,
     })),
-    busy: PropTypes.bool, status: PropTypes.object.isRequired, providerName: PropTypes.string, directProof: PropTypes.bool,
+    busy: PropTypes.bool, registering: PropTypes.bool, status: PropTypes.object.isRequired, providerName: PropTypes.string, directProof: PropTypes.bool,
     factors: PropTypes.shape({ passkey: PropTypes.bool, totp: PropTypes.bool, backup: PropTypes.bool }),
     codesRequirePrimary: PropTypes.bool, passwordSelected: PropTypes.bool, onUsePassword: PropTypes.func.isRequired, onBackToChoices: PropTypes.func.isRequired,
     onProof: PropTypes.func.isRequired, onSocialProof: PropTypes.func.isRequired, onRegister: PropTypes.func.isRequired,

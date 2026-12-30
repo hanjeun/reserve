@@ -13,6 +13,7 @@ import { PageContainer, Button, DataState, FormInput } from '../../components/co
 import MfaFlow from '../../components/member/MfaFlow';
 import { authenticateWithPasskey, finishMfaSession } from '../../utils/mfaAuthentication';
 import SocialLoginButton from '../../components/common/SocialLoginButton';
+import Tooltip from '../../components/common/Tooltip';
 import { useMessage } from '../../hooks';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import { API_ENDPOINTS } from '../../constants';
@@ -81,7 +82,9 @@ const LoginForm = () => {
         retry: false,
     });
     const policyReady = !policyPending;
-    const qrLoginAvailable = loginPolicy?.qrLoginEnabled === true;
+    const qrLoginAvailable = !policyError && loginPolicy?.qrLoginEnabled === true;
+    const qrUnavailable = !policyPending && !policyError && !qrLoginAvailable;
+    const qrDisabledText = '휴대폰 승인 QR 로그인은 준비 중이에요.';
     const passkeyEntryAvailable = policyReady && loginPolicy?.passkeyLoginEnabled !== false;
     const enrollmentPending = registrationRequested && !policyReady;
     useEffect(() => {
@@ -181,6 +184,27 @@ const LoginForm = () => {
         }
 
     }, [isLoggedIn, user?.id, sessionRevision, showingMfa, registrationRequested, policyReady, passkeyEntryAvailable, unconfirmedMethod, location.state, location.pathname, location.search, location.hash, navigate, message]);
+
+    const startQrLogin = async () => {
+        if (loginAttempt.current || policyPending) return;
+        if (qrLoginAvailable) {
+            setQrOpen(true);
+            return;
+        }
+        if (!policyError || policyRetrying) return;
+        loginAttempt.current = true;
+        setPendingLogin('qr');
+        try {
+            const result = await retryPolicy();
+            if (!mounted.current) return;
+            if (result.isError) message.error('QR 로그인 정보를 불러오지 못했어요. 다시 시도해주세요.');
+            else if (result.data?.qrLoginEnabled === true) setQrOpen(true);
+            else message.info(qrDisabledText);
+        } finally {
+            loginAttempt.current = false;
+            if (mounted.current) setPendingLogin(null);
+        }
+    };
 
     const notifyLoginSuccess = member => {
         if (member?.id == null) return;
@@ -301,7 +325,7 @@ const LoginForm = () => {
         try {
             if (fromRef.current) saveRedirect(fromRef.current);
             socialNavigation.current = true;
-            window.location.href = oauthAuthorizationUrl(provider, undefined, rememberMe);
+            window.location.assign(oauthAuthorizationUrl(provider, undefined, rememberMe));
         } catch (error) {
             socialNavigation.current = false;
             loginAttempt.current = false;
@@ -357,9 +381,10 @@ const LoginForm = () => {
                             로그인 유지
                         </Checkbox>
                         <Flex align="center">
-                            <IconTool label="QR로 로그인" icon={<QrcodeOutlined aria-hidden="true" />}
-                                disabled={loading} onClick={qrLoginAvailable ? () => setQrOpen(true) : undefined}
-                                unavailableReason={qrLoginAvailable ? undefined : '휴대폰 승인 QR 로그인은 준비 중이에요.'} />
+                            <IconTool label={policyError ? 'QR 로그인 다시 시도' : 'QR로 로그인'} icon={<QrcodeOutlined aria-hidden="true" />}
+                                disabled={loading || policyPending || Boolean(policyError && policyRetrying)}
+                                busy={policyPending} loading={pendingLogin === 'qr'} onClick={startQrLogin}
+                                unavailableReason={qrUnavailable ? qrDisabledText : undefined} />
                             <IconTool label="비밀번호 찾기" icon={<MailOutlined />} disabled={loading}
                                 onClick={() => navigate('/forgot-password')} />
                         </Flex>
@@ -385,9 +410,12 @@ const LoginForm = () => {
                 </Divider>
 
                 <Flex justify="center" gap={20}>
-                    <SocialLoginButton provider="kakao" label="카카오로 로그인" disabled={loading || enrollmentPending} onClick={() => handleSocialLogin('kakao')} />
-                    <SocialLoginButton provider="naver" label="네이버로 로그인" disabled={loading || enrollmentPending} onClick={() => handleSocialLogin('naver')} />
-                    <SocialLoginButton provider="google" label="Google로 로그인" disabled={loading || enrollmentPending} onClick={() => handleSocialLogin('google')} />
+                    {['kakao', 'naver', 'google'].map(provider => {
+                        const label = `${socialLoginLabel(provider.toUpperCase())}로 로그인`;
+                        return <Tooltip key={provider} title={label}>
+                            <SocialLoginButton provider={provider} label={label} disabled={loading || enrollmentPending} onClick={() => handleSocialLogin(provider)} />
+                        </Tooltip>;
+                    })}
                 </Flex>
 
                 <Flex vertical gap={12} className="reserve-login-help" style={{ marginTop: 32 }} align="center">

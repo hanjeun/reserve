@@ -16,8 +16,8 @@ function headerMarkup() {
         <a href="/" data-scroll-top style={{ fontSize: 22, fontWeight: fontWeight.heavy, color: colors.primary.main,
             letterSpacing: '-0.8px', textDecoration: 'none' }}>RESERVE</a>
         <nav aria-label="계정" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <a data-app-path="/login" className="reserve-header-search" aria-label="로그인" title="로그인"><LockOutlined aria-hidden="true" /></a>
-            <a data-app-path="/signup" className="reserve-header-search" aria-label="회원가입" title="회원가입"><UserOutlined aria-hidden="true" /></a>
+            <a data-app-path="/login" className="reserve-header-search" aria-label="로그인"><LockOutlined aria-hidden="true" /></a>
+            <a data-app-path="/signup" className="reserve-header-search" aria-label="회원가입"><UserOutlined aria-hidden="true" /></a>
         </nav>
     </header>;
 }

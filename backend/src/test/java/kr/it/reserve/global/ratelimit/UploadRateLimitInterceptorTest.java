@@ -62,6 +62,16 @@ class UploadRateLimitInterceptorTest {
     }
 
     @Test
+    void fullSizePhotoFitsButAnotherPartCannotUseTheMultipartAllowance() throws Exception {
+        var image = new MockMultipartFile("file", "image.jpg", "image/jpeg", new byte[8 * 1024 * 1024]);
+        mvc.perform(multipart("/api/feed/media").file(image).param("description", "합성"))
+                .andExpect(status().isOk());
+        mvc.perform(multipart("/api/feed/media").file(image).file(photo("other")))
+                .andExpect(status().isPayloadTooLarge());
+        verify(media, times(1)).upload(eq(41L), any());
+    }
+
+    @Test
     void feedAndNewsShareEightUploadsAndRejectBeforeTheStorageService() throws Exception {
         for (int i = 0; i < 6; i++) {
             mvc.perform(multipart("/api/feed/media").file(photo("file"))).andExpect(status().isOk());

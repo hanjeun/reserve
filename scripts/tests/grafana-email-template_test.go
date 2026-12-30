@@ -2,10 +2,13 @@ package emailtemplate
 
 import (
 	"bytes"
+	"errors"
 	"html/template"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -23,7 +26,7 @@ type alert struct {
 }
 type alerts struct{ Firing, Resolved []alert }
 type message struct {
-	Subject                                     *string
+	Subject                                     map[string]any
 	TemplateData                                map[string]any
 	Alerts                                      alerts
 	GroupLabels                                 labels
@@ -45,31 +48,46 @@ func sampleAlert() alert {
 }
 
 func sampleMessage() message {
-	subject := ""
-	return message{Subject: &subject, TemplateData: map[string]any{"Title": "[FIRING:1] RESERVE · 결제 운영 큐 미결"},
+	return message{Subject: map[string]any{}, TemplateData: map[string]any{"Title": "[FIRING:1] RESERVE · 결제 운영 큐 미결"},
 		Alerts: alerts{Firing: []alert{sampleAlert()}}, GroupLabels: labels{"grafana_folder": "RESERVE Operations"},
-		AlertPageUrl: "https://grafana.example.test/alerting/list", AppUrl: "https://grafana.example.test/", BuildVersion: "10.2.0"}
+		AlertPageUrl: "https://grafana.example.test/alerting/list", AppUrl: "https://grafana.example.test/", BuildVersion: "12.4.15"}
 }
 
 func render(t *testing.T, data message) string {
+	t.Helper()
+	body, err := execute(t, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+func execute(t *testing.T, data message) (string, error) {
 	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
 	path := filepath.Join(filepath.Dir(source), "..", "..", "grafana", "emails", "ng_alert_notification.html")
 	functions := template.FuncMap{
 		"splitList": strings.Split,
-		"Subject": func(subject *string, values map[string]any, fallback string) string {
-			if *subject == "" {
-				parsed, err := template.New("subject").Parse(fallback)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var out bytes.Buffer
-				if err = parsed.Execute(&out, values); err != nil {
-					t.Fatal(err)
-				}
-				*subject = out.String()
+		"fail":      func(reason string) (string, error) { return "", errors.New(reason) },
+		"regexMatch": func(pattern, value string) bool {
+			return regexp.MustCompile(pattern).MatchString(value)
+		},
+		"regexReplaceAll": func(pattern, value, replacement string) string {
+			return regexp.MustCompile(pattern).ReplaceAllString(value, replacement)
+		},
+		// Grafana는 SMTP 제목을 별도로 유지하며 이 맵에는 HTML 제목을 기록한다.
+		"Subject": func(subject map[string]any, values map[string]any, fallback string) string {
+			subject["value"] = fallback
+			parsed, err := template.New("subject").Parse(fallback)
+			if err != nil {
+				t.Fatal(err)
 			}
-			return *subject
+			var out bytes.Buffer
+			if err = parsed.Execute(&out, values); err != nil {
+				t.Fatal(err)
+			}
+			subject["executed_template"] = out.String()
+			return out.String()
 		},
 	}
 	// splitList는 구분자·문자열 순서로 인자를 받는다.
@@ -80,9 +98,94 @@ func render(t *testing.T, data message) string {
 	}
 	var out bytes.Buffer
 	if err = parsed.Execute(&out, data); err != nil {
-		t.Fatal(err)
+		return "", err
 	}
-	return out.String()
+	return out.String(), nil
+}
+
+func TestStopsBeforeGrafanaSendsSeparateSubjectOrImage(t *testing.T) {
+	for _, subject := range []string{"entX=private", "lat=private", "12.345, 123.456", "12%2E345%2C123%2E456"} {
+		data := sampleMessage()
+		data.TemplateData["Title"] = subject
+		if body, err := execute(t, data); err == nil || body != "" || len(data.Subject) != 0 || !strings.Contains(err.Error(), "Restricted alert subject") {
+			t.Fatal("precomputed SMTP subject was not blocked")
+		}
+	}
+	data := sampleMessage()
+	data.Alerts.Firing[0].EmbeddedImage = "graph@example.test"
+	data.Message = "entY=private"
+	if body, err := execute(t, data); err == nil || body != "" || !strings.Contains(err.Error(), "Restricted alert attachment") {
+		t.Fatal("separate attachment was not blocked")
+	}
+	data = sampleMessage()
+	data.Alerts.Resolved = []alert{{Status: "resolved", EmbeddedImage: "graph@example.test"}}
+	data.Alerts.Firing[0].Annotations["summary"] = "distanceBand=private"
+	if body, err := execute(t, data); err == nil || body != "" || !strings.Contains(err.Error(), "Restricted alert attachment") {
+		t.Fatal("resolved attachment was not blocked in a mixed group")
+	}
+}
+
+func TestLocationNeverAppearsInSubjectOrBody(t *testing.T) {
+	for name, change := range map[string]func(*message){
+		"label":   func(m *message) { m.Alerts.Firing[0].Labels["storeLatitude"] = "private" },
+		"request": func(m *message) { m.Message = "/api/v1/address/store-search" },
+		"address": func(m *message) { m.Alerts.Firing[0].Annotations["summary"] = "JUSO_ADDRESS_API_KEY" },
+		"id":      func(m *message) { m.GroupLabels["admCd"] = "private" },
+		"encoded": func(m *message) { m.AlertPageUrl += "?sort%3Ddistance" },
+		"nested":  func(m *message) { m.Alerts.Firing[0].Annotations["summary"] = "{\"sort\":\"distance\"}" },
+		"origin":  func(m *message) { m.Alerts.Firing[0].Labels["ent_x"] = "private" },
+		"message": func(m *message) { m.Message = "12.345, 123.456 private" },
+		"link":    func(m *message) { m.Alerts.Firing[0].GeneratorURL = "https://example.test/?%256Cat=private" },
+		"group":   func(m *message) { m.GroupLabels["lng"] = "private" },
+		"grid":    func(m *message) { m.Message = "910123.456,1800123.456 private" },
+		"resolved": func(m *message) {
+			m.Alerts.Resolved = []alert{sampleAlert()}
+			m.Alerts.Resolved[0].Annotations["summary"] = "entY=private"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := sampleMessage()
+			change(&data)
+			body := render(t, data)
+			if data.Subject["executed_template"] != "RESERVE 운영 알림" || !strings.Contains(body, "Grafana에서") ||
+				strings.Contains(body, "private") || strings.Contains(body, "https://") || strings.Contains(body, "결제") {
+				t.Fatal("unsafe notification was not replaced")
+			}
+		})
+	}
+}
+
+func TestCountersAndIdentifiersKeepAlertsWithoutExemptingLocationData(t *testing.T) {
+	low, high := strconv.Itoa(1<<19), strconv.Itoa(1<<20)
+	ratio, ids := low+"/"+high, low+","+high
+	for _, raw := range []string{ratio, ids, "ids=" + ratio, "memory=" + ids, "grids=[" + ids + "]"} {
+		data := sampleMessage()
+		data.TemplateData["Title"] = raw
+		if _, err := execute(t, data); err == nil || !strings.Contains(err.Error(), "Restricted alert subject") {
+			t.Fatal("ambiguous pair was treated as a counter")
+		}
+	}
+	for _, safe := range []string{
+		"memory " + ratio, ratio + " bytes", "paymentIds=[" + ids + "]",
+		"payment-3lat8-0lon5-8entX3-4entY9-lng7", "d=\"M" + "12.34" + " " + "56.78" + "\"",
+	} {
+		data := sampleMessage()
+		data.TemplateData["Title"] = safe
+		data.Message = safe
+		data.Alerts.Firing[0].Annotations["summary"] = safe
+		if body := render(t, data); strings.Contains(body, "Grafana에서") || strings.Contains(body, "RESERVE 운영 알림") {
+			t.Fatal("safe alert was replaced")
+		}
+		data.TemplateData["Title"] = safe + " entY=private"
+		if _, err := execute(t, data); err == nil || !strings.Contains(err.Error(), "Restricted alert subject") {
+			t.Fatal("sensitive title was allowed beside a counter")
+		}
+		data.TemplateData["Title"] = safe
+		data.Message = safe + " point=" + ids
+		if body := render(t, data); !strings.Contains(body, "Grafana에서") {
+			t.Fatal("unlabelled pair was allowed beside a counter")
+		}
+	}
 }
 
 func TestFiring(t *testing.T) {
@@ -93,7 +196,7 @@ func TestFiring(t *testing.T) {
 			t.Errorf("missing %q", expected)
 		}
 	}
-	if *data.Subject != "[FIRING:1] RESERVE · 결제 운영 큐 미결" {
+	if data.Subject["executed_template"] != "[FIRING:1] RESERVE · 결제 운영 큐 미결" {
 		t.Fatal("subject contract changed")
 	}
 	if strings.Contains(body, rejectedURLMarker) {

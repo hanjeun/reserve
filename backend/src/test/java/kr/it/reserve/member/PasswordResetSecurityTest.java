@@ -99,16 +99,20 @@ class PasswordResetSecurityTest {
 
         assertThat(service.verifyCode(EMAIL, code)).isEqualTo(
                 currentToken().getExpiresAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
+        assertThat(members.findByEmail(EMAIL).orElseThrow().getMailAddressVersion()).isNull();
         service.resetPassword(EMAIL, code, NEW_PASSWORD);
 
         Member updated = members.findByEmail(EMAIL).orElseThrow();
         assertThat(encoder.matches(NEW_PASSWORD, updated.getPassword())).isTrue();
+        assertThat(updated.getMailAddressVersion()).hasSize(36);
+        assertThat(updated.getSecurityContactEmail()).isEqualTo(updated.getEmail());
         assertThat(updated.getAuthVersion()).isEqualTo(1);
         assertThat(refreshTokens.findByMemberId(memberId)).isEmpty();
         assertThat(tokens.findTopByEmailOrderByIdDesc(EMAIL)).isEmpty();
         assertThatThrownBy(() -> service.resetPassword(EMAIL, code, NEW_PASSWORD))
                 .isInstanceOf(MemberException.class).hasMessage(INVALID_CODE_MESSAGE);
         assertThat(members.findByEmail(EMAIL).orElseThrow().getAuthVersion()).isEqualTo(1);
+        assertThat(members.findByEmail(EMAIL).orElseThrow().getMailAddressVersion()).isEqualTo(updated.getMailAddressVersion());
     }
 
     @Test

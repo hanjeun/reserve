@@ -96,6 +96,7 @@ server {
     location @legacy_spa {
         root /usr/share/nginx/html/legacy-domain.current;
         ${headers}
+        add_header Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'none'" always;
         ${csp[0]}
         add_header Cache-Control "no-store";
         add_header X-Robots-Tag "noindex, nofollow" always;

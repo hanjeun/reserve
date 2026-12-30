@@ -24,6 +24,25 @@ const styleAtWidth = (selector, width) => {
 };
 
 describe('store result layout pattern', () => {
+    it('마우스와 키보드에 다음 보기의 이름을 안내하고 전환 후에 갱신해요', async () => {
+        const user = userEvent.setup();
+        const onChange = vi.fn();
+        const { rerender } = render(<StoreListViewToggle view="cards" onChange={onChange} />);
+        const button = screen.getByRole('button', { name: '목록형 보기로 전환' });
+        await user.hover(button);
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('목록형 보기로 전환');
+        expect(onChange).not.toHaveBeenCalled();
+        await user.click(button);
+        expect(onChange).toHaveBeenCalledExactlyOnceWith('list');
+        rerender(<StoreListViewToggle view="list" cardsLabel="카드형 보기로 전환" onChange={onChange} />);
+        await user.unhover(button);
+        await user.tab();
+        await user.tab();
+        expect(button).toHaveFocus();
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('카드형 보기로 전환');
+        expect(button).not.toHaveAttribute('title');
+    });
+
     it('shows the next view action using shared UI icons without changing the view on mount', async () => {
         const onChange = vi.fn();
         render(<StoreListViewToggle view="cards" onChange={onChange} />);

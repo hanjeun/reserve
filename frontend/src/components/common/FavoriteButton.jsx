@@ -9,6 +9,7 @@ import { favoriteKeys } from '../../hooks/queryKeys';
 import { invalidateFavoriteData } from '../../hooks/invalidateAfterWrite';
 import { colors } from '../../styles/tokens';
 import Tooltip from './Tooltip';
+import { DiscoveryPreviewContext } from '../layout/discoveryPreviewContext';
 
 const toggleSuccessMessage = (added) => (added ? '즐겨찾기에 추가됐어요.' : '즐겨찾기에서 삭제됐어요.');
 
@@ -106,6 +107,7 @@ function buildButtonStyle({ btnSize, blocked, statusUnknown, style }) {
 const FavoriteButton = ({ storeId, initialStatus, appearance = 'overlay', style = {}, preview = false, inactiveColor = colors.text.secondary }) => {
     // 필요한 값만 구독한다 — 스토어 전체를 구독하면 목록의 하트 수십 개가 로그인 정보가 바뀔 때마다 다시 그려진다.
     const isLoggedIn = useAuthStore(state => state.isLoggedIn);
+    const swiping = React.useContext(DiscoveryPreviewContext);
     const { message } = useMessage();
     const queryClient = useQueryClient();
 
@@ -120,7 +122,7 @@ const FavoriteButton = ({ storeId, initialStatus, appearance = 'overlay', style 
             const res = await favoriteService.getStatus(storeId);
             return res?.isFavorite ?? res?.favorite ?? false;
         },
-        enabled: !preview && isLoggedIn && initialStatus === undefined,
+        enabled: !preview && !swiping && isLoggedIn && initialStatus === undefined,
         initialData: initialStatus,
     });
     const isFavorite = favoriteData ?? false;
@@ -153,7 +155,7 @@ const FavoriteButton = ({ storeId, initialStatus, appearance = 'overlay', style 
     const blocked = toggleMutation.isPending || (statusUnknown && (!statusFailed || statusFetching));
 
     return (
-        <Tooltip title={statusUnknown ? accessibleLabel : undefined}><button
+        <Tooltip title={accessibleLabel}><button
             type="button"
             onClick={handleToggle}
             disabled={blocked}

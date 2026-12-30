@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AddressSearch from './AddressSearch';
+import { searchStoreAddresses } from '../../../services/addressService';
 
-const api = vi.hoisted(() => ({ get: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../../api/axios', () => ({ default: api }));
 vi.mock('../../common/icons', async importOriginal => ({
     ...(await importOriginal()),
@@ -21,7 +22,115 @@ const deferred = () => {
 };
 
 describe('address search result boundaries', () => {
-    beforeEach(() => api.get.mockReset());
+    beforeEach(() => {
+        api.get.mockReset();
+        api.post.mockReset();
+    });
+
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each([
+        ['timeout', { code: 'ECONNABORTED' }],
+        ['rate limit', { response: { status: 429 } }],
+        ['unavailable', { status: 503 }],
+    ])('keeps the explicitly selected public provider on %s and manual retry', async (_, failure) => {
+        vi.stubEnv('DEV', false);
+        vi.stubEnv('VITE_JUSO_STORE_SEARCH_ENABLED', 'true');
+        api.post.mockRejectedValueOnce(failure).mockResolvedValueOnce([{
+            roadAddress: '합성로 1', zipCode: '00001', buildingName: '합성관',
+        }]);
+        const onMeta = vi.fn();
+        render(<AddressSearch storeAddress onMeta={onMeta} />);
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '합성로' } });
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/address/store-search', { query: '합성로' });
+        expect(api.get).not.toHaveBeenCalled();
+        expect(onMeta).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
+        const option = await screen.findByRole('option');
+        expect(screen.getByText('출처 · 행정안전부')).toBeInTheDocument();
+        fireEvent.mouseDown(option);
+        expect(api.post).toHaveBeenCalledTimes(2);
+        expect(api.post).toHaveBeenLastCalledWith('/api/address/store-search', { query: '합성로' });
+        expect(api.get).not.toHaveBeenCalled();
+        expect(onMeta).toHaveBeenCalledExactlyOnceWith({
+            zipCode: '00001', addressDetail: '합성관', latitude: null, longitude: null,
+        });
+    });
+
+    it('keeps member location search on Kakao when public store search is enabled', async () => {
+        vi.stubEnv('DEV', false);
+        vi.stubEnv('VITE_JUSO_STORE_SEARCH_ENABLED', 'true');
+        api.get.mockResolvedValueOnce({ documents: [{ ...address('합성로 2'), x: '2', y: '1' }] });
+        const onMeta = vi.fn();
+        render(<AddressSearch onMeta={onMeta} />);
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '합성로' } });
+        const option = await screen.findByRole('option');
+        expect(screen.queryByText('출처 · 행정안전부')).not.toBeInTheDocument();
+        fireEvent.mouseDown(option);
+        expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/address/search', { params: { query: '합성로' } });
+        expect(api.post).not.toHaveBeenCalled();
+        expect(onMeta).toHaveBeenCalledExactlyOnceWith({
+            zipCode: '12345', addressDetail: '건물', latitude: 1, longitude: 2,
+        });
+    });
+
+    it('keeps only address text and the postal code from store results', async () => {
+        api.post.mockResolvedValueOnce([{
+            roadAddress: ' 합성 주소 ', zipCode: '00001', jibunAddress: '합성 지번',
+            latitude: 'omit', longitude: 'omit', entX: 'omit', entY: 'omit', raw: { extra: 'omit' },
+        }]);
+        expect(await searchStoreAddresses('합성 주소')).toEqual([{
+            roadAddress: '합성 주소', zipCode: '00001', jibunAddress: '합성 지번',
+            buildingName: '', latitude: null, longitude: null,
+        }]);
+    });
+
+    it.each([
+        { roadAddress: '  ' }, { zipCode: 'invalid' }, { zipCode: 1 },
+        { buildingName: { extra: 'omit' } }, { jibunAddress: [] },
+    ])('rejects malformed store address fields without using member search (%#)', async invalid => {
+        api.post.mockResolvedValueOnce([{ roadAddress: '합성 주소', zipCode: '00001', ...invalid }]);
+        await expect(searchStoreAddresses('합성 주소')).rejects.toThrow('Invalid store address results');
+        expect(api.get).not.toHaveBeenCalled();
+    });
+
+    it('shows a cooldown instead of an empty result and does not repeat a rate limited search', async () => {
+        api.post.mockRejectedValueOnce({ status: 429 });
+        render(<AddressSearch storeAddress onChange={vi.fn()} />);
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '검증로' } });
+        expect(await screen.findByRole('alert')).toHaveTextContent('잠시 후 다시 검색해주세요');
+        expect(api.post).toHaveBeenCalledTimes(1);
+        expect(api.get).not.toHaveBeenCalled();
+    });
+
+    it('retries the store search without falling back to member location or inferring coordinates', async () => {
+        api.post.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce([{
+            roadAddress: '검증로 1', jibunAddress: '검증동 2', zipCode: '01234', buildingName: '검증관',
+            latitude: 37, longitude: 127,
+        }]);
+        const onChange = vi.fn();
+        const onMeta = vi.fn();
+        render(<AddressSearch storeAddress onChange={onChange} onMeta={onMeta} />);
+        const input = screen.getByRole('textbox');
+        fireEvent.change(input, { target: { value: ' 검증로 ' } });
+        expect(await screen.findByRole('alert')).toHaveTextContent('주소 검색에 실패했어요');
+        fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
+        const result = await screen.findByRole('option');
+        expect(result).toHaveTextContent('검증로 1');
+        expect(screen.getByText('출처 · 행정안전부')).toBeInTheDocument();
+        expect(result.closest('[data-sentry-block]')).not.toBeNull();
+        expect(result).toHaveTextContent('지번 검증동 2');
+        expect(result).toHaveTextContent('01234');
+        expect(api.post).toHaveBeenCalledTimes(2);
+        expect(api.post).toHaveBeenLastCalledWith('/api/address/store-search', { query: '검증로' });
+        expect(api.get).not.toHaveBeenCalled();
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onChange).toHaveBeenCalledExactlyOnceWith('검증로 1');
+        expect(onMeta).toHaveBeenCalledExactlyOnceWith({
+            zipCode: '01234', addressDetail: '검증관', latitude: null, longitude: null,
+        });
+    });
 
     it('does not invent a result state or request for short input', async () => {
         render(<AddressSearch />);

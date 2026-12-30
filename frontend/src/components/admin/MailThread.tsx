@@ -5,14 +5,14 @@ import { adminKeys } from '../../hooks/queryKeys';
 import { WorkspaceActivityContext } from '../layout/workspaceActivity';
 import { Button, DataState } from '../common';
 import {
-    CheckCircleOutlined, ClockCircleOutlined, CopyOutlined, DeleteOutlined, FileTextOutlined,
+    CheckCircleOutlined, CheckOutlined, ClockCircleOutlined, CopyOutlined, DeleteOutlined, FileTextOutlined,
     FolderOutlined, HourglassOutlined, MailOutlined, PaperClipOutlined, SendOutlined,
 } from '../common/icons';
 import { Bone } from '../common/Skeletons';
 import DetailInfoRows from '../common/DetailInfoRows';
 import IconTool from '../common/IconTool';
 import SvgIcon from '../common/SvgIcon';
-import useMessage from '../../hooks/useMessage';
+import useCopyFeedback from '../../hooks/useCopyFeedback';
 import UnderlinedTextButton from '../common/UnderlinedTextButton';
 import CopyableText from '../common/CopyableText';
 import MailOriginal, { type MailView } from './MailOriginal';
@@ -82,18 +82,11 @@ function ThreadMessage({ entry, active, ownerId, ...header }: HeaderProps & { ac
 }
 
 function BodyTools({ entry, mode, toggle, formatted }: ToolProps) {
-    const { message } = useMessage();
-    const copy = async () => {
-        if (!entry.text) return;
-        try {
-            await navigator.clipboard.writeText(entry.text);
-            message.success('복사했어요.');
-        } catch {
-            message.error('복사하지 못했어요. 브라우저의 클립보드 권한을 확인해 주세요.');
-        }
-    };
+    const { copied, copy } = useCopyFeedback(entry.text);
     return <div className="reserve-mail-body-tools" role="group" aria-label="본문 도구">
-        <IconTool label="본문 텍스트 복사" icon={<CopyOutlined aria-hidden="true" />} onClick={copy} disabled={!entry.text} />
+        <IconTool label={copied ? '본문 텍스트 복사됨' : '본문 텍스트 복사'}
+            icon={copied ? <CheckOutlined aria-hidden="true" /> : <CopyOutlined aria-hidden="true" />}
+            onClick={copy} disabled={!entry.text} />
         {toggle && <>
             <IconTool label="글자로만 보기" icon={<SvgIcon className="anticon" glyph={TextGlyph} />}
                 pressed={mode === 'text'} active={mode === 'text'} disabled={!formatted || !entry.text}

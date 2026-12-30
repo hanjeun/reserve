@@ -77,7 +77,13 @@ class MemberRoleBoundaryTest {
             return saved;
         });
 
-        memberService.join(request);
+        when(marketingConsentHistoryRepository.save(any(MarketingConsentHistory.class))).thenAnswer(call -> {
+            MarketingConsentHistory history = call.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(history, "createdAt",
+                    java.time.LocalDateTime.of(2026, 12, 25, 8, 0));
+            return history;
+        });
+        assertThat(memberService.join(request).memberId()).isEqualTo(1L);
 
         ArgumentCaptor<Member> savedMember = ArgumentCaptor.forClass(Member.class);
         verify(memberRepository).save(savedMember.capture());

@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
 import Bone from '../common/Bone';
 import SkeletonText from '../common/SkeletonText';
-import { useSegmentedClassName } from '../common/segmentedStyle';
+import { segmentedClassName } from '../common/segmentedStyle';
 import FilterToolbarSkeleton from '../common/FilterToolbarSkeleton';
 import AdminTableSkeletonTable from '../common/AdminTableSkeletonTable';
 import StatCard from '../common/StatCard';
@@ -125,7 +125,7 @@ export function AdsRouteSkeleton() {
 
 function PaymentOperationsRouteSkeleton() {
     const narrow = !useWideCard();
-    const gridClass = useSegmentedClassName('reserve-segmented--grid');
+    const gridClass = segmentedClassName('reserve-segmented--grid');
     const options = [
         { value: 'ready', label: '오래된 READY' }, { value: 'issues', label: '수동 대사' },
         { value: 'webhooks', label: '웹훅 inbox' }, { value: 'ads', label: '광고 결제' },

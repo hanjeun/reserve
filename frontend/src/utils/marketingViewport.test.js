@@ -85,13 +85,18 @@ it('바가 열릴 때 이미 푸터 끝에 있던 경우만 끝을 따라가요'
 it('보이는 영역만 작아지면 헤더와 푸터에 각각 가려지는 만큼만 반영해요', () => {
     const top = () => document.documentElement.style.getPropertyValue('--marketing-toolbar-top');
     const bottom = () => document.querySelector('footer').style.getPropertyValue('--marketing-toolbar-bottom');
+    const visible = () => document.documentElement.style.getPropertyValue('--marketing-visible-height');
     resize(712, 12);
     expect([top(), bottom()]).toEqual(['12px', '40px']);
+    expect(visible()).toBe('712px');
+    expect(document.documentElement.style.getPropertyValue('--marketing-layout-height')).toBe('764px');
     expect(window.scrollTo).not.toHaveBeenCalled();
     resize(764);
     expect([top(), bottom()]).toEqual(['0px', '0px']);
+    expect(visible()).toBe('');
+    resize(712, 12);
     controls.dispose();
-    expect([top(), bottom()]).toEqual(['', '']);
+    expect([top(), bottom(), visible()]).toEqual(['', '', '']);
 });
 
 it('keeps the phone and scene stable during keyboard pan and restores the stage when the keyboard closes without blur', () => {

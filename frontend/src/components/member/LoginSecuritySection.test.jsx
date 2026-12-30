@@ -376,7 +376,12 @@ it('기기 등록용 소셜 확인 뒤 등록까지 마치면 같은 확인으�
         { id: 'a'.repeat(64), os: 'windows', browser: 'chrome', current: true, sessionState: 'ACTIVE' },
     ]);
     render(<AntApp><MemoryRouter initialEntries={['/my-page?security=verified']}><LoginSecuritySection user={owner} /></MemoryRouter></AntApp>);
-    fireEvent.click(await screen.findByRole('button', { name: '이 기기 등록' }));
+    let registered;
+    fixture.api.registerCurrentDevice.mockReturnValueOnce(new Promise(resolve => { registered = resolve; }));
+    const register = await screen.findByRole('button', { name: '이 기기 등록' });
+    fireEvent.click(register);
+    expect(register).toHaveAttribute('aria-busy', 'true');
+    registered();
     expect(await screen.findByText('이 기기 · 로그인 중 · 등록됨')).toBeVisible();
     expect(fixture.api.registerCurrentDevice).toHaveBeenCalledExactlyOnceWith(owner.id);
     expect(fixture.api.getRegisteredDevices).toHaveBeenCalledTimes(2);

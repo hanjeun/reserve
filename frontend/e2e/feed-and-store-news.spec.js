@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
+import { dragPhotoToTrash } from './photo-touch.mjs';
 import { store } from './fixtures/reservation-release-preview';
 
 test.use({ screenshot: 'off', trace: 'off', video: 'off' });
@@ -23,6 +24,21 @@ const pageData = (content) => ({
     content,
     page: { number: 0, size: 12, totalElements: content.length, totalPages: content.length ? 1 : 0 },
 });
+
+async function expectEditorActions(editor) {
+    const controls = editor.locator('.reserve-modal-actions > button');
+    await expect(controls).toHaveCount(4);
+    const boxes = await controls.evaluateAll(nodes => nodes.map(button => ({
+        top: button.offsetTop, left: button.offsetLeft, fits: button.scrollWidth <= button.clientWidth + 1,
+    })));
+    expect(boxes[0].top).toBe(boxes[1].top);
+    expect(boxes[2].top).toBe(boxes[3].top);
+    expect(boxes[2].top).toBeGreaterThan(boxes[0].top);
+    expect(boxes[0].left).toBe(boxes[2].left);
+    expect(boxes[1].left).toBe(boxes[3].left);
+    expect(boxes[1].left).toBeGreaterThan(boxes[0].left);
+    expect(boxes.every(button => button.fits)).toBe(true);
+}
 
 async function setup(page, role) {
     const state = { profile: null, news: [], posts: [], reviews: [], uploads: 0, saved: null };
@@ -362,6 +378,7 @@ test('benefits write icon opens the approval writer directly and keeps a photo a
         .getByLabel('혜택 사진 선택')
         .setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: image });
     await expect(editor).toContainText('혜택은 승인 후 공개돼요.');
+    await expectEditorActions(editor);
     await editor.getByRole('button', { name: '미리보기', exact: true }).click();
     await expect(editor.getByText('새로운 가게 소식', { exact: true })).toBeVisible();
     await expect(editor.locator('.reserve-benefit-description')).toHaveText('같은 원문으로 전하는 소식이에요.');
@@ -420,6 +437,10 @@ for (const theme of ['light', 'dark']) test(`photo uploads keep the add tile fir
     const preview = thumbnail.getByRole('button', { name: /미리보기$/ });
     const remove = thumbnail.getByRole('button', { name: /삭제$/ });
     await preview.focus();
+    await preview.press('Tab');
+    await expect(remove).toBeFocused();
+    await remove.press('Shift+Tab');
+    await expect(preview).toBeFocused();
     const thumbnailBox = await position(thumbnail);
     const previewBox = await position(preview);
     const removeBox = await position(remove);
@@ -441,8 +462,11 @@ for (const theme of ['light', 'dark']) test(`photo uploads keep the add tile fir
     await expect(photos).toHaveCount(5);
     await viewer.locator('.ant-image-preview-close').click();
     await expect(viewer).toBeHidden();
-    if (testInfo.project.use.hasTouch) await remove.tap();
-    else await remove.click();
+    if (testInfo.project.use.hasTouch) {
+        await dragPhotoToTrash(page, preview, remove, true);
+        await expect(photos).toHaveCount(5);
+        await dragPhotoToTrash(page, preview, remove);
+    } else await remove.click();
     await expect(photos).toHaveCount(4);
 });
 
@@ -462,6 +486,7 @@ test('an ordinary member chooses a public profile and publishes a photo without 
         .getByLabel('피드 사진 선택')
         .setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: image });
     await expect(editor.getByRole('combobox', { name: '연결할 내 가게' })).toHaveCount(0);
+    await expectEditorActions(editor);
     await editor.getByRole('button', { name: '미리보기', exact: true }).click();
     await expect(editor.getByRole('article')).toHaveText(/공개 작성자/);
     await editor.getByRole('button', { name: '게시하기', exact: true }).click();

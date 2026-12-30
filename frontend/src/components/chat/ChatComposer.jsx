@@ -4,6 +4,7 @@ import { Menu, Popover } from 'antd';
 import { ArrowRightOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined, SmileOutlined, StopOutlined } from '../common/icons';
 import { SpinIndicator } from '../common/Loading';
 import DataState from '../common/DataState';
+import Tooltip from '../common/Tooltip';
 import ChatImagePicker from './ChatImagePicker';
 import { filesFromTransfer } from '../../utils/chatAttachments';
 
@@ -182,7 +183,7 @@ function ComposerTools({ input, trigger, value, onChange, maxLength, blocked, dr
             if (usesTouchInput()) input.current?.blur();
         }}
         afterOpenChange={visible => { if (visible) focusPanel(); }}>
-        <button ref={trigger} type="button" className="reserve-chat-tool" aria-label="채팅 입력 도구"
+        <Tooltip title="채팅 입력 도구" disabled={open}><button ref={trigger} type="button" className="reserve-chat-tool" aria-label="채팅 입력 도구"
             onClickCapture={event => { keyboardEntry.current = event.detail === 0 ? 'first' : null; }}
             onKeyDown={event => {
                 if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && panel !== 'emoji') {
@@ -195,7 +196,7 @@ function ComposerTools({ input, trigger, value, onChange, maxLength, blocked, dr
             }} aria-haspopup="menu"
             aria-expanded={open} aria-controls={open ? id : undefined} disabled={blocked}>
             <span className="reserve-chat-attach-glyph" data-open={open} aria-hidden="true"><PlusOutlined /></span>
-        </button>
+        </button></Tooltip>
     </Popover>;
 }
 ComposerTools.propTypes = {
@@ -248,7 +249,7 @@ export default function ChatComposer({ value, onChange, onSend, sending = false,
                 if (!blocked && (value.trim() || hasAttachments)) onSend();
             }
         }} placeholder={placeholder} aria-label={inputLabel} maxLength={maxLength} rows={1} disabled={disabled} />;
-    const send = <button type="button" className="reserve-chat-send reserve-messenger-send" onClick={event => {
+    const send = <Tooltip title={sendLabel}><button type="button" className="reserve-chat-send reserve-messenger-send" onClick={event => {
         if (canCancel) onCancel();
         else if (canRestart) onRestart();
         else onSend();
@@ -257,7 +258,7 @@ export default function ChatComposer({ value, onChange, onSend, sending = false,
         disabled={!stopAnswer && (disabled || (sending ? !canCancel : (!canRestart && !value.trim() && !hasAttachments)))} aria-label={sendLabel}
         data-action={stopAnswer ? 'stop' : canRestart ? 'restart' : undefined} aria-busy={sending && !stopAnswer || undefined}>
         {sendIcon}
-    </button>;
+    </button></Tooltip>;
     const onPaste = onStageFiles ? pasteFiles : undefined;
     const renderComposer = (control, previews, expanded, fileAction) => {
         const tools = <ComposerTools input={input} trigger={trigger} value={value} onChange={onChange} maxLength={maxLength}

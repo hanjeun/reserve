@@ -1,3 +1,16 @@
+/* 같은 단계의 두 선택지는 같은 폭으로, 하나만 가능한 경우에는 전체 폭으로 둔다. */
+.reserve-action-pair, .reserve-login-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 12px;
+}
+:is(.reserve-action-pair, .reserve-login-actions) > * { min-width: 0; }
+:is(.reserve-action-pair, .reserve-login-actions) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (max-width: 360px) {
+    .reserve-action-pair, .reserve-login-actions { gap: 8px; }
+}
+
 /* 대화형 카드의 그림자는 공통 토큰과 함께 관리하고 인라인으로 덮지 않는다. */
 .reserve-card {
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);     /* = shadows.card */
@@ -1125,7 +1138,8 @@ input:disabled {
     display: block;
     inline-size: 100%;
     block-size: 100%;
-    object-fit: cover;
+    object-fit: contain;
+    background-color: var(--ant-color-fill-quaternary);
 }
 .reserve-picture-upload.ant-upload-wrapper .ant-upload-list-picture-card .ant-upload-list-item-actions {
     display: flex;
@@ -1261,24 +1275,22 @@ input:disabled {
 .reserve-picture-upload--grid .reserve-sortable-upload-item.is-dragging { opacity: 0.3; }
 
 .reserve-photo-upload-thumbnail--tap-preview { --reserve-photo-tools-opacity: 0; }
-.reserve-photo-quick-preview {
-    display: none;
-    position: absolute;
-    inset: 0;
-    inline-size: 100%;
-    background: transparent;
-    border: 0;
-    padding: 0;
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
-}
+/* 모바일은 미리보기 버튼 하나가 사진 전체를 받아요. 키보드로 들어오면 두 도구를 함께 보여요. */
 @media (hover: none), (pointer: coarse) {
-    .reserve-photo-upload-thumbnail--tap-preview > .reserve-photo-actions { pointer-events: none; }
-    .reserve-photo-upload-thumbnail--tap-preview .reserve-photo-quick-preview { display: block; }
+    .reserve-photo-upload-thumbnail--tap-preview:not(:has(:focus-visible)) .reserve-photo-quick-preview {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        inline-size: 100%;
+    }
 }
 .reserve-photo-upload-thumbnail--tap-preview[data-input-modality="touch"] { --reserve-photo-tools-opacity: 0; }
-.reserve-photo-upload-thumbnail--tap-preview[data-input-modality="touch"] > .reserve-photo-actions { pointer-events: none; }
-.reserve-photo-upload-thumbnail--tap-preview[data-input-modality="touch"] .reserve-photo-quick-preview { display: block; }
+.reserve-photo-upload-thumbnail--tap-preview[data-input-modality="touch"] .reserve-photo-quick-preview {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    inline-size: 100%;
+}
 .reserve-photo-upload-thumbnail--tap-preview:has(> .reserve-photo-actions > :focus-visible) { --reserve-photo-tools-opacity: 1; }
 
 .reserve-photo-drag-preview, .reserve-photo-drag-preview > .reserve-photo-upload-thumbnail {
@@ -1286,7 +1298,19 @@ input:disabled {
     block-size: 100%;
     pointer-events: none;
 }
-.reserve-photo-drag-preview { border-radius: var(--radius-md, 10px); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2); }
+.reserve-photo-drag-preview {
+    border-radius: var(--radius-md, 10px);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
+    transition: transform 160ms ease-out, opacity 140ms ease-out;
+}
+.reserve-photo-drag-preview[data-over="true"] { transform: scale(0.35); opacity: 0; }
+.reserve-chat-sortable-photo.is-dragging:has([data-input-modality="touch"]) { opacity: 0.3; }
+.reserve-profile-photo-gesture > [data-input-modality] {
+    height: 100%;
+    -webkit-touch-callout: none;
+    user-select: none;
+}
+.reserve-profile-photo-gesture.is-dragging { opacity: 0.3; }
 .reserve-photo-trash {
     position: fixed;
     inset: auto 0 0;
@@ -1305,29 +1329,33 @@ input:disabled {
     content: '';
     position: absolute;
     inset: 0;
-    background: var(--ant-color-bg-container, #fff);
-    backdrop-filter: blur(10px);
-    background: color-mix(in srgb, var(--ant-color-bg-container, #fff) 65%, transparent);
-    mask-image: linear-gradient(transparent, #000 45%);
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
+    -webkit-mask-image: linear-gradient(transparent, #000 46%);
+    mask-image: linear-gradient(transparent, #000 46%);
 }
 .reserve-photo-trash[data-open="true"] { opacity: 1; visibility: visible; }
 .reserve-photo-trash-target {
     position: relative;
     display: grid;
-    justify-items: center;
-    gap: 2px;
-    min-inline-size: 96px;
-    padding: 8px 12px;
-    border-radius: var(--radius-md, 10px);
-    background: var(--ant-color-bg-container, #fff);
-    color: var(--ant-color-error, #d9363e);
-    box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
-    transition: background 150ms ease, color 150ms ease;
+    inline-size: 60px;
+    block-size: 60px;
 }
-.reserve-photo-trash-target > .anticon { font-size: var(--reserve-icon-glyph-size, 20px); }
-.reserve-photo-trash-target[data-over="true"] { color: #fff; background: var(--ant-color-error, #d9363e); }
+.reserve-photo-trash-target > span {
+    display: grid;
+    place-items: center;
+    color: var(--c-text-tertiary, #8b95a1);
+    transition: transform 180ms ease-out, color 150ms ease;
+}
+.reserve-photo-trash-target .anticon { font-size: var(--reserve-icon-target-size, 44px); }
+.reserve-photo-trash-target[data-over="true"] > span { color: var(--c-text-secondary, #4e5968); }
+@media (prefers-reduced-motion: no-preference) {
+    .reserve-photo-trash[data-open="false"] .reserve-photo-trash-target > span { transform: translateY(8px) scale(0.8); }
+    .reserve-photo-trash-target[data-over="true"] > span { transform: scale(1.1); }
+}
 @media (prefers-reduced-motion: reduce) {
-    .reserve-photo-trash, .reserve-photo-trash-target { transition: none; }
+    .reserve-photo-trash, .reserve-photo-trash-target > span, .reserve-photo-drag-preview { transition: none; }
+    .reserve-photo-drag-preview[data-over="true"] { transform: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
     .reserve-sortable-upload-item :is(.ant-upload-list-item, .reserve-photo-upload-thumbnail) {

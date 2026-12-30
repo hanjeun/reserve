@@ -100,6 +100,18 @@ it('uses one shared three-row skeleton for an explicitly confirmed pending searc
     const view = show(value);
     expect(screen.getAllByLabelText('검색 결과를 불러오는 중')).toHaveLength(1);
     expect(view.container.querySelectorAll('li.reserve-search-recent-item')).toHaveLength(3);
+    const rows = view.container.querySelectorAll('.reserve-search-skeleton-row');
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+        expect(row).not.toHaveClass('reserve-search-recent-term');
+        expect(row.closest('a, button, [tabindex]')).toBeNull();
+        expect(row.querySelector('a, button, [tabindex]')).toBeNull();
+        fireEvent.mouseOver(row);
+        fireEvent.click(row);
+    }
+    for (const handler of [view.onSubmit, view.onChoose, value.personalQuery.refetch, value.publicQuery.refetch]) {
+        expect(handler).not.toHaveBeenCalled();
+    }
     expect(screen.queryByRole('heading')).toBeNull(); expect(view.container.querySelector('.reserve-data-state')).toBeNull();
     expect(view.container.querySelectorAll('.reserve-skeleton-block--local')).toHaveLength(9);
 });

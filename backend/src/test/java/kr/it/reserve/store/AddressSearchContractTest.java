@@ -1,7 +1,10 @@
 package kr.it.reserve.store;
 
+import kr.it.reserve.global.error.StoreException;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.store.controller.AddressController;
+import kr.it.reserve.store.service.JusoAddressSearch;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -10,6 +13,8 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestTemplate;
 
@@ -18,10 +23,12 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -29,7 +36,38 @@ class AddressSearchContractTest {
 
     private final RestTemplate restTemplate = mock(RestTemplate.class);
     private final RateLimiter rateLimiter = mock(RateLimiter.class);
-    private final AddressController controller = new AddressController(restTemplate, rateLimiter);
+    private final JusoAddressSearch juso = mock(JusoAddressSearch.class);
+    private final AddressController controller = new AddressController(restTemplate, rateLimiter, juso);
+
+    @Test
+    void storeSearchUsesOnlyJusoAndSharesTheMemberAndIpBudgets() {
+        var member = mock(Member.class);
+        when(member.getId()).thenReturn(41L);
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(member, null, List.of()));
+        SecurityContextHolder.setContext(context);
+        try {
+            when(rateLimiter.tryConsume("41", RateLimiter.Policy.ADDRESS_SEARCH_MEMBER)).thenReturn(true);
+            var result = List.of(new JusoAddressSearch.Address("검증로 1", "검증동 1", "01234", "검증관"));
+            when(juso.search("검증로")).thenReturn(result);
+            var response = controller.searchStoreAddress(new AddressController.StoreAddressQuery("검증로"), request());
+            assertThat(response.getData()).isEqualTo(result);
+            verify(rateLimiter).tryConsume("41", RateLimiter.Policy.ADDRESS_SEARCH_MEMBER);
+            verify(rateLimiter).tryConsume("192.0.2.10", RateLimiter.Policy.ADDRESS_SEARCH);
+            verifyNoInteractions(restTemplate);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void storeSearchStopsBeforeAnyProviderWhenRateLimited() {
+        var http = request();
+        when(rateLimiter.tryConsume("192.0.2.10", RateLimiter.Policy.ADDRESS_SEARCH)).thenReturn(false);
+        assertThatThrownBy(() -> controller.searchStoreAddress(new AddressController.StoreAddressQuery("검증로"), http))
+                .isInstanceOfSatisfying(StoreException.class, e -> assertThat(e.getStatus().value()).isEqualTo(429));
+        verifyNoInteractions(juso, restTemplate);
+    }
 
     @ParameterizedTest
     @CsvSource({"-2147483648, 1", "5, 5", "2147483647, 10"})

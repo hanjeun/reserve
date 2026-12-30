@@ -47,6 +47,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -81,6 +82,8 @@ public class MemberService {
     private AccountUpdateInvalidations contentUpdates;
     private final PwnedPasswordChecker pwnedPasswordChecker;
     private final MarketingConsentHistoryRepository marketingConsentHistoryRepository;
+    @Autowired(required = false)
+    private MarketingConsentRecorder consentRecorder;
     private final ApplicationEventPublisher events;
     private final UploadTransactions uploads;
 
@@ -92,8 +95,11 @@ public class MemberService {
     private static final String PWNED_PASSWORD_MESSAGE =
             "다른 사이트에서 유출된 적이 있는 비밀번호예요. 다른 비밀번호를 사용해주세요.";
 
+    public record SignupResult(Long memberId, LocalDate marketingConsentOn) {}
+    public record AgreementResult(boolean marketingAgreed, LocalDate marketingConsentOn) {}
+
     @Transactional
-    public Long join(MemberSignupRequest signupRequest) {
+    public SignupResult join(MemberSignupRequest signupRequest) {
         // 서버 측 필수 약관 동의 검증 (프론트 우회 방어)
         if (!signupRequest.isTermsAgreed()) {
             throw new MemberException("필수 약관에 동의해주세요.", HttpStatus.BAD_REQUEST);
@@ -121,7 +127,7 @@ public class MemberService {
         String encodedPassword = bCryptPasswordEncoder.encode(signupRequest.getPassword());
         // 외부 비밀번호 확인 뒤 코드 검증과 같은 DB 잠금 안에서 만료를 다시 확인한다.
         emailVerificationService.consumeVerifiedEmail(signupRequest.getEmail(), signupRequest.getVerificationTicket());
-        Member member = memberRepository.save(Member.builder()
+        Member signup = Member.builder()
                 .name(signupRequest.getName())
                 .email(signupRequest.getEmail())
                 .securityContactEmail(signupRequest.getEmail())
@@ -130,10 +136,12 @@ public class MemberService {
                 .provider(AuthProvider.LOCAL)
                 .termsAgreed(true)
                 .marketingAgreed(signupRequest.isMarketingAgreed())
-                .build());
-        recordMarketingConsent(member, signupRequest.isMarketingAgreed(),
+                .build();
+        signup.confirmMailAddress(signupRequest.getEmail());
+        Member member = memberRepository.save(signup);
+        LocalDate recorded = recordMarketingConsent(member, signupRequest.isMarketingAgreed(),
                 MarketingConsentHistory.Source.LOCAL_SIGNUP);
-        return member.getId();
+        return new SignupResult(member.getId(), recorded);
     }
 
     public Member findById(Long id) {
@@ -271,27 +279,27 @@ public class MemberService {
         }
         member.setMarketingAgreed(marketingAgreed);
         Member updated = memberRepository.save(member);
-        recordMarketingConsent(updated, marketingAgreed, MarketingConsentHistory.Source.SETTINGS);
-        return MemberResponse.fromEntity(updated);
+        LocalDate recorded = recordMarketingConsent(updated, marketingAgreed, MarketingConsentHistory.Source.SETTINGS);
+        return MemberResponse.fromEntity(updated, recorded);
     }
 
-    /**
-     * 위치 기반 거리순 정렬용 좌표 등록/수정.
-     * 브라우저 Geolocation 거부·인앱 브라우저 미지원 시 사용자가 마이페이지에서
-     * 주소 검색으로 직접 등록하는 폴백 경로 — StoreForm의 AddressSearch와 동일한
-     * Kakao 주소 검색 결과(latitude/longitude)를 그대로 저장.
-     */
+    /** 회원 위치는 카카오 주소 검색 결과를 저장해요. 좌표만 보내는 기존 요청은 주소를 보존해요. */
     @Transactional
-    /** 주소가 없거나 비어 있는 좌표 전용 요청은 기존 주소를 지우지 않는다. */
     public MemberResponse updateLocation(Long memberId, LocationUpdateRequest request) {
         Member member = findByIdForUpdate(memberId);
 
         member.setLatitude(request.getLatitude());
         member.setLongitude(request.getLongitude());
 
-        if (hasText(request.getAddress()))       member.setLocationAddress(request.getAddress());
-        if (hasText(request.getZipCode()))       member.setLocationZipCode(request.getZipCode());
-        if (hasText(request.getAddressDetail())) member.setLocationAddressDetail(request.getAddressDetail());
+        if (hasText(request.getAddress())) member.setLocationAddress(request.getAddress());
+        // 전체 주소를 저장할 때는 이전 주소의 우편번호와 동·호수가 섞이지 않아야 해요.
+        if (request.isReplaceAddress() && request.isAddressSelectionComplete()) {
+            member.setLocationZipCode(hasText(request.getZipCode()) ? request.getZipCode() : null);
+            member.setLocationAddressDetail(hasText(request.getAddressDetail()) ? request.getAddressDetail() : null);
+        } else {
+            if (hasText(request.getZipCode())) member.setLocationZipCode(request.getZipCode());
+            if (hasText(request.getAddressDetail())) member.setLocationAddressDetail(request.getAddressDetail());
+        }
 
         return MemberResponse.fromEntity(memberRepository.save(member));
     }
@@ -305,22 +313,28 @@ public class MemberService {
      * termsAgreed(필수)는 항상 true로 세팅, marketingAgreed(선택)는 사용자 선택값 반영.
      */
     @Transactional
-    public void agreeTerms(Long memberId, boolean marketingAgreed) {
+    public AgreementResult agreeTerms(Long memberId, boolean marketingAgreed) {
         Member member = findByIdForUpdate(memberId);
-        boolean firstAgreement = !member.isTermsAgreed();
-        boolean marketingChanged = member.isMarketingAgreed() != marketingAgreed;
+        // 늦게 도착한 가입 요청이 설정에서 이미 철회한 동의를 되살리지 않아요.
+        if (member.isTermsAgreed()) {
+            if (member.isMarketingAgreed() != marketingAgreed) {
+                throw new MemberException("이미 가입을 마쳤어요. 수신 여부는 마이페이지에서 변경해주세요.", HttpStatus.CONFLICT);
+            }
+            return new AgreementResult(marketingAgreed, null);
+        }
         member.setTermsAgreed(true);
         member.setMarketingAgreed(marketingAgreed);
-        if (firstAgreement || marketingChanged) {
-            recordMarketingConsent(member, marketingAgreed, MarketingConsentHistory.Source.SOCIAL_SIGNUP);
-        }
+        LocalDate recorded = recordMarketingConsent(member, marketingAgreed, MarketingConsentHistory.Source.SOCIAL_SIGNUP);
+        return new AgreementResult(marketingAgreed, recorded);
     }
 
-    private void recordMarketingConsent(
+    private LocalDate recordMarketingConsent(
             Member member,
             boolean agreed,
             MarketingConsentHistory.Source source) {
-        marketingConsentHistoryRepository.save(MarketingConsentHistory.create(member, agreed, source));
+        var history = marketingConsentHistoryRepository.save(MarketingConsentHistory.create(member, agreed, source));
+        if (consentRecorder != null) consentRecorder.record(history);
+        return MarketingConsentHistory.consentDay(history.getCreatedAt());
     }
 
     @Transactional(readOnly = true)

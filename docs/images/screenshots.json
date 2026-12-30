@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "purpose": "README screenshots captured from the production site.",
+  "purpose": "README screenshots from the public site and the local preview with sample stores.",
   "files": [
     {
       "path": "home.jpg",
@@ -17,29 +17,29 @@
     },
     {
       "path": "stores.png",
-      "bytes": 84424,
-      "sha256": "f6fb851b3afe86c07af3d49b52f11e0ad471e06ac15a4e48f05f7c79c76bcf7e",
-      "source": "https://app.reserve.it.kr/stores",
-      "capturedAt": "2026-10-26T06:50:33.147Z",
+      "bytes": 91763,
+      "sha256": "992bd554e8357bb341ca4adc14729b87ae6cdd413264f18e200b084ba4d7e871",
+      "source": "/stores?view=list",
+      "capturedAt": "2026-12-30T03:01:00.240Z",
       "viewport": {
         "width": 1600,
         "height": 900
       },
       "mimeType": "image/png",
-      "generator": "Playwright CLI"
+      "generator": "Playwright Chromium, local preview with sample stores"
     },
     {
       "path": "store-detail.png",
-      "bytes": 228456,
-      "sha256": "59dd44e441108efd9acb3079b93230e7f535699c230129b35ca103f8090053c6",
-      "source": "https://app.reserve.it.kr/store/5",
-      "capturedAt": "2026-10-26T06:50:34.854Z",
+      "bytes": 136344,
+      "sha256": "5f6254a6ba4e420d844ce309370319bb2798dd37eb990d860bdf1f684a6df78d",
+      "source": "git:1a35ae3a:docs/images/store-detail.png",
+      "capturedAt": null,
       "viewport": {
         "width": 1600,
         "height": 900
       },
       "mimeType": "image/png",
-      "generator": "Playwright CLI"
+      "generator": "Existing published screenshot"
     },
     {
       "path": "business.jpg",

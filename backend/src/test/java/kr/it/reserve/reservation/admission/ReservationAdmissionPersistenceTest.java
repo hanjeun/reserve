@@ -117,6 +117,30 @@ class ReservationAdmissionPersistenceTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation WHERE store_id = ?", Integer.class, store.getId())).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation_request WHERE member_id = ?", Integer.class, customers.getFirst().getId())).isEqualTo(1);
     }
+
+    @Test void movingAndCreatingAtDifferentTimesCannotBypassTheDailyMemberLimit() throws Exception {
+        var customer = customers.getFirst();
+        var existing = service.createReservation(request(), customer);
+        var target = date.plusDays(1);
+        var create = request();
+        create.setReservationDate(target);
+        var edit = new ReservationUpdateRequest(target, LocalTime.of(13, 0), null, null, null);
+        var results = parallel(2, index -> {
+            try {
+                if (index == 0) service.updateReservation(existing.getId(), edit, customer);
+                else service.createReservation(create, customer);
+                return true;
+            } catch (ReservationException conflict) {
+                assertThat(conflict.getMessage()).contains("중복");
+                return false;
+            }
+        });
+        assertThat(results).containsExactlyInAnyOrder(true, false);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM reservation WHERE member_id = ? AND store_id = ? AND reservation_date = ?
+                AND status IN ('PENDING', 'CONFIRMED')
+                """, Integer.class, customer.getId(), store.getId(), target)).isOne();
+    }
     @Test void aDifferentPayloadCannotReuseTheCommittedRequest() {
         var request = request(); service.createReservation(request, customers.getFirst()); request.setGuestCount(2);
         assertThatThrownBy(() -> service.createReservation(request, customers.getFirst())).isInstanceOf(ReservationException.class).hasMessageContaining("요청 번호");

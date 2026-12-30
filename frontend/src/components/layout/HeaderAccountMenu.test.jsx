@@ -34,7 +34,7 @@ vi.mock('antd', () => ({
 }));
 vi.mock('../../api/axios', () => ({ default: { post: vi.fn() } }));
 vi.mock('../../store/useAuthStore', () => ({
-    default: Object.assign(() => authState, { getState: () => ({ logout }) }),
+    default: Object.assign(() => authState, { getState: () => ({ ...authState, logout }) }),
 }));
 vi.mock('../../hooks/useMessage', () => ({ default: vi.fn() }));
 vi.mock('../../hooks/useMemberPlan', () => ({ default: planQuery }));

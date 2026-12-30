@@ -4,7 +4,10 @@ export function installMarketingTooltips(document) {
     tooltip.className = 'marketing-tooltip'; tooltip.id = 'marketing-tooltip'; tooltip.role = 'tooltip'; tooltip.hidden = true;
     document.body.append(tooltip);
     let current, timer, description, keyboard = false;
-    const triggerOf = target => target instanceof view.Element ? target.closest('[data-marketing-tooltip]') : null;
+    // 정적 렌더링된 공통 푸터에도 소개 화면의 툴팁을 연결해요.
+    const triggerOf = target => target instanceof view.Element
+        ? target.closest('[data-marketing-tooltip], :is(.reserve-header-search, .bounce-arrow, .reserve-social)[aria-label]')
+        : null;
     const contains = (target, node) => node instanceof view.Node && target.contains(node);
     const close = () => {
         view.clearTimeout(timer); tooltip.hidden = true;
@@ -17,7 +20,7 @@ export function installMarketingTooltips(document) {
     const show = trigger => {
         if (!trigger.isConnected || !trigger.getClientRects().length || document.hidden) return;
         close(); current = trigger; description = trigger.getAttribute('aria-describedby');
-        tooltip.textContent = trigger.dataset.marketingTooltip;
+        tooltip.textContent = trigger.dataset.marketingTooltip || trigger.getAttribute('aria-label');
         tooltip.hidden = false;
         trigger.setAttribute('aria-describedby', [description, tooltip.id].filter(Boolean).join(' '));
         const box = trigger.getBoundingClientRect(), width = tooltip.offsetWidth, height = tooltip.offsetHeight;

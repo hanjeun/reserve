@@ -78,6 +78,25 @@ class PersonalStoreRegistrationTest {
     }
 
     @Test @Transactional
+    void storeCanOpenWithAnAddressBeforeCoordinatesAreAvailable() {
+        var owner = user();
+        owner.setRole(Role.BUSINESS);
+        var request = freeSpace();
+        request.setAddress("도로명 검증로 1");
+        request.setAddressDetail("검증관");
+        request.setZipCode("01234");
+        var id = stores.createStore(request, owner).getId();
+        entities.flush();
+        entities.clear();
+        var saved = entities.find(Store.class, id);
+        assertThat(saved.getAddress()).isEqualTo("도로명 검증로 1");
+        assertThat(saved.getAddressDetail()).isEqualTo("검증관");
+        assertThat(saved.getZipCode()).isEqualTo("01234");
+        assertThat(saved.getLatitude()).isNull();
+        assertThat(saved.getLongitude()).isNull();
+    }
+
+    @Test @Transactional
     void canCreateEditCloseAndRegisterAgainWithoutBusinessPrivileges() {
         Member owner = user();
         var created = stores.createStore(freeSpace(), owner);

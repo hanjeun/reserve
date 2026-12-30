@@ -4,6 +4,8 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, DataState, FilterToolbar, FormField, FormInput, FormModal } from '../common';
 import ListFilter from '../common/ListFilter';
+import IconTool from '../common/IconTool';
+import { QrcodeOutlined } from '../common/icons';
 import { AnimatedListingContent } from '../common/AnimatedContent';
 import FieldRequirement from '../common/FieldRequirement';
 import StoreListViewToggle from '../store/StoreListViewToggle';
@@ -147,7 +149,7 @@ function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores
         if (!isCurrent() || operation.current !== null || !isActive(entry)) return;
         confirm({ title: `${entry.entryNumber}번 접수를 취소할까요?`, content: '취소한 접수는 다시 대기 상태로 바꿀 수 없어요.',
             okText: '접수 취소', cancelText: '돌아가기', okButtonProps: { danger: true },
-            onOk: () => write(entry.id, signal => waitingService.updateStatus(storeId, entry.id, 'CANCELLED', signal), '대기 접수를 취소했어요.') });
+            onOk: () => write('cancel', signal => waitingService.updateStatus(storeId, entry.id, 'CANCELLED', signal), '대기 접수를 취소했어요.') });
     };
     const changeDraft = (key, value) => {
         if (operation.current !== null) return;
@@ -204,16 +206,19 @@ function WaitingBoard({ store, stores, storesLoading, storesError, refetchStores
     else {
         notice = <>
             <div className="reserve-waiting-summary">
-                <div><h3>대기 명단</h3><p>{board.data
-                    ? `${dateLabel(board.data.businessDate)} · 대기 ${active.filter(entry => entry.status === 'WAITING').length}팀 · 호출 ${active.filter(entry => entry.status === 'CALLED').length}팀`
-                    : '대기 현황을 확인하지 못했어요.'}</p></div>
+                <div className="reserve-waiting-board-info">
+                    <div><h3>대기 명단</h3><p>{board.data
+                        ? `${dateLabel(board.data.businessDate)} · 대기 ${active.filter(entry => entry.status === 'WAITING').length}팀 · 호출 ${active.filter(entry => entry.status === 'CALLED').length}팀`
+                        : '대기 현황을 확인하지 못했어요.'}</p></div>
+                    {['ONSITE', 'BOTH'].includes(intakeMode) && <IconTool label="현장 접수 QR" icon={<QrcodeOutlined aria-hidden="true" />}
+                        disabled={paused || busy || !board.data} onClick={() => setQrOpen(true)} />}
+                </div>
                 <div className="reserve-waiting-actions">
                     <Button variant={paused ? 'primary' : 'outline'} size="sm" disabled={busy || !board.data} loading={pending === 'intake'}
                         onClick={() => write('intake', signal => waitingService.updateIntake(storeId, !paused, signal),
                             paused ? '웨이팅 접수를 시작했어요.' : '신규 접수를 중지했어요. 기존 대기는 유지돼요.')}>
                         {paused ? '접수 시작' : '접수 중지'}
                     </Button>
-                    {['ONSITE', 'BOTH'].includes(intakeMode) && <Button variant="outline" size="sm" disabled={paused || busy || !board.data} onClick={() => setQrOpen(true)}>현장 접수 QR</Button>}
                     <Button variant="primary" size="sm" disabled={busy || paused || !board.data} onClick={showForm}>대기 접수</Button>
                 </div>
             </div>

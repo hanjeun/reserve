@@ -36,7 +36,7 @@ final class LocalFaqTool implements ToolCallback {
         var text = field(input, "question");
         if (text.isBlank() || text.length() > 160) throw new IllegalArgumentException("Invalid FAQ question");
         var query = PublicFaqQuery.parse("RESERVE FAQ: " + text, help).orElseThrow();
-        var confirmed = expected(query);
+        var confirmed = query.expected(help);
         if (confirmed.isEmpty()) return "{}";
         var answer = query.direct() != null ? Optional.of(query.direct()) : search.apply(query);
         return answer.filter(confirmed.get()::equals).map(article -> json("articleId", article.id())).orElse("{}");
@@ -50,20 +50,7 @@ final class LocalFaqTool implements ToolCallback {
     Optional<PublicHelp.Article> resolve(PublicFaqQuery query, String output) {
         if (!query.searchable() || "{}".equals(output)) return Optional.empty();
         var id = field(output, "articleId");
-        return expected(query).filter(article -> article.id().equals(id));
-    }
-
-    private Optional<PublicHelp.Article> expected(PublicFaqQuery query) {
-        if (!query.searchable()) return Optional.empty();
-        var target = query.direct();
-        if (target == null) {
-            String normalized = PublicHelp.normalize(query.text());
-            var intents = help.articles().stream().filter(item -> item.describesIntent(normalized)).limit(2).toList();
-            if (intents.size() > 1) return Optional.empty();
-            target = intents.isEmpty() ? query.topic() : intents.getFirst();
-        }
-        return Optional.ofNullable(target).filter(help.articles()::contains).filter(query::covers)
-                .filter(article -> query.topic() == null || article.equals(query.topic()));
+        return query.expected(help).filter(article -> article.id().equals(id));
     }
 
     private static String field(String input, String name) {

@@ -128,7 +128,7 @@ def main():
     if args.effort != 'none' and not boundary:
         parser.error('Reasoning effort comparisons use the boundary suite')
     key = os.environ.get('OPENAI_API_KEY', '')
-    if not args.checkpoint.is_file() or not (args.replay_only or key.startswith('sk-proj-')):
+    if not args.checkpoint.is_file() or not (args.replay_only or reliability.dialogue.valid_credential(key)):
         parser.error('Use the existing evaluation checkpoint and the RESERVE project credential')
     with sqlite3.connect(args.checkpoint.resolve().as_uri() + '?mode=ro', uri=True) as db:
         config = dict(db.execute('SELECT name,value FROM reliability_config'))

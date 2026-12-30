@@ -234,8 +234,8 @@ export default function StoreNewsComposer({ open, news, initialStoreId, stores, 
     useEditorDialog({ title: preview ? '가게 소식 미리보기' : target ? '가게 소식 수정' : '새 가게 소식',
         onClose: close, scrollResetKey: `${preview}:${previewView}`, width: 680, footer: <ModalActionGroup><Button variant="outline" size="sm" onClick={close} disabled={busy}>닫기</Button>
             <Button variant="secondary" size="sm" onClick={togglePreview} disabled={busy}>{preview ? '작성으로' : '미리보기'}</Button>
-            {(!target || target.state === 'DRAFT') && <Button variant="secondary" size="sm" onClick={() => submit(true)} disabled={busy}>임시저장</Button>}
-            <Button size="sm" onClick={() => submit(false)} loading={save.isPending} disabled={busy || blocked}>혜택 신청</Button></ModalActionGroup> });
+            {(!target || target.state === 'DRAFT') && <Button variant="secondary" size="sm" onClick={() => submit(true)} loading={save.isPending && save.variables?.request.draft} disabled={busy}>임시저장</Button>}
+            <Button size="sm" onClick={() => submit(false)} loading={save.isPending && !save.variables?.request.draft} disabled={busy || blocked}>혜택 신청</Button></ModalActionGroup> });
     return <>
         <div hidden={preview}><Form form={form} layout="vertical" disabled={busy} onValuesChange={changed => {
             dirty.current = true;

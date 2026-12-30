@@ -49,14 +49,9 @@ final class BulkMailWorker {
             store.hold(job, "CHECK_PROVIDER");
             return;
         }
-        if (members.findByIdAndDeletedAtIsNull(job.adminId())
-                .filter(admin -> admin.isAdmin() && !admin.isSuspended()).isEmpty()) {
-            refuse(job, "ADMIN_REVOKED");
-            return;
-        }
-        if (payload.marketing() && members.findByEmailAndDeletedAtIsNull(job.recipient())
-                .filter(member -> member.isMarketingAgreed() && !member.isSuspended()).isEmpty()) {
-            refuse(job, "CONSENT_REVOKED");
+        if (!authorized(job)) return;
+        if (payload.marketing() && !store.hasConsent(job, clock.millis())) {
+            store.refuse(job, "CONSENT_REVOKED");
             return;
         }
         try {
@@ -65,21 +60,24 @@ final class BulkMailWorker {
             store.deferBatch(job, clock.millis() + 1000L * Math.max(1, limited.retryAfterSeconds()));
             return;
         }
-        if (!store.beforeTransport(job, clock.millis())) return;
+        if (!store.beforeTransport(job, clock)) return;
+        if (payload.marketing() && (!authorized(job) || !store.readyForMarketingTransport(job, clock))) return;
         var response = transport.send(job, messageId);
         switch (response.result()) {
             case ACCEPTED -> {
                 if (store.accepted(job, response.id())) archive(job, messageId);
             }
-            case REJECTED -> refuse(job, "PROVIDER_REJECTED");
+            case REJECTED -> store.refuse(job, "PROVIDER_REJECTED");
             case REVIEW -> store.hold(job, "CHECK_PROVIDER");
             case RETRY -> store.retryTransport(job, clock.millis() + Math.min(900_000L, 5_000L << job.attempts()));
         }
     }
 
-    private void refuse(Job job, String reason) {
-        if (job.firstAttempt() != null) store.hold(job, "CHECK_PROVIDER");
-        else store.complete(job, "BLOCKED", reason, null);
+    private boolean authorized(Job job) {
+        if (members.findByIdAndDeletedAtIsNull(job.adminId())
+                .filter(admin -> admin.isAdmin() && !admin.isSuspended()).isPresent()) return true;
+        store.refuse(job, "ADMIN_REVOKED");
+        return false;
     }
 
     private void archive(Job job, String messageId) {

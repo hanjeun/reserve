@@ -264,6 +264,7 @@ describe('추가 인증', () => {
         render(<MfaFlow page onCancel={restart} />);
         const next = await screen.findByRole('button', { name: '로그인 다시 시작' });
         expect(next.closest('.ant-flex-justify-center')).not.toBeNull();
+        expect(next).toHaveStyle({ width: '100%' });
         expect(screen.queryByRole('button', { name: '인증 정보 다시 불러오기' })).toBeNull();
         fireEvent.click(next);
         expect(restart).toHaveBeenCalledTimes(1);
@@ -319,6 +320,64 @@ describe('추가 인증', () => {
         await waitFor(() => expect(done).toHaveBeenCalledWith({ id: 7, role: 'USER' }));
         expect(fixture.post).toHaveBeenCalledWith('/api/auth/mfa/email/send', undefined, expect.anything());
         expect(fixture.post).toHaveBeenCalledWith('/api/auth/mfa/verify', { kind: 'EMAIL', proof: '123456' }, expect.anything());
+    });
+
+    it('발송과 코드 확인 중 실행한 버튼만 로딩하고 다른 요청은 잠가요', async () => {
+        let sent, rejected;
+        fixture.post.mockReturnValueOnce(new Promise(resolve => { sent = resolve; }))
+            .mockReturnValueOnce(new Promise((_, reject) => { rejected = reject; }));
+        const view = { purpose: 'RISK_LOGIN', emailAvailable: true, expiresAt: new Date(Date.now() + 180000).toISOString() };
+        render(<MfaFlow page initialView={view} />);
+        fireEvent.click(screen.getByRole('button', { name: '이메일 코드로 확인' }));
+        const send = screen.getByRole('button', { name: '코드발송' });
+        const confirm = screen.getByRole('button', { name: '확인' });
+        fireEvent.click(send);
+        fireEvent.click(send);
+        expect(fixture.post).toHaveBeenCalledTimes(1);
+        expect(send).toHaveAttribute('aria-busy', 'true');
+        expect(confirm).not.toHaveAttribute('aria-busy');
+        expect(confirm).toBeDisabled();
+        expect(fixture.message.success).not.toHaveBeenCalled();
+        await act(async () => sent(null));
+        expect(fixture.message.success).toHaveBeenCalledExactlyOnceWith('인증 코드를 발송했어요.');
+        expect(await screen.findByText(/남은 시간 .*초 후 재발송/)).toBeInTheDocument();
+        const resend = screen.getByRole('button', { name: '재발송' });
+        expect(resend).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('이메일 인증 코드'), { target: { value: '123456' } });
+        fireEvent.click(confirm);
+        await waitFor(() => expect(confirm).toHaveAttribute('aria-busy', 'true'));
+        expect(resend).not.toHaveAttribute('aria-busy');
+        expect(resend).toBeDisabled();
+        await act(async () => rejected(Object.assign(new Error('인증 정보 오류'), { status: 400 })));
+        expect(await screen.findByRole('button', { name: '이메일 코드로 확인' })).toBeEnabled();
+    });
+
+    it('UTC 기준의 원래 인증 기한을 유지하고 화면 복귀 후 만료되면 다시 로그인해요', async () => {
+        const now = Date.now();
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+        const resume = time => {
+            clock.mockReturnValue(time);
+            act(() => document.dispatchEvent(new Event('visibilitychange')));
+        };
+        try {
+            fixture.post.mockResolvedValue(null);
+            const view = { purpose: 'RISK_LOGIN', emailAvailable: true, expiresAt: new Date(now + 120000).toISOString().slice(0, -1) };
+            const restart = vi.fn();
+            render(<MfaFlow page initialView={view} onCancel={restart} />);
+            fireEvent.click(screen.getByRole('button', { name: '이메일 코드로 확인' }));
+            fireEvent.click(screen.getByRole('button', { name: '코드발송' }));
+            expect(await screen.findByText('남은 시간 02:00 · 60초 후 재발송')).toBeInTheDocument();
+            fireEvent.change(screen.getByLabelText('이메일 인증 코드'), { target: { value: '123456' } });
+            resume(now + 61000);
+            expect(await screen.findByText('남은 시간 00:59')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: '재발송' }));
+            await waitFor(() => expect(screen.getByLabelText('이메일 인증 코드')).toHaveValue(''));
+            expect(screen.getByText('남은 시간 00:59')).toBeInTheDocument();
+            resume(now + 120000);
+            fireEvent.click(await screen.findByRole('button', { name: '로그인 다시 시작' }));
+            expect(restart).toHaveBeenCalledTimes(1);
+            expect(fixture.post).toHaveBeenCalledTimes(2);
+        } finally { clock.mockRestore(); }
     });
 
     it('이메일 발송 실패 뒤에는 발송 완료로 표시하지 않고 다시 요청할 수 있어요', async () => {
@@ -462,6 +521,55 @@ describe('추가 인증', () => {
         expect(fixture.post).toHaveBeenCalledWith('/api/auth/mfa/verify', { kind: 'BACKUP', proof: 'synthetic-code' }, expect.anything());
         expect(fixture.login).not.toHaveBeenCalled();
         expect(done).not.toHaveBeenCalled();
+    });
+    it('인증 수단 선택에서 뒤로 가는 동안 패스키 버튼에는 로딩을 표시하지 않아요', async () => {
+        const pending = Promise.withResolvers();
+        const cancel = vi.fn();
+        fixture.post.mockReturnValueOnce(pending.promise);
+        render(<MfaFlow page initialView={{ purpose: 'LOGIN', passkeyAvailable: true, totpAvailable: true }} onCancel={cancel} />);
+        act(() => expect(requestAuthenticationBack()).toBe(true));
+        const passkey = screen.getByRole('button', { name: '패스키로 확인' });
+        expect(passkey).toBeDisabled();
+        expect(passkey).not.toHaveAttribute('aria-busy');
+        expect(cancel).not.toHaveBeenCalled();
+        await act(async () => pending.resolve(null));
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(fixture.post).toHaveBeenCalledExactlyOnceWith('/api/auth/mfa/cancel', undefined, expect.anything());
+    });
+    it('인증 수단 해제는 누른 행에서만 로딩하고 실패하면 다시 선택할 수 있어요', async () => {
+        const pending = Promise.withResolvers();
+        fixture.post.mockReturnValueOnce(pending.promise);
+        render(<MfaFlow initialView={{ purpose: 'MANAGE', verified: true }} settings={{ required: false,
+            credentials: [{ id: 'phone', kind: 'PASSKEY', name: '모바일' }, { id: 'pc', kind: 'PASSKEY', name: 'PC' }] }} />);
+        const remove = screen.getByRole('button', { name: '모바일 해제' });
+        const other = screen.getByRole('button', { name: 'PC 해제' });
+        fireEvent.click(remove);
+        fireEvent.click(other);
+        await waitFor(() => expect(fixture.post).toHaveBeenCalledExactlyOnceWith('/api/auth/mfa/remove', { id: 'phone' }, expect.anything()));
+        expect(remove).toHaveAttribute('aria-busy', 'true');
+        expect(other).not.toHaveAttribute('aria-busy');
+        expect(other).toBeDisabled();
+        await act(async () => pending.reject(new Error('일시 오류')));
+        expect(remove).toBeEnabled();
+        expect(other).toBeEnabled();
+    });
+    it.each(['인증 앱 연결', '복구코드 재발급'])('계정이 바뀌면 이전 계정의 %s 응답을 표시하지 않아요', async name => {
+        const pending = Promise.withResolvers();
+        useAuthStore.setState({ user: { id: 7, role: 'USER' }, isLoggedIn: true });
+        fixture.post.mockReturnValueOnce(pending.promise);
+        render(<MfaFlow initialView={{ purpose: 'MANAGE', verified: true }} settings={{ required: false,
+            credentials: [{ id: 'phone', kind: 'PASSKEY', name: '모바일' }] }} />);
+        const submit = screen.getByRole('button', { name });
+        fireEvent.click(submit);
+        await waitFor(() => expect(fixture.post).toHaveBeenCalledOnce());
+        expect(submit).toHaveAttribute('aria-busy', 'true');
+        await act(async () => {
+            useAuthStore.getState().expireSession();
+            useAuthStore.setState({ user: { id: 8, role: 'USER' }, isLoggedIn: true });
+            pending.resolve({ secret: 'SYNTHETIC', uri: 'otpauth://totp/fixture?secret=SYNTHETIC', codes: ['synthetic-recovery'] });
+        });
+        expect(screen.queryByLabelText('인증 앱 코드')).toBeNull();
+        expect(screen.queryByText('synthetic-recovery')).toBeNull();
     });
     it('취소한 임시 인증을 서버에서 폐기한 뒤 화면을 닫아요', async () => {
         const cancel = vi.fn();
@@ -655,7 +763,8 @@ describe('추가 인증', () => {
         const group = screen.getByRole('group', { name: '인증 수단' });
         expect(group).toHaveClass('reserve-login-actions');
         const buttons = within(group).getAllByRole('button');
-        expect(buttons.map(button => button.textContent)).toEqual(labels);
+        expect(buttons.map(button => button.textContent)).toEqual(labels.map(label => label.replace(/로 확인$/, '')));
+        buttons.forEach((button, index) => expect(button).toHaveAccessibleName(labels[index]));
         expect(group.querySelector('svg')).toBeNull();
     });
     it('외부 연필 닫기는 설정 중인 인증 앱도 서버에서 폐기하고 중복 요청을 막아요', async () => {

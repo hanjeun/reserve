@@ -11,6 +11,7 @@ import kr.it.reserve.global.error.AuthException;
 import kr.it.reserve.global.error.MemberSuspendedException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.security.MemberRequestScope;
 import kr.it.reserve.global.security.PasswordPolicy;
 import kr.it.reserve.member.dto.MemberResponse;
 import kr.it.reserve.member.dto.MemberSignupRequest;
@@ -205,11 +206,11 @@ public class AuthApiController {
         if (!rateLimiter.tryConsume(ip, RateLimiter.Policy.SIGNUP)) {
             throw new AuthException("회원가입 시도가 너무 많아요. 잠시 후 다시 시도해주세요.", HttpStatus.TOO_MANY_REQUESTS);
         }
-        Long memberId = memberService.join(signupRequest);
-        Member newMember = memberService.findById(memberId);
+        var signup = memberService.join(signupRequest);
+        Member newMember = memberService.findById(signup.memberId());
         if (ipProtection != null) ipProtection.approveCurrent(newMember);
         handleTokenIssue(response, newMember);
-        return ApiResponse.success(MemberResponse.fromEntity(newMember), "회원가입 완료");
+        return ApiResponse.success(MemberResponse.fromEntity(newMember, signup.marketingConsentOn()), "회원가입 완료");
     }
 
     @PostMapping("/refresh")
@@ -235,18 +236,20 @@ public class AuthApiController {
         }
     }
 
-    /**
-     * 소셜 로그인 신규 가입 시 약관 동의 처리.
-     * termsAgreed(필수)는 서버에서 true로 세팅, marketingAgreed(선택)는 body에서 수신.
-     * body 미전송 시 marketingAgreed = false (보수적 기본값).
-     */
     @PostMapping("/agree-terms")
-    public ApiResponse<Void> agreeTerms(
+    public ApiResponse<MemberService.AgreementResult> agreeTerms(
             @AuthenticationPrincipal Member member,
-            @RequestBody(required = false) Map<String, Boolean> body) {
-        boolean marketingAgreed = body != null && Boolean.TRUE.equals(body.get("marketingAgreed"));
-        memberService.agreeTerms(member.getId(), marketingAgreed);
-        return ApiResponse.success(null, "약관 동의 완료");
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        MemberRequestScope.require(request, member.getId());
+        if (!Boolean.TRUE.equals(body.get("termsAgreed"))) {
+            throw new AuthException("필수 약관에 동의해주세요.", HttpStatus.BAD_REQUEST);
+        }
+        if (body.containsKey("marketingAgreed") && !(body.get("marketingAgreed") instanceof Boolean)) {
+            throw new AuthException("이메일 마케팅 수신 여부를 확인해주세요.", HttpStatus.BAD_REQUEST);
+        }
+        var result = memberService.agreeTerms(member.getId(), Boolean.TRUE.equals(body.get("marketingAgreed")));
+        return ApiResponse.success(result, "약관 동의 완료");
     }
 
     @PostMapping("/logout")

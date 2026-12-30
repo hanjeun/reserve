@@ -7,6 +7,7 @@ import kr.it.reserve.chat.entity.ChatReport;
 import kr.it.reserve.chat.entity.ChatRoom;
 import kr.it.reserve.chat.entity.SenderRole;
 import kr.it.reserve.chat.repository.ChatMessageRepository;
+import kr.it.reserve.chat.repository.ChatMessageHiddenRepository;
 import kr.it.reserve.chat.repository.ChatReportRepository;
 import kr.it.reserve.chat.repository.ChatRoomRepository;
 import kr.it.reserve.chat.repository.ChatReportEvidenceRepository;
@@ -33,9 +34,11 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -43,6 +46,7 @@ class ChatModerationServiceTest {
 
     @Mock ChatRoomRepository roomRepository;
     @Mock ChatMessageRepository messageRepository;
+    @Mock ChatMessageHiddenRepository hiddenRepository;
     @Mock ChatReportRepository reportRepository;
     @Mock StoreRepository storeRepository;
     @Mock ChatReportEvidenceRepository evidenceRepository;
@@ -61,6 +65,10 @@ class ChatModerationServiceTest {
                 .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
         assertThatThrownBy(() -> service.leave(customer, 21L, "OWNER"))
                 .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        assertThatThrownBy(() -> service.clearMessages(customer, 21L, "OWNER"))
+                .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.FORBIDDEN);
+        assertThatThrownBy(() -> service.clearMessages(owner, 21L, "ADMIN")).isInstanceOf(ChatException.class);
+        verifyNoInteractions(hiddenRepository);
 
         service.setHidden(customer, 21L, "MEMBER", true);
         service.leave(customer, 21L, "MEMBER");
@@ -73,6 +81,7 @@ class ChatModerationServiceTest {
                 .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.CONFLICT);
 
         service.leave(owner, 21L, "OWNER");
+        verify(hiddenRepository).hideVisibleInRoom(eq(21L), eq(owner.getId()), any());
         assertThat(room.hasLeft(SenderRole.OWNER, owner.getId())).isTrue();
         assertThat(room.hasLeft(SenderRole.OWNER, 9L)).isFalse();
     }

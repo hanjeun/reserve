@@ -73,6 +73,22 @@ it('터치와 좁은 화면에서도 장면 정착을 유지하고 모션 줄이
     expect(rootSnaps).toEqual([['', 'y mandatory'], ['(prefers-reduced-motion:reduce)', 'none']]);
 });
 
+it('모바일 소개 장면은 키보드 고정 높이, 현재 가용 높이, 기본 높이 순으로 적용하고 긴 내용은 자르지 않는다', () => {
+    const css = postcss.parse(readFileSync('../marketing/site.css', 'utf8'));
+    const mobile = {};
+    css.walkDecls(declaration => {
+        const rule = declaration.parent;
+        if (rule.selector === 'html' || rule.selector === '.marketing-feature' && rule.parent.params === '(max-width:768px)') {
+            mobile[declaration.prop] = declaration.value;
+        }
+    });
+    expect(mobile['--marketing-scene-viewport']).toBe('var(--marketing-preview-viewport-height,var(--marketing-visible-height,var(--marketing-layout-height,100svh)))');
+    expect(mobile['--marketing-content-height']).toBe('var(--marketing-scene-viewport)');
+    expect(mobile['min-height']).toContain('var(--marketing-scene-viewport)');
+    expect(mobile.height).toBe('auto');
+    expect(mobile['--marketing-feature-padding']).toContain('env(safe-area-inset-bottom');
+});
+
 it('정적 소개 아이콘도 마우스와 키보드로 설명을 확인하고 Escape로 닫아요', () => {
     main().innerHTML = '<a class="reserve-header-search" aria-label="회원가입"><svg></svg></a>'
         + '<button class="bounce-arrow" aria-label="다음 소개 보기"></button><a class="reserve-social" aria-label="GitHub"></a>';
@@ -180,6 +196,32 @@ it('finishes a wheel transition while the layout height stays stable', () => {
     } finally {
         style.removeProperty('--marketing-layout-height');
     }
+});
+
+it('이동 도중 도구 모음이 접혀도 다음 장면 시작에 정착한다', () => {
+    const style = document.documentElement.style;
+    try {
+        style.setProperty('--marketing-layout-height', '764px');
+        wheel(); frame(0); frame(180);
+        heights[0] = 790;
+        vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(854);
+        window.dispatchEvent(new Event('resize'));
+        frame(420);
+        expect(position).toBe(790);
+        expect(document.documentElement).not.toHaveClass('marketing-scrolling');
+    } finally {
+        style.removeProperty('--marketing-layout-height');
+    }
+});
+
+it('가로 화면에서 시연이 헤더 아래에 다 들어가지 않으면 장면을 건너뛰지 않고 스크롤을 허용한다', () => {
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(390);
+    const device = document.createElement('figure');
+    device.dataset.marketingScrollStop = '';
+    device.getBoundingClientRect = () => ({ top: 100, height: 360 });
+    document.querySelector('[data-index="0"]').append(device);
+    expect(wheel().defaultPrevented).toBe(false);
+    expect(callbacks.size).toBe(0);
 });
 
 it('moves to the built mobile rail target while the current title is typing', () => {

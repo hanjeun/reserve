@@ -1,9 +1,12 @@
 package kr.it.reserve.chat;
 
+import jakarta.persistence.EntityManager;
 import kr.it.reserve.chat.dto.ChatMessageResponse;
 import kr.it.reserve.chat.entity.*;
 import kr.it.reserve.chat.repository.*;
 import kr.it.reserve.chat.service.ChatMessageVisibilityService;
+import kr.it.reserve.chat.service.ChatModerationService;
+import kr.it.reserve.chat.service.ChatReportAuditService;
 import kr.it.reserve.chat.service.ChatRetractionService;
 import kr.it.reserve.chat.service.ChatService;
 import kr.it.reserve.chat.service.ChatIntroService;
@@ -26,8 +29,11 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.*;
 
 @DataJpaTest(showSql = false, properties = "spring.datasource.driver-class-name=org.h2.Driver")
-@Import({ChatService.class, ChatMessageVisibilityService.class, ChatRetractionService.class})
+@Import({ChatService.class, ChatMessageVisibilityService.class, ChatRetractionService.class, ChatModerationService.class})
 class ChatMessageVisibilityTest {
+    @Autowired EntityManager em;
+    @Autowired ChatModerationService moderation;
+    @MockitoBean ChatReportAuditService audit;
     @MockitoBean kr.it.reserve.file.service.UploadTransactions uploads;
     @Autowired ChatService chats;
     @MockitoBean ChatIntroService intro;
@@ -163,6 +169,80 @@ class ChatMessageVisibilityTest {
         visibility.hide(viewer, room.getId(), first.getId());
         assertThat(chats.listMyConversations(viewer, 0).getContent().getFirst().getLastMessagePreview())
                 .isEqualTo("메시지를 나에게만 삭제했어요.");
+    }
+
+    @Test void clearingSupportKeepsRoomAndEvidenceButHidesOldMessagesAndReplyTargetsOnlyForMe() {
+        var viewer = member("clear-viewer", Role.USER);
+        var admin = member("clear-agent", Role.ADMIN);
+        var room = room(viewer);
+        var other = message(room(member("clear-other", Role.USER)), admin, "다른 대화");
+        var first = message(room, viewer, "첫 메시지");
+        var last = message(room, admin, "사진이 있는 원문");
+        room.onMessageSent(SenderRole.ADMIN, last.getCreatedAt(), last.getContent());
+        visibility.hide(viewer, room.getId(), first.getId());
+        var cursor = retractions.changes(viewer, room.getId(), 0, 0).nextHiddenId();
+
+        moderation.clearMessages(viewer, room.getId(), "MEMBER");
+        moderation.clearMessages(viewer, room.getId(), "MEMBER");
+        em.flush();
+        em.clear();
+
+        assertThat(hidden.count()).isEqualTo(2);
+        assertThat(chats.isMessageHidden(viewer.getId(), other.getId())).isFalse();
+        assertThat(retractions.changes(viewer, room.getId(), 0, cursor).hiddenMessageIds()).containsExactly(last.getId());
+        assertThat(retractions.changes(admin, room.getId(), 0, 0).hiddenMessageIds()).isEmpty();
+        assertThat(chats.totalUnreadCount(viewer)).isZero();
+        assertThat(chats.getSupportConversation(viewer).getMessages()).isEmpty();
+        assertThat(chats.listMyConversations(viewer, 0).getContent()).singleElement().satisfies(summary ->
+                assertThat(summary.getLastMessagePreview()).isEqualTo("메시지를 나에게만 삭제했어요."));
+        assertThat(chats.getRoomAsAdmin(room.getId(), admin.getId())).extracting(ChatMessageResponse::getContent)
+                .containsExactly(first.getContent(), last.getContent());
+        var evidence = ChatMessageResponse.forReport(messages.findById(last.getId()).orElseThrow());
+        assertThat(evidence.getContent()).isEqualTo(last.getContent());
+        assertThat(evidence.getImageUrl()).isNotNull();
+
+        var reply = chats.sendReply(admin, room.getId(), SenderRole.ADMIN, "새 답장", "reply-after-clear", last.getId());
+        assertThat(reply.getReplyToMessageId()).isEqualTo(last.getId());
+        assertThat(chats.getSupportConversation(viewer).getMessages()).singleElement().satisfies(item -> {
+            assertThat(item.getId()).isEqualTo(reply.getId());
+            assertThat(item.getReplyToMessageId()).isNull();
+        });
+        assertThat(chats.totalUnreadCount(viewer)).isOne();
+        assertThatThrownBy(() -> chats.sendReply(viewer, room.getId(), SenderRole.MEMBER, "답장", "hidden", first.getId()))
+                .isInstanceOf(ChatException.class).extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test void clearedHistorySkipsLargeHiddenWindowsAndRetainsOnlyThePollingCursor() {
+        var viewer = member("history-viewer", Role.USER);
+        var admin = member("history-agent", Role.ADMIN);
+        var room = room(viewer);
+        for (int i = 0; i < 101; i++) {
+            messages.save(ChatMessage.builder().room(room).senderRole(SenderRole.ADMIN)
+                    .senderMemberId(admin.getId()).content("과거 메시지 " + i).build());
+        }
+        var last = message(room, admin, "이전 사진");
+        moderation.clearMessages(viewer, room.getId(), "MEMBER");
+        var changes = retractions.changes(viewer, room.getId(), 0, 0);
+        assertThat(changes.hiddenMessageIds()).hasSize(100);
+        assertThat(changes.hasMoreHidden()).isTrue();
+        assertThat(retractions.changes(viewer, room.getId(), 0, changes.nextHiddenId()).hiddenMessageIds())
+                .hasSize(2).contains(last.getId());
+        assertThat(chats.getNewMessages(room.getId(), 0L, viewer.getId())).singleElement().satisfies(cursor -> {
+            assertThat(cursor.isHidden()).isTrue();
+            assertThat(cursor.getId()).isEqualTo(last.getId());
+            assertThat(cursor.getContent()).isNull();
+            assertThat(cursor.getImageUrl()).isNull();
+        });
+        assertThat(chats.getNewMessages(room.getId(), last.getId(), viewer.getId())).isEmpty();
+        assertThat(chats.getSupportConversation(viewer).getMessages()).isEmpty();
+        var fresh = chats.sendAsAdmin(admin, room.getId(), "새 메시지");
+        assertThat(chats.getNewMessages(room.getId(), 0L, viewer.getId()))
+                .extracting(ChatMessageResponse::getId).containsExactly(fresh.getId());
+        var page = chats.getOlderMessages(room.getId(), fresh.getId() + 1, 10, viewer.getId());
+        assertThat(page.getMessages()).extracting(ChatMessageResponse::getId).containsExactly(fresh.getId());
+        assertThat(page.isHasMore()).isFalse();
+        assertThat(chats.getOlderMessages(room.getId(), fresh.getId(), 10, viewer.getId()).getMessages()).isEmpty();
+        assertThat(chats.getOlderMessages(room.getId(), fresh.getId(), 10, admin.getId()).getMessages()).hasSize(10);
     }
 
     @Test void withdrawingAccountRemovesOnlyItsVisibilityPreferences() {

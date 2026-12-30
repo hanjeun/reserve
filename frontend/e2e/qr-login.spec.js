@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { devices } from '@playwright/test';
 import { expect, test } from './fixtures/releaseTest.js';
+import { collectBrowserDiagnostics } from './fixtures/browser-diagnostics.js';
 import { canonicalApiPath } from '../src/api/apiVersion.js';
 
 test.use({ serviceWorkers: 'block' });
@@ -10,17 +11,35 @@ const challenge = { id: '00000000-0000-4000-8000-000000000091', code: '042815', 
 const approvalPath = `/qr/approve#request=${challenge.id}`;
 const codeField = page => page.getByLabel('화면에 표시된 숫자 6자리');
 const approveButton = page => page.getByRole('button', { name: '로그인 승인', exact: true });
+const diagnostics = new WeakMap();
+
+async function checkBrowser(page) {
+    const monitor = diagnostics.get(page);
+    if (!monitor) return;
+    await monitor.stop();
+    expect(monitor.read().filter(entry => entry.kind !== 'request-cancelled')).toEqual([]);
+}
+
+test.afterEach(async ({ page }) => checkBrowser(page));
 
 async function preview(page, baseURL, flow, signedIn = null) {
     const local = new URL(baseURL);
     expect(['localhost', '127.0.0.1', '[::1]']).toContain(local.hostname);
     const context = page.context();
+    const apiOrigins = [];
+    diagnostics.set(page, await collectBrowserDiagnostics(page, {
+        origin: local.origin, apiOrigins, captureIssues: context.browser()?.browserType().name() === 'chromium',
+        expectedHttp: (method, path, status) => method === 'POST' && canonicalApiPath(path) === '/api/auth/qr-login/approve'
+            && (status === 400 || status === 410 && flow.expired),
+    }));
     await context.routeWebSocket(url => url.host !== local.host, socket => socket.close());
     // 개발 서버에서 API 출처가 달라도 모든 API는 여기서 끝내고 로컬 앱 자원만 통과시켜요.
     await context.route(url => url.origin !== local.origin || url.pathname.startsWith('/api/'), async route => {
         const request = route.request();
-        const path = canonicalApiPath(new URL(request.url()).pathname);
+        const url = new URL(request.url());
+        const path = canonicalApiPath(url.pathname);
         if (!path.startsWith('/api/')) return route.abort();
+        if (!apiOrigins.includes(url.origin)) apiOrigins.push(url.origin);
         const ok = data => route.fulfill({ json: { success: true, data } });
         const fail = (status, message) => route.fulfill({ status, json: { success: false, message } });
         if (request.resourceType() === 'eventsource') return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\n\n' });
@@ -83,7 +102,11 @@ async function openQr(page) {
 async function scanQr(phone, modal) {
     // 화면에 렌더링된 QR을 메모리에서만 읽고, 배포용 QR도 경로와 해시만 로컬로 열어요.
     const image = await modal.locator('.reserve-qr-symbol svg').screenshot({ animations: 'disabled' });
-    await phone.setContent('<div id="reader"></div>');
+    // WebKit도 같은 로컬 출처에서 메모리 이미지의 blob URL을 읽을 수 있게 한다.
+    await phone.route('/__qr-reader__.html', route => route.fulfill({
+        contentType: 'text/html', body: '<!doctype html><div id="reader"></div>',
+    }), { times: 1 });
+    await phone.goto('/__qr-reader__.html');
     await phone.addScriptTag({ path: createRequire(import.meta.url).resolve('html5-qrcode/html5-qrcode.min.js') });
     const link = new URL(await phone.evaluate(async png => {
         const file = new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'qr.png', { type: 'image/png' });
@@ -109,7 +132,8 @@ test('PC 로그인 QR을 휴대폰으로 읽고 같은 회원의 승인 후 내 
     expect(flow.issue).toEqual({ rememberMe: false });
     const code = await modal.locator('.reserve-qr-approval-code [aria-hidden="true"]').innerText();
     expect(code).toBe(challenge.code);
-    const phone = await browser.newPage({ ...devices['Pixel 7'], baseURL, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    const device = browser.browserType().name() === 'webkit' ? devices['iPhone 15 Pro'] : devices['Pixel 7'];
+    const phone = await browser.newPage({ ...device, baseURL, serviceWorkers: 'block', reducedMotion: 'reduce' });
     try {
         await preview(phone, baseURL, flow, member);
         await scanQr(phone, modal);
@@ -128,6 +152,7 @@ test('PC 로그인 QR을 휴대폰으로 읽고 같은 회원의 승인 후 내 
         expect(flow.approvals).toEqual([{ body: { id: challenge.id, code }, memberId: String(member.id) }]);
         await page.bringToFront();
         await expectReservations(page, flow);
+        await checkBrowser(phone);
     } finally {
         gate.resolve();
         await phone.close();

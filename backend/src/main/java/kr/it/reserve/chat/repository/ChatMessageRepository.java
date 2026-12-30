@@ -106,4 +106,15 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     /** 폴링용 — 이 ID보다 뒤에 온 메시지를 오래된 것부터 제한 조회한다. */
     Slice<ChatMessage> findByRoomIdAndIdGreaterThanOrderByIdAsc(Long roomId, Long afterId, Pageable pageable);
+
+    // 삭제 구간이 한 페이지를 채워도 빈 페이지를 차례로 넘기지 않아요.
+    @Query("""
+            SELECT m FROM ChatMessage m
+             WHERE m.room.id = :roomId AND m.id > :afterId AND m.id < :beforeId
+               AND NOT EXISTS (SELECT h.id FROM ChatMessageHidden h
+                                WHERE h.member.id = :viewerId AND h.message.id = m.id)
+            """)
+    Slice<ChatMessage> findVisibleWindow(@Param("roomId") Long roomId, @Param("viewerId") Long viewerId,
+                                         @Param("afterId") long afterId, @Param("beforeId") long beforeId,
+                                         Pageable pageable);
 }

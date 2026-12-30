@@ -105,6 +105,7 @@ GitHub Actions가 검사와 빌드를 수행해요. Lightsail의 Blue/Green 컨�
 - 갱신 주기와 사용 기한은 서비스 기준으로 24시간이에요. 스케줄러가 꺼져 있어도 기한이 지나거나 승인 목록·처리 조건이 달라지면 기존 결과를 쓰지 않아요. 정렬과 건수 조회 모두 가게 공개 여부와 검토한 가게명·주소·우편번호를 다시 확인해요.
 - [좌표제공 검색 API](https://business.juso.go.kr/jst/jstCoordApiSearch)의 EPSG:5179 응답은 서버 메모리에서만 1m 단위로 반올림해요. 격자 반올림으로 생기는 평면 오차는 최대 약 0.71m예요. 방문자 위치의 정밀도, 투영 오차와 제공기관별 건물 기준점 차이는 별도예요. 방문자 위치는 요청 안에서만 투영하고 주소 제공기관에 전달하지 않아요. 가게 격자 중심까지의 근사 거리를 기존 가게와 같은 정렬 기준으로 환산해 페이지를 나눠요. 광고 우선순위와 동점 시 가게 ID 내림차순을 유지해요. 한 격자 안에서는 가게 간 거리 차이를 구분하지 못해요. 공공 자료의 좌표·격자·거리값은 응답, 지도, DB 저장 필드, 공유 캐시에 넣지 않아요.
 - 위치 정보가 감지된 로그와 Sentry 전송은 제외해요. 브라우저는 압축 녹화 데이터도 검사하고 판독하지 못한 전송은 중단해요. Grafana 메일은 민감한 본문을 일반 안내로 바꿔요. 별도 발송되는 제목에 위치 정보가 있거나 민감한 알림에 이미지가 첨부되면 발송을 중단해요. [메일 본문 형식](https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/#emails)은 `GF_EMAILS_CONTENT_TYPES=text/html`로 제한하고 읽기 전용 템플릿과 화면 캡처 비활성을 확인해요.
+- Grafana 운영 알림은 앱의 [메일 로고](../../frontend/public/icons/reserve-mail-wordmark.png)를 공개 경로 `/icons/reserve-mail-wordmark.png`에 먼저 배포하고, 해당 주소에서 PNG가 열리는지 확인한 뒤 [알림 템플릿](../../grafana/emails/ng_alert_notification.html)을 별도로 적용해요. 모든 수신자에게 같은 URL을 사용하고 이미지가 차단되면 RESERVE 대체 텍스트를 표시해요.
 - 주소·거리순·지도·로그·백업 변경 시 합성 자료로 `JusoDistanceSecurityTest`, `JusoDistanceOrderingTest`, `StoreSearchOrderingTest`, `LocationTelemetryTest`, `LogbackProfileTest`, `telemetryPrivacy.test.js`, `grafana-email-template_test.go`를 확인해요. 각서 개인정보·승인키·실제 응답을 테스트 자료로 사용하지 않아요.
 
 ### 사업자 등록정보 확인
@@ -121,7 +122,7 @@ GitHub Actions가 검사와 빌드를 수행해요. Lightsail의 Blue/Green 컨�
 
 문의와 관리자 메일은 발송과 같은 HTML 템플릿으로 미리 봐요. 첨부는 브라우저에서 확인하고 전송할 때 업로드해요. 미리보기는 공개 문의 IP별, 관리자 회원별 분당 20회로 제한해요.
 
-Resend의 [수신 웹훅](https://resend.com/docs/dashboard/receiving/create-receiving-webhook) `email.received`를 `POST /api/inquiries/inbound/resend`로 전달해요. Svix 서명과 수신 주소를 확인한 뒤 수신 식별자별로 한 번 저장해요. 상대 주소와 `Message-ID`·`In-Reply-To`·`References`로 대화를 연결해요. 관리자 상세에서만 HTML을 격리해 표시하고 외부 이미지는 선택할 때 불러와요.
+Resend의 [수신 웹훅](https://resend.com/docs/dashboard/receiving/create-receiving-webhook) `email.received`를 `POST /api/inquiries/inbound/resend`로 전달해요. Svix 서명과 수신 주소를 확인한 뒤 수신 식별자별로 한 번 저장해요. 상대 주소와 `Message-ID`·`In-Reply-To`·`References`로 대화를 연결해요. 관리자 상세에서만 HTML을 격리해 표시해요. 현재 선택한 메일의 서식 보기에서 검증된 HTTPS 이미지 출처를 최대 32개까지 허용해요. [메일함](messaging.md)에서 외부 이미지 요청 범위와 열람 정보 노출 가능성을 확인할 수 있어요.
 
 관리자 메일함과 문의 관리는 `summary=true`로 한 페이지에 최대 20건을 조회해요. 본문은 80자까지만 미리 보여주고, 한 건을 선택하면 해당 메시지를 포함한 대화와 첨부 정보를 불러와요. [메일함](messaging.md)에서 앞뒤 메시지도 이어서 확인할 수 있어요.
 

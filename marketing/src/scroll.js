@@ -1,4 +1,4 @@
-import { isMarketingPreviewEditing, marketingLayoutHeight, marketingViewportHeight, MARKETING_PREVIEW_EDITS } from './viewport';
+import { isMarketingPreviewEditing, marketingLayoutHeight, marketingSceneBounds, marketingViewportHeight, MARKETING_PREVIEW_EDITS } from './viewport';
 
 export function installMarketingScroll(document, motion, leavePreview = () => {}) {
     const view = document.defaultView;
@@ -12,10 +12,9 @@ export function installMarketingScroll(document, motion, leavePreview = () => {}
     let targetWidth;
     let targetHeight;
 
-    const headerHeight = () => {
-        const rect = document.querySelector('.marketing-header')?.getBoundingClientRect();
-        return (rect?.height ?? 64) + Math.max(0, rect?.top ?? 0);
-    };
+    const visible = () => marketingSceneBounds(document);
+    const sceneStart = node => node.getBoundingClientRect().top + view.scrollY - visible().header;
+    const sceneEnd = node => node.getBoundingClientRect().bottom + view.scrollY - visible().bottom;
     const viewportHeight = () => marketingViewportHeight(document);
     const maximum = () => Math.max(0, root.scrollHeight - (root.clientHeight || viewportHeight()));
     const clamp = value => Math.max(0, Math.min(maximum(), value));
@@ -33,11 +32,11 @@ export function installMarketingScroll(document, motion, leavePreview = () => {}
         quietTimer = view.setTimeout(resetGesture, 160);
     };
     const settle = () => { cancel(); view.clearTimeout(quietTimer); resetGesture(); };
-    const scrollTo = (target, duration = 420) => {
+    const scrollTo = (target, { duration = 420, stopOnResize = true } = {}) => {
         cancel();
         const end = () => clamp(typeof target === 'function' ? target() : target);
         targetWidth = view.innerWidth;
-        if (typeof target !== 'function') targetHeight = marketingLayoutHeight(document);
+        if (stopOnResize) targetHeight = marketingLayoutHeight(document);
         const start = view.scrollY;
         root.classList.add('marketing-scrolling');
         if (motion.matches || Math.abs(end() - start) < 1) {
@@ -58,30 +57,36 @@ export function installMarketingScroll(document, motion, leavePreview = () => {}
     };
 
     const stepTarget = (nextDirection, position = view.scrollY) => {
-        const available = viewportHeight() - headerHeight();
+        const { available, header } = visible();
         const scenes = [...document.querySelectorAll('.marketing-scene, footer')]
             .filter(node => node.getClientRects().length)
-            .map(node => ({ node, start: clamp(node.getBoundingClientRect().top + view.scrollY - headerHeight()), height: node.getBoundingClientRect().height }));
+            .map(node => {
+                const bounds = node.getBoundingClientRect();
+                return { node, start: clamp(bounds.top + view.scrollY - header), height: bounds.height, target: () => sceneStart(node) };
+            });
         const index = scenes.findLastIndex(scene => scene.start <= position + 8);
         const current = scenes[index];
         if (!current) return undefined;
-        if (nextDirection > 0 && current.node.hasAttribute('data-hero-story') && heroReady(current.node)) return scenes[index + 1]?.start;
+        if (nextDirection > 0 && current.node.hasAttribute('data-hero-story') && heroReady(current.node)) return scenes[index + 1]?.target;
         if (current.node.hasAttribute('data-hero-story')) {
-            if (nextDirection < 0 && position > current.start + 8) return current.start;
+            if (nextDirection < 0 && position > current.start + 8) return current.target;
             if (nextDirection > 0 && position < current.start + current.height - available - 8) return undefined;
         }
         if (nextDirection > 0) {
             if (current.height > available + 2 && position < current.start + current.height - available - 8) {
                 const screen = current.node.querySelector('[data-marketing-scroll-stop]');
                 if (!screen || screen.getBoundingClientRect().height > available) return undefined;
-                const bounds = screen.getBoundingClientRect();
-                const stop = clamp(bounds.top + view.scrollY + bounds.height / 2 - headerHeight() - available / 2);
-                return stop > position + 8 ? stop : scenes[index + 1]?.start;
+                const stop = () => {
+                    const bounds = screen.getBoundingClientRect();
+                    const area = visible();
+                    return bounds.top + view.scrollY + bounds.height / 2 - area.header - area.available / 2;
+                };
+                return clamp(stop()) > position + 8 ? stop : scenes[index + 1]?.target;
             }
-            return scenes[index + 1]?.start;
+            return scenes[index + 1]?.target;
         }
-        if (position > current.start + 8) return current.height > available + 2 && !current.node.querySelector('[data-marketing-scroll-stop]') ? undefined : current.start;
-        return scenes[index - 1]?.start;
+        if (position > current.start + 8) return current.height > available + 2 && !current.node.querySelector('[data-marketing-scroll-stop]') ? undefined : current.target;
+        return scenes[index - 1]?.target;
     };
     const nativeScroll = (target, nextDirection) => {
         if (!(target instanceof view.Element)) return true;
@@ -94,12 +99,12 @@ export function installMarketingScroll(document, motion, leavePreview = () => {}
     };
     const typingPending = () => {
         if (motion.matches || document.hidden) return false;
-        const header = headerHeight();
+        const { header, bottom } = visible();
         return [...document.querySelectorAll('[data-marketing-section-title][data-typing-state]')].some(heading => {
             if (!['pending', 'typing'].includes(heading.dataset.typingState) || heading.closest('[inert]') || !heading.getClientRects().length) return false;
             if (view.getComputedStyle(heading).visibility === 'hidden') return false;
             const bounds = heading.getBoundingClientRect();
-            return bounds.height > 0 && Math.max(0, Math.min(bounds.bottom, viewportHeight()) - Math.max(bounds.top, header)) / bounds.height >= 0.6;
+            return bounds.height > 0 && Math.max(0, Math.min(bounds.bottom, bottom) - Math.max(bounds.top, header)) / bounds.height >= 0.6;
         });
     };
     const heroLanding = delta => {
@@ -108,16 +113,18 @@ export function installMarketingScroll(document, motion, leavePreview = () => {}
             if (!hero.getClientRects().length) continue;
             if (heroReady(hero)) continue;
             const bounds = hero.getBoundingClientRect();
-            if (bounds.top > headerHeight() + 1 || bounds.bottom < viewportHeight() - 1) continue;
-            const end = clamp(bounds.bottom + view.scrollY - viewportHeight());
-            if (view.scrollY < end - 1) return end;
+            const { header, bottom } = visible();
+            if (bounds.top > header + 1 || bounds.bottom < bottom - 1) continue;
+            const end = clamp(bounds.bottom + view.scrollY - bottom);
+            if (view.scrollY < end - 1) return () => sceneEnd(hero);
         }
         return undefined;
     };
     const heroPending = () => !motion.matches && !document.hidden && [...document.querySelectorAll('[data-hero-story]')].some(hero => {
         if (!['playing', 'preparing', 'transition'].includes(hero.dataset.playbackState) || !hero.getClientRects().length) return false;
         const bounds = hero.getBoundingClientRect();
-        return bounds.top <= headerHeight() && bounds.bottom <= viewportHeight() + 2 && bounds.bottom >= headerHeight();
+        const { header, bottom } = visible();
+        return bounds.top <= header && bounds.bottom <= bottom + 2 && bounds.bottom >= header;
     });
     const forwardPending = () => typingPending() || heroPending();
     const holdForward = event => {
@@ -155,14 +162,13 @@ export function installMarketingScroll(document, motion, leavePreview = () => {}
         if (!top && !section?.getClientRects().length) return;
         const hero = section?.closest('[data-hero-story]');
         const embedded = hero && section !== hero && !motion.matches;
-        const target = () => embedded ? hero.getBoundingClientRect().bottom + view.scrollY - viewportHeight()
-            : section.getBoundingClientRect().top + view.scrollY - headerHeight();
+        const target = () => embedded ? sceneEnd(hero) : sceneStart(section);
         const direct = control.closest('[data-marketing-scene-nav]');
         if (!top && !direct && target() > view.scrollY + 1 && forwardPending()) { holdForward(event); return; }
         event.preventDefault();
         leavePreview();
         settle();
-        scrollTo(top ? 0 : target);
+        scrollTo(top ? 0 : target, { stopOnResize: top });
     };
     const touchStart = event => {
         settle();

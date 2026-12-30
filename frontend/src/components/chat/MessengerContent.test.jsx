@@ -66,6 +66,7 @@ vi.mock('../../services', () => ({
         setBlocked: vi.fn(),
         setHidden: vi.fn(),
         leave: vi.fn(),
+        clearMessages: vi.fn(),
         reportConversation: vi.fn(),
     },
 }));
@@ -91,6 +92,12 @@ const finishThreadAnimation = thread => {
     for (const type of ['animationend', 'webkitAnimationEnd']) {
         fireEvent(thread, Object.assign(new Event(type, { bubbles: true }), { animationName }));
     }
+};
+
+const finishConfirmation = async dialog => {
+    await waitFor(() => expect(dialog).toHaveClass('reserve-modal-fade-leave-active'));
+    for (const type of ['animationend', 'webkitAnimationEnd']) fireEvent(dialog, new Event(type, { bubbles: true }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
 };
 
 const renderMessenger = (props = {}) => {
@@ -208,6 +215,97 @@ describe('MessengerContent', () => {
             expect(screen.queryByRole('button', { name: 'AI 도우미' })).not.toBeInTheDocument();
             expect(status).not.toHaveBeenCalledWith('/api/ai/status', expect.anything());
         }
+    });
+
+    it('clears just the open AI history and leaves the room only after confirming again', async () => {
+        vi.stubEnv('DEV', true);
+        useAuthStore.getState().login({ id: 747, role: 'ADMIN', termsAgreed: true });
+        useMessengerStore.getState().showHome();
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true, pilot: false, providerName: '테스트' });
+        streamLocalAiTurn.mockResolvedValueOnce({ message: '테스트 안내입니다.' });
+        renderMessenger({ surface: 'panel' });
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        const input = screen.getByRole('textbox', { name: 'AI 도우미에게 질문' });
+        fireEvent.change(input, { target: { value: '테스트 질문' } });
+        fireEvent.click(screen.getByRole('button', { name: 'AI로 질문 보내기' }));
+        await screen.findByText('테스트 안내입니다.');
+        const manage = async (action, submit) => {
+            const trigger = screen.getByRole('button', { name: 'AI 대화 관리' });
+            fireEvent.pointerDown(trigger);
+            fireEvent.click(trigger);
+            const first = (await screen.findByText('답장할 대화 선택')).closest('[role="menuitem"]');
+            expect(first).not.toHaveClass('ant-dropdown-menu-item-active');
+            expect(first).not.toHaveFocus();
+            fireEvent.click(screen.getByText(action));
+            const dialog = await screen.findByRole('dialog');
+            expect(dialog).toHaveTextContent('이 브라우저에서');
+            fireEvent.click(within(dialog).getByRole('button', { name: submit }));
+            await finishConfirmation(dialog);
+        };
+        await manage('채팅방 나가기', '취소');
+        expect(screen.getByText('테스트 안내입니다.')).toBeVisible();
+        await manage('대화 내용 삭제', '삭제');
+        expect(screen.queryByText('테스트 안내입니다.')).toBeNull();
+        expect(input).toBeEnabled();
+        await manage('채팅방 나가기', '나가기');
+        await waitFor(() => expect(input).not.toBeInTheDocument());
+        expect(chatService.leave).not.toHaveBeenCalled();
+        expect(chatService.clearMessages).not.toHaveBeenCalled();
+    });
+
+    it('removes only the chosen stored AI thread from the list and keeps the other row', async () => {
+        const user = userEvent.setup();
+        useAuthStore.getState().login({ id: 749, role: 'ADMIN', termsAgreed: true });
+        useMessengerStore.getState().showConversations();
+        vi.spyOn(api, 'get').mockResolvedValue({ available: true, pilot: true });
+        const sibling = { threadId: 'another', question: '다른 방의 질문', createdAt: 20 };
+        const selected = { threadId: 'chosen', question: '나갈 방의 질문', createdAt: 40 };
+        const read = vi.spyOn(aiHistory, 'readAiThreads').mockResolvedValue([selected, sibling]);
+        const remove = vi.spyOn(aiHistory, 'deleteAiHistory').mockImplementation(async () => {
+            read.mockResolvedValue([sibling]);
+        });
+        renderMessenger({ surface: 'panel' });
+        const target = await screen.findByRole('button', { name: /나갈 방의 질문/ });
+        target.focus();
+        await user.keyboard('{ArrowRight}{Tab}{Enter}');
+        const dialog = await screen.findByRole('dialog', { name: '채팅방에서 나갈까요?' });
+        expect(remove).not.toHaveBeenCalled();
+        fireEvent.click(within(dialog).getByRole('button', { name: '나가기' }));
+        await waitFor(() => expect(remove).toHaveBeenCalledExactlyOnceWith([749, 'chosen'], undefined));
+        await waitFor(() => expect(screen.queryByText('나갈 방의 질문')).toBeNull());
+        expect(screen.getByText('다른 방의 질문')).toBeVisible();
+        expect(chatService.leave).not.toHaveBeenCalled();
+        expect(streamLocalAiTurn).not.toHaveBeenCalled();
+    });
+
+    it('opens saved AI rooms from read-only home and reacts to another tab clearing a question', async () => {
+        vi.stubEnv('DEV', true);
+        useAuthStore.getState().login({ id: 745, role: 'ADMIN', termsAgreed: true });
+        useMessengerStore.getState().showHome();
+        let channel;
+        vi.stubGlobal('BroadcastChannel', class {
+            constructor(name) { if (name === 'reserve-local-ai-list:745') channel = this; }
+            close() {}
+        });
+        vi.spyOn(api, 'get').mockResolvedValue({ available: false, pilot: true });
+        const hasHistory = vi.spyOn(aiHistory, 'hasAiHistory').mockResolvedValue(true);
+        const entry = { threadId: 'selected', createdAt: 100 };
+        const read = vi.spyOn(aiHistory, 'readAiThreads').mockResolvedValue([{ ...entry, question: '저장된 질문' }]);
+        renderMessenger({ surface: 'panel' });
+        await waitFor(() => expect(hasHistory).toHaveBeenCalledWith(745));
+        await act(async () => {});
+        fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
+        const row = await screen.findByRole('button', { name: /저장된 질문/ });
+        expect(row).toHaveAttribute('data-ai-thread', 'selected');
+        read.mockResolvedValue([entry]);
+        act(() => channel.onmessage({ data: 'cleared' }));
+        await screen.findByText('대화 내용이 없어요.');
+        expect(screen.queryByText('저장된 질문')).toBeNull();
+        read.mockResolvedValue([]);
+        act(() => channel.onmessage({ data: 'cleared' }));
+        await screen.findByText('이 기기에 저장된 AI 대화가 없어요.');
+        expect(screen.getByRole('button', { name: '메시지 홈으로 돌아가기' })).toBeVisible();
+        expect(streamLocalAiTurn).not.toHaveBeenCalled();
     });
 
     it('keeps the local admin assistant accessible for history with the AI server switched off', async () => {
@@ -2490,6 +2588,70 @@ describe('MessengerContent', () => {
         expect(screen.queryByText('이전 메시지를 불러오지 못했어요.')).not.toBeInTheDocument();
         expect(screen.getByText('A 최근 메시지')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '이전 메시지 보기' })).not.toBeDisabled();
+    });
+
+    it.each([false, true])('confirms before deleting my history, retaining only a cleared room (leave=%s)', async leave => {
+        const room = { roomId: 12, type: 'STORE', storeId: 42, title: '테스트 공방', viewerRole: 'MEMBER', canSend: true };
+        chatService.getStore.mockResolvedValueOnce({
+            ...room, messages: [{ id: 41, content: '삭제 전 내 메시지', senderRole: 'MEMBER', createdAt: '2026-01-01T10:00:00' }],
+        }).mockResolvedValue({ ...room, messages: [] });
+        useMessengerStore.setState({ selection: { kind: 'store', storeId: 42 }, drafts: { 'store:42': '초안', 'store:56': '다른 방' } });
+        const apiMethod = leave ? chatService.leave : chatService.clearMessages;
+        apiMethod.mockResolvedValue(undefined);
+        renderMessenger();
+        await screen.findByText('삭제 전 내 메시지');
+        const open = async () => {
+            fireEvent.click(screen.getByRole('button', { name: '대화 관리' }));
+            const item = await screen.findByText(leave ? '채팅방 나가기' : '대화 내용 삭제');
+            expect(item.closest('[role="menu"]')?.querySelector('[role="menuitem"]')).not.toHaveFocus();
+            fireEvent.click(item);
+            return screen.findByRole('dialog');
+        };
+        const first = await open();
+        expect(first).toHaveTextContent('상대방의 대화는 그대로 남아요');
+        fireEvent.click(within(first).getByRole('button', { name: '취소' }));
+        await finishConfirmation(first);
+        expect(apiMethod).not.toHaveBeenCalled();
+        expect(screen.getByText('삭제 전 내 메시지')).toBeVisible();
+        const second = await open();
+        fireEvent.click(within(second).getByRole('button', { name: leave ? '나가기' : '삭제' }));
+        await waitFor(() => expect(apiMethod).toHaveBeenCalledExactlyOnceWith(12, 'MEMBER'));
+        await waitFor(() => expect(screen.queryByText('삭제 전 내 메시지')).toBeNull());
+        expect(useMessengerStore.getState().activeThread).toBe(!leave);
+        expect(useMessengerStore.getState().drafts['store:42'] ?? '').toBe(leave ? '' : '초안');
+        expect(useMessengerStore.getState().drafts['store:56']).toBe('다른 방');
+        if (!leave) expect(await screen.findByRole('textbox', { name: '메시지 입력' })).toBeEnabled();
+        expect(leave ? chatService.clearMessages : chatService.leave).not.toHaveBeenCalled();
+    });
+
+    it('keeps a failed leave visible for another decision without deleting the draft or requesting twice', async () => {
+        const room = { roomId: 77, type: 'STORE', storeId: 88, viewerRole: 'OWNER', title: '고객', messages: [], canSend: true };
+        useAuthStore.getState().login({ id: 746, role: 'BUSINESS', termsAgreed: true });
+        useMessengerStore.getState().openOwnerRoom(77);
+        useMessengerStore.setState({ drafts: { 'owner:77': '답장 초안' } });
+        chatService.getStoreInboxRoom.mockResolvedValue(room);
+        let fail;
+        chatService.leave.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+        renderMessenger();
+        await screen.findByDisplayValue('답장 초안');
+        fireEvent.click(screen.getByRole('button', { name: '대화 관리' }));
+        fireEvent.click(await screen.findByText('채팅방 나가기'));
+        const dialog = await screen.findByRole('dialog');
+        const confirm = within(dialog).getByRole('button', { name: '나가기' });
+        fireEvent.click(confirm);
+        fireEvent.click(confirm);
+        expect(chatService.leave).toHaveBeenCalledExactlyOnceWith(77, 'OWNER');
+        await act(async () => fail(new Error('offline')));
+        await screen.findByText('채팅방에서 나가지 못했어요. 다시 시도해주세요.');
+        expect(dialog).toBeVisible();
+        expect(useMessengerStore.getState().activeThread).toBe(true);
+        expect(useMessengerStore.getState().drafts['owner:77']).toBe('답장 초안');
+        expect(chatService.leave).toHaveBeenCalledOnce();
+        await waitFor(() => expect(confirm).not.toHaveClass('ant-btn-loading'));
+        fireEvent.click(within(dialog).getByRole('button', { name: '취소' }));
+        await finishConfirmation(dialog);
+        expect(screen.getByDisplayValue('답장 초안')).toBeVisible();
+        expect(chatService.leave).toHaveBeenCalledOnce();
     });
 
     it('shows a blocked store state and lets only the blocker request an unblock', async () => {

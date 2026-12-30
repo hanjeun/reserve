@@ -1,5 +1,5 @@
 import { createHeroPlayback, placeHeroHandoff } from './heroBridge';
-import { isMarketingPreviewEditing, marketingViewportHeight, MARKETING_PREVIEW_EDITS } from './viewport';
+import { isMarketingPreviewEditing, marketingSceneBounds, MARKETING_PREVIEW_EDITS } from './viewport';
 
 const clamp = value => Math.max(0, Math.min(1, value));
 const ease = (from, to, value) => { const t = clamp((value - from) / (to - from)); return t * t * (3 - 2 * t); };
@@ -22,9 +22,7 @@ export function installMarketingScenes(document, motion, onProgress = () => {}) 
         frame = undefined;
         if (isMarketingPreviewEditing(document)) return;
         const now = view.performance.now();
-        const header = document.querySelector('.marketing-header')?.getBoundingClientRect().height ?? 64;
-        const viewportHeight = marketingViewportHeight(document);
-        const available = Math.max(1, viewportHeight - header);
+        const { header, available, bottom } = marketingSceneBounds(document);
         let current, centerMatch, heroTarget, closest = Infinity;
         for (const scene of scenes) {
             if (!scene.getClientRects().length) {
@@ -49,7 +47,7 @@ export function installMarketingScenes(document, motion, onProgress = () => {}) 
                 const player = players.get(scene.querySelector('[data-hero-video]'));
                 const idle = players.get(scene.querySelector('[data-hero-idle]'));
                 const staticStory = motion.matches;
-                const visible = !document.hidden && bounds.bottom > header && bounds.top < view.innerHeight;
+                const visible = !document.hidden && bounds.bottom > header && bounds.top < bottom;
                 const requested = !staticStory && phase >= 0.5;
                 if (requested) player?.setVisible(visible);
                 else player?.reset();
@@ -107,7 +105,7 @@ export function installMarketingScenes(document, motion, onProgress = () => {}) 
         const footer = document.querySelector('footer')?.getBoundingClientRect();
         const footerActive = Boolean(footer && footer.top <= header + available / 2);
         for (const rail of navigation) {
-            const overFooter = footer && footer.top < view.innerHeight && rail.getBoundingClientRect().bottom > footer.top;
+            const overFooter = footer && footer.top < bottom && rail.getBoundingClientRect().bottom > footer.top;
             rail.toggleAttribute('data-footer-active', footerActive || Boolean(overFooter));
             for (const item of rail.querySelectorAll('button[data-scroll-target]')) {
                 const active = item.dataset.scrollTarget === current?.id;
@@ -127,6 +125,7 @@ export function installMarketingScenes(document, motion, onProgress = () => {}) 
     view.addEventListener('scroll', schedule, { passive: true });
     view.addEventListener('resize', schedule);
     view.visualViewport?.addEventListener('resize', schedule);
+    view.visualViewport?.addEventListener('scroll', schedule);
     document.addEventListener('reserve:service-preview-ready', schedule);
     document.addEventListener(MARKETING_PREVIEW_EDITS, schedule);
     document.addEventListener('visibilitychange', schedule);
@@ -137,6 +136,7 @@ export function installMarketingScenes(document, motion, onProgress = () => {}) 
         view.removeEventListener('scroll', schedule);
         view.removeEventListener('resize', schedule);
         view.visualViewport?.removeEventListener('resize', schedule);
+        view.visualViewport?.removeEventListener('scroll', schedule);
         document.removeEventListener('reserve:service-preview-ready', schedule);
         document.removeEventListener(MARKETING_PREVIEW_EDITS, schedule);
         document.removeEventListener('visibilitychange', schedule);

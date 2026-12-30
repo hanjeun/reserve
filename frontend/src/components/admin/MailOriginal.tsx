@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import UnderlinedTextButton from '../common/UnderlinedTextButton';
+import { useEffect, useMemo, useRef } from 'react';
+import { withMailWordmark } from '../common/mailWordmark';
 import { useMessage } from '../../hooks';
 import useImagePreview from '../../hooks/useImagePreview';
 import { mailDocument, type MailDocument } from './mailDocument';
@@ -13,6 +13,7 @@ type OriginalProps = {
     initialDocument: MailDocument | null;
     cidImages: ReadonlyMap<string, string>;
     mode: MailView;
+    allowRemote?: boolean;
 };
 
 function fitMail(frame: HTMLIFrameElement, body: HTMLElement) {
@@ -131,19 +132,17 @@ function OriginalFrame({ document, title }: { document: MailDocument; title: str
     </>;
 }
 
-export default function MailOriginal({ html, entry, cidImages, initialDocument, mode }: OriginalProps) {
-    const [remote, setRemote] = useState(false);
-    const document = useMemo(() => remote || initialDocument?.inlineIds.size && cidImages.size
-        ? mailDocument(html, cidImages, remote) : initialDocument, [html, cidImages, remote, initialDocument]);
+export default function MailOriginal({ html, entry, cidImages, initialDocument, mode, allowRemote = false }: OriginalProps) {
+    const document = useMemo(() => {
+        if (mode !== 'design' || !initialDocument) return initialDocument;
+        const remote = allowRemote && initialDocument.remote;
+        const original = remote || initialDocument.inlineIds.size && cidImages.size
+            ? mailDocument(html, cidImages, remote) : initialDocument;
+        return original && entry.received === false
+            ? { ...original, srcDoc: withMailWordmark(original.srcDoc) } : original;
+    }, [html, cidImages, allowRemote, initialDocument, entry.received, mode]);
     // 태그 보기에서는 발신자가 보낸 HTML을 실행하지 않고 문자열로만 표시해요.
     if (mode === 'html' && html) return <MailSource html={html} />;
     if (mode === 'text' || !document) return <div className="reserve-mail-plain">{entry.text}</div>;
-    return <>
-        {document.remote && <div className="reserve-mail-view-options">
-            <UnderlinedTextButton aria-pressed={remote}
-                title="이미지를 표시하면 발신자에게 열람 사실이 알려질 수 있어요."
-                onClick={() => setRemote(value => !value)}>{remote ? '외부 이미지 숨기기' : '외부 이미지 표시'}</UnderlinedTextButton>
-        </div>}
-        <OriginalFrame document={document} title={entry.received ? '받은 메일 원본' : '보낸 메일 원본'} />
-    </>;
+    return <OriginalFrame document={document} title={entry.received ? '받은 메일 원본' : '보낸 메일 원본'} />;
 }

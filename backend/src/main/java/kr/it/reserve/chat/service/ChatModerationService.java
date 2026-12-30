@@ -10,6 +10,7 @@ import kr.it.reserve.chat.entity.ChatMessage;
 import kr.it.reserve.chat.entity.ChatReport;
 import kr.it.reserve.chat.entity.ChatRoom;
 import kr.it.reserve.chat.entity.SenderRole;
+import kr.it.reserve.chat.repository.ChatMessageHiddenRepository;
 import kr.it.reserve.chat.repository.ChatMessageRepository;
 import kr.it.reserve.chat.repository.ChatReportRepository;
 import kr.it.reserve.chat.repository.ChatRoomRepository;
@@ -30,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 /** 가게 대화의 차단과 신고. 메시지 전송과 분리해 자동 제재로 이어지지 않게 한다. */
@@ -43,6 +45,7 @@ public class ChatModerationService {
 
     private final ChatRoomRepository roomRepository;
     private final ChatMessageRepository messageRepository;
+    private final ChatMessageHiddenRepository hiddenRepository;
     private final ChatReportRepository reportRepository;
     private final StoreRepository storeRepository;
     private final ChatReportEvidenceRepository evidenceRepository;
@@ -61,11 +64,23 @@ public class ChatModerationService {
 
     @Transactional
     public void leave(Member actor, Long roomId, String viewerRole) {
+        clearHistory(actor, roomId, viewerRole, true);
+    }
+
+    @Transactional
+    public void clearMessages(Member actor, Long roomId, String viewerRole) {
+        clearHistory(actor, roomId, viewerRole, false);
+    }
+
+    private void clearHistory(Member actor, Long roomId, String viewerRole, boolean leave) {
         ChatRoom room = findRoomForUpdate(roomId);
         SenderRole role = participantRole(viewerRole);
         assertConversationParticipant(room, actor, role);
-        if (!room.hasLeft(role, actor.getId())) {
+        hiddenRepository.hideVisibleInRoom(roomId, actor.getId(), LocalDateTime.now(ZoneOffset.UTC));
+        if (leave && !room.hasLeft(role, actor.getId())) {
             room.leave(role, actor.getId(), LocalDateTime.now(Clock.systemDefaultZone()));
+        } else {
+            room.markRead(role);
         }
     }
 

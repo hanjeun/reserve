@@ -3,6 +3,9 @@ import { createRef } from 'react';
 import { readFileSync } from 'node:fs';
 import postcss from 'postcss';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import Login from '../../pages/auth/Login';
 import MfaFlow from './MfaFlow';
 import { performPasskey } from '../../utils/passkey';
 import useAuthStore from '../../store/useAuthStore';
@@ -350,6 +353,53 @@ describe('추가 인증', () => {
         expect(resend).toBeDisabled();
         await act(async () => rejected(Object.assign(new Error('인증 정보 오류'), { status: 400 })));
         expect(await screen.findByRole('button', { name: '이메일 코드로 확인' })).toBeEnabled();
+    });
+
+    it('비밀번호 로그인 뒤 재발송과 확인을 번갈아 눌러도 실행한 버튼에만 스피너가 보여요', async () => {
+        let resent, rejectCode;
+        const now = Date.now();
+        fixture.get.mockResolvedValue({});
+        fixture.post.mockResolvedValueOnce({ mfaRequired: true, purpose: 'RISK_LOGIN', emailAvailable: true,
+            expiresAt: new Date(now + 180_000).toISOString() })
+            .mockResolvedValueOnce(null)
+            .mockReturnValueOnce(new Promise(resolve => { resent = resolve; }))
+            .mockReturnValueOnce(new Promise((_, reject) => { rejectCode = reject; }));
+        render(<QueryClientProvider client={new QueryClient()}>
+            <MemoryRouter initialEntries={['/login']}><Login /></MemoryRouter>
+        </QueryClientProvider>);
+        fireEvent.change(screen.getByPlaceholderText('이메일 주소'), { target: { value: 'fixture@example.test' } });
+        fireEvent.change(screen.getByPlaceholderText('비밀번호'), { target: { value: 'fixture-password' } });
+        fireEvent.click(screen.getByRole('button', { name: '로그인', exact: true }));
+        fireEvent.click(await screen.findByRole('button', { name: '이메일 코드로 확인' }));
+        fireEvent.click(screen.getByRole('button', { name: '코드발송' }));
+        const resend = await screen.findByRole('button', { name: '재발송' });
+        const confirm = screen.getByRole('button', { name: '확인' });
+        const code = screen.getByLabelText('이메일 인증 코드');
+        const spinner = '.reserve-btn__center-spinner';
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 65_000);
+        try {
+            fireEvent(document, new Event('visibilitychange'));
+            await waitFor(() => expect(resend).toBeEnabled());
+            fireEvent.change(code, { target: { value: '123456' } });
+            fireEvent.click(resend);
+            fireEvent.click(confirm);
+            expect(resend.querySelector(spinner)).toBeInTheDocument();
+            expect(confirm.querySelector(spinner)).toBeNull();
+            expect(confirm).toBeDisabled();
+            expect(fixture.post).toHaveBeenCalledTimes(3);
+            expect(fixture.post).toHaveBeenLastCalledWith('/api/auth/mfa/email/send', undefined, expect.anything());
+            await act(async () => resent(null));
+            expect(code).toHaveValue('');
+            expect(confirm).toBeEnabled();
+            fireEvent.change(code, { target: { value: '654321' } });
+            fireEvent.click(confirm);
+            await waitFor(() => expect(confirm.querySelector(spinner)).toBeInTheDocument());
+            expect(resend.querySelector(spinner)).toBeNull();
+            expect(resend).toBeDisabled();
+            expect(fixture.post).toHaveBeenLastCalledWith('/api/auth/mfa/verify', { kind: 'EMAIL', proof: '654321' }, expect.anything());
+            await act(async () => rejectCode(Object.assign(new Error('인증 정보 오류'), { status: 400 })));
+            expect(await screen.findByRole('button', { name: '이메일 코드로 확인' })).toBeEnabled();
+        } finally { clock.mockRestore(); }
     });
 
     it('UTC 기준의 원래 인증 기한을 유지하고 화면 복귀 후 만료되면 다시 로그인해요', async () => {

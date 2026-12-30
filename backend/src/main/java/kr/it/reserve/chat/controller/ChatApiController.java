@@ -281,6 +281,13 @@ public class ChatApiController {
     }
 
     @PreAuthorize("isAuthenticated()")
+    @DeleteMapping("/rooms/{roomId}/messages")
+    public ResponseEntity<ApiResponse<Void>> clearConversationMessages(@PathVariable Long roomId, @RequestParam String viewerRole) {
+        moderationService.clearMessages(SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE), roomId, viewerRole);
+        return ResponseEntity.ok(ApiResponse.success(null, "내 대화 내용을 삭제했어요."));
+    }
+
+    @PreAuthorize("isAuthenticated()")
     @PutMapping("/rooms/{roomId}/leave")
     public ResponseEntity<ApiResponse<Void>> leaveConversation(@PathVariable Long roomId, @RequestParam String viewerRole) {
         moderationService.leave(SecurityUtil.getCurrentMember(LOGIN_REQUIRED_MESSAGE), roomId, viewerRole);

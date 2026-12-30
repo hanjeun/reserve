@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import { Dropdown } from 'antd';
-import { EyeInvisibleOutlined, EyeOutlined, FlagOutlined, MoreOutlined, StopOutlined, UnlockOutlined } from '../common/icons';
+import { DeleteOutlined, EyeInvisibleOutlined, EyeOutlined, FlagOutlined, LogoutOutlined, MoreOutlined, StopOutlined, UnlockOutlined } from '../common/icons';
+import useDropdownFocus from '../../hooks/useDropdownFocus';
+import { conversationConfirmation } from './conversationConfirmation';
 import { useMessage } from '../../hooks';
 import { chatService } from '../../services';
 import useAuthStore from '../../store/useAuthStore';
@@ -9,9 +11,10 @@ import ChatReportDialog from './ChatReportDialog';
 import Tooltip from '../common/Tooltip';
 
 /** 목록 표시, 차단과 신고는 대화 종류에 맞춰 제공한다. */
-const ChatModerationMenu = ({ thread, onChanged, onHidden, hidden = false, pending = false, disabled = false }) => {
+const ChatModerationMenu = ({ thread, onChanged, onHidden, onClear, onLeave, hidden = false, pending = false, disabled = false }) => {
     const { message, confirm } = useMessage();
     const [reportOpen, setReportOpen] = useState(false);
+    const menuFocus = useDropdownFocus();
     const ready = thread?.viewerRole === 'MEMBER' || thread?.viewerRole === 'OWNER';
     // 가게 문의는 대화를 불러오는 동안에도 X 와 함께 자리를 지킨다(비활성). 불러온 뒤 튀어나오지 않게 한다.
     if (!ready && !pending) return null;
@@ -69,6 +72,24 @@ const ChatModerationMenu = ({ thread, onChanged, onHidden, hidden = false, pendi
         });
     };
 
+    const confirmRemoval = async leave => {
+        const revision = useAuthStore.getState().sessionRevision;
+        // AntD의 비동기 확인은 실행 실패 시 모달을 유지하고 같은 요청을 다시 시도할 수 있게 한다.
+        await confirm({
+            ...conversationConfirmation(leave),
+            onOk: async () => {
+                if (revision !== useAuthStore.getState().sessionRevision) return;
+                try {
+                    await (leave ? onLeave : onClear)(thread);
+                } catch (error) {
+                    if (revision !== useAuthStore.getState().sessionRevision) return;
+                    message.error(leave ? '채팅방에서 나가지 못했어요. 다시 시도해주세요.' : '대화를 지우지 못했어요. 다시 시도해주세요.');
+                    throw error;
+                }
+            },
+        });
+    };
+
     let blockLabel = '대화 차단';
     if (thread.blockedByMe) blockLabel = '내 차단 해제';
     else if (blockedByOther) blockLabel = '상대방이 차단한 대화';
@@ -83,23 +104,27 @@ const ChatModerationMenu = ({ thread, onChanged, onHidden, hidden = false, pendi
         },
         ] : []),
         ...(thread.type === 'STORE' ? [{ key: 'report', icon: <FlagOutlined />, label: '대화 신고' }] : []),
+        ...(onClear ? [{ key: 'clear', icon: <DeleteOutlined />, label: '대화 내용 삭제', danger: true }] : []),
+        ...(onLeave ? [{ key: 'leave', icon: <LogoutOutlined />, label: '채팅방 나가기' }] : []),
     ];
 
     return (
         <>
             <Dropdown
                 trigger={['click']}
+                {...menuFocus}
                 menu={{
                     items,
                     onClick: ({ key }) => {
                         if (key === 'block') changeBlock();
                         if (key === 'report') setReportOpen(true);
                         if (key === 'visibility') changeVisibility();
+                        if (key === 'clear' || key === 'leave') confirmRemoval(key === 'leave');
                     },
                 }}
             >
                 {/* 닫기 도구와 같은 44px 클릭 영역을 사용한다. */}
-                <Tooltip title="대화 관리"><button type="button" className="reserve-chat-icon-button" aria-label="대화 관리">
+                <Tooltip title="대화 관리"><button type="button" className="reserve-chat-icon-button" aria-haspopup="menu" aria-label="대화 관리">
                     <MoreOutlined />
                 </button></Tooltip>
             </Dropdown>
@@ -114,6 +139,8 @@ ChatModerationMenu.propTypes = {
     thread: PropTypes.object,
     onChanged: PropTypes.func,
     onHidden: PropTypes.func,
+    onClear: PropTypes.func,
+    onLeave: PropTypes.func,
     hidden: PropTypes.bool,
 };
 

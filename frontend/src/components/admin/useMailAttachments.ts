@@ -74,8 +74,11 @@ export default function useMailAttachments({
     });
     const cidImages = useMemo(() => new Map(images.pairs), [images.pairs]);
     const previews = new Map(images.previews);
+    // 본문 첨부가 도착할 때마다 프레임이 바뀌어 외부 이미지까지 거듭 요청하지 않게 해요.
+    const inlineLoading = !!document?.inlineIds.size && (original.isFetching || photos.some(file =>
+        file.contentId && document.inlineIds.has(file.contentId) && previews.get(file.uid)?.preparing));
     return {
-        files: items.map(file => ({ ...file, ...previews.get(file.uid) })), cidImages, html, document,
+        files: items.map(file => ({ ...file, ...previews.get(file.uid) })), cidImages, html, document, inlineLoading,
         scope: queryKey.join('/'), loading: files == null && list.isLoading,
         error: files == null ? list.error : null, retry: list.refetch, retrying: list.isFetching,
     };

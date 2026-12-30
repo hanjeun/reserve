@@ -21,6 +21,14 @@ export function marketingViewportHeight(document) {
     return Number.parseFloat(document.documentElement.style.getPropertyValue(HEIGHT)) || visibleHeight(document.defaultView);
 }
 
+export function marketingSceneBounds(document) {
+    const rect = document.querySelector('.marketing-header')?.getBoundingClientRect();
+    const top = Math.max(0, rect?.top ?? 0);
+    const header = top + (rect?.height ?? 64);
+    const bottom = top + marketingViewportHeight(document);
+    return { header, bottom, available: Math.max(1, bottom - header) };
+}
+
 export function installMarketingViewport(document) {
     const view = document.defaultView, root = document.documentElement, viewport = view.visualViewport;
     const releaseLayout = bindStableViewportHeight(root, LAYOUT, 'svh');
@@ -32,7 +40,7 @@ export function installMarketingViewport(document) {
     let stableHeight = visibleHeight(view);
     let editing, frame, blurTimer;
 
-    const scrollRange = (scene, height, offset = 0) => {
+    const scrollRange = (scene, height, offset = insetTop) => {
         const bounds = scene.getBoundingClientRect();
         const header = document.querySelector('.marketing-header')?.getBoundingClientRect().height ?? 64;
         const top = Math.max(0, view.scrollY + bounds.top - header - offset);
@@ -50,9 +58,10 @@ export function installMarketingViewport(document) {
         const bottom = covered - top;
         const atEnd = footer && view.innerWidth === lastWidth && height < stableHeight
             && !keyboardResized(stableHeight, height) && Math.abs(root.scrollHeight - lastHeight - view.scrollY) <= 1;
-        // 장면의 정지 위치는 유지하고 내부 시연만 브라우저 바가 덮지 않는 높이에 맞춰요.
-        if (covered) root.style.setProperty(VISIBLE_HEIGHT, `${layout - covered}px`);
-        else if (insetTop || insetBottom) root.style.removeProperty(VISIBLE_HEIGHT);
+        // 바가 접히면 가용 화면이 100svh보다 커져요. 장면과 시연을 같은 높이로 맞춰요.
+        const baseline = Number.parseFloat(marketingLayoutHeight(document));
+        if (covered || Math.abs(baseline - height) > 0.5) root.style.setProperty(VISIBLE_HEIGHT, `${height}px`);
+        else root.style.removeProperty(VISIBLE_HEIGHT);
         if (top !== insetTop) root.style.setProperty(TOOLBAR_TOP, `${top}px`);
         if (bottom !== insetBottom) footer?.style.setProperty(TOOLBAR_BOTTOM, `${bottom}px`);
         insetTop = top;
@@ -68,14 +77,20 @@ export function installMarketingViewport(document) {
         const previous = editing;
         editing = undefined;
         view.clearTimeout(blurTimer);
-        if (restore) {
-            const { top, bottom } = scrollRange(previous.scene, visibleHeight(view));
-            scrollTo(Math.min(bottom, top + previous.offset));
-        }
         root.removeAttribute(EDITING);
         root.style.removeProperty(HEIGHT);
         previous.phone?.style.removeProperty(PHONE_WIDTH);
-        if (!zoomed(viewport)) stableHeight = visibleHeight(view);
+        if (!zoomed(viewport)) {
+            const height = visibleHeight(view);
+            if (restore || !keyboardResized(previous.height, height)) {
+                updateBars(height);
+                stableHeight = height;
+            }
+        }
+        if (restore) {
+            const { top, bottom } = scrollRange(previous.scene, stableHeight);
+            scrollTo(Math.min(bottom, top + previous.offset));
+        }
         changed();
     };
     const update = () => {

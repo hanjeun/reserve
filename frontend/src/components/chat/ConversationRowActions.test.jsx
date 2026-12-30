@@ -92,6 +92,24 @@ it.each([false, true])('opens confirmation at the row edge when leave is already
     expect(onLeave).not.toHaveBeenCalled();
 });
 
+it.each([[-1, '내용 삭제', '삭제'], [1, '채팅방 나가기', '나가기']])(
+    'requires confirmation after a short AI row swipe (%s)', async (direction, label, submit) => {
+        const onClear = vi.fn(), onLeave = vi.fn();
+        const { row, root, onSelect } = setup({ title: 'AI 도우미', onClear, onLeave });
+        pointer(row, 'pointerdown', 160, 100);
+        pointer(row, 'pointermove', 160 + direction * 70, 100);
+        pointer(root, 'pointerup', 160 + direction * 70, 100);
+        fireEvent.click(screen.getByRole('button', { name: 'AI 도우미 ' + label }));
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog).toHaveTextContent('이 브라우저에서');
+        expect(onSelect).not.toHaveBeenCalled();
+        expect(onClear).not.toHaveBeenCalled();
+        expect(onLeave).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: submit }));
+        await waitFor(() => expect(direction < 0 ? onClear : onLeave).toHaveBeenCalledOnce());
+        expect(direction < 0 ? onLeave : onClear).not.toHaveBeenCalled();
+    });
+
 it.each([[245, '채팅방에서 나갈까요?', '나가기'], [-245, '대화를 목록에서 숨길까요?', '숨기기']])(
     'requires an explicit decision after a full swipe of %s', async (distance, heading, label) => {
         const onLeave = vi.fn().mockResolvedValue(undefined);
@@ -146,6 +164,19 @@ it.each(['pointercancel', 'lostpointercapture', 'second pointer'])('cancels a re
     pointer(row, 'pointerup', 60, 100);
     expect(root).not.toHaveAttribute('data-reveal');
     expect(onVisibilityChange).not.toHaveBeenCalled();
+});
+
+it('returns focus to a closed AI row when cancelling the keyboard action', async () => {
+    const user = userEvent.setup();
+    const onClear = vi.fn();
+    const { row, root } = setup({ onClear, onLeave: vi.fn() });
+    row.focus();
+    await user.keyboard('{ArrowLeft}{Tab}{Enter}');
+    await screen.findByRole('dialog');
+    await user.click(screen.getByRole('button', { name: '취소' }));
+    await waitFor(() => expect(row).toHaveFocus());
+    expect(root).not.toHaveAttribute('data-reveal');
+    expect(onClear).not.toHaveBeenCalled();
 });
 
 it('keeps the row free of a menu and allows keyboard reveal, restore and Escape', async () => {

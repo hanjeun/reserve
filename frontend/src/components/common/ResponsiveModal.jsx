@@ -88,17 +88,25 @@ export default function ResponsiveModal({
         if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
     }, []);
 
+    const sheet = mobile && mobileSheet;
+    // iOS WebKit은 body를 fixed로 바꾸면 접힌 브라우저 바의 공간이 남을 수 있다.
+    // 시트도 안내창과 같은 배경 터치 잠금과 스크롤 복원을 사용한다.
+    const preserveLayout = keepPageLayout || (sheet && globalThis.CSS?.supports?.('-webkit-touch-callout', 'none'));
     useEffect(() => {
-        if (!open || !mobile || !(mobileSheet || keepPageLayout)) return undefined;
+        if (!open || !mobile || !(mobileSheet || preserveLayout)) return undefined;
         const viewport = window.visualViewport;
         let frame;
         let surface;
         const sync = () => {
             surface = panelRef.current?.closest('.ant-modal-root');
-            if (!surface || !viewport) return;
+            if (!surface) return;
+            if (!viewport || !(viewport.height > 0)) {
+                clearViewport(surface);
+                return;
+            }
             // Safari 키보드 이동 중 폼 재렌더 없이 DOM 변수로 뷰포트를 맞춘다.
             surface.style.setProperty(VIEWPORT_HEIGHT, `${viewport.height}px`);
-            surface.style.setProperty(VIEWPORT_TOP, `${viewport.offsetTop}px`);
+            surface.style.setProperty(VIEWPORT_TOP, `${viewport.offsetTop || 0}px`);
             if (!mobileSheet) return;
             const body = panelRef.current.querySelector('.ant-modal-body');
             const active = document.activeElement;
@@ -115,23 +123,26 @@ export default function ResponsiveModal({
         syncViewport.current = schedule;
         viewport?.addEventListener('resize', schedule);
         viewport?.addEventListener('scroll', schedule);
+        viewport?.addEventListener('scrollend', schedule);
         window.addEventListener('resize', schedule);
         document.addEventListener('focusin', schedule);
+        document.addEventListener('focusout', schedule);
         schedule();
         return () => {
             cancelAnimationFrame(frame);
             viewport?.removeEventListener('resize', schedule);
             viewport?.removeEventListener('scroll', schedule);
+            viewport?.removeEventListener('scrollend', schedule);
             window.removeEventListener('resize', schedule);
             document.removeEventListener('focusin', schedule);
-            if (!keepPageLayout) clearViewport(surface);
+            document.removeEventListener('focusout', schedule);
+            if (!preserveLayout) clearViewport(surface);
             syncViewport.current = null;
         };
-    }, [open, mobile, mobileSheet, keepPageLayout]);
+    }, [open, mobile, mobileSheet, preserveLayout]);
 
-    const sheet = mobile && mobileSheet;
     const classes = [rootClassName, 'reserve-responsive-modal-root', mobileSheet && 'reserve-modal-sheet-root',
-        mobileSheet && `reserve-modal-sheet-${mobileSize}`, keepPageLayout && 'reserve-modal-keep-page-layout'].filter(Boolean).join(' ');
+        mobileSheet && `reserve-modal-sheet-${mobileSize}`, preserveLayout && 'reserve-modal-keep-page-layout'].filter(Boolean).join(' ');
 
     return (
         <Modal
@@ -146,7 +157,7 @@ export default function ResponsiveModal({
                 if (visible) {
                     focusInitialContent();
                     syncViewport.current?.();
-                } else if (keepPageLayout) clearViewport(panelRef.current?.closest('.ant-modal-root'));
+                } else if (preserveLayout) clearViewport(panelRef.current?.closest('.ant-modal-root'));
                 afterOpenChange?.(visible);
             }}
         >

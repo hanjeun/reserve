@@ -116,10 +116,12 @@ async (folder, siteInquiries, reduced) => {
         const back = screen.getByRole('button', { name: '목록으로' });
         expect(toolbar).not.toContainElement(back);
         const thread = screen.getByRole('region', { name: '메일 대화' });
-        expect(back.closest('.reserve-mail-back').nextElementSibling).toBe(thread);
         const direction = within(thread).getByRole('heading', { name: siteInquiries ? '받은 문의' : received ? '받은 메일' : '보낸 메일' });
-        expect(thread.firstElementChild.firstElementChild).toBe(direction);
-        expect(direction.nextElementSibling).toBe(title);
+        const heading = direction.closest('.reserve-mail-heading');
+        expect(thread.firstElementChild.firstElementChild).toBe(heading);
+        expect(heading.firstElementChild).toBe(back.closest('.reserve-mail-back'));
+        expect(heading.firstElementChild.nextElementSibling).toBe(direction);
+        expect(heading.nextElementSibling).toBe(title);
         expect(back).toHaveFocus();
         animations.length = 0;
         fireEvent.click(back);

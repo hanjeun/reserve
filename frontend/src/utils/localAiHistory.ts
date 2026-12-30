@@ -23,10 +23,13 @@ const PAGE_SIZE = 20;
 // 예전 대화의 키는 그대로 읽고 새 대화만 회원·대화 쌍으로 분리해요.
 export const threadKey = (memberId: MemberId, threadId: string): ThreadKey => threadId === 'legacy' ? memberId : [memberId, threadId];
 const threadRange = (memberId: MemberId) => IDBKeyRange.bound([[memberId]], [[memberId, []]]);
+// 빈 방은 문답·검색 조건과 겹치지 않는 키에 시각만 남겨요. 예전 단일 대화도 같은 방식으로 구분해요.
+const emptyKey = (key: ThreadKey) => Array.isArray(key) ? [[key[0]], key[1]] : [[key], 'legacy'];
+const emptyRange = (id: MemberId) => IDBKeyRange.bound([[id], ''], [[id], '\uffff']);
 
 export async function readAiThreads(memberId: MemberId) {
     const threads: ThreadSummary[] = [];
-    await run('readonly', store => {
+    const empty = await withContext('readonly', (store, contexts) => {
         const index = store.index(AI_TURN_TIME_INDEX);
         const read = (range: IDBKeyRange, legacy: boolean) => {
             const request = index.openCursor(range, 'prev');
@@ -42,12 +45,16 @@ export async function readAiThreads(memberId: MemberId) {
         };
         read(IDBKeyRange.bound([memberId], [memberId, Infinity]), true);
         read(threadRange(memberId), false);
+        return contexts.getAll(emptyRange(memberId));
     });
+    for (const { key, createdAt } of empty.result) threads.push({ threadId: key[1], createdAt });
     return threads.sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export async function hasAiHistory(memberId: MemberId) {
-    const requests = await run('readonly', store => [store.getKey(memberRange(memberId)), store.getKey(threadRange(memberId))]);
+    const requests = await withContext('readonly', (store, contexts) => [
+        store.getKey(memberRange(memberId)), store.getKey(threadRange(memberId)), contexts.getKey(emptyRange(memberId)),
+    ]);
     return requests.some(request => request.result !== undefined);
 }
 
@@ -109,8 +116,9 @@ export async function writeAiTurn(memberId: ThreadKey, turn: AiTurn, create: boo
     const key = [memberId, turn.id];
     const stored = persistableAiTurn(turn);
     let saved = false;
-    await run('readwrite', store => {
+    await withContext('readwrite', (store, contexts) => {
         if (create) {
+            contexts.delete(emptyKey(memberId));
             store.add({ key, memberId, turn: stored });
             saved = true;
             return;
@@ -126,10 +134,13 @@ export async function writeAiTurn(memberId: ThreadKey, turn: AiTurn, create: boo
     return saved;
 }
 
-export function deleteAiHistory(memberId: ThreadKey) {
+export function deleteAiHistory(memberId: ThreadKey, keepEmptyAt?: number) {
     return withContext('readwrite', (store, contexts) => {
         store.delete(memberRange(memberId));
         contexts.delete(memberId);
+        const key = emptyKey(memberId);
+        if (keepEmptyAt == null) contexts.delete(key);
+        else contexts.put({ key, createdAt: keepEmptyAt });
     });
 }
 

@@ -58,6 +58,20 @@ describe('result query header source contracts', () => {
         expect(styleAtWidth('.reserve-header-back', 1440).display).toBe('grid');
     });
 
+    it.each(['leave', 'enter'])('검색 전환 시 로고와 메뉴·뒤로·검색 도구가 같은 모션을 사용한다 (%s)', direction => {
+        const controls = new Set();
+        stylesheet.walkDecls('animation', declaration => {
+            if (!declaration.value.startsWith(`reserve-search-controls-${direction} `)) return;
+            const rule = declaration.parent;
+            expect(rule.parent.params).toBe('(prefers-reduced-motion: no-preference)');
+            expect(rule.selector).toContain(direction === 'leave' ? '.reserve-header--search-leaving' : '[data-search-restored]');
+            for (const selector of rule.selector.match(/\.reserve-header-(?:logo|back|workspace-menu|actions)(?![\w-])/g) ?? []) {
+                controls.add(selector);
+            }
+        });
+        expect(controls).toEqual(new Set(['.reserve-header-back', '.reserve-header-workspace-menu', '.reserve-header-logo', '.reserve-header-actions']));
+    });
+
     it.each([390, 768, 960, 1248, 1440])('keeps the discovery tab surface full width with aligned inner content (%ipx)', width => {
         const nav = styleAtWidth('.reserve-discovery-top-nav', width);
         const inner = styleAtWidth('.reserve-discovery-top-nav-inner', width);

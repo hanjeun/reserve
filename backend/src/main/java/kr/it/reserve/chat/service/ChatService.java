@@ -31,6 +31,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import kr.it.reserve.file.service.UploadTransactions;
@@ -45,6 +47,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /** 고객지원·가게 문의·개인 대화의 접근 권한을 분리한다. */
 @Slf4j
@@ -540,9 +543,20 @@ public class ChatService {
     }
 
     public List<ChatMessageResponse> getNewMessages(Long roomId, Long afterId, Long viewerId) {
+        long cursor = afterId == null ? 0L : Math.max(0L, afterId);
         var slice = messageRepository.findByRoomIdAndIdGreaterThanOrderByIdAsc(
-                roomId, afterId == null ? 0L : Math.max(0L, afterId), PageRequest.of(0, PAGE_SIZE));
-        return messageResponses(slice.getContent(), viewerId);
+                roomId, cursor, PageRequest.of(0, PAGE_SIZE));
+        var batch = messageResponses(slice.getContent(), viewerId);
+        if (!needsVisibleWindow(slice, batch)) return batch;
+        if (slice.hasNext()) {
+            var visible = messageRepository.findVisibleWindow(roomId, viewerId, cursor, Long.MAX_VALUE,
+                    PageRequest.of(0, PAGE_SIZE, Sort.by("id").ascending()));
+            if (!visible.isEmpty()) return messageResponses(visible.getContent(), viewerId);
+            // 모두 숨겨진 방에서도 다음 폴링이 같은 과거 구간을 반복하지 않도록 마지막 ID만 남겨요.
+            var last = messageRepository.findByRoomIdOrderByIdDesc(roomId, PageRequest.of(0, 1));
+            return messageResponses(last.getContent(), viewerId).stream().filter(ChatMessageResponse::isHidden).toList();
+        }
+        return batch.stream().filter(item -> !item.isHidden() || item == batch.getLast()).toList();
     }
 
     /** 위로 스크롤할 때만 부르는 오래된 메시지 cursor 조회. 전체 건수 집계는 하지 않는다. */
@@ -557,9 +571,7 @@ public class ChatService {
         int size = Math.clamp(requestedSize, 10, PAGE_SIZE);
         var slice = messageRepository.findByRoomIdAndIdLessThanOrderByIdDesc(
                 roomId, beforeId, PageRequest.of(0, size));
-        List<ChatMessageResponse> messages = messageResponses(slice.getContent(), viewerId).reversed();
-        Long nextBeforeId = messages.isEmpty() ? null : messages.getFirst().getId();
-        return ChatHistoryResponse.of(messages, slice.hasNext(), nextBeforeId);
+        return historyWindow(roomId, viewerId, beforeId, slice);
     }
 
     public ConversationThreadResponse getSearchContext(Member member, Long roomId, Long messageId) {
@@ -697,7 +709,29 @@ public class ChatService {
     private ChatHistoryResponse recentWindow(Long roomId, Long viewerId) {
         var slice = messageRepository.findByRoomIdOrderByIdDesc(
                 roomId, PageRequest.of(0, PAGE_SIZE));
+        return historyWindow(roomId, viewerId, Long.MAX_VALUE, slice);
+    }
+
+    // 일부 메시지만 지운 짧은 대화에서는 기존 개별 삭제 ID와 커서를 유지해요.
+    private static boolean needsVisibleWindow(Slice<ChatMessage> slice, List<ChatMessageResponse> messages) {
+        long hidden = messages.stream().filter(ChatMessageResponse::isHidden).count();
+        return hidden > 1 || (hidden == 1 && slice.hasNext());
+    }
+
+    private ChatHistoryResponse historyWindow(Long roomId, Long viewerId, long beforeId, Slice<ChatMessage> slice) {
         List<ChatMessageResponse> desc = messageResponses(slice.getContent(), viewerId);
+        if (!slice.hasNext() && desc.stream().allMatch(ChatMessageResponse::isHidden)) {
+            return ChatHistoryResponse.of(List.of(), false, null);
+        }
+        if (needsVisibleWindow(slice, desc)) {
+            if (slice.hasNext()) {
+                slice = messageRepository.findVisibleWindow(roomId, viewerId, 0L, beforeId,
+                        PageRequest.of(0, slice.getSize(), Sort.by("id").descending()));
+                desc = messageResponses(slice.getContent(), viewerId);
+            } else {
+                desc = desc.stream().filter(item -> !item.isHidden()).toList();
+            }
+        }
         // 저장소는 최신부터 주고 화면은 오래된 것부터 그린다 — 뒤집는 곳을 한 군데로 모은다.
         List<ChatMessageResponse> messages = desc.reversed();
         Long nextBeforeId = messages.isEmpty() ? null : messages.getFirst().getId();
@@ -772,11 +806,13 @@ public class ChatService {
 
     /** 한 메시지 창의 발신 역할만 표시한다. 지원 담당자의 개인 계정 정보는 조회하지 않는다. */
     private List<ChatMessageResponse> messageResponses(List<ChatMessage> messages, Long viewerId) {
-        List<Long> ids = messages.stream().map(ChatMessage::getId).filter(Objects::nonNull).toList();
+        List<Long> ids = messages.stream().flatMap(item -> Stream.of(item.getId(), item.getReplyToMessageId()))
+                .filter(Objects::nonNull).distinct().toList();
         Set<Long> hiddenIds = viewerId == null || ids.isEmpty() ? Set.of()
                 : Set.copyOf(hiddenRepository.findHiddenMessageIds(viewerId, ids));
         return messages.stream().map(item -> ChatMessageResponse.from(item, viewerId,
-                item.getId() != null && hiddenIds.contains(item.getId()))).toList();
+                item.getId() != null && hiddenIds.contains(item.getId()),
+                item.getReplyToMessageId() != null && hiddenIds.contains(item.getReplyToMessageId()))).toList();
     }
 
     public boolean isMessageHidden(Long viewerId, Long messageId) {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { installMarketingViewport, isMarketingPreviewEditing, marketingViewportHeight } from '../../../marketing/src/viewport.js';
+import { installMarketingViewport, isMarketingPreviewEditing, marketingSceneBounds, marketingViewportHeight } from '../../../marketing/src/viewport.js';
 
 let controls, viewport, iframe, phone, position, width, frames;
 const layout = () => {
@@ -99,6 +99,22 @@ it('보이는 영역만 작아지면 헤더와 푸터에 각각 가려지는 만
     expect([top(), bottom(), visible()]).toEqual(['', '', '']);
 });
 
+it('브라우저 바가 접히면 작은 화면 기준을 유지하면서 장면은 늘어난 가용 높이를 쓴다', () => {
+    const style = document.documentElement.style;
+    const scene = () => style.getPropertyValue('--marketing-visible-height');
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(854);
+    window.dispatchEvent(new Event('resize'));
+    resize(854);
+    expect(style.getPropertyValue('--marketing-layout-height')).toBe('764px');
+    expect(scene()).toBe('854px');
+    expect(marketingSceneBounds(document)).toEqual({ header: 64, bottom: 854, available: 790 });
+    resize(764, 22);
+    document.querySelector('header').getBoundingClientRect = () => ({ top: 22, height: 64 });
+    expect(scene()).toBe('764px');
+    expect(marketingSceneBounds(document)).toEqual({ header: 86, bottom: 786, available: 700 });
+    expect(window.scrollTo).not.toHaveBeenCalled();
+});
+
 it('keeps the phone and scene stable during keyboard pan and restores the stage when the keyboard closes without blur', () => {
     controls.setEditing(iframe, true);
     expect(phone.style.getPropertyValue('--marketing-preview-phone-width')).toBe('210px');
@@ -113,6 +129,7 @@ it('keeps the phone and scene stable during keyboard pan and restores the stage 
     expect(isMarketingPreviewEditing(document)).toBe(false);
     expect(phone.style.getPropertyValue('--marketing-preview-phone-width')).toBe('');
     expect(marketingViewportHeight(document)).toBe(820);
+    expect(document.documentElement.style.getPropertyValue('--marketing-visible-height')).toBe('820px');
 });
 
 it('does not adopt a keyboard resize queued ahead of the iframe focus message', () => {

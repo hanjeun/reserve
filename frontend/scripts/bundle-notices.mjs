@@ -27,8 +27,12 @@ function modulePackage(moduleId) {
     return null;
 }
 
+const pretendardNotice = directory => '--- Pretendard font license ---\n'
+    + readFileSync(join(directory, 'dist', 'LICENSE.txt'), 'utf8');
+
 function supplementalNotices(identity, directory) {
     const supplemental = [];
+    if (identity.startsWith('pretendard@')) supplemental.push(pretendardNotice(directory));
     if (preserved[identity]) supplemental.push(readFileSync(resolve(frontendRoot, preserved[identity]), 'utf8'));
     if (identity.startsWith('@hyzyla/pdfium@')) {
         supplemental.push(readFileSync(join(directory, 'THIRD_PARTY_NOTICES.md'), 'utf8'));
@@ -88,9 +92,10 @@ export function bundleNotices() {
                 + readFileSync(resolve(frontendRoot, 'licenses/motion-primitives-LICENCE.md'), 'utf8'));
             sections.push('--- Liquid Glass UI WebGL2 engine (MIT) ---\n'
                 + readFileSync(resolve(frontendRoot, 'licenses/liquid-glass-MIT.txt'), 'utf8'));
-            sections.push('--- Pretendard font license ---\n'
-                + readFileSync(resolve('node_modules/pretendard/dist/LICENSE.txt'), 'utf8'),
-                '--- SUITE font license ---\n'
+            // CSS만 사용하는 빌드와 메일용 글꼴을 직접 가져오는 빌드 모두 원문을 한 번 포함해요.
+            const fontNotice = pretendardNotice(resolve(frontendRoot, 'node_modules/pretendard'));
+            if (!dependencyNotices.sections.includes(fontNotice)) sections.push(fontNotice);
+            sections.push('--- SUITE font license ---\n'
                 + readFileSync(resolve('public/fonts/SUITE-LICENSE.txt'), 'utf8'));
             for (const kit of ['state-illustrations/source/camera-browser-states-v1', 'choice-icons/source/policy-menu-icons-v1']) {
                 const directory = resolve('src/assets', kit, 'source');

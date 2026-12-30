@@ -38,6 +38,13 @@
     }
     .reserve-modal-sheet-form { --reserve-sheet-height: min(96svh, var(--reserve-sheet-available-height)); }
 
+    /* 시트가 키보드를 따라 이동해도 마스크는 배경과 보이는 화면을 모두 덮는다. */
+    .ant-modal-root.reserve-modal-sheet-root .ant-modal-mask {
+        top: min(0px, var(--reserve-modal-viewport-top, 0px));
+        bottom: 0;
+        height: auto;
+        min-height: max(100dvh, calc(var(--reserve-modal-viewport-height, 100dvh) + max(0px, var(--reserve-modal-viewport-top, 0px))));
+    }
     .ant-modal-root.reserve-modal-sheet-root .ant-modal-wrap {
         box-sizing: border-box;
         display: flex;

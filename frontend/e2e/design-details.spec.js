@@ -27,13 +27,12 @@ async function capture(page, name, testInfo) {
 
 async function setup(page) {
     const requests = [];
-    let failSecond = true;
     await page.route('**/api/**', async route => {
         const request = route.request();
         const pathname = canonicalApiPath(new URL(request.url()).pathname);
         if (!pathname.startsWith('/api/')) return route.continue();
         const ok = data => route.fulfill({ json: { success: true, data } });
-        if (/^\/api\/feed\/media\/\d+$/.test(pathname) || /\/messages\/\d+\/image$/.test(pathname))
+        if (/^\/api\/feed\/media\/\d+$/.test(pathname) || /^\/api\/chat\/images\/\d+(?:\/thumbnail)?$/.test(pathname))
             return route.fulfill({ body: photo, contentType: 'image/webp' });
         if (pathname === '/api/auth/session') { return route.fulfill({ json: { success: true, data: { member: user, refreshPossible: false } } }); }
         if (pathname === '/api/member/me') return ok(user);
@@ -46,17 +45,18 @@ async function setup(page) {
             viewerRole: 'MEMBER', canSend: true, messages: [],
         });
         if (pathname === '/api/chat/rooms/1/images') {
-            const body = request.postDataBuffer().toString();
-            const filename = /filename="([^"]+)"/.exec(body)?.[1];
-            const nonce = /name="clientMessageId"\r\n\r\n([^\r]+)/.exec(body)?.[1];
+            const form = await new Response(request.postDataBuffer(), { headers: request.headers() }).formData();
+            const filename = form.get('image')?.name;
+            const nonce = form.get('clientMessageId');
             requests.push({ filename, nonce });
-            if (filename === 'second.webp' && failSecond) {
-                failSecond = false;
+            // 실패 응답의 순서와 전송 파일명 검증을 분리해요.
+            if (requests.length === 2) {
                 return route.fulfill({ status: 503, json: { success: false, message: '사진 전송을 다시 시도해주세요.' } });
             }
             const id = 30 + requests.length;
             return ok({ id, content: requests.length === 1 ? '사진 세 장이에요.' : '', senderRole: 'MEMBER',
-                clientMessageId: nonce, imageUrl: `/api/chat/rooms/1/messages/${id}/image`, imageWidth: 800, imageHeight: 450, createdAt: new Date().toISOString() });
+                clientMessageId: nonce, imageUrl: `/api/chat/images/${id}`, imageThumbnailUrl: `/api/chat/images/${id}/thumbnail`,
+                imageWidth: 800, imageHeight: 450, createdAt: new Date().toISOString() });
         }
         if (pathname === '/api/feed/config' || pathname === '/api/store-news/config' || pathname === '/api/feed/interactions/config') return ok(config);
         if (pathname === '/api/feed/me/profile') return ok(profile);
@@ -155,10 +155,21 @@ test('three chat photos keep tools clear, animate after load and retry only the 
     await remove('third.webp');
     await expect(page.getByRole('button', { name: '첨부 사진 크게 보기' })).toHaveCount(2);
     await input.setInputFiles([files[2]]);
+    await expect(page.getByRole('button', { name: '첨부 사진 크게 보기' })).toHaveCount(3);
+    for (const { name } of files) {
+        await expect(page.getByRole('button', { name: `첨부 사진 제거: ${name}` })).toHaveCount(1);
+    }
     await page.getByRole('textbox', { name: '메시지 입력' }).fill('사진 세 장이에요.');
+    const rejected = page.waitForResponse(response => response.status() === 503
+        && canonicalApiPath(new URL(response.url()).pathname) === '/api/chat/rooms/1/images');
     await page.getByRole('button', { name: '보내기', exact: true }).click();
-    await expect.poll(() => requests.length).toBe(2);
+    await rejected;
+    expect(requests.map(request => request.filename)).toEqual(['first.webp', 'second.webp']);
     await expect(page.getByRole('button', { name: '첨부 사진 크게 보기' })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: '첨부 사진 제거: second.webp' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: '첨부 사진 제거: third.webp' })).toHaveCount(1);
+    const sentPhotos = page.getByRole('button', { name: '사진 크게 보기', exact: true });
+    await expect(sentPhotos).toHaveCount(1);
     await expect(page.getByRole('textbox', { name: '메시지 입력' })).toHaveValue('');
     await capture(page, 'chat-unsent-photos', testInfo);
     await page.getByRole('button', { name: '보내기', exact: true }).click();
@@ -167,6 +178,8 @@ test('three chat photos keep tools clear, animate after load and retry only the 
     expect(requests[1].nonce).toBeTruthy();
     expect(requests[2].nonce).toBe(requests[1].nonce);
     await expect(page.getByRole('button', { name: '첨부 사진 크게 보기' })).toHaveCount(0);
+    await expect(sentPhotos).toHaveCount(3);
+    await expect(page.getByText('사진을 불러오지 못했어요.')).toHaveCount(0);
 
     // 터치 화면에 키보드를 연결할 때도 두 조작을 눈으로 확인하고 실행할 수 있어야 해요.
     await input.setInputFiles([files[0]]);

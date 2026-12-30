@@ -47,7 +47,7 @@ record OfflineLookup(String tool, Map<String, Object> arguments) {
             + "|부탁해요?|어디(?:야|예요|인가요)|(?:이|가|도)?(?:어디)?있(?:어요?|나요|을까요?|죠|습니까))");
 
     static OfflineLookup withoutDeposit(String question) {
-        String text = question.strip().replaceFirst("[.?!。！？~～]+$", "").strip();
+        String text = QuestionText.trimEnd(question.strip(), ".?!。！？~～").stripTrailing();
         var area = AREA.matcher(text);
         String region = "";
         if (area.matches()) {
@@ -59,16 +59,16 @@ record OfflineLookup(String tool, Map<String, Object> arguments) {
     }
 
     private static final Pattern SEARCH = Pattern.compile(
-            "^(?:검색\\s*[:：]?\\s*)?([가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 ·&-]{0,65}?)\\s*(?:을|를)?\\s*(찾아|검색|추천)(?:해)?\\s*(?:줘요?|주세요|부탁해요)?$");
+            "^(?:검색(?:\\s*+[:：])?\\s*+)?([가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 ·&-]{0,65}?)(?:\\s*+[을를])?\\s*+(찾아|검색|추천)(?:해)?\\s*(?:줘요?|주세요|부탁해요)?$");
     static final Pattern AREA = Pattern.compile(
-            "^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:에서|의)?\\s+(.+)$");
+            "^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:에서|의)?\\s++(.+)$");
     private static final Pattern BLOCK = Pattern.compile(
             "취소|승인|변경|접수|신청|예약|등록|삭제|환불|결제|전화|주소|고객|회원|계정|비밀번호|비공개|개인|전송|말고|하지|말아|말자|지마|\\d{7}");
 
     static OfflineLookup parse(String question) {
         var free = withoutDeposit(question);
         if (free != null) return free;
-        String text = question.strip().replaceFirst("[.?!。！？]+$", "").strip();
+        String text = QuestionText.trimEnd(question.strip(), ".?!。！？").stripTrailing();
         String compact = text.replaceAll("\\s+", "");
         if (ownReservations(text)) {
             return new OfflineLookup(LocalAiMcp.MY_RESERVATIONS, Map.of());

@@ -24,7 +24,8 @@ record PublicFaqQuery(String text, PublicHelp.Article direct, PublicHelp.Article
     private static final Pattern RECORD_REQUEST = Pattern.compile(
             "어디까지|어디쯤|진행(?:중|됐|되었|상황)|심사중|반려|보류|상태|현황|결과|승인여부"
             + "|조회|열람|보여|불러|명단|목록|내역|건수|매출|정산");
-    private static final Pattern MULTIPLE = Pattern.compile("둘\\s*다|각각|(?:와|과|하고)\\s+.+모두|[?？]\\s*\\S");
+    private static final Pattern MULTIPLE = Pattern.compile("둘\\s*다|각각|[?？]\\s*\\S");
+    private static final Pattern CONJUNCTION = Pattern.compile("(?:와|과|하고)\\s+?.");
     private static final Pattern PROCEDURE = Pattern.compile(
             "어디|어딜|어느|언제|어떻|어떡|어떤|무슨|무엇|뭘|뭐부터|메뉴|방법|절차|기준|가능여부|먼저|얼마나|왜그래|"
             + "가게마다|매장마다|달라|똑같|해야|돼야|하나요|되나요|인가요|할수있|쓸수있|적을수있|될수있|거죠|통로가있|"
@@ -77,12 +78,20 @@ record PublicFaqQuery(String text, PublicHelp.Article direct, PublicHelp.Article
             + "분할|분납|분담|나눠|나누|나눌|쪼개|각자|따로|반반|더치페이|개별결제|복합결제|답글|댓글|알림|푸시|통지|"
             + "동영상|사진|첨부|익명|비공개|숨기|닉네임|사업자등록|서류|비밀번호|홈페이지|식사시간|대기명단|당일승인|변경|바꾸|옮기|"
             + "적립|쿠폰|포인트|보상|할인|환불기간|환불일|몇명까지|최대인원|"
-            + "심사기간|승인기간|처리기한|입점비|가입비|등록비|연회비|보장|자동환불|몇(?:퍼센트|프로)|[0-9]+(?:만원|원|퍼센트|시간|일이내)");
+            + "심사기간|승인기간|처리기한|입점비|가입비|등록비|연회비|보장|자동환불|몇(?:퍼센트|프로)|(?<![0-9])[0-9]++(?:만원|원|퍼센트|시간|일이내)");
     private static final Pattern REFUND_TIME = Pattern.compile("언제|며칠|얼마나걸|걸려|걸리|이내|들어오|들어와|입금");
+
+    private static boolean multipleRequests(String text) {
+        if (MULTIPLE.matcher(text).find()) return true;
+        int both = text.lastIndexOf("모두");
+        if (both < 0) return false;
+        var conjunction = CONJUNCTION.matcher(text);
+        return conjunction.find() && conjunction.end() <= both;
+    }
 
     static boolean guideQuestion(String question) {
         if (question.isBlank() || question.length() > 160 || PRIVATE_INPUT.matcher(question).find()
-                || MULTIPLE.matcher(question).find()) return false;
+                || multipleRequests(question)) return false;
         // 보관 여부를 묻는 가게 등록 초안만 글쓰기 요청과 구분해요.
         String text = PublicHelp.normalize(question)
                 .replaceAll("(?:등록|수정|저장한)초안(?=(?:은|이)?(?:남아|유지|다시열))", "임시저장");
@@ -113,7 +122,7 @@ record PublicFaqQuery(String text, PublicHelp.Article direct, PublicHelp.Article
         String normalized = PublicHelp.normalize(text);
         // 자동 승인과 가게별 차이는 같은 정책이에요. 정해진 절차 질문 전체가 맞을 때만 공개 제목을 써요.
         boolean automatic = AUTO_APPROVAL.matcher(normalized).matches();
-        if (!automatic && MULTIPLE.matcher(text).find()) return DECLINED;
+        if (!automatic && multipleRequests(text)) return DECLINED;
         if (automatic || CONFIRMATION_SCREEN.matcher(normalized).matches() || CONFIRMATION_MENU.matcher(normalized).matches()) {
             return help.articles().stream()
                     .filter(item -> "confirmation".equals(item.id()) && item.describesIntent(normalized))
@@ -231,7 +240,7 @@ record PublicFaqQuery(String text, PublicHelp.Article direct, PublicHelp.Article
         boolean merchantReview = (normalized.contains("사업자") || normalized.contains("점주") || normalized.contains("입점") || normalized.contains("사장"))
                 && (normalized.contains("심사") || normalized.contains("승인"));
         if (merchantReview && (!article.id().equals("store-registration")
-                || normalized.matches(".*(?:기한|기간|시간|며칠|당일|주말|언제|걸리|걸려|이내|안에).*"))) return false;
+                || QuestionText.containsAny(normalized, "기한", "기간", "시간", "며칠", "당일", "주말", "언제", "걸리", "걸려", "이내", "안에"))) return false;
         // 액수·발급·수정 등 세부 조건은 해당 원문에서도 확인할 수 있어야 한다.
         return SPECIFIC_TERMS.matcher(normalized).results().allMatch(match -> source.contains(match.group()));
     }

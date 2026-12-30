@@ -74,15 +74,17 @@ final class LocalAiMemberTools {
         return READ.equals(name) || CHANGE.equals(name) || UNREAD.equals(name) || REPLY.equals(name);
     }
 
+    private static final Pattern FIND_REPLY = Pattern.compile("답장(?:을|은|이)?(?:어디|보러|보는|확인하|찾으|읽으)");
+
     static Intent parse(String question) {
-        String text = question.replaceAll("\\s+", "").replaceFirst("[?!.。？]+$", "")
+        String text = QuestionText.trimEnd(question.replaceAll("\\s+", ""), "?!.。？")
                 .replaceFirst("(?i)^mcp(?:도구)?(?:로|으로|를써서|를사용해서)", "")
                 .replaceFirst("^(?:지금|현재)?(?:내|나의|제)?", "");
         if (INBOX.matcher(text).matches()) return new Intent(UNREAD, Map.of());
         // 이름은 방 식별자로 쓰지 않아요. 동명이인도 목록에서 직접 구분해요.
         // 받은 답장을 어디서 보는지 묻는 안내 질문은 작성 창을 열지 않아요.
         boolean compose = (text.contains("답장") || text.contains("답변초안"))
-                && !text.matches(".*답장(?:을|은|이)?(?:어디|보러|보는|확인하|찾으|읽으).*")
+                && !FIND_REPLY.matcher(text).find()
                 && !text.matches(".*(?:방법|사용법|기능|끄는법|어떻게해|하지마|하지말아줘)요?");
         if (compose || text.matches("(?:.+(?:과|와|이랑|랑)(?:나눈)?)?(?:대화|채팅|메시지|메세지)(?:내용|내역|방)?(?:을|를)?"
                 + "(?:읽어|보여|확인해)(?:줘요?|주세요|줄래요?)?")) {

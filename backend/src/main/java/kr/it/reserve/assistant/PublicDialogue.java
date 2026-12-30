@@ -11,12 +11,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static kr.it.reserve.assistant.LocalAiAssistantController.HelpSource;
 import static kr.it.reserve.assistant.LocalAiAssistantController.TurnResult;
 
 final class PublicDialogue {
+    private static final Pattern VISITING_GUEST = Pattern.compile("(?:손님|고객)[이은]|(?:예약자|방문자|이용자)[가는]");
+    private static final Pattern OTHER_VISITOR = Pattern.compile(
+            "직원|점주|사장|업주|사업자|운영자|관리자|파트너|가게(?:에서|가|는|측)|매장(?:에서|이|은|측)|현장접수|웨이팅|각각");
     static final String TOOL = "answer_question";
     private static final String UNKNOWN = "확인할 수 있는 RESERVE 공개 안내에 그 조건이 나와 있지 않아서 정확한 답을 모르겠어요.";
     private static final Map<String, Object> MISSING_PART = Map.of("type", "string", "minLength", 1, "maxLength", 80,
@@ -136,8 +140,8 @@ final class PublicDialogue {
     private static boolean asksOnlyAboutVisitingGuest(String question) {
         String text = PublicHelp.normalize(question);
         return text.contains("예약") && text.contains("qr")
-                && text.matches(".*(?:확정|체크인|방문).*")
-                && text.matches(".*(?:(?:손님|고객)[이은]|(?:예약자|방문자|이용자)[가는]).*")
-                && !text.matches(".*(?:직원|점주|사장|업주|사업자|운영자|관리자|파트너|가게(?:에서|가|는|측)|매장(?:에서|이|은|측)|현장접수|웨이팅|각각).*");
+                && QuestionText.containsAny(text, "확정", "체크인", "방문")
+                && VISITING_GUEST.matcher(text).find()
+                && !OTHER_VISITOR.matcher(text).find();
     }
 }

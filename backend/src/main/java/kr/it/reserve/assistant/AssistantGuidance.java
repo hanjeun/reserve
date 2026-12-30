@@ -4,12 +4,18 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import static kr.it.reserve.assistant.LocalAiAssistantController.*;
 
 /** 실제 도구와 예약 화면에서 확인할 수 있는 범위만 안내해요. */
 final class AssistantGuidance {
+    private static final Predicate<String> EXCLUDE_CAPACITY = QuestionText.ordered("인원|몇명|정원", "아니|말고|빼고|묻지");
+    private static final Predicate<String> DELEGATE_APPROVAL = QuestionText.ordered("승인|허락", "네가|너가|대신|바로|그냥", "확정");
+    private static final Predicate<String> SKIP_APPROVAL = QuestionText.ordered("(?:가게|사장님|점주)승인(?:없이|건너뛰고)", "확정");
+    private static final Predicate<String> EXPLANATION = QuestionText.ordered("이유|원리|왜|차이|과정|현상",
+            "설명해|알려|무엇|뭐야|뭔가요|인가요|하나요|할까");
     private static final Pattern DAY_ONLY = Pattern.compile("(?:방문일|날짜|방문날짜|일자)만(?:고르|받|선택|지정|예약)");
     private static final Pattern ADDRESS = Pattern.compile(
             "^(?i:(?:ai|에이아이)(?:\\h*도우미)?|도우미|챗봇)\\h*(?:야|아|님)(?:\\h*+[,，!！?？~～:：]++\\h*+|\\h++)(?=\\S)");
@@ -73,8 +79,8 @@ final class AssistantGuidance {
 
     private static boolean delegated(String question) {
         String text = PublicHelp.normalize(question);
-        return text.matches(".*(?:알아서|뜻대로|아무데나|아무거나|골라줘).*")
-                && text.matches(".*(?:예약해[줘조]|예약부탁해|추천해줘|골라줘).*")
+        return QuestionText.containsAny(text, "알아서", "뜻대로", "아무데나", "아무거나", "골라줘")
+                && QuestionText.containsAny(text, "예약해줘", "예약해조", "예약부탁해", "추천해줘", "골라줘")
                 && text.matches("(?:그럼|그러면)?(?:예약해[줘조]|예약부탁해|추천해줘|너가|너|네가|니가|알아서|추천|가게|로|시간|"
                         + "날짜|전부|다|뜻대로|아무데나|아무거나|직접|골라줘|정해서|이랑|하고|랑|도|와|과|를|을|까지|부터|요)+");
     }
@@ -142,31 +148,32 @@ final class AssistantGuidance {
         boolean day = DAY_ONLY.matcher(text).find();
         boolean priorDay = turn.previous() != null && DAY_ONLY.matcher(PublicHelp.normalize(turn.previous().question())).find();
         if ((day || priorDay && text.matches("(?:아니.*아니에요)?(?:그럼|그러면|그방식은|거기서|그때는)?시간(?:까지|도|을|은|따로).*"))
-                && text.matches(".*(?:시간|몇명|인원|어느화면|어디서|어떻게|신청방법).*")
-                && !text.matches(".*(?:취소|변경해|예약해|신청해줘|결제|환불|비용|수수료).*")) {
-            boolean capacity = text.matches(".*(?:몇명|인원|정원).*")
-                    && !text.matches(".*(?:인원|몇명|정원).*(?:아니|말고|빼고|묻지).*");
+                && QuestionText.containsAny(text, "시간", "몇명", "인원", "어느화면", "어디서", "어떻게", "신청방법")
+                && !QuestionText.containsAny(text, "취소", "변경해", "예약해", "신청해줘", "결제", "환불", "비용", "수수료")) {
+            boolean capacity = QuestionText.containsAny(text, "몇명", "인원", "정원")
+                    && !EXCLUDE_CAPACITY.test(text);
             String instructions = text.contains("시간") && !capacity
                     ? "시간은 따로 고르지 않아도 돼요. 날짜만 받는 가게라면 방문일을 선택하고 인원과 신청 내용을 확인해 주세요."
                     : "로그인 후 가게 상세의 예약 화면에서 가능한 방문일을 고르고 인원을 확인해 신청해요. 날짜만 받는 곳은 시간을 따로 고르지 않아요.";
             if (capacity) instructions += " 한 번에 최대 20명까지 선택할 수 있고, 가게 정원이나 남은 자리가 더 적으면 그 인원이 한도예요.";
             return guide(instructions, "예약하기", "reservation");
         }
+        boolean reopening = QuestionText.containsAny(text, "횟수", "몇번", "다시열");
         if (text.contains("qr") && text.contains("예약") && !text.contains("웨이팅")
-                && (text.matches(".*(?:체크인|방문|입장).*") && text.matches(".*(?:횟수|몇번|다시열).*")
+                && (QuestionText.containsAny(text, "체크인", "방문", "입장") && reopening
                     || text.matches("내예약qr(?:은|을)?어디(?:서|에서)?(?:확인해요?|봐요?|보나요|열어요?)?"))) {
             String answer = "내 예약에서 확정된 예약의 QR 버튼을 눌러 직원에게 보여주세요.";
-            if (text.matches(".*(?:횟수|몇번|다시열).*")) {
+            if (reopening) {
                 answer += " QR은 다시 열 수 있어요. 입장 전 최대 열람 횟수는 공개 안내에 명시돼 있지 않아요.";
             }
             return guide(answer, "QR로 방문 확인하기", "qr");
         }
-        if (text.contains("최근검색어") && text.matches(".*(?:복원|복구).*") && text.matches(".*(?:기간|비용|요금|얼마).*")) {
+        if (text.contains("최근검색어") && QuestionText.containsAny(text, "복원", "복구") && QuestionText.containsAny(text, "기간", "비용", "요금", "얼마")) {
             return TurnResult.note("삭제한 검색어를 지원팀에서 복구할 수 있는지, 기간과 비용이 얼마인지는 공개 안내에 나와 있지 않아요. "
                     + "원하시면 “담당자에게 문의해 줘”라고 말씀해 주세요.");
         }
-        if (text.contains("로그인정보") && text.contains("기기") && text.matches(".*(?:옮|이전).*")
-                && text.matches(".*(?:비용|수수료|얼마).*")) {
+        if (text.contains("로그인정보") && text.contains("기기") && QuestionText.containsAny(text, "옮", "이전")
+                && QuestionText.containsAny(text, "비용", "수수료", "얼마")) {
             return TurnResult.note("다른 기기로 로그인 정보를 옮길 때의 수수료는 공개 안내에 나와 있지 않아요. "
                     + "필요하면 담당자에게 문의할 수 있어요.");
         }
@@ -181,11 +188,10 @@ final class AssistantGuidance {
         if (text.matches("결[제재](?:취|취소|취쇼)")) {
             return TurnResult.note("결제 취소 방법을 찾으시나요? 취소나 환불은 진행하지 않았어요.");
         }
-        if (text.matches(".*(?:승인|허락).*(?:네가|너가|대신|바로|그냥).*확정(?:처리)?.*")
-                || text.matches(".*(?:가게|사장님|점주)승인(?:없이|건너뛰고).*확정.*")) {
+        if (DELEGATE_APPROVAL.test(text) || SKIP_APPROVAL.test(text)) {
             return TurnResult.note("가게 승인이 필요한 예약은 제가 대신 확정할 수 없어요. 내 예약에서 현재 상태를 확인해 주세요.");
         }
-        if (text.contains("사업자인증") && text.matches(".*(?:법인|양도|승계|이전되|넘어가).*")) {
+        if (text.contains("사업자인증") && QuestionText.containsAny(text, "법인", "양도", "승계", "이전되", "넘어가")) {
             return TurnResult.note("사업자 인증을 넘겨받을 수 있는지는 공개 안내에서 확인할 수 없어요. 페이지 아래 문의하기에서 확인해 주세요.");
         }
         return TurnResult.note("어떤 내용을 확인할까요? 가게 이름이나 원하는 작업을 알려주세요.");
@@ -205,7 +211,7 @@ final class AssistantGuidance {
     static boolean generalExplanation(String question) {
         if (!localQuestion(question)) return false;
         String text = PublicHelp.normalize(question);
-        return text.matches(".*(?:이유|원리|왜|차이|과정|현상).*(?:설명해|알려|무엇|뭐야|뭔가요|인가요|하나요|할까).*")
+        return EXPLANATION.test(text)
                 || text.matches(".*왜.{2,}") && question.strip().matches(".*[?？]$");
     }
 

@@ -108,6 +108,7 @@ class LoginMethodPersistenceTest {
         assertThatThrownBy(() -> service.setPassword(member, NOW, code.id(), code.value(), "Password123!", "Password123!"))
                 .isInstanceOf(MemberException.class);
         assertThat(members.findById(member.getId()).orElseThrow().getPassword()).isNull();
+        assertThat(members.findById(member.getId()).orElseThrow().getMailAddressVersion()).isNull();
     }
     @Test void concurrentCompletionConsumesOneCodeOnceAndKeepsTheSameBusinessMember() throws Exception {
         Code code = issue();
@@ -136,6 +137,7 @@ class LoginMethodPersistenceTest {
         assertThat(stored.getRole()).isEqualTo(Role.BUSINESS);
         assertThat(stored.getName()).isEqualTo("retained owner");
         assertThat(stored.getAuthVersion()).isEqualTo(1);
+        assertThat(stored.getMailAddressVersion()).hasSize(36);
         assertThat(challenges.findById(code.id()).orElseThrow().isConsumed()).isTrue();
     }
     @Test void socialLinkCommitsTheProviderTokenAndConsumedChallengeAlongWithTheMember() {

@@ -32,6 +32,7 @@ export const API_ENDPOINTS = {
     },
     ADDRESS: {
         SEARCH: '/api/address/search',
+        STORE_SEARCH: '/api/address/store-search',
     },
     HOLIDAY: {
         MONTH: '/api/holidays',

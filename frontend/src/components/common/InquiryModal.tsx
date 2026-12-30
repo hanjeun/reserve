@@ -135,7 +135,8 @@ const InquiryModal = ({ open, onClose, guard }: InquiryProps) => {
                 </div>
             )}
             <FormField label="문의 유형">
-                <SegmentedGrid aria-label="문의 유형" value={category} onChange={setCategory} options={CATEGORY_OPTIONS} columns={4} />
+                <SegmentedGrid className="reserve-inquiry-types" aria-label="문의 유형" value={category}
+                    onChange={setCategory} options={CATEGORY_OPTIONS} columns={4} gap={8} />
             </FormField>
             <FormField label="제목" error={errors.title}>
                 <FormInput placeholder="문의 제목을 입력하세요" value={title}

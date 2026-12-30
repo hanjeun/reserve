@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { PauseCircleOutlined, StopOutlined, UndoOutlined, SafetyCertificateOutlined } from '../common/icons';
 import { Button, FilterToolbar, AdminTableSkeleton, DataState, PagedDataTable } from '../common';
 import SanctionModal from './SanctionModal';
+import useSanctionDialog from './useSanctionDialog';
 import AccountProtectionModal from './AccountProtectionModal';
 import { useMessage, useQueryParamsState } from '../../hooks';
 import { adminKeys } from '../../hooks/queryKeys';
@@ -59,9 +60,6 @@ const MembersTab = () => {
     const [{ search: memberSearch, page: pageStr }, setQuery] = useQueryParamsState(QUERY_DEFAULTS, { privateKeys: ['search'] });
     const page = Number(pageStr) || 1;
 
-    const [sanctionTarget, setSanctionTarget] = useState(null);
-    const [suspendOpen, setSuspendOpen]       = useState(false);
-    const [banOpen, setBanOpen]               = useState(false);
     const [protection, setProtection] = useState(null);
 
     const {
@@ -99,24 +97,23 @@ const MembersTab = () => {
     // 제재는 회원 목록뿐 아니라 감사 로그·대시보드도 바꾼다.
     const invalidateMembers = () => invalidateAdminData(queryClient);
 
-    const suspendMutation = useMutation({
-        mutationFn: ({ id, days, reason }) => api.post(API_ENDPOINTS.ADMIN_MANAGE.MEMBER_SUSPEND(id), { days: String(days), reason: reason || '' }),
-        onSuccess: (_, { days }) => {
-            message.success(`${days}일간 정지 처리됐어요.`);
-            setSuspendOpen(false);
-            void invalidateMembers();
+    const sanction = useSanctionDialog({
+        suspend: {
+            submit: ({ id, days, reason }) => api.post(API_ENDPOINTS.ADMIN_MANAGE.MEMBER_SUSPEND(id), { days: String(days), reason: reason || '' }),
+            onSuccess: ({ days }) => {
+                message.success(`${days}일간 정지 처리됐어요.`);
+                void invalidateMembers();
+            },
+            onError: () => message.error('정지 처리에 실패했어요.'),
         },
-        onError: () => message.error('정지 처리에 실패했어요.'),
-    });
-
-    const banMutation = useMutation({
-        mutationFn: ({ id, reason }) => api.post(API_ENDPOINTS.ADMIN_MANAGE.MEMBER_BAN(id), { reason: reason || '' }),
-        onSuccess: () => {
-            message.success('영구 정지 처리됐어요.');
-            setBanOpen(false);
-            void invalidateMembers();
+        ban: {
+            submit: ({ id, reason }) => api.post(API_ENDPOINTS.ADMIN_MANAGE.MEMBER_BAN(id), { reason: reason || '' }),
+            onSuccess: () => {
+                message.success('영구 정지 처리됐어요.');
+                void invalidateMembers();
+            },
+            onError: () => message.error('영구 정지에 실패했어요.'),
         },
-        onError: () => message.error('영구 정지에 실패했어요.'),
     });
 
     const unbanMutation = useMutation({
@@ -127,16 +124,6 @@ const MembersTab = () => {
         },
         onError: () => message.error('해제에 실패했어요.'),
     });
-
-    const handleSuspend = ({ days, reason }) => {
-        if (!sanctionTarget) return;
-        suspendMutation.mutate({ id: sanctionTarget.id, days, reason });
-    };
-
-    const handleBan = ({ reason }) => {
-        if (!sanctionTarget) return;
-        banMutation.mutate({ id: sanctionTarget.id, reason });
-    };
 
     // 정지 해제 — 되돌리기 애매한 액션이라 즉시 실행 대신 확인 모달 한 번 거침
     const handleUnban = (r) => {
@@ -171,8 +158,8 @@ const MembersTab = () => {
                         <SafetyCertificateOutlined aria-hidden="true" /> {r.accountProtected ? '복구 메일 재발송' : '계정 탈취 대응'}
                     </Button>
                     {(!r.status || r.status === 'ACTIVE') && (<>
-                        <Button variant="ghost-sm" onClick={() => { setSanctionTarget(r); setSuspendOpen(true); }} style={{ color: '#fa8c16' }}><PauseCircleOutlined /> 정지</Button>
-                        <Button variant="ghost-sm-danger" onClick={() => { setSanctionTarget(r); setBanOpen(true); }}><StopOutlined /> 영구정지</Button>
+                        <Button variant="ghost-sm" disabled={sanction.busy} onClick={() => sanction.show('suspend', r)} style={{ color: '#fa8c16' }}><PauseCircleOutlined aria-hidden="true" /> 정지</Button>
+                        <Button variant="ghost-sm-danger" disabled={sanction.busy} onClick={() => sanction.show('ban', r)}><StopOutlined aria-hidden="true" /> 영구정지</Button>
                     </>)}
                     {(r.status === 'SUSPENDED' || r.status === 'BANNED') && (
                         <Button variant="ghost-sm-success" icon={<UndoOutlined />} loading={unbanMutation.isPending && unbanMutation.variables === r.id} onClick={() => handleUnban(r)}>정지해제</Button>
@@ -223,22 +210,8 @@ const MembersTab = () => {
             {protection && <AccountProtectionModal open={protection.open} member={protection.member}
                 onClose={() => setProtection(value => ({ ...value, open: false }))}
                 afterClose={() => setProtection(null)} onChanged={invalidateMembers} />}
-            <SanctionModal
-                presetKey="MEMBER_SUSPEND"
-                open={suspendOpen}
-                target={sanctionTarget}
-                onCancel={() => setSuspendOpen(false)}
-                onOk={handleSuspend}
-                loading={suspendMutation.isPending}
-            />
-            <SanctionModal
-                presetKey="MEMBER_BAN"
-                open={banOpen}
-                target={sanctionTarget}
-                onCancel={() => setBanOpen(false)}
-                onOk={handleBan}
-                loading={banMutation.isPending}
-            />
+            <SanctionModal presetKey="MEMBER_SUSPEND" {...sanction.dialog('suspend')} />
+            <SanctionModal presetKey="MEMBER_BAN" {...sanction.dialog('ban')} />
         </>
     );
 };

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DiscoveryPreviewContext } from '../../components/layout/discoveryPreviewContext';
 import PropTypes from 'prop-types';
 import {
@@ -7,7 +7,8 @@ import {
     EnvironmentOutlined,
     RightOutlined,
 } from '../../components/common/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { bindDiscoverySwipe } from '../../utils/bindDiscoverySwipe';
 import { Tabs } from 'antd';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AnimatedContent from '../../components/common/AnimatedContent';
@@ -111,7 +112,6 @@ const FEATURED_AUTO_ADVANCE_MS = 6000;
 const HOME_STORE_LIMIT = 4;
 const REGIONAL_LOAD_MARGIN = 240;
 const REGIONAL_OPTIONS = ['서울', '경기', ...REGION_OPTIONS.map(({ value }) => value).filter(value => value !== '서울' && value !== '경기')];
-const REGION_SWIPE_MIN = 48;
 const ratedStoresQuery = region => {
     const params = { page: 0, size: HOME_STORE_LIMIT, sort: 'rating', ...(region ? { region } : {}) };
     return {
@@ -408,16 +408,22 @@ RecommendedStores.propTypes = { region: PropTypes.string };
 
 function RegionalBest({ region = '' }) {
     const reducedMotion = useReducedMotion();
+    const preview = useContext(DiscoveryPreviewContext);
+    const queryClient = useQueryClient();
     const sectionRef = useRef(null);
-    const touchStart = useRef(null);
+    const viewport = useRef(null);
+    const suppressClickUntil = useRef(0);
+    const [neighbor, setNeighbor] = useState(null);
     const [ready, setReady] = useState(() => typeof IntersectionObserver !== 'function');
     const [selection, setSelection] = useState({ province: '', direction: 'right' });
     const regions = useQuery({
         queryKey: storeKeys.regions(), queryFn: storeService.getRegions, enabled: ready, staleTime: 180_000,
     });
-    const groups = Array.isArray(regions.data) ? regions.data : [];
-    const available = new Map(groups.filter(group => group?.count > 0).map(group => [group.name, group.count]));
-    const options = REGIONAL_OPTIONS.filter(value => available.has(value));
+    const { available, options } = useMemo(() => {
+        const groups = Array.isArray(regions.data) ? regions.data : [];
+        const available = new Map(groups.filter(group => group?.count > 0).map(group => [group.name, group.count]));
+        return { available, options: REGIONAL_OPTIONS.filter(value => available.has(value)) };
+    }, [regions.data]);
     const homeProvince = region.split(' ', 1)[0];
     const province = options.includes(selection.province) ? selection.province : options.includes(homeProvince) ? homeProvince : options[0] ?? '';
     const regionalStores = useQuery({ ...ratedStoresQuery(province), enabled: ready && Boolean(province) });
@@ -460,41 +466,39 @@ function RegionalBest({ region = '' }) {
         };
     }, [ready]);
 
-    const selectProvince = next => {
+    const selectProvince = useCallback((next, settled = false) => {
         setReady(true);
+        setNeighbor(null);
         if (next === province) return;
-        setSelection({ province: next, direction: options.indexOf(next) < options.indexOf(province) ? 'left' : 'right' });
-    };
+        setSelection({ province: next, settled, direction: options.indexOf(next) < options.indexOf(province) ? 'left' : 'right' });
+    }, [options, province]);
 
-    const startSwipe = event => {
-        const touch = event.touches[0];
-        if (!province || !touch) return;
-        touchStart.current = event.touches.length === 1 && (window.visualViewport?.scale ?? 1) < 1.01
-            ? { id: touch.identifier, x: touch.clientX, y: touch.clientY, scrollY: window.scrollY } : null;
-    };
-
-    const endSwipe = event => {
-        const start = touchStart.current;
-        touchStart.current = null;
-        const touch = event.changedTouches[0];
-        if (!start || event.touches.length || touch?.identifier !== start.id || Math.abs(window.scrollY - start.scrollY) > 3) return;
-        const dx = touch.clientX - start.x;
-        if (Math.abs(dx) < REGION_SWIPE_MIN || Math.abs(dx) <= Math.abs(touch.clientY - start.y) * 1.5) return;
-        const adjacent = options[options.indexOf(province) + (dx < 0 ? 1 : -1)];
-        if (adjacent) {
-            if (event.cancelable) event.preventDefault();
-            selectProvince(adjacent);
-        }
-    };
+    // 탭 본문이 지연 마운트되므로 실제 목록이 붙고 떨어지는 시점에 연결해요.
+    const attachTrack = useCallback(content => {
+        if (preview || !province || !content || options.length < 2) return undefined;
+        const nav = content.closest('.reserve-discovery-regional-tabs');
+        return bindDiscoverySwipe({
+            regional: true, content, nav, items: options, index: options.indexOf(province),
+            viewport, suppressClickUntil, select: selectProvince,
+            tab: i => nav?.querySelectorAll('[role="tab"]')[i],
+            preview: next => setNeighbor(next && { ...next, options, province }),
+        });
+    }, [options, preview, province, selectProvince]);
 
     const waiting = query => query.isLoading || (!ready && query.isPending);
     const loading = waiting(regions) || (province && waiting(regionalStores));
-    const rowCount = Math.min(available.get(province) ?? HOME_STORE_LIMIT, HOME_STORE_LIMIT);
+    const skeleton = name => <output className="reserve-discovery-store-list reserve-store-list-rows" aria-label="지역별 가게를 불러오는 중" aria-busy="true">
+        <StoreListRowSkeleton count={Math.min(available.get(name) ?? HOME_STORE_LIMIT, HOME_STORE_LIMIT)} pageLoading={false} />
+    </output>;
+    const rows = (name, items) => <ul className="reserve-discovery-store-list reserve-store-list-rows" aria-label={`${name} 가게`}>
+        {items.map(store => <li key={store.id}><StoreListRow store={store} /></li>)}
+    </ul>;
+    // 이동을 확정하기 전에는 옆 지역을 새로 조회하지 않아요.
+    const adjacent = neighbor?.options === options && neighbor.province === province ? neighbor.destination : null;
+    const cached = adjacent && storeContent(queryClient.getQueryData(ratedStoresQuery(adjacent).queryKey));
     let results;
     if (loading) {
-        results = <output className="reserve-discovery-store-list reserve-store-list-rows" aria-label="지역별 가게를 불러오는 중" aria-busy="true">
-            <StoreListRowSkeleton count={rowCount} pageLoading={false} />
-        </output>;
+        results = skeleton(province);
     } else if (regions.isError && !regions.data) {
         results = <DataState state="error" kind="store" subject="지역 정보" error={regions.error}
             onRetry={regions.refetch} retrying={regions.isFetching} compact />;
@@ -504,25 +508,31 @@ function RegionalBest({ region = '' }) {
         results = <DataState state="empty" kind="store" title="아직 보여드릴 지역별 가게가 없어요." compact />;
     } else {
         results = <>
-            <ul className="reserve-discovery-store-list reserve-store-list-rows" aria-label={`${province} 가게`}>
-                {stores.map(store => <li key={store.id}><StoreListRow store={store} /></li>)}
-            </ul>
+            {rows(province, stores)}
             {error && <DataState compact state="error" role="status" aria-live="polite"
                 title="최신 정보를 불러오지 못했어요." error={error} onRetry={refetch} retrying={isFetching} />}
         </>;
     }
 
-    const panel = <div className="reserve-discovery-regional-results" data-discovery-swipe-ignore="true"
-        onTouchStart={startSwipe} onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null; }}>
-        <AnimatedContent motionKey={province} animateOnMount={Boolean(selection.province)} direction={selection.direction} duration={150}>
-            {results}
-        </AnimatedContent>
+    const panel = <div className="reserve-discovery-regional-results">
+        <div ref={attachTrack} className="reserve-discovery-regional-track" data-discovery-swipe-ignore="true">
+            <AnimatedContent motionKey={province} animateOnMount={Boolean(selection.province) && !selection.settled}
+                direction={selection.direction} duration={150}>
+                {results}
+            </AnimatedContent>
+            {adjacent && <div ref={viewport} className="reserve-discovery-regional-neighbor" inert aria-hidden="true"
+                data-discovery-swipe-neighbor={neighbor.side}>
+                <DiscoveryPreviewContext.Provider value={true}>
+                    {cached.length ? rows(adjacent, cached) : skeleton(adjacent)}
+                </DiscoveryPreviewContext.Provider>
+            </div>}
+        </div>
     </div>;
 
     return <section ref={sectionRef} className="reserve-discovery-regional" aria-labelledby="home-regional-title">
         <SectionHeading title={<span id="home-regional-title">지역별 BEST</span>} />
         {options.length > 0 ? <Tabs className="reserve-discovery-regional-tabs" activeKey={province}
-            onChange={selectProvince} animated={{ inkBar: !reducedMotion, tabPane: false }}
+            onChange={selectProvince} animated={{ inkBar: !reducedMotion && !selection.settled, tabPane: false }}
             items={options.map(key => ({ key, label: key, children: key === province ? panel : null }))} /> : panel}
     </section>;
 }

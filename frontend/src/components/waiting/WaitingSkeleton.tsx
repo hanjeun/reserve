@@ -66,10 +66,12 @@ export function WaitingTabSkeleton({ view = 'list', intakeMode = 'BOTH', paused 
         <RefreshToolbarSkeleton search autoRefreshDomain="WAITING" />
         <ListingContent notice={<>
             <div className="reserve-waiting-summary" aria-hidden="true">
-                <div><h3><SkeletonText>대기 명단</SkeletonText></h3><div style={{ height: 20, marginTop: 4, display: 'flex', alignItems: 'center' }}><Bone width={204} height={13} /></div></div>
+                <div className="reserve-waiting-board-info">
+                    <div><h3><SkeletonText>대기 명단</SkeletonText></h3><div style={{ height: 20, marginTop: 4, display: 'flex', alignItems: 'center' }}><Bone width={204} height={13} /></div></div>
+                    {['ONSITE', 'BOTH'].includes(intakeMode) && <IconToolSkeleton />}
+                </div>
                 <div className="reserve-waiting-actions">
                     <Button variant={paused ? 'primary' : 'outline'} size="sm" disabled><SkeletonText>{paused ? '접수 시작' : '접수 중지'}</SkeletonText></Button>
-                    {['ONSITE', 'BOTH'].includes(intakeMode) && <Button variant="outline" size="sm" disabled><SkeletonText>현장 접수 QR</SkeletonText></Button>}
                     <Button variant="primary" size="sm" disabled><SkeletonText>대기 접수</SkeletonText></Button>
                 </div>
             </div>

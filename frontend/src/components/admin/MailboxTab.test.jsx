@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { webcrypto } from 'node:crypto';
 import userEvent from '@testing-library/user-event';
 import { ConfigProvider } from 'antd';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -8,6 +9,9 @@ import api from '../../api/axios';
 import useAuthStore from '../../store/useAuthStore';
 import { deleteMailDraft, listMailDrafts, readMailDraft, saveMailDraft } from '../../utils/mailDraftStorage';
 import MailboxTab from './MailboxTab';
+import useComposeMail from './useComposeMail';
+import { API_ENDPOINTS } from '../../constants';
+import { finishMail } from '../../services/bulkMailProgress';
 import { saveWorkspaceHandoff } from '../../utils/workspaceHandoff';
 
 const { message, confirm } = vi.hoisted(() => ({ message: { success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() }, confirm: vi.fn() }));
@@ -301,6 +305,34 @@ it('shows received and sent mail times in Korea Standard Time', async () => {
     }
 });
 
+it('일괄 발송 직전에도 미선택을 차단하고 늦은 접수 응답이 새 메일의 유형을 지우지 않아요', async ({ onTestFinished }) => {
+    vi.stubGlobal('crypto', webcrypto);
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const batchId = crypto.randomUUID();
+    const receipt = Promise.withResolvers();
+    api.post.mockReturnValueOnce(receipt.promise);
+    const { result, unmount } = renderHook(() => useComposeMail({
+        message, ownerId: 27, draftKey: ['drafts', 27], onSendError: vi.fn(),
+    }), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+    onTestFinished(() => { unmount(); finishMail('27', batchId); client.clear(); });
+    const recipients = ['one@example.test', 'two@example.test'];
+    const form = { toEmail: recipients.join('; '), subject: '유형 확인', body: '메일 본문', marketing: null };
+    act(() => { result.current.startCompose(); result.current.setComposeForm(form); });
+    act(() => { result.current.handleComposeSend([]); });
+    expect(result.current.errors.marketing).toBe('메일 유형을 선택해주세요.');
+    expect(api.post).not.toHaveBeenCalled();
+    act(() => result.current.setComposeForm({ ...form, marketing: true }));
+    act(() => result.current.handleComposeSend([]));
+    await waitFor(() => expect(api.post).toHaveBeenCalledExactlyOnceWith(API_ENDPOINTS.MAIL.BULK,
+        { subject: form.subject, body: form.body, marketing: true, recipients }, expect.any(Object)));
+    const next = { ...form, marketing: false, subject: '새 안내' };
+    act(() => { result.current.startCompose(); result.current.setComposeForm(next); });
+    receipt.resolve({ batchId, localOnly: true, total: 2, pending: 2, simulated: 0, sent: 0, blocked: 0, review: 0, issues: [] });
+    await waitFor(() => expect(message.success).toHaveBeenCalledWith('모의 발송을 접수했어요.'));
+    expect(result.current.composing).toBe(true);
+    expect(result.current.composeForm).toEqual(next);
+});
+
 it('saves to the draft hub, reopens the associated editor, and clears the draft on confirmed send', async () => {
     useAuthStore.setState({ user: { id: 7, role: 'ADMIN' }, isLoggedIn: true });
     const photo = new File(['draft-image'], 'draft.png', { type: 'image/png' });
@@ -331,7 +363,12 @@ it('saves to the draft hub, reopens the associated editor, and clears the draft 
     fireEvent.change(modal().getByRole('textbox', { name: '받는 사람' }), { target: { value: 'guest@example.test' } });
     fireEvent.change(modal().getByRole('textbox', { name: '제목' }), { target: { value: '합성 발송 초안' } });
     fireEvent.change(modal().getByRole('textbox', { name: '내용' }), { target: { value: '작성한 본문' } });
-    await user.click(modal().getByRole('checkbox', { name: /광고·홍보/ }));
+    const types = within(modal().getByRole('radiogroup', { name: '메일 유형' }));
+    expect(types.getAllByRole('radio', { checked: false })).toHaveLength(2);
+    types.getByRole('radio', { name: '일반 안내' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(types.getByRole('radio', { name: '광고성 메일' })).toBeChecked();
+    expect(modal().getByText(/광고 메일 수신에 동의한 경우/)).toBeVisible();
     expect(modal().getByRole('textbox', { name: '받는 사람' })).toBeEnabled();
     await user.upload(screen.getByRole('dialog').querySelector('input[type=file]'), photo);
     await user.click(modal().getByRole('button', { name: '임시저장' }));
@@ -344,14 +381,16 @@ it('saves to the draft hub, reopens the associated editor, and clears the draft 
     expect(listMailDrafts).not.toHaveBeenCalled();
     await user.click(resume);
     await waitFor(() => expect(modal().getByRole('textbox', { name: '받는 사람' })).toHaveValue('guest@example.test'));
-    expect(modal().getByRole('checkbox', { name: /광고·홍보/ })).toBeChecked();
+    expect(modal().getByRole('radio', { name: '광고성 메일' })).toBeChecked();
     expect(modal().getByRole('textbox', { name: '내용' })).toHaveValue('작성한 본문');
     expect(createUrl).toHaveBeenLastCalledWith(photo);
     await user.click(modal().getByRole('button', { name: '미리보기' }));
     await modal().findByTitle('발송될 메일 디자인');
+    expect(modal().getByText('광고성 메일')).toBeVisible();
     expect(deleteMailDraft).not.toHaveBeenCalled();
     await user.click(modal().getByRole('button', { name: '보내기' }));
     await waitFor(() => expect(message.error).toHaveBeenCalledWith('메일 발송에 실패했어요.'));
+    expect(modal().getByText('광고성 메일')).toBeVisible();
     expect(deleteMailDraft).not.toHaveBeenCalled();
     await user.click(modal().getByRole('button', { name: '보내기' }));
     await waitFor(() => expect(deleteMailDraft).toHaveBeenCalledExactlyOnceWith(7, 'fixture-draft', savedAt));

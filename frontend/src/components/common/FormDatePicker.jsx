@@ -573,15 +573,15 @@ const FormDatePickerField = ({
                             aria-label="이전 해" disabled={monthOnly && !yearAllowed(month.year() - 1)}>
                             <DoubleLeftOutlined style={{ fontSize: 11 }} />
                         </button></Tooltip>
-                        {!monthOnly && <button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goMonth(-1)} aria-label="이전 달">
+                        {!monthOnly && <Tooltip title="이전 달"><button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goMonth(-1)} aria-label="이전 달">
                             <LeftOutlined style={{ fontSize: 12 }} />
-                        </button>}
+                        </button></Tooltip>}
                     </div>
                     <span style={styles.monthLabel}>{month.format(monthOnly ? 'YYYY년' : 'YYYY년 M월')}</span>
                     <div style={styles.navGroup}>
-                        {!monthOnly && <button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goMonth(1)} aria-label="다음 달">
+                        {!monthOnly && <Tooltip title="다음 달"><button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goMonth(1)} aria-label="다음 달">
                             <RightOutlined style={{ fontSize: 12 }} />
-                        </button>}
+                        </button></Tooltip>}
                         <Tooltip title="다음 해"><button type="button" className="rsv-tap-btn reserve-cal-nav" onClick={() => goYear(1)}
                             aria-label="다음 해" disabled={monthOnly && !yearAllowed(month.year() + 1)}>
                             <DoubleRightOutlined style={{ fontSize: 11 }} />

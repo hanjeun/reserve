@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import usePaymentMethodDialog from './usePaymentMethodDialog';
@@ -68,6 +69,18 @@ it('내 예약에서 약관을 읽고 돌아오면 목록 조건과 방문 기�
     act(() => { notice().onOk(); notice().afterClose(); });
     expect(location()).toEqual(before);
 });
+it('알림을 쓸 수 없는 결제창에서도 복사 확인이 남고 주문은 진행되지 않아요', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/business?tab=ads']}><Harness kind="ADVERTISEMENT" /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: '결제 확인 열기' }));
+    await user.click(screen.getByRole('button', { name: '주문번호 복사' }));
+    expect(await navigator.clipboard.readText()).toBe('synthetic-order');
+    expect(screen.getByRole('button', { name: '주문번호 복사됨' })).toBeInTheDocument();
+    expect(screen.getByText('주문번호를 복사했어요.')).toHaveAttribute('aria-live', 'polite');
+    expect(fixture.settled).not.toHaveBeenCalled();
+    expect(location().pathname).toBe('/business');
+});
+
 it('광고의 약관 복귀는 광고 안내를 보여주고 현재 관리 화면을 유지해요', () => {
     show('/business?tab=ads', 'ADVERTISEMENT');
     fireEvent.click(screen.getByRole('button', { name: '뒤로' }));

@@ -7,14 +7,13 @@ import { CloseOutlined, QrcodeOutlined } from '../common/icons';
 import { ReservationRowLayout } from '../reservation/ReservationRow';
 import { ReservationSummaryCardLayout } from '../reservation/ReservationSummaryCard';
 import ReservationHistoryDeleteButton from '../reservation/ReservationHistoryDeleteButton';
-import { ReservationStatusText } from '../reservation/ReservationStatusBadge';
-import { colors } from '../../styles/tokens';
+import WaitingStatusText from './WaitingStatusText';
 import { AnimatedListingContent } from '../common/AnimatedContent';
 import ReservationListingToolbar from '../reservation/ReservationListingToolbar';
 import WaitingQrModal from './WaitingQrModal';
 import WaitingDetailModal from './WaitingDetailModal';
 import { MY_WAITING_HELP, MyWaitingSkeleton, WaitingListSkeleton } from './WaitingSkeleton';
-import { WAITING_ENTRY_LABELS as LABELS, MY_WAITING_STATUSES as STATUS_OPTIONS, MY_WAITING_SORTS as SORT_OPTIONS } from './waitingDirectoryFilters';
+import { MY_WAITING_STATUSES as STATUS_OPTIONS, MY_WAITING_SORTS as SORT_OPTIONS } from './waitingDirectoryFilters';
 import useWaitingEvents from '../../hooks/useWaitingEvents';
 import useListRefreshAnchor from '../../hooks/useListRefreshAnchor';
 import useListSelectionMotion from '../../hooks/useListSelectionMotion';
@@ -36,7 +35,6 @@ type Owner = { revision: number; memberId?: number | string | null };
 type WaitingPage = Awaited<ReturnType<typeof waitingService.getMine>> & { previousOrder?: { sort: string; page: number } };
 const validStatus = (value: string | null): value is WaitingStatus | 'ALL' => STATUS_OPTIONS.some(option => option.value === value);
 
-const WAITING_STATUS_COLORS = { WAITING: colors.warning.main, CALLED: colors.primary.main, SEATED: colors.success.main, CANCELLED: colors.text.tertiary };
 
 function removeWaitingFromPage(data: WaitingPage | undefined, entryId: number) {
     if (!Array.isArray(data?.content)) return data;
@@ -213,10 +211,11 @@ function MyWaitingSession({ revision, loggedIn, memberId }: Owner & { loggedIn: 
         const layout = {
             itemKey: 'waiting:' + entry.id,
             storeName: item.storeName,
+            storePublicId: item.storePublicId,
             imageUrl: item.storeImageUrl,
             onOpenDetail: () => setDetailId(entry.id),
             detailLabel: `${item.storeName} ${entry.entryNumber}번 웨이팅 상세 보기`,
-            statusLabel: <ReservationStatusText color={WAITING_STATUS_COLORS[entry.status]}>{LABELS[entry.status] ?? '기타'}</ReservationStatusText>,
+            statusLabel: <WaitingStatusText status={entry.status} />,
             reference: entry.entryNumber + '번',
         };
         if (view === 'cards') return <li key={entry.id} className="reserve-myreservation-card-item">

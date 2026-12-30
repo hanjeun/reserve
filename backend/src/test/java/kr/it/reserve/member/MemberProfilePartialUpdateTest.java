@@ -50,4 +50,24 @@ class MemberProfilePartialUpdateTest {
         assertThat(member.getLocationZipCode()).isEqualTo("12345");
         assertThat(member.getLocationAddressDetail()).isEqualTo("기존 상세주소");
     }
+
+    @Test void completeAddressSelectionNeverCarriesOldPostalCodeOrUnitAcrossAddresses() {
+        Member member = storedMember();
+        var request = new LocationUpdateRequest();
+        request.setLatitude(0.0);
+        request.setLongitude(0.0);
+        request.setReplaceAddress(true);
+        assertThat(request.isAddressSelectionComplete()).isFalse();
+        request.setAddress("합성 새 주소");
+        request.setZipCode("");
+        assertThat(request.isAddressSelectionComplete()).isFalse();
+        request.setAddressDetail(" ");
+        assertThat(request.isAddressSelectionComplete()).isTrue();
+        var saved = service.updateLocation(7L, request);
+        assertThat(member.getLocationAddress()).isEqualTo("합성 새 주소");
+        assertThat(member.getLocationZipCode()).isNull();
+        assertThat(member.getLocationAddressDetail()).isNull();
+        assertThat(saved.getLocationAddress()).isEqualTo(member.getLocationAddress());
+        assertThat(saved.getLocationAddressDetail()).isNull();
+    }
 }

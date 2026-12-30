@@ -1,13 +1,19 @@
 package kr.it.reserve.config;
 
+import kr.it.reserve.member.entity.Member;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 공개 경로와 보호 경로의 무인증 응답을 실제 SecurityConfig에 고정한다. */
@@ -20,6 +26,24 @@ class SecurityConfigAuthorizationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Test
+    void publicAddressProviderStillRequiresLoginAndCookieOriginProof() throws Exception {
+        var member = UsernamePasswordAuthenticationToken.authenticated(Member.builder().id(42L).build(), null, List.of());
+        for (String prefix : new String[]{"/api", "/api/v1"}) {
+            String endpoint = prefix + "/address/store-search";
+            mockMvc.perform(post(endpoint).contentType("application/json").content("{\"query\":\"검증로\"}"))
+                    .andExpect(status().isUnauthorized());
+            mockMvc.perform(post(endpoint).contentType("application/json").content("{\"query\":\"검증로\"}")
+                            .cookie(new jakarta.servlet.http.Cookie("access_token", "invalid-test-token")))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(post(endpoint).with(authentication(member)).contentType("application/json")
+                            .content("{\"query\":\"가\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.success").value(true))
+                    .andExpect(jsonPath("$.data").isEmpty());
+        }
+    }
 
     @Test
     void environmentEmailProofRequiresItsTicketAndTheExistingCsrfBoundary() throws Exception {
@@ -377,6 +401,18 @@ class SecurityConfigAuthorizationTest {
                         .contentType("application/json")
                         .content("{\"marketingAgreed\":false}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void memberHeaderCannotAuthenticateConsentWrites() throws Exception {
+        for (String prefix : List.of("/api", "/api/v1")) {
+            mockMvc.perform(post(prefix + "/auth/agree-terms").header("X-Reserve-Member-Id", "13")
+                            .contentType("application/json").content("{\"termsAgreed\":true,\"marketingAgreed\":true}"))
+                    .andExpect(status().isUnauthorized());
+            mockMvc.perform(patch(prefix + "/member/me/marketing-consent").header("X-Reserve-Member-Id", "13")
+                            .contentType("application/json").content("{\"marketingAgreed\":true}"))
+                    .andExpect(status().isUnauthorized());
+        }
     }
 
     @Test

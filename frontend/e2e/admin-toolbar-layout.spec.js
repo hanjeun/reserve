@@ -116,6 +116,31 @@ test('admin filtered counts stay attached and remain visible on mobile', async (
     }
 });
 
+test('mail composition keeps the type deliberate and draft actions in two columns', async ({ page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/admin?tab=mailbox&mailFolder=sent');
+    await page.getByRole('button', { name: '새 메일', exact: true }).click();
+    const draft = page.getByRole('dialog', { name: '새 메일 작성' });
+    await expect(draft.getByRole('radio', { checked: false })).toHaveCount(2);
+    await draft.getByRole('button', { name: '미리보기' }).click();
+    await expect(draft.getByText('메일 유형을 선택해주세요.')).toBeVisible();
+    const ad = draft.getByRole('radio', { name: '광고성 메일' });
+    await ad.click();
+    await expect(ad).toBeChecked();
+    const buttons = draft.locator('.reserve-modal-actions > button');
+    await expect(buttons).toHaveText(['취소', '임시저장', '미리보기']);
+    const [cancel, save, preview] = await buttons.evaluateAll(nodes => nodes.map(node => ({
+        left: node.offsetLeft, top: node.offsetTop, right: node.offsetLeft + node.offsetWidth,
+        fits: node.scrollWidth <= node.clientWidth + 1,
+    })));
+    expect([cancel.fits, save.fits, preview.fits]).toEqual([true, true, true]);
+    expect(cancel.top).toBe(save.top);
+    expect(cancel.right).toBeLessThan(save.left);
+    expect(preview.top).toBeGreaterThan(save.top);
+    expect(preview.left).toBe(cancel.left);
+    expect(Math.abs(preview.right - save.right)).toBeLessThanOrEqual(1);
+});
+
 test('mailbox keeps the trash action in the selected message detail', async ({ page }) => {
     const listing = page.waitForRequest(request => new URL(request.url()).pathname === '/api/admin/mail/sent');
     await page.goto('/admin?tab=mailbox&mailFolder=sent');

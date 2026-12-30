@@ -173,6 +173,8 @@ export default function useChatThread({
 
     // A → B → A와 같은 방 재조회에서도 이전 응답을 재사용하지 않는다.
     const activeRef = useRef<ActiveThread | null>(null);
+    const opening = useRef<{ scope: ThreadScope; revision: number; load: ChatThreadOptions['load'];
+        started: number; result: Promise<Thread> } | null>(null);
     const nextPendingId = useRef(-1);
     // 응답을 받지 못한 전송은 서버에 저장됐을 수도 있다. 같은 본문을 다시 누르면
     // 같은 식별자를 보내 서버가 기존 한 줄을 돌려주게 한다.
@@ -198,8 +200,14 @@ export default function useChatThread({
         let cancelled = false;
         const active = activeRef.current;
         if (!active || active.accessDenied) return undefined;
-        const thumbnailReadStartedAt = Date.now();
-        load()
+        // 열기 요청은 읽음도 처리해요. 같은 진입에서 효과가 재실행되면 진행 중인 요청만 공유해요.
+        let request = opening.current;
+        if (!request || request.scope !== scope || request.revision !== reloadRevision || request.load !== load) {
+            request = { scope, revision: reloadRevision, load, started: Date.now(), result: load() };
+            opening.current = request;
+        }
+        const thumbnailReadStartedAt = request.started;
+        request.result
             .then((res) => {
                 if (cancelled || activeRef.current !== active || active?.invalidated || active?.accessDenied) return;
                 active.pollAfterId = newestServerId(res?.messages);
@@ -217,6 +225,9 @@ export default function useChatThread({
                 setLoading(false);
                 setLoadError(true);
                 onError?.('대화를 불러오지 못했어요.');
+            })
+            .finally(() => {
+                if (opening.current === request) opening.current = null;
             });
         return () => { cancelled = true; };
     }, [threadKey, scope, load, onLoaded, onError, reloadRevision]);

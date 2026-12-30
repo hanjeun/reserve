@@ -123,7 +123,8 @@ export function mailDocument(html?: string | null, cidImages?: ReadonlyMap<strin
         const security = '<meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
             '<meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1">' +
             '<style>html{color-scheme:light}body{margin:0;display:flow-root;overflow-wrap:anywhere}img,table{max-width:100%}' +
-            'img{height:auto}a[data-mail-link]{cursor:pointer;color:LinkText;text-decoration:underline}' +
+            'img{height:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere}' +
+            'a[data-mail-link]{cursor:pointer;color:LinkText;text-decoration:underline}' +
             '@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style>';
         head.childNodes.unshift(...parseFragment(head, security, {}).childNodes);
         const srcDoc = '<!doctype html>' + serialize(document);

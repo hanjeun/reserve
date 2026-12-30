@@ -145,6 +145,25 @@ class EmailVerificationMySqlReleaseTest {
         assertThat(entries.count()).isZero();
     }
 
+    @Test void anAccentInsensitiveMatchDoesNotTransferTheProofToAnotherAddress() {
+        issueCode();
+        String alias = "rélease-signup@example.invalid";
+        String differentCase = "Release-signup@EXAMPLE.invalid";
+        TransactionTemplate transaction = new TransactionTemplate(transactions);
+        transaction.executeWithoutResult(status ->
+                assertThat(entries.findTopByEmailOrderByCreatedAtDesc(alias).orElseThrow().getEmail()).isEqualTo(EMAIL));
+        assertThatThrownBy(() -> verification.verifyCodeAndIssueTicket(alias, "123456"))
+                .isInstanceOf(EmailException.class);
+
+        var proof = verification.verifyCodeAndIssueTicket(differentCase, "123456");
+        assertThat(verification.isEmailVerified(alias)).isFalse();
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status ->
+                verification.consumeVerifiedEmail(alias, proof.verificationTicket()))).isInstanceOf(EmailException.class);
+        assertThat(verification.isEmailVerified(EMAIL)).isTrue();
+        transaction.executeWithoutResult(status -> verification.consumeVerifiedEmail(differentCase, proof.verificationTicket()));
+        assertThat(entries.count()).isZero();
+    }
+
     @Test void failedSignupRollsConsumptionBackWithoutRenewingTheProofExpiry() {
         issueCode();
         var proof = verification.verifyCodeAndIssueTicket(EMAIL, "123456");

@@ -137,8 +137,10 @@ export function WatchStatus({ memberId, revision, onNavigate }) {
             onStop={() => action.submit({ id: data.id })} />}
         {(isError || action.isError) && <p role="alert">현재 상태를 확인하지 못했어요. <Button variant="ghost-sm" size="sm"
             onClick={() => { action.reset(); void refetch(); }}>다시 확인</Button></p>}
-        <Link className="reserve-text-link" to="/my-reservations" onClick={onNavigate}>내 예약 보기</Link>
-        {!live(data) && <Button variant="ghost-sm" size="sm" onClick={() => setDismissed(data.id)}>닫기</Button>}
+        <div className="reserve-messenger-ai-preference-actions">
+            <Link className="reserve-text-link" to="/my-reservations" onClick={onNavigate}>내 예약 보기</Link>
+            {!live(data) && <Button variant="ghost-sm" size="sm" onClick={() => setDismissed(data.id)}>닫기</Button>}
+        </div>
     </section>;
 }
 WatchStatus.propTypes = { ...identity, onNavigate: PropTypes.func.isRequired };

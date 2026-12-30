@@ -64,6 +64,7 @@ public class LoginMethodService {
     @Autowired @Lazy private BCryptPasswordEncoder passwords;
     @PersistenceContext private EntityManager entityManager;
     @Autowired @Lazy private kr.it.reserve.member.mfa.MfaService mfa;
+    @Autowired(required = false) private MarketingConsentRecorder consentRecorder;
     private static final String LINKED = LoginMethodService.class.getName() + ".linked";
 
     public record Status(Long memberId, boolean passwordEnabled, AuthProvider socialProvider, String email, boolean socialProofFresh,
@@ -211,6 +212,7 @@ public class LoginMethodService {
         current.setOauthAuthenticatedAt(authenticatedAt);
         // 이름·연락처·사진·사업자 권한을 공급자 프로필로 바꾸지 않는다.
         current.setLoginMethodsManaged(true);
+        VerifiedMailAddress.fromOAuth(current, info, current.getEmail(), consentRecorder);
         members.flush();
         subjects.requireFreshAuthentication(authenticatedAt, tokenExpiresAt);
         subject.authenticated(authenticatedAt, subjects.now());
@@ -294,6 +296,7 @@ public class LoginMethodService {
         current.setPassword(passwords.encode(password));
         challenge.consume();
         changed(current);
+        VerifiedMailAddress.update(current, previousEmail, challenge.getEmail(), consentRecorder);
         if (!previousEmail.equals(current.getEmail())) events.publishEvent(new LoginMethodNotifications.Changed(previousEmail));
     }
 

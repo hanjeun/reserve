@@ -59,7 +59,7 @@ function ResultSkeleton() {
     return <LoadingStatus aria-label="검색 결과를 불러오는 중" aria-busy="true">
         <ul className="reserve-search-recent-list" aria-hidden="true">
             {[1, 2, 3].map(id => <li className="reserve-search-recent-item" key={id}>
-                <div className="reserve-search-recent-term" style={styles.skeletonRow}>
+                <div className="reserve-search-skeleton-row" style={styles.skeletonRow}>
                     <Bone width={14} height={14} pageLoading={false} />
                     <div className="reserve-messenger-row-copy" style={styles.copy}>
                         <Bone width="65%" height={21} pageLoading={false} />

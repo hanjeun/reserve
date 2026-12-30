@@ -5,6 +5,7 @@ import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.global.redis.RedisNamespace;
 import kr.it.reserve.mailbox.service.AdminMailService;
+import kr.it.reserve.mailbox.service.MarketingMailRecipients;
 import kr.it.reserve.member.repository.MemberRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -28,16 +29,17 @@ import java.util.concurrent.TimeUnit;
 @ConditionalOnProperty(name = "reserve.mail.bulk.enabled", havingValue = "true")
 class BulkMailConfiguration {
     @Bean
-    BulkMailStore bulkMailStore(JdbcTemplate db, PlatformTransactionManager tx, ObjectMapper json) {
+    BulkMailStore bulkMailStore(JdbcTemplate db, PlatformTransactionManager tx, ObjectMapper json,
+                                MarketingMailRecipients recipients) {
         db.queryForList("SELECT b.batch_id, j.job_id FROM admin_mail_batch b JOIN admin_mail_outbox j ON j.batch_id = b.batch_id WHERE 1 = 0");
-        return new BulkMailStore(db, tx, json);
+        return new BulkMailStore(db, tx, json, recipients);
     }
 
     @Bean
-    BulkMailService bulkMailService(BulkMailStore store, AdminMailService mail, MemberRepository members,
+    BulkMailService bulkMailService(BulkMailStore store, AdminMailService mail,
             RateLimiter rates, RedisNamespace namespace, @Value("${mail.from:${mail.username}}") String from,
             @Value("${mail.from-name:RESERVE}") String name) {
-        return new BulkMailService(store, mail, members, rates, name + " <" + from + ">",
+        return new BulkMailService(store, mail, rates, name + " <" + from + ">",
                 namespace == RedisNamespace.LOCAL, Clock.systemUTC());
     }
 

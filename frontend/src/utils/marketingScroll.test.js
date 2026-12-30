@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import postcss from 'postcss';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installMarketingScroll } from '../../../marketing/src/scroll.js';
 import { MARKETING_PREVIEW_EDITS } from '../../../marketing/src/viewport.js';
+import { installMarketingTooltips } from '../../../marketing/src/tooltips.js';
 
 let cleanup;
 let motion;
@@ -57,6 +60,41 @@ afterEach(() => {
     delete document.documentElement.scrollHeight;
     vi.useRealTimers();
     vi.restoreAllMocks();
+});
+
+it('터치와 좁은 화면에서도 장면 정착을 유지하고 모션 줄이기를 존중해요', () => {
+    const css = postcss.parse(readFileSync('../marketing/site.css', 'utf8'));
+    const rootSnaps = [];
+    css.walkDecls('scroll-snap-type', declaration => {
+        if (declaration.parent.selectors.includes('html')) {
+            rootSnaps.push([declaration.parent.parent.params?.replaceAll(' ', '') || '', declaration.value]);
+        }
+    });
+    expect(rootSnaps).toEqual([['', 'y mandatory'], ['(prefers-reduced-motion:reduce)', 'none']]);
+});
+
+it('정적 소개 아이콘도 마우스와 키보드로 설명을 확인하고 Escape로 닫아요', () => {
+    main().innerHTML = '<a class="reserve-header-search" aria-label="회원가입"><svg></svg></a>'
+        + '<button class="bounce-arrow" aria-label="다음 소개 보기"></button><a class="reserve-social" aria-label="GitHub"></a>';
+    const dispose = installMarketingTooltips(document);
+    const tooltip = document.querySelector('[role="tooltip"]');
+    try {
+        for (const icon of main().children) {
+            (icon.firstChild || icon).dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+            vi.advanceTimersByTime(210);
+            expect(tooltip.hidden).toBe(false);
+            expect(tooltip.textContent).toBe(icon.getAttribute('aria-label'));
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            expect(tooltip.hidden).toBe(true);
+            expect(icon.hasAttribute('aria-describedby')).toBe(false);
+        }
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+        main().firstChild.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        expect(tooltip.textContent).toBe('회원가입');
+        expect(tooltip.hidden).toBe(false);
+    } finally {
+        dispose();
+    }
 });
 
 it('settles one scene per wheel gesture and absorbs its remaining momentum', () => {

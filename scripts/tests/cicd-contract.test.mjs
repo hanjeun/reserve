@@ -406,7 +406,7 @@ test('proxy boundary and Redis readiness run before target startup without repla
 
 test('v11 deployment forwards disabled feature flags and requires a dedicated MFA recovery key', () => {
     const start = deployment.steps.find(entry => entry.name === 'Docker compose up (target)');
-    for (const name of ['RESERVE_MFA_ENABLED', 'RESERVE_MFA_RP_ID', 'RESERVE_MFA_ORIGINS', 'RESERVE_MFA_ENCRYPTION_KEY',
+    for (const name of ['RESERVE_QR_LOGIN_ENABLED', 'RESERVE_MFA_ENABLED', 'RESERVE_MFA_RP_ID', 'RESERVE_MFA_ORIGINS', 'RESERVE_MFA_ENCRYPTION_KEY',
         'RESERVE_RESERVATION_AUTO_COMPLETION_ENABLED', 'RESERVE_SETTLEMENT_TEST_ENABLED',
         'RESERVE_RESERVATION_RETENTION_ENABLED', 'RESERVE_RESERVATION_RETENTION_PURGE_ENABLED',
         'RESERVE_RESERVATION_CONSENT_ENABLED', 'RESERVE_RESERVATION_CONSENT_RECIPIENT_RETENTION']) {
@@ -421,11 +421,20 @@ test('v11 deployment forwards disabled feature flags and requires a dedicated MF
     const run = overrides => spawnSync(process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash',
         ['-c', 'set -e\n' + guard], { encoding: 'utf8',
             env: { ...process.env, RESERVE_MFA_ENCRYPTION_KEY: 'fixture-key', RESERVE_MFA_ENABLED: 'false',
+                RESERVE_QR_LOGIN_ENABLED: 'false', RESERVE_REDIS_ENABLED: 'false', RESERVE_REDIS_USERNAME: '',
                 RESERVE_RESERVATION_AUTO_COMPLETION_ENABLED: 'false', RESERVE_SETTLEMENT_TEST_ENABLED: 'false',
                 RESERVE_RESERVATION_RETENTION_ENABLED: 'false', RESERVE_RESERVATION_RETENTION_PURGE_ENABLED: 'false',
                 RESERVE_RESERVATION_CONSENT_ENABLED: 'false', RESERVE_RESERVATION_CONSENT_RECIPIENT_RETENTION: '', ...overrides } });
     assert.equal(run({}).status, 0);
     assert.notEqual(run({ RESERVE_MFA_ENCRYPTION_KEY: '' }).status, 0);
+    assert.match(start.env.RESERVE_QR_LOGIN_ENABLED, /vars\.RESERVE_QR_LOGIN_ENABLED \|\| 'false'/);
+    assert.match(read('backend/src/main/resources/application-common.yml'), /qr-login:\s+enabled: \$\{RESERVE_QR_LOGIN_ENABLED:false\}/);
+    assert.ok(start.with.envs.split(',').includes('RESERVE_REDIS_USERNAME'));
+    const qr = { RESERVE_QR_LOGIN_ENABLED: 'true', RESERVE_REDIS_ENABLED: 'true', RESERVE_REDIS_USERNAME: 'reserve_app' };
+    assert.equal(run(qr).status, 0);
+    for (const invalid of [{ RESERVE_QR_LOGIN_ENABLED: 'invalid' }, { RESERVE_REDIS_ENABLED: 'false' }, { RESERVE_REDIS_USERNAME: 'default' }]) {
+        assert.notEqual(run({ ...qr, ...invalid }).status, 0);
+    }
     for (const name of ['RESERVE_MFA_ENABLED','RESERVE_RESERVATION_AUTO_COMPLETION_ENABLED','RESERVE_SETTLEMENT_TEST_ENABLED',
         'RESERVE_RESERVATION_RETENTION_ENABLED','RESERVE_RESERVATION_RETENTION_PURGE_ENABLED','RESERVE_RESERVATION_CONSENT_ENABLED']) {
         assert.notEqual(run({[name]:'unknown'}).status, 0);
@@ -886,7 +895,53 @@ test('snapshot verification installs a scoped Git byte guard without changing th
     assert.match(read('scripts/design-system-snapshot.ps1'), /Get-ChildItem -LiteralPath \$snapshotRoot -Recurse -File -Force/);
 });
 
-test('both HTML CSP policies allow the exact Kakao and Turnstile origins without enabling eval or enforcement', () => {
+test('untrusted PR builds omit secrets and preserve the payment checks for deployable builds', () => {
+    const isolated = frontend.steps.find(entry => entry.name === 'Create isolated PR build environment');
+    const configured = frontend.steps.find(entry => entry.name === 'Create .env.production');
+    assert.equal(isolated.if, "github.event_name == 'pull_request' && (github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.head.repo.full_name != github.repository)");
+    assert.equal(configured.if, '${{ !(' + isolated.if + ') }}');
+    assert.doesNotMatch(JSON.stringify(isolated), /secrets\.|VITE_PORTONE|VITE_KAKAO_JS_KEY|VITE_SENTRY_DSN/);
+    assert.match(isolated.run, /VITE_API_VERSION=v1/);
+    assert.match(configured.run, /\[\[ "\$VITE_PORTONE_KCP_TEST_CHANNEL_KEY" =~ .* \]\] \|\| exit 1/);
+    for (const name of ['Check secret publication boundaries', 'Build React app', 'Verify built frontend asset manifest']) {
+        const check = frontend.steps.find(entry => entry.name === name);
+        assert.equal(check.if, undefined);
+        assert.ok(frontend.steps.indexOf(check) > frontend.steps.indexOf(configured));
+    }
+});
+
+test('PR builds run the real environment step without payment credentials for both domain layouts', () => {
+    const isolated = frontend.steps.find(entry => entry.name === 'Create isolated PR build environment');
+    const configured = frontend.steps.find(entry => entry.name === 'Create .env.production');
+    const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'RESERVE-ci-'));
+    const file = path.join(cwd, '.env.production');
+    const run = (entry, split) => spawnSync(bash, ['--noprofile', '--norc', '-e', '-c', entry.run], {
+        cwd, encoding: 'utf8', timeout: 10_000,
+        env: { PATH: process.env.PATH, ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }),
+            RESERVE_DOMAIN_SPLIT: split, VITE_PORTONE_PAYMENT_ENV: 'TEST' },
+    });
+    try {
+        for (const [split, host] of [['true', 'app.reserve.it.kr'], ['false', 'reserve.it.kr']]) {
+            assert.equal(run(configured, split).status, 1);
+            assert.equal(fs.existsSync(file), false);
+            assert.equal(run(isolated, split).status, 0);
+            assert.deepEqual(fs.readFileSync(file, 'utf8').trim().split(/\r?\n/), [
+                'VITE_API_BASE_URL=', 'VITE_API_VERSION=v1', 'VITE_SKELETON_DELAY=0',
+                'VITE_APP_ORIGIN=https://' + host, 'VITE_MARKETING_ORIGIN=https://reserve.it.kr',
+                'VITE_LEGACY_APP_ORIGIN=https://reserve.it.kr',
+            ]);
+            fs.unlinkSync(file);
+        }
+        assert.equal(run(isolated, 'unknown').status, 1);
+        assert.equal(fs.existsSync(file), false);
+    } finally {
+        if (fs.existsSync(file)) fs.unlinkSync(file);
+        fs.rmdirSync(cwd);
+    }
+});
+
+test('both HTML policies enforce framing, base and object restrictions and report external resource violations', () => {
     const nginx = read('nginx/default.conf');
     const policies = [...nginx.matchAll(/add_header Content-Security-Policy-Report-Only "([^"]+)" always;/g)].map(match => match[1]);
     assert.equal(policies.length, 2);
@@ -900,7 +955,8 @@ test('both HTML CSP policies allow the exact Kakao and Turnstile origins without
         'frame-src', "'self'", 'https://*.portone.io', 'https://*.iamport.kr',
         'https://*.kakao.com', 'https://*.kakaopay.com', 'https://challenges.cloudflare.com',
     ]);
-    assert.doesNotMatch(nginx, /add_header\s+Content-Security-Policy\s/);
+    const enforced = [...nginx.matchAll(/add_header Content-Security-Policy "([^"]+)" always;/g)];
+    assert.deepEqual(enforced.map(match => match[1]), Array(2).fill("base-uri 'self'; object-src 'none'; frame-ancestors 'none'"));
 });
 
 test('unit and both browser checks run in parallel and gate the frontend build', () => {

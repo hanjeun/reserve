@@ -12,7 +12,7 @@ import { storeCoverUrl } from '../../utils/storeImages';
 import { colors, fontSize, fontWeight } from '../../styles/tokens';
 import useWideCard from '../../hooks/useWideCard';
 import LoadingImage from '../common/LoadingImage';
-import FittedTitle from '../common/FittedTitle';
+import { ReservationStorePhoto, ReservationStoreTitle } from './ReservationStore';
 import IdentityBadges from '../common/IdentityBadges';
 
 const { Text } = Typography;
@@ -20,14 +20,14 @@ const { Text } = Typography;
 type Props = { reservation: Reservation; onOpenDetail: () => void; renderActions?: (wide: boolean) => ReactNode;
     extraNote?: ReactNode; showMemberInfo?: boolean };
 type RowLayoutProps = {
-    itemKey: string; storeName: string; imageUrl?: string | null; onOpenDetail: () => void; detailLabel: string; isWide: boolean;
+    itemKey: string; storeName: string; storePublicId?: string | null; imageUrl?: string | null; onOpenDetail: () => void; detailLabel: string; isWide: boolean;
     titleAccessory?: ReactNode; verifiedBusiness?: boolean; statusLabel: ReactNode; reference: ReactNode; summary?: ReactNode;
     metadata?: ReactNode; tools?: ReactNode; extraNote?: ReactNode;
 };
 
 /** 상세 진입과 상태·실행 도구를 분리해 터치 영역과 눌림 효과가 겹치지 않게 한다. */
 export function ReservationRowLayout({
-    itemKey, storeName, imageUrl, onOpenDetail, detailLabel, isWide,
+    itemKey, storeName, storePublicId, imageUrl, onOpenDetail, detailLabel, isWide,
     titleAccessory, verifiedBusiness, statusLabel, reference, summary, metadata, tools, extraNote,
 }: RowLayoutProps) {
     const originalImage = getThumbnailUrl(imageUrl);
@@ -36,29 +36,31 @@ export function ReservationRowLayout({
         <div className={summary ? 'reserve-reservation-row reserve-reservation-row--priced' : 'reserve-reservation-row'}
             style={styles.row} data-list-item-id={itemKey}>
             <div className="reserve-reservation-row-main">
-                <button type="button" className="reserve-reservation-row-detail" onClick={onOpenDetail} aria-label={detailLabel}>
+                <div className="reserve-reservation-row-lead">
                     <span className="reserve-reservation-row-detail-content">
-                        <span className="reserve-store-list-row-image reserve-reservation-row-image">
+                        <ReservationStorePhoto imageUrl={imageUrl} storeName={storeName}>
                             <LoadingImage src={compactImage} alt="" loading="lazy" decoding="async" onError={event => {
                                 const image = event.currentTarget;
                                 if (image.getAttribute('src') === compactImage && compactImage !== originalImage) image.src = originalImage;
                             }} />
-                        </span>
+                        </ReservationStorePhoto>
                         <span className="reserve-reservation-row-copy">
                             <span style={isWide ? styles.line1Wide : styles.line1}>
                                 <Text strong style={isWide ? styles.storeNameWide : styles.storeName}>
-                                    <FittedTitle badge={verifiedBusiness ? <IdentityBadges verifiedStore /> : null}>{storeName}</FittedTitle>
+                                    <ReservationStoreTitle storeName={storeName} storePublicId={storePublicId} verifiedBusiness={verifiedBusiness} />
                                 </Text>
                                 {titleAccessory}
                             </span>
-                            <span style={styles.metaLine}>
-                                {isWide && <NumberOutlined style={styles.metaIcon} />}
-                                <span style={styles.ellipsis}>{reference}</span>
-                            </span>
-                            <span className="reserve-reservation-row-meta" style={styles.metaLine}>{metadata}</span>
+                            <button type="button" className="reserve-reservation-row-detail" onClick={onOpenDetail} aria-label={detailLabel}>
+                                <span style={styles.metaLine}>
+                                    {isWide && <NumberOutlined style={styles.metaIcon} />}
+                                    <span style={styles.ellipsis}>{reference}</span>
+                                </span>
+                                <span className="reserve-reservation-row-meta" style={styles.metaLine}>{metadata}</span>
+                            </button>
                         </span>
                     </span>
-                </button>
+                </div>
                 <div className="reserve-reservation-row-side">
                     {statusLabel}
                     {summary}
@@ -82,6 +84,7 @@ const ReservationRow = ({ reservation, onOpenDetail, renderActions, extraNote, s
     const hasActions = actions != null && (!Array.isArray(actions) || actions.length > 0);
     const notice = reservationActionNotice(reservation, paymentState.expired, hasActions);
     return <ReservationRowLayout itemKey={'reservation:' + reservation.id} storeName={storeName} imageUrl={storeMainImageUrl} verifiedBusiness={reservation.verifiedBusiness}
+        storePublicId={reservation.storePublicId}
         onOpenDetail={onOpenDetail} detailLabel={storeName + ' 예약 상세 보기'} isWide={isWide}
         titleAccessory={specialRequest && <Tooltip title={reservation.personalRegistration ? '메모 있음' : '요청사항 있음 — 눌러서 확인'}><FileTextOutlined style={styles.requestIcon} /></Tooltip>}
         statusLabel={<ReservationStatusBadge status={status} unpaid={unpaid} reservation={reservation} />}

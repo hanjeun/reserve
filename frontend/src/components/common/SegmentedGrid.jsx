@@ -5,20 +5,20 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import useRadioGroupNavigation from '../../hooks/useRadioGroupNavigation';
 import useSegmentedLens from '../../hooks/useSegmentedLens';
-import { useSegmentedClassName } from './segmentedStyle';
+import { segmentedClassName } from './segmentedStyle';
 
 /**
  * @template {string | number} T
  * @param {{
  *   options: readonly { value: T, label: React.ReactNode, disabled?: boolean }[],
  *   value?: T, onChange: (value: T) => void, columns?: number | 'auto', gap?: number, disabled?: boolean,
- *   id?: string, 'aria-label'?: string, 'aria-labelledby'?: string
+ *   id?: string, className?: string, 'aria-label'?: string, 'aria-labelledby'?: string
  * }} props
  */
-const SegmentedGrid = ({ options, value, onChange, columns = 4, gap = 4, disabled = false, id, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy }) => {
+const SegmentedGrid = ({ options, value, onChange, columns = 4, gap = 4, disabled = false, id, className = '', 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy }) => {
     const radioProps = useRadioGroupNavigation({ options, value, onChange, disabled });
     const { groupRef, lensRef } = useSegmentedLens(value);
-    const groupClass = useSegmentedClassName('reserve-segmented--grid');
+    const groupClass = segmentedClassName('reserve-segmented--grid', className);
     return (
     <div
         ref={groupRef}
@@ -70,6 +70,7 @@ SegmentedGrid.propTypes = {
     gap: PropTypes.number,
     disabled: PropTypes.bool,
     id: PropTypes.string,
+    className: PropTypes.string,
     'aria-label': PropTypes.string,
     'aria-labelledby': PropTypes.string,
 };

@@ -1,6 +1,7 @@
 package kr.it.reserve.member.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -50,6 +51,22 @@ public class MemberSignupRequest {
     // 선택 동의: 이메일 마케팅 수신 동의
     @Builder.Default
     private boolean marketingAgreed = false;
+
+    // Jackson이 숫자·문자열을 임의로 동의로 바꾸지 않도록 JSON 불리언만 받아요.
+    @JsonSetter("termsAgreed")
+    void readTermsAgreed(Object value) {
+        termsAgreed = consentValue(value);
+    }
+
+    @JsonSetter("marketingAgreed")
+    void readMarketingAgreed(Object value) {
+        marketingAgreed = consentValue(value);
+    }
+
+    private static boolean consentValue(Object value) {
+        if (value instanceof Boolean agreed) return agreed;
+        throw new IllegalArgumentException("Expected an explicit consent choice");
+    }
 
     @AssertTrue(message = PasswordPolicy.MISMATCH_MESSAGE)
     public boolean isPasswordConfirmed() {

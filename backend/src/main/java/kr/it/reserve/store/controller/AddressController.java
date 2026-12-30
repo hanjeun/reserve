@@ -5,6 +5,7 @@ import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.global.error.StoreException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.store.service.JusoAddressSearch;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,11 +19,6 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 카카오 로컬 API 프록시
- * - 프론트 CORS 우회 + API 키 서버 보관
- * - GET /api/address/search?query=서울 강남
- */
 @Slf4j
 @RestController
 @RequestMapping("/api/address")
@@ -31,23 +27,35 @@ public class AddressController {
 
     private final RestTemplate restTemplate;
     private final RateLimiter rateLimiter;
+    private final JusoAddressSearch jusoAddressSearch;
 
     @Value("${kakao.rest-api-key:}")
     private String kakaoRestApiKey;
 
-    @GetMapping("/search")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> searchAddress(
-            @RequestParam String query,
-            @RequestParam(defaultValue = "10") int size,
-            HttpServletRequest httpRequest) {
-        // 서버 API 키의 호출 한도를 보호하기 위해 회원·IP별로 제한한다.
+    public record StoreAddressQuery(String query) {}
+
+    @PostMapping("/store-search")
+    public ApiResponse<List<JusoAddressSearch.Address>> searchStoreAddress(
+            @RequestBody StoreAddressQuery request, HttpServletRequest httpRequest) {
+        checkRateLimit(httpRequest);
+        return ApiResponse.success(jusoAddressSearch.search(request.query()), "");
+    }
+
+    private void checkRateLimit(HttpServletRequest httpRequest) {
         String ip = IpExtractor.extract(httpRequest);
         if ((SecurityUtil.isLoggedIn() && !rateLimiter.tryConsume(
                 SecurityUtil.getCurrentMemberId().toString(), RateLimiter.Policy.ADDRESS_SEARCH_MEMBER))
                 || !rateLimiter.tryConsume(ip, RateLimiter.Policy.ADDRESS_SEARCH)) {
             throw new StoreException("주소 검색 요청이 너무 많아요. 잠시 후 다시 시도해주세요.", HttpStatus.TOO_MANY_REQUESTS);
         }
+    }
 
+    @GetMapping("/search")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> searchAddress(
+            @RequestParam String query,
+            @RequestParam(defaultValue = "10") int size,
+            HttpServletRequest httpRequest) {
+        checkRateLimit(httpRequest);
         Map<String, Object> empty = Map.of("documents", List.of());
 
         if (query == null || query.trim().length() < 2) {

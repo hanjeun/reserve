@@ -19,7 +19,7 @@ InstantGlassSwitch.propTypes = {
     'aria-label': PropTypes.string.isRequired,
 };
 
-export default function PreferenceSwitch({ instant = false, className, ...props }) {
+export default function PreferenceSwitch({ instant = false, className = '', ...props }) {
     const GlassSwitch = useGlassPreview()?.Switch;
     // 원본은 내부 값을 먼저 바꾸므로 저장 응답이나 폼이 값을 결정할 때는 제어 입력을 유지한다.
     if (import.meta.env.VITE_RESERVE_GLASS_PREVIEW && instant && GlassSwitch) {

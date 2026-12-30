@@ -20,11 +20,15 @@ const SortableImageUpload = ({ fileList = [], onReorder, onDiscard, className, c
     const disabled = disabledProp ?? componentDisabled;
     const renderSortableItem = useCallback((originNode, file, files, actions) => {
         const item = itemRender ? itemRender(originNode, file, files, actions) : originNode;
-        const sortable = !disabled && (files.length > 1 || Boolean(onDiscard)) && files.some(current => current.uid === file.uid);
-        return <SortablePhotoItem id={file.uid} grid disabled={!sortable}>
+        // AntD가 onRemove의 취소 결과와 onChange를 기존 삭제 버튼과 동일하게 처리한다.
+        const discard = originNode.type === PhotoUploadThumbnail && originNode.props.onRemove
+            ? onDiscard ?? actions.remove : undefined;
+        const canMove = files.length > 1 && Boolean(onReorder);
+        const sortable = !disabled && (canMove || Boolean(discard)) && files.some(current => current.uid === file.uid);
+        return <SortablePhotoItem id={file.uid} grid disabled={!sortable} onDiscard={discard} touchOnly={!canMove}>
             {dragging => file.status === 'error' && dragging ? item.props.children : item}
         </SortablePhotoItem>;
-    }, [disabled, itemRender, onDiscard]);
+    }, [disabled, itemRender, onDiscard, onReorder]);
 
     const movePhoto = (source, destination) => {
         const from = fileList.findIndex(file => file.uid === source);
@@ -32,18 +36,18 @@ const SortableImageUpload = ({ fileList = [], onReorder, onDiscard, className, c
         onReorder?.(arrayMove(fileList, from, to));
     };
 
-    const previewPhoto = id => {
+    const previewPhoto = (id, src) => {
         const file = fileList.find(candidate => candidate.uid === id);
         if (!file) return null;
         const local = !file.url && file.originFileObj instanceof Blob ? file.originFileObj : undefined;
-        return <PhotoUploadThumbnail alt="" src={local ? undefined : file.thumbUrl || file.url} file={local} />;
+        return <PhotoUploadThumbnail alt="" src={src || (local ? undefined : file.thumbUrl || file.url)} file={local} />;
     };
 
     // 사진 전체를 터치 미리보기로 쓸 때는 끌어서 삭제하는 경로도 있어야 한다.
     return <SortablePhotoList ids={fileList.map(file => file.uid)} disabled={disabled} onMove={movePhoto} grid
-        onDiscard={onDiscard} renderPreview={previewPhoto}>
+        renderPreview={previewPhoto}>
         <LoadingUpload {...uploadProps} disabled={disabled} fileList={fileList} itemRender={renderSortableItem}
-            className={['reserve-picture-upload--grid', className].filter(Boolean).join(' ')} touchPreview={Boolean(onDiscard)}>
+            className={['reserve-picture-upload--grid', className].filter(Boolean).join(' ')} touchPreview>
             {children}
         </LoadingUpload>
     </SortablePhotoList>;

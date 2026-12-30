@@ -9,6 +9,8 @@ vi.mock('../../store/useAuthStore', () => ({ default: selector => (typeof select
 vi.mock('../../hooks', () => ({ useMessage: () => ({ message: { success: vi.fn(), error: vi.fn() } }) }));
 
 import FavoriteButton from './FavoriteButton';
+import { DiscoveryPreviewContext } from '../layout/discoveryPreviewContext';
+import { favoriteKeys } from '../../hooks/queryKeys';
 
 const renderButton = (props = {}) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -41,6 +43,24 @@ describe('FavoriteButton when the favorite status is unknown', () => {
         const known = await screen.findByRole('button', { name: '즐겨찾기 삭제' });
         expect(known).toHaveAttribute('aria-pressed', 'true');
         expect(favoriteService.getStatus).toHaveBeenCalledTimes(2);
+    });
+
+    it('옆 탭은 기존 찜 상태만 표시하고 이동을 확정한 뒤에 조회해요', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 } } });
+        client.setQueryData(favoriteKeys.status(7), true);
+        favoriteService.getStatus.mockResolvedValueOnce({ isFavorite: false });
+        const list = preview => <QueryClientProvider client={client}>
+            <DiscoveryPreviewContext.Provider value={preview}>
+                <FavoriteButton storeId={7} />
+            </DiscoveryPreviewContext.Provider>
+        </QueryClientProvider>;
+        const { rerender } = render(list(true));
+        expect(screen.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+        expect(favoriteService.getStatus).not.toHaveBeenCalled();
+        rerender(list(false));
+        await waitFor(() => expect(screen.getByRole('button')).toHaveAttribute('aria-pressed', 'false'));
+        expect(favoriteService.getStatus).toHaveBeenCalledTimes(1);
+        expect(favoriteService.toggle).not.toHaveBeenCalled();
     });
 
     it('blocks the toggle while the first lookup is still running', async () => {

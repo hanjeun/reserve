@@ -50,6 +50,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class PublicFaqVectorIndexTest {
+    static int testPort() {
+        return Integer.parseInt(System.getenv().getOrDefault("RESERVE_RAG_QDRANT_TEST_PORT", "6334"));
+    }
+
     private final PublicHelp help = new PublicHelp(new ObjectMapper());
 
     private PublicFaqQuery query(String text) {
@@ -163,7 +167,7 @@ class PublicFaqVectorIndexTest {
     @EnabledIfEnvironmentVariable(named = "RESERVE_RAG_QDRANT_TEST", matches = "true")
     void indexesAndRetrievesOnlyCurrentPublicFaqFromQdrant() throws Exception {
         String collection = "reserve_public_faq_test_" + UUID.randomUUID();
-        try (var client = PublicFaqVectorConfiguration.localClient(6334)) {
+        try (var client = PublicFaqVectorConfiguration.localClient(testPort())) {
             var embeddings = new FixtureEmbeddings();
             var vectors = PublicFaqVectorConfiguration.vectorStore(client, collection, embeddings);
             try {
@@ -265,7 +269,7 @@ class PublicFaqVectorIndexTest {
         String model = PublicFaqVectorConfiguration.DEFAULT_MODEL;
         var embeddings = PublicFaqVectorConfiguration.embeddings(model, System.getenv("OPENAI_API_KEY"));
         String collection = PublicFaqVectorIndex.COLLECTION;
-        try (var client = PublicFaqVectorConfiguration.localClient(6334)) {
+        try (var client = PublicFaqVectorConfiguration.localClient(testPort())) {
             var queryEmbeddings = spy(embeddings);
             var index = new PublicFaqVectorIndex(client, collection,
                     PublicFaqVectorConfiguration.vectorStore(client, collection, queryEmbeddings), queryEmbeddings,

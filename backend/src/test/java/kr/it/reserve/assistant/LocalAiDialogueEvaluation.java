@@ -2,9 +2,12 @@ package kr.it.reserve.assistant;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import kr.it.reserve.chat.service.ChatService;
 import kr.it.reserve.favorite.service.FavoriteService;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
+import kr.it.reserve.notification.service.ReservationNotificationService;
 import kr.it.reserve.reservation.dto.SlotAvailabilityResponse;
 import kr.it.reserve.reservation.service.ReservationService;
 import kr.it.reserve.search.SearchService;
@@ -23,6 +26,7 @@ import org.springframework.web.client.RestClient;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.LocalTime;
 import java.util.Comparator;
 import java.util.List;
@@ -42,6 +46,8 @@ public final class LocalAiDialogueEvaluation {
             """;
 
     public static void main(String[] args) throws Exception {
+        boolean local = args.length == 2 && "--local-faq".equals(args[0]);
+        if (args.length != 0 && !local) throw new IllegalArgumentException("Expected --local-faq and the embedding directory");
         var json = new ObjectMapper();
         var sent = new AtomicReference<JsonNode>();
         var supplied = new AtomicReference<JsonNode>();
@@ -64,13 +70,33 @@ public final class LocalAiDialogueEvaluation {
         when(reservations.getAvailability(eq(73L), any())).thenReturn(List.of(new SlotAvailabilityResponse("17:30", true, 3)));
         var member = Member.builder().id(7L).role(Role.ADMIN).build();
         var limits = mock(LocalAiTurnLimits.class);
+        when(limits.offline()).thenReturn(local);
         when(limits.configured()).thenReturn(true);
         when(limits.acquire(eq(7L), any())).thenReturn(() -> {});
         var model = new OpenAiStoreSearch(json, client, "sk-proj-synthetic-evaluation");
-        var mcp = new LocalAiMcp(stores, mock(SearchService.class), reservations, mock(FavoriteService.class), json);
+        var favorites = mock(FavoriteService.class);
+        var posts = mock(SearchService.class);
+        var chats = mock(ChatService.class);
+        var notifications = mock(ReservationNotificationService.class);
+        var inquiries = mock(AiSupportHandoffs.class);
+        var reads = List.of(stores, posts, reservations, favorites, chats, notifications, inquiries);
+        var mcp = local ? new LocalAiMcp(stores, posts, reservations, favorites, json, chats, notifications)
+                : new LocalAiMcp(stores, posts, reservations, favorites, json);
         var controller = new LocalAiAssistantController(mcp, limits, model);
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(member, null, List.of()));
-        try (var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+        var metrics = new SimpleMeterRegistry();
+        try (var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+             var worker = local ? new LocalStoreEmbeddingWorker(json, Path.of(args[1]),
+                     Path.of("scripts", "local_search_embeddings.py").toAbsolutePath()) : null) {
+            if (local) {
+                worker.warmUp();
+                var vectors = new PublicFaqVectorIndex(worker, mcp.help(), System::nanoTime);
+                vectors.prepare(false);
+                if (!vectors.ready()) throw new IllegalStateException("Local FAQ vectors not ready");
+                controller.bindPublicFaqVectors(vectors);
+                controller.bindInquiries(inquiries);
+                controller.bindMetrics(metrics);
+            }
             for (String line; (line = input.readLine()) != null;) {
                 var item = json.readTree(line);
                 if (item.has("similarities")) {
@@ -91,6 +117,10 @@ public final class LocalAiDialogueEvaluation {
                 }
                 sent.set(null);
                 supplied.set(item.get("response"));
+                if (local) {
+                    metrics.clear();
+                    clearInvocations(reads.toArray());
+                }
                 var previous = item.hasNonNull("previous") ? json.treeToValue(item.get("previous"), LocalAiAssistantController.PreviousTurn.class) : null;
                 var turn = new LocalAiAssistantController.Turn(UUID.randomUUID(), item.path("question").asText(), true, item.path("reasoningEffort").asText("medium"),
                         previous, item.path("currentStore").asBoolean() ? STORE.toString() : null);
@@ -101,10 +131,18 @@ public final class LocalAiDialogueEvaluation {
                 } catch (RuntimeException failed) {
                     out.put("error", failed.getClass().getSimpleName());
                 }
-                if (sent.get() != null) out.set("request", sent.get());
+                if (local) {
+                    if (sent.get() != null) throw new IllegalStateException("Unexpected provider call in local mode");
+                    var route = metrics.find("reserve.ai.public_faq").counter();
+                    if (route != null) out.put("faqRoute", route.getId().getTag("route"));
+                    out.set("reads", json.valueToTree(reads.stream()
+                            .flatMap(mock -> mockingDetails(mock).getInvocations().stream())
+                            .map(call -> call.getMethod().getName()).toList()));
+                } else if (sent.get() != null) out.set("request", sent.get());
                 System.out.println("DIALOGUE " + json.writeValueAsString(out));
             }
         } finally {
+            metrics.close();
             controller.close();
             SecurityContextHolder.clearContext();
         }

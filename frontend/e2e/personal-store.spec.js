@@ -47,10 +47,11 @@ test('일반 회원은 무료 공간 한 곳만 등록하고 사업자 기능 �
             submitted.push(await readFields(request));
             return ok(space);
         }
-        if (path === '/api/address/search') return ok({ documents: [{
-            road_address: { address_name: space.address, zone_no: space.zipCode },
-            address: { address_name: space.address }, x: '126.92', y: '37.55',
-        }] });
+        if (path === '/api/address/store-search') {
+            expect(request.method()).toBe('POST');
+            expect(request.postDataJSON()).toEqual({ query: '서울특별시 마포구' });
+            return ok([{ roadAddress: space.address, jibunAddress: space.address, zipCode: space.zipCode, buildingName: '' }]);
+        }
         if (path.endsWith('/unread')) return ok(0);
         return ok({ content: [], page: { size: 10, number: 0, totalElements: 0, totalPages: 0 } });
     });

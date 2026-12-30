@@ -84,6 +84,29 @@ GitHub Actions가 검사와 빌드를 수행해요. Lightsail의 Blue/Green 컨�
 | Google·Kakao·Naver | 소셜 로그인 |
 | Grafana·Loki·Alloy·Sentry | 서버 상태와 오류 관측 |
 
+### 주소 검색
+
+가게 등록·수정의 기본 검색과 회원 위치 설정은 기존 `GET /api/address/search`를 사용해요. 개발 모드 또는 `VITE_JUSO_STORE_SEARCH_ENABLED=true`로 빌드한 가게 폼은 `POST /api/address/store-search`로 행정안전부 도로명주소를 검색해요. 서버에 `JUSO_ADDRESS_API_KEY`를 설정하고 도로명·지번·우편번호·건물명만 반환해요. 이 설정은 좌표 수집을 켜지 않아요. 두 경로에 같은 회원·IP별 한도를 적용해요. [제공기관 안내](https://business.juso.go.kr/jsi/jsiInquiryDetails?qaPstUnqMgno=143599&qaPstRfrncMgno=143599)에 따라 고정 건수와 집중 호출 보호를 구분해요. RESERVE는 프로세스별 공공 주소 검색 동시 4건, 좌표 조회 1건으로 제한해요. HTTP 429나 `E0007`을 받으면 해당 경로는 5초간 새 외부 요청을 받지 않아요. 이 값은 서비스 내부 기준이에요.
+
+마이페이지에서 카카오로 찾은 위치는 `PATCH /api/member/me/location`으로 저장해요. `replaceAddress: true`이면 선택한 주소와 우편번호·상세주소를 함께 보내요. 빈 우편번호와 상세주소는 이전 값을 지워요. 좌표만 보내는 기존 요청에서는 주소를 보존해요.
+
+가게의 도로명이나 우편번호가 바뀌면 이전 좌표를 지워요. 초안에 남은 이전 좌표 쌍과 한쪽만 있는 값은 새 위치로 사용하지 않아요. 상세주소만 수정하면 기존 좌표를 유지해요. 지도는 기존 좌표를 우선 사용해요. 좌표가 없으면 카카오 검색 결과에서 도로명·지번과 우편번호를 대조해요. 서로 다른 위치가 남으면 임의로 마커를 표시하지 않아요. 좌표가 없는 가게는 일반 목록과 주소 검색에 나오고 기본적으로 거리순에서 제외돼요.
+
+방문자가 내 위치나 거리순을 선택하면 브라우저의 현재 위치를 요청해요. 확인할 수 없으면 계정에 저장한 위치를 사용해요. 두 경로 모두 정렬 기준을 소수 셋째 자리까지 반올림해 목록 URL과 서버 요청에 넣으므로 방문 기록과 공유 링크에 남을 수 있어요. 가게 주소 자료와 방문자 위치는 별개예요. 개인위치정보를 다루는 경로는 [신고 대상과 예외](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1032065391), [약관과 동의 요건](https://www.law.go.kr/LSW/lsLawLinkInfo.do?chrClsCd=010202&lsJoLnkSeq=900339999), 보유 기간과 [국외 이전 요건](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1029334743)을 따로 확인해요.
+
+#### 좌표제공 자료
+
+[행정안전부 보안각서](https://www.law.go.kr/LSW/flDownload.do?bylClsCd=200203&flNm=%5B%EB%B3%84%EC%A7%80+1%5D+%EC%A3%BC%EC%86%8C%EC%A0%95%EB%B3%B4+%EC%A0%9C%EA%B3%B5+%EC%9D%B8%EC%88%98+%ED%99%95%EC%9D%B8+%EB%B0%8F+%EB%B3%B4%EC%95%88%EA%B0%81%EC%84%9C&flSeq=141013407#page=1)에 따라 비공개·공개제한 시설 추가, 인터넷·모바일·내비게이션 등을 통한 좌표 표시, 자료의 국외 반출을 금지해요. 측량에 사용하지 않으며 관련 법령과 보안상 수정 요구를 따라요. 실제 조회 전에 수령 절차, 내부 정렬 용도 허용 여부, 개별 시설의 공개 가능 여부와 국내 처리 경로를 확인해요. 로그·덤프·백업·외부 관측 도구도 확인 대상이에요. 하나라도 불명확하면 사용하지 않아요.
+
+- 거리순 시험은 기본으로 꺼져 있어요. `JUSO_COORD_API_KEY`만 설정해도 실행되지 않아요. `local` 프로필, `server.address=127.0.0.1`, 루프백 MySQL, Sentry와 HTTP·SQL 상세 로그 비활성, `reserve.juso.distance-review-confirmed=true`가 필요해요. SQL 리터럴 인라인 모드나 로컬 기본 SQL 디버그 설정에서는 조회하지 않아요. SQL 바인딩도 서버에 기록될 수 있어 MySQL 일반 로그, 느린 쿼리 로그, Performance Schema가 꺼진 격리 환경인지 읽기 전용으로 확인해요. 조회가 실패해도 격자를 폐기해요. 이 검사를 통과하려고 운영 관측 설정을 바꾸지 않아요. 검토한 가게만 로컬 설정 `reserve.juso.approved-stores[n]`에 `public-id`, `name`, `road-address`, `zip-code`로 지정해요. 최대 32곳이에요.
+- [RESERVE의 클라우드 이용 문의에 대한 답변](https://business.juso.go.kr/jsi/jsiInquiryDetails?qaPstUnqMgno=149139&qaPstRfrncMgno=149139)에 따르면 해외 사업자의 국내 리전을 사용할 수 있어요. 좌표정보는 국내 서버에서만 처리·저장하고 해외 CDN 전송·경유·일시 캐시를 막아야 해요. 리전 이름만으로 판단하지 않고 API 요청과 응답, 전달망·WAF·로그·백업의 실제 처리 위치를 확인해요. 이 답변은 개별 서비스나 거리 표시 방식을 승인하지 않아요.
+- [행정안전부의 거리 계산 안내](https://business.juso.go.kr/jsi/jsiInquiryDetails?qaPstUnqMgno=148931&qaPstRfrncMgno=148931)에 따라 가게 순서에만 반영해요. [해외 전달망·백업 안내](https://business.juso.go.kr/jsi/jsiInquiryDetails?qaPstUnqMgno=148864&qaPstRfrncMgno=148864)에 맞춰 좌표 원본과 변환값은 해외 전송·경유·캐시·백업에서 제외해요. 주소 검색 결과와 공공 자료로 정렬한 목록에 [출처를 표시해요](https://business.juso.go.kr/jsi/jsiInquiryDetails?qaPstUnqMgno=148894&qaPstRfrncMgno=148894).
+- 서버 기동 시 공개 상태인 비개인 등록 가게의 도로명·우편번호와 건물 식별자를 대조해요. 중복 승인, 상충하는 건물, 불완전한 응답은 사용하지 않아요. 한 가게의 조회가 실패하면 그 가게의 이전 격자를 재사용하지 않아요. 검색 요청으로 외부 API를 호출하지 않아요.
+- 갱신 주기와 사용 기한은 서비스 기준으로 24시간이에요. 스케줄러가 꺼져 있어도 기한이 지나거나 승인 목록·처리 조건이 달라지면 기존 결과를 쓰지 않아요. 정렬과 건수 조회 모두 가게 공개 여부와 검토한 가게명·주소·우편번호를 다시 확인해요.
+- [좌표제공 검색 API](https://business.juso.go.kr/jst/jstCoordApiSearch)의 EPSG:5179 응답은 서버 메모리에서만 1m 단위로 반올림해요. 격자 반올림으로 생기는 평면 오차는 최대 약 0.71m예요. 방문자 위치의 정밀도, 투영 오차와 제공기관별 건물 기준점 차이는 별도예요. 방문자 위치는 요청 안에서만 투영하고 주소 제공기관에 전달하지 않아요. 가게 격자 중심까지의 근사 거리를 기존 가게와 같은 정렬 기준으로 환산해 페이지를 나눠요. 광고 우선순위와 동점 시 가게 ID 내림차순을 유지해요. 한 격자 안에서는 가게 간 거리 차이를 구분하지 못해요. 공공 자료의 좌표·격자·거리값은 응답, 지도, DB 저장 필드, 공유 캐시에 넣지 않아요.
+- 위치 정보가 감지된 로그와 Sentry 전송은 제외해요. 브라우저는 압축 녹화 데이터도 검사하고 판독하지 못한 전송은 중단해요. Grafana 메일은 민감한 본문을 일반 안내로 바꿔요. 별도 발송되는 제목에 위치 정보가 있거나 민감한 알림에 이미지가 첨부되면 발송을 중단해요. [메일 본문 형식](https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/#emails)은 `GF_EMAILS_CONTENT_TYPES=text/html`로 제한하고 읽기 전용 템플릿과 화면 캡처 비활성을 확인해요.
+- 주소·거리순·지도·로그·백업 변경 시 합성 자료로 `JusoDistanceSecurityTest`, `JusoDistanceOrderingTest`, `StoreSearchOrderingTest`, `LocationTelemetryTest`, `LogbackProfileTest`, `telemetryPrivacy.test.js`, `grafana-email-template_test.go`를 확인해요. 각서 개인정보·승인키·실제 응답을 테스트 자료로 사용하지 않아요.
+
 ### 사업자 등록정보 확인
 
 사업자 신청 화면은 주소 검색과 같은 목록을 사용해요. 상호명 두 글자 이상을 입력하고 400ms 동안 멈추면 공정위 통신판매사업자를 검색해요. 후보가 없거나 공정위 키가 없으면 `includePlaces` 요청에 한해 기존 주소 검색의 `KAKAO_REST_API_KEY`로 카카오맵에 상호명만 보내요. 공정위 후보를 고르면 등록번호도 채워지고, 장소 후보는 상호명만 채워져요. 두 출처의 번호를 추정해 연결하지 않아요.

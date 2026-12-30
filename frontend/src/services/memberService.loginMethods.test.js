@@ -26,6 +26,24 @@ afterEach(() => {
     vi.unstubAllEnvs();
 });
 
+it.each(['legacy', 'v1'])('binds each profile change to the member shown on screen (%s)', async version => {
+    vi.stubEnv('VITE_API_VERSION', version);
+    await memberService.updateMember(7, { name: '새 이름' });
+    await memberService.updateMember(7, { emailNotificationEnabled: false });
+    await memberService.updateMarketingConsent(7, true);
+    await memberService.updateLocation(7, { latitude: 0, longitude: 0 });
+    await memberService.uploadProfileImage(7, new Blob(['fixture']));
+    await memberService.deleteProfileImage(7);
+    const root = version === 'v1' ? '/api/v1/member' : '/api/member';
+    expect(requests.map(config => [config.method, new URL(api.getUri(config)).pathname])).toEqual([
+        ['put', `${root}/update`], ['put', `${root}/update`], ['patch', `${root}/me/marketing-consent`],
+        ['patch', `${root}/me/location`], ['post', `${root}/profile-image`], ['delete', `${root}/profile-image`],
+    ]);
+    for (const request of requests) expect(request.headers.get('X-Reserve-Member-Id')).toBe('7');
+    expect(JSON.parse(requests[2].data)).toEqual({ marketingAgreed: true });
+    expect(requests[4].data.get('image')).toBeInstanceOf(Blob);
+});
+
 it.each(['legacy', 'v1'])('routes every login-method operation through the authenticated API (%s)', async version => {
     vi.stubEnv('VITE_API_VERSION', version);
     const signal = new AbortController().signal;

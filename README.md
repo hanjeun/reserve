@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://reserve.it.kr"><img src="frontend/public/og-image.png" alt="RESERVE — 예약이 필요한 순간" width="760" /></a>
+<a href="https://reserve.it.kr"><img src="frontend/public/og-image.png" alt="RESERVE — 가게 탐색과 예약" width="760" /></a>
 
 [**서비스 바로가기**](https://app.reserve.it.kr)
 

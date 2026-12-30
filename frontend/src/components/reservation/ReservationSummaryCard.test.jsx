@@ -1,6 +1,8 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import ReservationRow from './ReservationRow';
 import ReservationSummaryCard from './ReservationSummaryCard';
 
 const reservation = {
@@ -51,16 +53,59 @@ describe('ReservationSummaryCard', () => {
         const badgeGroup = memberBadge.closest('.reserve-identity-badges');
         expect(badgeGroup.parentElement).toHaveClass('reserve-identity-name');
         expect(screen.getByText('예약자').nextElementSibling).toBe(badgeGroup);
-        expect(within(screen.getByRole('button', { name: '테스트 가게 예약 상세 보기' }))
-            .getByRole('img', { name: '인증 사업자가 운영하는 가게' })).toBeInTheDocument();
+        const detail = screen.getByRole('button', { name: '테스트 가게 예약 상세 보기' });
+        const heading = container.querySelector('.reserve-reservation-summary-card-heading');
+        const storeBadge = within(heading).getByRole('img', { name: '인증 사업자가 운영하는 가게' });
+        expect(screen.getByText(reservation.storeName).nextElementSibling).toBe(storeBadge);
+        expect(detail).not.toContainElement(storeBadge);
+        expect(within(heading).queryByRole('link')).toBeNull();
+        expect(screen.queryByRole('button', { name: '테스트 가게 사진 크게 보기' })).toBeNull();
         expect(details?.children[3]).toHaveClass('reserve-reservation-summary-card-price-group');
         expect(details?.children[3].querySelector('strong')).toHaveClass('reserve-reservation-summary-card-price');
 
-        await user.click(screen.getByRole('button', { name: '테스트 가게 예약 상세 보기' }));
+        await user.click(detail);
         expect(openDetail).toHaveBeenCalledOnce();
 
+        await user.click(screen.getByRole('button', { name: '완료' }));
         await user.click(screen.getByRole('button', { name: '노쇼' }));
+        await user.click(screen.getByRole('button', { name: '취소' }));
+        expect(firstAction).toHaveBeenCalledOnce();
         expect(secondAction).toHaveBeenCalledOnce();
+        expect(thirdAction).toHaveBeenCalledOnce();
         expect(openDetail).toHaveBeenCalledOnce();
     });
+});
+
+it.each([['목록', ReservationRow], ['카드', ReservationSummaryCard]])('%s에서 가게명과 인증 표시는 가게로 이동하고 사진은 원본만 열어요', async (_, Component) => {
+    const user = userEvent.setup();
+    const openDetail = vi.fn();
+    const storePublicId = '00000000-0000-4000-8000-000000000071';
+    const storeMainImageUrl = 'https://cdn.reserve.it.kr/users/1/stores/2/thumbnails/' + storePublicId + '.cover-v2.jpg';
+    render(<MemoryRouter initialEntries={['/my-reservations']}>
+        <Routes>
+            <Route path="/my-reservations" element={
+                <Component reservation={{ ...reservation, storePublicId, storeMainImageUrl }} onOpenDetail={openDetail} />
+            } />
+            <Route path={'/store/' + storePublicId} element={<Link to="/my-reservations">예약으로 돌아가기</Link>} />
+        </Routes>
+    </MemoryRouter>);
+    for (const target of ['가게명', '인증 표시']) {
+        const store = await screen.findByRole('link', { name: '테스트 가게 가게 보기' });
+        expect(screen.getByRole('button', { name: '테스트 가게 예약 상세 보기' })).not.toContainElement(store);
+        expect(store).toHaveAttribute('href', '/store/' + storePublicId);
+        await user.click(target === '가게명' ? within(store).getByText(reservation.storeName)
+            : within(store).getByRole('img', { name: '인증 사업자가 운영하는 가게' }));
+        await user.click(await screen.findByRole('link', { name: '예약으로 돌아가기' }));
+        expect(openDetail).not.toHaveBeenCalled();
+    }
+    const photo = await screen.findByRole('button', { name: '테스트 가게 사진 크게 보기' });
+    expect(screen.getByRole('button', { name: '테스트 가게 예약 상세 보기' })).not.toContainElement(photo);
+    await user.click(photo);
+    expect(await screen.findByLabelText('사진을 불러오는 중')).toBeInTheDocument();
+    const original = document.querySelector('.reserve-photo-preview-image img');
+    expect(original).toHaveAttribute('src', storeMainImageUrl);
+    fireEvent.load(original);
+    expect(screen.queryByLabelText('사진을 불러오는 중')).toBeNull();
+    expect(photo).toBeInTheDocument();
+    expect(openDetail).not.toHaveBeenCalled();
 });

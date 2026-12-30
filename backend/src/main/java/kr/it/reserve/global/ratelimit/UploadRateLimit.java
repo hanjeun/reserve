@@ -11,4 +11,5 @@ public @interface UploadRateLimit {
     ResourceRateLimiter.Upload value() default ResourceRateLimiter.Upload.OTHER;
     String[] parts();
     boolean allowGuests() default false;
+    boolean requireMemberScope() default false;
 }

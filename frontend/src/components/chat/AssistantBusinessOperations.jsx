@@ -6,6 +6,7 @@ import { invalidateReservationData } from '../../hooks/invalidateAfterWrite';
 import { reservationKeys, storeKeys } from '../../hooks/queryKeys';
 import useAuthStore from '../../store/useAuthStore';
 import Button from '../common/Button';
+import RefreshButton from '../common/RefreshButton';
 import FormInput from '../common/FormInput';
 import FormSelect from '../common/FormSelect';
 import FormTextArea from '../common/FormTextArea';
@@ -53,7 +54,7 @@ function Page({ query, page = 0, move, children }) {
         <div className="reserve-messenger-ai-preference-actions">
             {page > 0 && <Button size="sm" variant="ghost-sm" disabled={query.isFetching} onClick={() => move(page - 1)}>이전</Button>}
             {query.data?.more && <Button size="sm" variant="ghost-sm" disabled={query.isFetching} onClick={() => move(page + 1)}>다음</Button>}
-            <Button size="sm" variant="ghost-sm" loading={query.isFetching} onClick={() => void query.refetch()}>새로고침</Button>
+            <RefreshButton loading={query.isFetching} onReload={() => query.refetch()} />
         </div>
     </>;
 }

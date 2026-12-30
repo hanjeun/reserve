@@ -98,16 +98,13 @@ test.beforeEach(async ({ context, page }) => {
             });
             return;
         }
-        if (url.pathname === '/api/address/search') {
-            await ok(route, { documents: [{
-                road_address: {
-                    address_name: '경기 안산시 단원구 광덕동로 26',
-                    zone_no: '15455',
-                    building_name: '테스트 건물',
-                },
-                address: { address_name: '경기 안산시 단원구 고잔동 1' },
-                x: '126.8309', y: '37.3219',
-            }] });
+        if (url.pathname === '/api/address/store-search') {
+            expect(route.request().method()).toBe('POST');
+            expect(route.request().postDataJSON()).toEqual({ query: '경기 안산시 단원구' });
+            await ok(route, [{
+                roadAddress: '경기 안산시 단원구 광덕동로 26', jibunAddress: '경기 안산시 단원구 고잔동 1',
+                zipCode: '15455', buildingName: '테스트 건물',
+            }]);
             return;
         }
         if (url.pathname.endsWith('/waiting-count') || url.pathname === '/api/chat/my/unread') {

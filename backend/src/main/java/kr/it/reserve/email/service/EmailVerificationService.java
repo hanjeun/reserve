@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Locale;
 
 @Slf4j
 @Service
@@ -46,11 +47,12 @@ public class EmailVerificationService {
 
         LocalDateTime now = LocalDateTime.now(Clock.systemDefaultZone());
         EmailVerification verification = verificationRepository.findTopByEmailOrderByCreatedAtDesc(email)
-                .orElseGet(() -> EmailVerification.builder().email(email).build());
+                .orElseGet(EmailVerification::new);
         if (verification.getCreatedAt() != null && verification.getCreatedAt().isAfter(now.minusMinutes(1))) {
             throw new EmailException("인증 코드를 이미 발송했어요. 1분 후 다시 시도해주세요.", HttpStatus.TOO_MANY_REQUESTS);
         }
         String code = generateVerificationCode();
+        verification.setEmail(email);
         verification.setVerificationCode(code);
         verification.setExpiresAt(now.plusMinutes(EXPIRATION_MINUTES));
         verification.setCreatedAt(now);
@@ -74,8 +76,14 @@ public class EmailVerificationService {
     /** 실패 횟수가 예외로 롤백되지 않도록 noRollbackFor를 유지한다. */
     @Transactional(noRollbackFor = BusinessException.class)
     public boolean verifyCode(String email, String code) {
+        saveVerified(verifyLockedCode(email, code));
+        return true;
+    }
+
+    private EmailVerification verifyLockedCode(String email, String code) {
         EmailVerification verification = verificationRepository
                 .findTopByEmailOrderByCreatedAtDesc(email)
+                .filter(value -> matchesRecipient(value, email))
                 .orElseThrow(() -> new EmailException("인증 요청 내역을 찾을 수 없어요. 다시 요청해주세요.", HttpStatus.NOT_FOUND));
 
         if (verification.isExpired()) {
@@ -98,29 +106,30 @@ public class EmailVerificationService {
             throw new EmailException("인증 코드가 일치하지 않아요.", HttpStatus.BAD_REQUEST);
         }
 
+        return verification;
+    }
+
+    private void saveVerified(EmailVerification verification) {
         verification.setVerified(true);
         verificationRepository.save(verification);
-
         log.info("Email verification completed");
-        return true;
     }
 
     @Transactional(readOnly = true)
     public boolean isEmailVerified(String email) {
         return verificationRepository.findByEmailAndVerifiedTrue(email)
+                .filter(value -> matchesRecipient(value, email))
                 .filter(verification -> !verification.isExpired() && !verification.isAttemptExhausted()).isPresent();
     }
 
     @Transactional(noRollbackFor = BusinessException.class)
     public VerificationResult verifyCodeAndIssueTicket(String email, String code) {
-        verifyCode(email, code);
-        EmailVerification verification = verificationRepository.findTopByEmailOrderByCreatedAtDesc(email)
-                .orElseThrow(() -> new EmailException("이메일 인증을 다시 요청해주세요.", HttpStatus.BAD_REQUEST));
+        EmailVerification verification = verifyLockedCode(email, code);
         byte[] bytes = new byte[32];
         CODE_RANDOM.nextBytes(bytes);
         String ticket = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         verification.setVerificationTicketHash(hashTicket(ticket));
-        verificationRepository.save(verification);
+        saveVerified(verification);
         return new VerificationResult(ticket, verification.getExpiresAt().atZone(ZoneId.systemDefault()).toInstant());
     }
 
@@ -130,6 +139,7 @@ public class EmailVerificationService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void consumeVerifiedEmail(String email, String ticket) {
         EmailVerification verification = verificationRepository.findTopByEmailOrderByCreatedAtDesc(email)
+                .filter(value -> matchesRecipient(value, email))
                 .filter(value -> Boolean.TRUE.equals(value.getVerified()) && !value.isExpired() && !value.isAttemptExhausted())
                 .orElseThrow(() -> new EmailException("이메일 인증이 만료됐거나 필요해요. 다시 인증해주세요.", HttpStatus.BAD_REQUEST));
         if (ticket == null || !ticket.matches("[A-Za-z0-9_-]{43}") || verification.getVerificationTicketHash() == null
@@ -139,6 +149,12 @@ public class EmailVerificationService {
         }
         verificationRepository.delete(verification);
         verificationRepository.flush();
+    }
+
+    // DB 정렬 규칙으로 같은 행이 조회돼도 발송 주소와 대소문자만 다른 경우에 한해 인증해요.
+    private static boolean matchesRecipient(EmailVerification verification, String email) {
+        return email != null && !email.isBlank() && verification.getEmail() != null
+                && verification.getEmail().toLowerCase(Locale.ROOT).equals(email.toLowerCase(Locale.ROOT));
     }
 
     private static String hashTicket(String ticket) {

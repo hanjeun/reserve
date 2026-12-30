@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
 import { SkeletonPageTitle as PageTitle, SkeletonPageDescription as PageDescription } from '../common/PageTypography';
 import SkeletonText from '../common/SkeletonText';
-import { useSegmentedClassName } from '../common/segmentedStyle';
+import { segmentedClassName } from '../common/segmentedStyle';
 import ListingControlsSkeleton from '../common/ListingControlsSkeleton';
 import FilterToolbarSkeleton from '../common/FilterToolbarSkeleton';
 import { reservationSkeletonFilters } from './reservationSkeletonFilters';
@@ -37,7 +37,7 @@ export function RefreshToolbarSkeleton({ search = false, viewControl = false, au
 RefreshToolbarSkeleton.propTypes = { search: PropTypes.bool, viewControl: PropTypes.bool, autoRefreshDomain: PropTypes.string };
 
 export function SegmentedControlSkeleton({ options, value, block = false }) {
-    const groupClass = useSegmentedClassName('reserve-segmented--skeleton');
+    const groupClass = segmentedClassName('reserve-segmented--skeleton');
     return <div className={groupClass} aria-hidden="true"
         style={{ display: 'flex', flexWrap: 'nowrap', gap: 8, width: block ? '100%' : undefined }}>
         {options.map(option => <span key={option.value}

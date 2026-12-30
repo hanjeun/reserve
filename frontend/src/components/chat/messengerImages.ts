@@ -1,6 +1,6 @@
 import { getImageUrl } from '../../utils/image';
 
-export const MESSENGER_COVER_IMAGE = `/og-image.png?v=${import.meta.env.VITE_MESSENGER_COVER_REVISION}`;
+export const MESSENGER_COVER_IMAGE = `/images/messenger-cover-light.png?v=${import.meta.env.VITE_MESSENGER_COVER_REVISION}`;
 export const MESSENGER_BRAND_AVATAR = '/icons/RESERVE_logo.png';
 const darkRevision = import.meta.env.VITE_MESSENGER_DARK_REVISION;
 export const MESSENGER_DARK_COVER_IMAGE = `/images/messenger-cover-dark.png?v=${darkRevision}`;

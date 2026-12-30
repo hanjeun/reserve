@@ -23,6 +23,7 @@ const readCount = (value, fallback) =>
     Number.isSafeInteger(value) && value >= 0 ? value : fallback;
 
 const orderKey = ({ sort, lat, lng }) => JSON.stringify(sort === 'distance' ? [sort, lat, lng] : [sort]);
+const isDistanceOrder = ({ sort, lat, lng }) => sort === 'distance' && hasDistanceCoordinates(lat, lng);
 
 const useStoreList = () => {
     const [urlSearchParams, setUrlSearchParams] = useListSearchParams();
@@ -31,7 +32,8 @@ const useStoreList = () => {
     const { keyword, sort, lat, lng, domain } = filters;
     const rawPage = urlSearchParams.get('page');
     const page = filters.page + 1;
-    const order = orderKey({ sort, lat, lng });
+    const order = orderKey(filters);
+    const distanceOrder = isDistanceOrder(filters);
 
     const {
         data,
@@ -51,7 +53,7 @@ const useStoreList = () => {
         queryFn: ({ signal }) =>
             storeService.getStores({
                 keyword, sort, page: page - 1, size: STORE_LIST_PAGE_SIZE,
-                ...(sort === 'distance' && hasDistanceCoordinates(lat, lng) ? { lat, lng } : {}),
+                ...(distanceOrder ? { lat, lng } : {}),
                 ...(domain ? { domain } : {}),
                 ...(region ? { region } : {}),
             }, signal),
@@ -61,7 +63,8 @@ const useStoreList = () => {
             const source = query?.queryKey[2];
             // 검색 범위가 같은 정렬 변경만 이전 결과를 그대로 보여준다.
             if (source?.keyword === keyword && source.domain === domain && source.region === region) {
-                return keepListForSort(previous, orderKey(source), order, source.page) ?? previous;
+                const kept = keepListForSort(previous, orderKey(source), order, source.page);
+                return kept ? { ...kept, distanceOrder: isDistanceOrder(source) } : previous;
             }
             return previous;
         },
@@ -126,6 +129,7 @@ const useStoreList = () => {
         page,
         resultPage: sorting ? previousOrder.page + 1 : page,
         resultOrder: previousOrder?.sort ?? order,
+        resultDistance: sorting ? data.distanceOrder : distanceOrder,
         sorting,
         pageSize: STORE_LIST_PAGE_SIZE,
         loading: isListQueryLoading({ isPending, isPlaceholderData: isPlaceholderData && !sorting }) || pageOutOfRange,

@@ -1,6 +1,7 @@
 import PropTypes from 'prop-types';
 import type { ReactNode } from 'react';
 import { ArrowRightOutlined } from '../common/icons';
+import Tooltip from '../common/Tooltip';
 import { colors, fontSize } from '../../styles/tokens';
 import { GUIDE_TITLES } from '../../pages/legal/guideRoutes';
 
@@ -20,7 +21,7 @@ const VelogIcon = () => (
 );
 
 const SocialBtn = ({ href, icon, label, variant }: LinkProps & { icon: ReactNode; variant?: 'velog' }) => (
-    <a
+    <Tooltip title={label}><a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
@@ -29,7 +30,7 @@ const SocialBtn = ({ href, icon, label, variant }: LinkProps & { icon: ReactNode
         style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box', width: 34, height: 34, borderRadius: '50%', border: `1.5px solid ${colors.border.default}`, color: colors.text.tertiary, background: 'transparent', transition: 'all 0.18s', textDecoration: 'none' }}
     >
         {icon}
-    </a>
+    </a></Tooltip>
 );
 
 const ExternalLink = ({ href, label }: LinkProps) => (

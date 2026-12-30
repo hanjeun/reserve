@@ -46,7 +46,7 @@ def main():
     parser.add_argument('--deadline', type=datetime.fromisoformat, required=True)
     args = parser.parse_args()
     key = os.environ.get('OPENAI_API_KEY', '')
-    if not args.checkpoint.is_file() or not key.startswith('sk-proj-') or args.deadline.tzinfo is None:
+    if not args.checkpoint.is_file() or not dialogue.valid_credential(key) or args.deadline.tzinfo is None:
         parser.error('Existing project ledger, credential and timezone-aware deadline are required')
     native = args.version == 'native'
     groups = CONFIRMATION if args.split in ('confirmation', 'recheck') else SETS['holdout' if args.split == 'replay' else args.split]

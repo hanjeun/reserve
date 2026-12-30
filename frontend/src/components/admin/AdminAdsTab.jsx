@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Tag } from 'antd';
-import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { StopOutlined } from '../common/icons';
 import { Button, AdminTableSkeleton, DataState, PagedDataTable, FilterToolbar, Tooltip } from '../common';
 import SanctionModal from './SanctionModal';
+import useSanctionDialog from './useSanctionDialog';
 import { useMessage, useQueryParamsState } from '../../hooks';
 import { adKeys } from '../../hooks/queryKeys';
 import { isBlockingListReadError } from '../../hooks/liveUpdateQueries';
@@ -58,9 +59,6 @@ const AdminAdsTab = () => {
     const setPage = (p) => setQuery({ page: String(p) });
     // 검색어와 페이지를 함께 바꿔 이전 페이지 번호가 새 검색에 남지 않게 한다.
     const handleSearchChange = search => setQuery({ search, page: '0' });
-    // 중단 사유 입력은 SanctionModal의 AD_SUSPEND 형식을 사용한다.
-
-    const [suspendTarget, setSuspendTarget] = useState(null);
 
     const { data, isLoading: loading, isFetching, isPlaceholderData, error: adsError, refetch } = useQuery({
         queryKey: [...adKeys.admin(), page, search.trim()],
@@ -79,18 +77,17 @@ const AdminAdsTab = () => {
     });
     const ads = data?.ads ?? EMPTY_ADS;
     const totalElements = data?.totalElements ?? 0;
-    const suspendMutation = useMutation({
-        mutationFn: ({ adId, reason }) => adService.suspendAd(adId, reason),
-        onSuccess: () => {
-            message.success('광고가 중단됐어요.');
-            // 관리자 광고 목록(adKeys.admin)뿐 아니라 공개 배너·배지에서도 빠져야 한다.
-            void invalidateAdData(queryClient);
-            setSuspendTarget(null);
+    const sanction = useSanctionDialog({
+        suspend: {
+            submit: ({ id, reason }) => adService.suspendAd(id, reason),
+            onSuccess: () => {
+                message.success('광고가 중단됐어요.');
+                // 공개 배너와 배지에도 중단을 반영해요.
+                void invalidateAdData(queryClient);
+            },
+            onError: () => message.error('중단 처리에 실패했어요.'),
         },
-        onError: () => message.error('중단 처리에 실패했어요.'),
     });
-
-    const handleSuspend = (record) => setSuspendTarget(record);
 
     const columns = [
         { title: '가게', dataIndex: 'storeName', key: 'storeName', width: 220, ellipsis: true },
@@ -115,7 +112,7 @@ const AdminAdsTab = () => {
             title: '처리', key: 'actions', width: 110,
             render: (_, r) => (
                 r.status === 'ACTIVE'
-                    ? <Button variant="ghost-sm-danger" icon={<StopOutlined />} loading={suspendMutation.isPending && suspendMutation.variables?.adId === r.id} onClick={() => handleSuspend(r)}>중단</Button>
+                    ? <Button variant="ghost-sm-danger" icon={<StopOutlined />} disabled={sanction.busy} onClick={() => sanction.show('suspend', r)}>중단</Button>
                     : null
             ),
         },
@@ -163,17 +160,7 @@ const AdminAdsTab = () => {
                 requestType="refresh" subject="광고 목록" error={adsError} onRetry={refetch} retrying={isFetching} />}
             {renderAdList()}
 
-            <SanctionModal
-                open={!!suspendTarget}
-                presetKey="AD_SUSPEND"
-                target={{ name: suspendTarget?.storeName }}
-                loading={suspendMutation.isPending}
-                onCancel={() => setSuspendTarget(null)}
-                onOk={({ reason }) => {
-                    if (!suspendTarget) return;
-                    return suspendMutation.mutateAsync({ adId: suspendTarget.id, reason });
-                }}
-            />
+            <SanctionModal presetKey="AD_SUSPEND" {...sanction.dialog('suspend')} />
         </div>
     );
 };

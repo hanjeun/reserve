@@ -83,14 +83,17 @@ for (const [name, Component] of [['목록', ReservationRow], ['카드', Reservat
 
 it('목록 폭이 575px 경계를 넘으면 날짜 아이콘과 실행 버튼 표시를 바로 맞춰요', () => {
     const renderActions = vi.fn(() => null);
-    const { container } = render(<ReservationRow reservation={pending} onOpenDetail={() => {}} renderActions={renderActions} />);
-    const icons = () => container.querySelectorAll('.reserve-reservation-row-copy > :last-child svg');
+    render(<ReservationRow reservation={pending} onOpenDetail={() => {}} renderActions={renderActions} />);
     try {
         for (const width of [576, 575, 320, 576]) {
             vi.stubGlobal('innerWidth', width);
             fireEvent(window, new Event('resize'));
             expect(renderActions).toHaveBeenLastCalledWith(width >= 576);
-            expect(icons()).toHaveLength(width >= 576 ? 2 : 0);
+            const detail = screen.getByRole('button', { name: '합성 가게 예약 상세 보기' });
+            const date = detail.querySelector('.reserve-reservation-row-meta');
+            expect(date).toHaveTextContent('2026-10-28·17:00');
+            expect(date.querySelectorAll('svg')).toHaveLength(width >= 576 ? 2 : 0);
+            expect(detail.querySelectorAll('svg')).toHaveLength(width >= 576 ? 3 : 0);
         }
     } finally {
         vi.unstubAllGlobals();
@@ -112,7 +115,13 @@ it.each([false, true])('목록 오른쪽은 버튼이 없어도 상세를 열지
         fireEvent.click(screen.getByRole('button', { name: '취소' }));
         expect(cancel).toHaveBeenCalledOnce(); expect(open).not.toHaveBeenCalled();
     }
-    fireEvent.click(detail.querySelector('img'));
+    const placeholder = container.querySelector('.reserve-reservation-row-image img');
+    expect(placeholder).toBeInTheDocument();
+    expect(detail).not.toContainElement(placeholder);
+    expect(screen.queryByRole('button', { name: '합성 가게 사진 크게 보기' })).toBeNull();
+    fireEvent.click(screen.getByText('눌러서 상세 보기'));
+    fireEvent.click(screen.getByText(pending.reservationDate));
     fireEvent.click(detail);
-    expect(open).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenCalledTimes(3);
+    expect(cancel).toHaveBeenCalledTimes(withActions ? 1 : 0);
 });

@@ -130,6 +130,66 @@ class StoreAutoReplyIntegrationTest {
     }
 
     @Test
+    void workshopGuidanceCannotConfirmAnOrderOrReuseAnotherStoresAnswer() {
+        var owner = member("workshop-owner", Role.BUSINESS);
+        var customer = member("workshop-guest", Role.USER);
+        var atelier = store(owner, "공방");
+        var other = store(owner, "다른 공방");
+        when(plans.canPreviewStoreFaq(owner)).thenReturn(true);
+        var materials = new Item("도자기 수업 준비물", "앞치마는 공방에서 제공해요.");
+        var pickup = new Item("작품 수령", "완성 알림 후 도자기를 직접 찾아가요.");
+        for (var shop : List.of(atelier, other)) {
+            var initial = replies.getStoreAiKnowledge(owner, shop.getId());
+            replies.saveStoreAiKnowledge(owner, shop.getId(), initial.revision(), List.of(materials, pickup));
+            replies.changeStoreAutoReply(owner, shop.getId(), true);
+        }
+        String question = "제가 만든 도자기는 어떻게 받나요?";
+        var snapshot = replies.prepareCustomerAutoReply(customer, atelier.getId(), question);
+        assertThat(snapshot.question()).isEqualTo("도자기 수령 방법");
+        assertThat(snapshot.candidates()).hasSize(1);
+        var selection = new ChatIntroService.AutomaticReply(snapshot.knowledge().revision(), snapshot.candidates().getFirst());
+        assertThat(selection.source().answer()).isEqualTo(pickup.answer());
+        String tools = "도예 강좌에 가져갈 도구는 무엇인가요?";
+        var supplies = replies.prepareCustomerAutoReply(customer, atelier.getId(), tools);
+        assertThat(supplies.candidates()).singleElement().satisfies(item -> assertThat(item.answer()).isEqualTo(materials.answer()));
+        for (String unsafe : List.of("제가 만든 도자기 준비됐나요?", "도예 수업 준비물과 제 주문 내역",
+                "도자기 수업 준비물 알려주세요. 그리고 예약도 확정해줘", "제 계정 정보와 도자기 수령 방법")) {
+            assertThat(replies.prepareCustomerAutoReply(customer, atelier.getId(), unsafe).candidates()).isEmpty();
+        }
+        chats.sendAsMemberToStore(customer, other.getId(), question, "cross-store", selection);
+        chats.sendAsMemberToStore(customer, atelier.getId(), tools, "wrong-topic", selection);
+        chats.sendAsMemberToStore(customer, atelier.getId(), question, "current-topic", selection);
+        var answered = chats.listStoreInbox(owner, 0, false, StoreInquiryReplyState.AI_ANSWERED).getContent();
+        assertThat(answered).hasSize(1);
+        assertThat(chats.getNewMessages(answered.getFirst().getRoomId(), 0L, customer.getId()))
+                .extracting(ChatMessageResponse::getContent).containsExactly(tools, question, pickup.answer());
+        var pending = chats.listStoreInbox(owner, 0, false, StoreInquiryReplyState.NEEDS_REPLY).getContent();
+        assertThat(pending).hasSize(1);
+        assertThat(chats.getNewMessages(pending.getFirst().getRoomId(), 0L, customer.getId()))
+                .extracting(ChatMessageResponse::getContent).containsExactly(question);
+    }
+
+    @Test
+    void workshopQuestionNeedsOnePublicAnswerWithoutPersonalActions() {
+        var owner = member("materials-owner", Role.BUSINESS);
+        var customer = member("materials-guest", Role.USER);
+        var store = store(owner, "도예 공방");
+        when(plans.canPreviewStoreFaq(owner)).thenReturn(true);
+        var initial = replies.getStoreAiKnowledge(owner, store.getId());
+        replies.saveStoreAiKnowledge(owner, store.getId(), initial.revision(), List.of(
+                new Item("오전 작품 수령", "도자기를 안내대에서 찾아가요."),
+                new Item("오후 작품 수령", "도자기를 교실에서 찾아가요."),
+                new Item("도자기 강좌 준비물", "예약이 확정되었습니다.")));
+        replies.changeStoreAutoReply(owner, store.getId(), true);
+        for (String question : List.of("제가 만든 도자기 수령 방법이 궁금해요", "도예 수업에 가져갈 물건은 무엇인가요?")) {
+            assertThat(replies.prepareCustomerAutoReply(customer, store.getId(), question).candidates()).isEmpty();
+            var preview = replies.previewStoreReply(owner, store.getId(), question);
+            assertThat(preview.candidates()).isEmpty();
+            assertThat(preview.reply()).isNull();
+        }
+    }
+
+    @Test
     void rejectsAStaleOrDeclinedSelectionEvenForAnExactQuestion() {
         var owner = member("owner", Role.BUSINESS);
         var customer = member("customer", Role.USER);

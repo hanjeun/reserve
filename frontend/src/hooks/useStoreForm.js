@@ -8,6 +8,7 @@ import useAuthStore from '../store/useAuthStore';
 import StateIllustration from '../components/common/StateIllustration';
 import useStoreDraftPreferences, { getStoreDraftAutoSaveEnabled, showStoreDraftAutoSaveNotice } from './useStoreDraftPreferences';
 import { buildStoreFormData } from '../utils/form';
+import { hasDistanceCoordinates } from '../utils/distanceSort';
 import { migrateOnboardingDraft, normalizeOnboardingSubmission } from '../utils/storeOnboarding';
 import { handleApiError } from '../utils/errorHandler';
 import { getDetailImageUrl } from '../utils/image';
@@ -84,6 +85,18 @@ const initialValuesFromStore = initialData => {
             ? [parseTime(initialData.breakStartTime), parseTime(initialData.breakEndTime)]
             : null,
     };
+};
+
+// 일부 필드만 담긴 초안이나 수정값에 이전 주소의 숨은 좌표가 섞이지 않게 한다.
+const clearStaleCoordinates = (values, base, submitted = values) => {
+    const moved = Object.hasOwn(base, 'address') && ['address', 'zipCode'].some(key => Object.hasOwn(values, key)
+        && String(values[key] ?? '').trim() !== String(base[key] ?? '').trim());
+    if (!moved) return values;
+    const { latitude, longitude } = Object.hasOwn(submitted, 'latitude') || Object.hasOwn(submitted, 'longitude')
+        ? submitted : values;
+    if (hasDistanceCoordinates(latitude, longitude)
+        && (Number(latitude) !== Number(base.latitude) || Number(longitude) !== Number(base.longitude))) return values;
+    return { ...values, latitude: null, longitude: null };
 };
 
 const existingImagesFromStore = initialData => {
@@ -262,7 +275,7 @@ export const useStoreForm = ({
         setMainImage(restoredMain.files);
         setDetailImages(restoredDetail.files);
         form.setFieldsValue({
-            ...restoredValues,
+            ...clearStaleCoordinates(restoredValues, editBaseValuesRef.current),
             mainImage: restoredMain.files,
             detailImages: restoredDetail.files,
         });
@@ -558,8 +571,9 @@ export const useStoreForm = ({
         cancelAutoSave();
         try {
             const personal = mode === 'create' ? user?.role === 'USER' : initialData?.personalRegistration === true;
-            const submitted = normalizeOnboardingSubmission({ ...(mode === 'edit' ? editBaseValuesRef.current : {}),
-                ...form.getFieldsValue(true), ...values }, mode, personal);
+            const base = mode === 'edit' ? editBaseValuesRef.current : {};
+            const changes = clearStaleCoordinates({ ...form.getFieldsValue(true), ...values }, base, values);
+            const submitted = normalizeOnboardingSubmission({ ...base, ...changes }, mode, personal);
             const formData = buildStoreFormData(submitted);
             appendImages(formData);
 

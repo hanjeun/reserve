@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import GlassPreviewFace from '../common/GlassPreviewFace';
 import PropTypes from 'prop-types';
 import { Typography } from 'antd';
@@ -12,7 +11,8 @@ import useStoreDraftPreferences, { showStoreDraftAutoSaveNotice } from '../../ho
 import { useMessage } from '../../hooks';
 import { memberService } from '../../services';
 import { handleApiError } from '../../utils/errorHandler';
-import useAuthStore from '../../store/useAuthStore';
+import marketingReceipt from '../../utils/marketingReceipt';
+import useMemberSave from '../../hooks/useMemberSave';
 import { colors, fontSize } from '../../styles/tokens';
 
 import styles from './myPageStyles';
@@ -32,40 +32,23 @@ const showSaved = (message, setting, content) => message.success({ key: preferen
 
 const NotificationSection = ({ user }) => {
     const { message } = useMessage();
-    const sessionRevision = useAuthStore(state => state.sessionRevision);
-
-    const notiEnabled = typeof user?.emailNotificationEnabled === 'boolean' ? user.emailNotificationEnabled : true;
-    const [notiLoading, setNotiLoading] = useState(false);
-
+    const notiEnabled = user?.emailNotificationEnabled ?? true;
     const marketingAgreed = user?.marketingAgreed ?? false;
-    const [marketingLoading, setMarketingLoading] = useState(false);
+    const notification = useMemberSave(user, 'emailNotificationEnabled');
+    const marketing = useMemberSave(user, 'marketingAgreed');
 
-    const isCurrentAccount = auth => user?.id != null && auth.sessionRevision === sessionRevision
-        && auth.user?.id === user.id && auth.user?.role === user.role;
+    const savePreference = (operation, field, checked, submit, notice) => operation.save({
+        submit: () => submit(checked),
+        select: saved => saved[field] === checked ? { [field]: checked } : null,
+        success: saved => showSaved(message, field, notice(saved)),
+        failure: err => handleApiError(err, { error: content => message.error({ key: preferenceNoticeKey(field), content }) },
+            '설정을 변경하지 못했어요.'),
+    });
 
-    const savePreference = async (field, checked, save, setLoading, notice) => {
-        if (!isCurrentAccount(useAuthStore.getState())) return;
-        setLoading(true);
-        try {
-            await save(checked);
-            const auth = useAuthStore.getState();
-            if (!isCurrentAccount(auth)) return;
-            auth.updateUser({ ...auth.user, [field]: checked });
-            showSaved(message, field, notice);
-        } catch (err) {
-            if (isCurrentAccount(useAuthStore.getState())) {
-                handleApiError(err, { error: content => message.error({ key: preferenceNoticeKey(field), content }) },
-                    '설정을 변경하지 못했어요.');
-            }
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleNotiToggle = checked => savePreference('emailNotificationEnabled', checked,
-        value => memberService.updateMember({ emailNotificationEnabled: value }), setNotiLoading, `예약 알림 메일을 ${toggleResult(checked)}`);
-    const handleMarketingToggle = checked => savePreference('marketingAgreed', checked, memberService.updateMarketingConsent,
-        setMarketingLoading, checked ? '이메일 마케팅 수신에 동의했어요.' : '이메일 마케팅 수신 동의를 철회했어요.');
+    const handleNotiToggle = checked => savePreference(notification, 'emailNotificationEnabled', checked,
+        value => memberService.updateMember(user.id, { emailNotificationEnabled: value }), () => `예약 알림 메일을 ${toggleResult(checked)}`);
+    const handleMarketingToggle = checked => savePreference(marketing, 'marketingAgreed', checked,
+        value => memberService.updateMarketingConsent(user.id, value), saved => marketingReceipt(checked, saved.marketingConsentOn));
 
     return (
         <div role="group" aria-label="알림 설정">
@@ -75,7 +58,7 @@ const NotificationSection = ({ user }) => {
                     <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>예약 알림 메일</Text>
                     <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>예약 승인/거절 시 이메일로 알림 받기</Text>
                 </div>
-                <Switch size="small" aria-label="예약 알림 메일" checked={notiEnabled} loading={notiLoading} onChange={handleNotiToggle} />
+                <Switch size="small" aria-label="예약 알림 메일" checked={notiEnabled} loading={notification.loading} onChange={handleNotiToggle} />
             </div>
 
             {/* 구분선 */}
@@ -87,7 +70,7 @@ const NotificationSection = ({ user }) => {
                     <Text strong style={{ fontSize: fontSize.sm, color: colors.text.primary, display: 'block' }}>이메일 마케팅 수신</Text>
                     <Text style={{ fontSize: fontSize.xs, color: colors.text.tertiary }}>프로모션·신기능 안내 메일 받기 (선택 동의)</Text>
                 </div>
-                <Switch size="small" aria-label="이메일 마케팅 수신" checked={marketingAgreed} loading={marketingLoading} onChange={handleMarketingToggle} />
+                <Switch size="small" aria-label="이메일 마케팅 수신" checked={marketingAgreed} loading={marketing.loading} onChange={handleMarketingToggle} />
             </div>
         </div>
     );

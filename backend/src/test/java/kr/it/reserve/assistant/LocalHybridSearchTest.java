@@ -148,7 +148,7 @@ class LocalHybridSearchTest {
         var script = Path.of("..", "scripts", "local_search_embeddings.py").toAbsolutePath();
         String name;
         try (var worker = new LocalStoreEmbeddingWorker(new ObjectMapper(), directory, script);
-             var local = new LocalFaqQdrant(PublicFaqVectorConfiguration.localClient(6334), true)) {
+             var local = new LocalFaqQdrant(PublicFaqVectorConfiguration.localClient(PublicFaqVectorIndexTest.testPort()), true)) {
             name = local.collection();
             assertThat(name).startsWith("reserve_test_faq_cpu_");
             var index = new PublicFaqVectorIndex(worker, help, local, System::nanoTime);
@@ -169,7 +169,7 @@ class LocalHybridSearchTest {
                 assertThat(index.find(query(text))).isEmpty();
             }
         }
-        try (var client = PublicFaqVectorConfiguration.localClient(6334)) {
+        try (var client = PublicFaqVectorConfiguration.localClient(PublicFaqVectorIndexTest.testPort())) {
             assertThat(client.collectionExistsAsync(name).get()).isFalse();
         }
     }

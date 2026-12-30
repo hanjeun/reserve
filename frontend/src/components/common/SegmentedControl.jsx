@@ -6,7 +6,7 @@ import PropTypes from 'prop-types';
 import useRadioGroupNavigation from '../../hooks/useRadioGroupNavigation';
 import useSegmentedLens from '../../hooks/useSegmentedLens';
 import { useGlassPreview } from './glassPreviewContext';
-import { useSegmentedClassName } from './segmentedStyle';
+import { segmentedClassName } from './segmentedStyle';
 
 /**
  * @template {string | number} T
@@ -19,7 +19,7 @@ import { useSegmentedClassName } from './segmentedStyle';
 const SegmentedControl = ({ options, value, onChange, block = true, disabled = false, id, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy }) => {
     const radioProps = useRadioGroupNavigation({ options, value, onChange, disabled });
     const ChoiceLens = useGlassPreview()?.ChoiceLens;
-    const groupClass = useSegmentedClassName(ChoiceLens ? 'reserve-glass-beta-control reserve-glass-beta-tabs' : '');
+    const groupClass = segmentedClassName(ChoiceLens ? 'reserve-glass-beta-control reserve-glass-beta-tabs' : '');
     const { groupRef, lensRef } = useSegmentedLens(value, Boolean(ChoiceLens));
 
     return (

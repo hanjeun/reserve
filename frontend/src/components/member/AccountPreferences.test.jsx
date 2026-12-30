@@ -35,11 +35,11 @@ it.each([
     render(<AccountNotifications />);
     const toggle = screen.getByRole('switch', { name });
     fireEvent.click(toggle);
-    expect(save).toHaveBeenCalledExactlyOnceWith(data);
+    expect(save).toHaveBeenCalledExactlyOnceWith(owner.id, data);
     expect(toggle).not.toBeChecked();
     expect(fixture.message.success).not.toHaveBeenCalled();
 
-    await act(async () => { finish(); });
+    await act(async () => { finish({ ...owner, emailNotificationEnabled: true, marketingAgreed: true }); });
     expect(toggle).toBeChecked();
     expect(fixture.message.success).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: notice }));
 
@@ -49,6 +49,103 @@ it.each([
     await waitFor(() => expect(fixture.message.error).toHaveBeenCalledExactlyOnceWith({ key, content: '저장에 실패했어요.' }));
     expect(toggle).toBeChecked();
     expect(fixture.message.success).toHaveBeenCalledTimes(1);
+});
+
+it.each([undefined, {}, owner, { ...owner, marketingAgreed: true, id: 13 }, { ...owner, marketingAgreed: true, role: 'USER' }])(
+    'does not announce marketing consent without a matching saved value and member',
+    async response => {
+        fixture.memberService.updateMarketingConsent.mockResolvedValueOnce(response);
+        render(<AccountNotifications />);
+        const toggle = screen.getByRole('switch', { name: '이메일 마케팅 수신' });
+        fireEvent.click(toggle);
+        await waitFor(() => expect(fixture.message.error).toHaveBeenCalledOnce());
+        expect(toggle).not.toBeChecked();
+        expect(fixture.message.success).not.toHaveBeenCalled();
+    },
+);
+
+it('ignores late opt-in and new clicks while logging out', async () => {
+    let finish;
+    fixture.memberService.updateMarketingConsent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(<AccountNotifications />);
+    const toggle = screen.getByRole('switch', { name: '이메일 마케팅 수신' });
+    fireEvent.click(toggle);
+    act(() => useAuthStore.getState().setLoggingOut(true));
+    await act(async () => finish({ ...owner, marketingAgreed: true }));
+    fireEvent.click(toggle);
+    expect(fixture.memberService.updateMarketingConsent).toHaveBeenCalledOnce();
+    expect(fixture.message.success).not.toHaveBeenCalled();
+    expect(toggle).not.toBeChecked();
+    expect(useAuthStore.getState().isLoggingOut).toBe(true);
+});
+
+it('keeps only the pending preference locked when the screen remounts', async () => {
+    let finish;
+    const consent = fixture.memberService.updateMarketingConsent;
+    consent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const first = render(<AccountNotifications />);
+    const marketing = () => screen.getByRole('switch', { name: '이메일 마케팅 수신' });
+    fireEvent.click(marketing());
+    first.unmount();
+    render(<AccountNotifications />);
+    expect(marketing()).toBeDisabled();
+    expect(screen.getByRole('switch', { name: '예약 알림 메일' })).toBeEnabled();
+    fireEvent.click(marketing());
+    expect(consent).toHaveBeenCalledOnce();
+    await act(async () => finish({ ...owner, marketingAgreed: true }));
+    expect(marketing()).toBeChecked();
+    expect(marketing()).toBeEnabled();
+    consent.mockResolvedValueOnce(owner);
+    fireEvent.click(marketing());
+    await waitFor(() => expect(marketing()).not.toBeChecked());
+    expect(consent).toHaveBeenLastCalledWith(owner.id, false);
+});
+
+it('does not let a previous login unlock or complete a new session’s save', async () => {
+    let first, second;
+    const consent = fixture.memberService.updateMarketingConsent;
+    consent.mockImplementationOnce(() => new Promise(resolve => { first = resolve; }))
+        .mockImplementationOnce(() => new Promise(resolve => { second = resolve; }));
+    render(<AccountNotifications />);
+    const marketing = () => screen.getByRole('switch', { name: '이메일 마케팅 수신' });
+    fireEvent.click(marketing());
+    act(() => useAuthStore.getState().login(owner));
+    expect(marketing()).toBeEnabled();
+    fireEvent.click(marketing());
+    await act(async () => first({ ...owner, marketingAgreed: true }));
+    expect(marketing()).toBeDisabled();
+    expect(marketing()).not.toBeChecked();
+    expect(fixture.message.success).not.toHaveBeenCalled();
+    await act(async () => second({ ...owner, marketingAgreed: true }));
+    expect(marketing()).toBeEnabled();
+    expect(marketing()).toBeChecked();
+    expect(fixture.message.success).toHaveBeenCalledOnce();
+});
+
+it('keeps notification choices independent and dates marketing decisions from the saved history', async () => {
+    let resolve;
+    fixture.memberService.updateMarketingConsent.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    fixture.memberService.updateMember.mockResolvedValueOnce({ ...owner, emailNotificationEnabled: true });
+    render(<AccountNotifications />);
+    const marketing = screen.getByRole('switch', { name: '이메일 마케팅 수신' });
+    const transactional = screen.getByRole('switch', { name: '예약 알림 메일' });
+    fireEvent.click(marketing);
+    fireEvent.click(marketing);
+    expect(fixture.memberService.updateMarketingConsent).toHaveBeenCalledTimes(1);
+    fireEvent.click(transactional);
+    await waitFor(() => expect(transactional).toBeChecked());
+    await act(async () => resolve({ ...owner, marketingAgreed: true, marketingConsentOn: '2026-08-05' }));
+    expect(transactional).toBeChecked();
+    expect(marketing).toBeChecked();
+    expect(fixture.message.success).toHaveBeenLastCalledWith(expect.objectContaining({
+        content: 'RESERVE · 2026년 8월 5일 이메일 마케팅 수신에 동의했어요.',
+    }));
+    fixture.memberService.updateMarketingConsent.mockResolvedValueOnce({ ...owner, marketingConsentOn: '2026-10-31' });
+    fireEvent.click(marketing);
+    await waitFor(() => expect(marketing).not.toBeChecked());
+    expect(fixture.message.success).toHaveBeenLastCalledWith(expect.objectContaining({
+        content: 'RESERVE · 2026년 10월 31일 이메일 마케팅 수신 동의를 철회했어요.',
+    }));
 });
 
 it('acknowledges both browser preferences immediately and replaces the notice for the same switch', () => {

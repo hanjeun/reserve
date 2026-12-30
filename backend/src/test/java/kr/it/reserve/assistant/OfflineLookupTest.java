@@ -53,6 +53,42 @@ class OfflineLookupTest {
         assertThat(OfflineLookup.withoutDeposit(text)).isNull();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"대화방에서 이용할 수 있는 기능들이 뭐가 있나요?", "여기서 쓸 수 있는 기능은 뭐가 있죠?",
+            "채팅에서 활용할 수 있는 기능 좀 알려주세요"})
+    void describesAvailableFeaturesWithoutInferringARead(String question) {
+        var turn = new LocalAiAssistantController.Turn(UUID.randomUUID(), question, true, "low", null, null);
+        assertThat(AssistantGuidance.answer(turn, true).message()).contains("빈자리", "내 예약", "확인한 뒤");
+        assertThat(OfflineLookup.parse(question)).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"내 찜을 알려 달란 말은 아니었어요", "받은 알림을 읽어 달라는 의미가 아녔어",
+            "제 예약을 확인해 달라고 한 이야기는 아닌데요"})
+    void respectsCorrectionsWithoutAccessingPersonalRecords(String question) {
+        var turn = new LocalAiAssistantController.Turn(UUID.randomUUID(), question, true, "low", null, null);
+        assertThat(AssistantGuidance.answer(turn, true).message()).contains("조회하지 않았");
+        assertThat(OfflineLookup.parse(question)).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"노쇼 방지금 없는 업체도 있을까요?", "예약금이 공짜인 곳이 있어?", "보증금을 전혀 받지 않는 가게가 있나요?"})
+    void recognizesAnExistenceQuestionOnlyForAnExplicitZeroDeposit(String question) {
+        assertThat(OfflineLookup.parse(question)).isEqualTo(new OfflineLookup(LocalAiMcp.STORES,
+                Map.of("keyword", OfflineLookup.WITHOUT_DEPOSIT, "region", "")));
+    }
+
+    @Test
+    void rejectsCompoundSearchesWithoutMistakingAnAffirmationForARefusal() {
+        for (var question : List.of("예약금 없는 데가 있으면 바로 예약해", "보증금 없는 곳이 있어도 추천하지 마세요",
+                "노쇼 방지금 없는 가게도 있나요? 내 찜도 보여줘", "보증금 1원만 내는 곳이 있어요?",
+                "예약금 없는 곳도 있나요? 결제도 부탁해요", "채팅에서 이용할 수 있는 기능 말고 내 예약을 바꿔줘")) {
+            assertThat(OfflineLookup.parse(question)).as(question).isNull();
+        }
+        assertThat(AssistantGuidance.declinesLookup("내예약을조회해달라는말이맞아요")).isFalse();
+        assertThat(AssistantGuidance.declinesLookup("내찜을보여달라는얘기였어요")).isFalse();
+    }
+
     @Test
     void answersOnlyRelevantPartsOfTheGuideAndDescribesRealCapabilities() {
         var first = new LocalAiAssistantController.Turn(UUID.randomUUID(),

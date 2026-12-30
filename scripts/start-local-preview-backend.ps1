@@ -129,8 +129,8 @@ namespace ReserveLocalPreview {
 '@
     }
     $key = [ReserveLocalPreview.WindowsCredential]::Read('RESERVE/openai-api-key')
-    if ($key -notmatch '^sk-proj-[A-Za-z0-9_-]+\z') {
-        throw 'The RESERVE AI credential must contain an OpenAI project API key.'
+    if ($key -cnotmatch '^sk-(?:proj|svcacct)-[A-Za-z0-9_-]+\z') {
+        throw 'The RESERVE AI credential must contain an OpenAI project or service account API key.'
     }
     return $key
 }

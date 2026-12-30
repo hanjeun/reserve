@@ -127,7 +127,7 @@ function FeedDirectory() {
             </div>
             <div className="reserve-feed-column-tools">
             {!ownView && <IconTool label={`피드 지역 선택, ${region ? formatRegionLabel(region) : '전체 피드'}`}
-                kind="navigation" icon={<InterfaceIcon name="map" />} active={Boolean(region)} expanded={regionOpen} onClick={() => setRegionOpen(true)} />}
+                kind="navigation" tooltip icon={<InterfaceIcon name="map" />} active={Boolean(region)} expanded={regionOpen} onClick={() => setRegionOpen(true)} />}
             <ListFilter label="피드 필터" selects={[{ key: 'view', ariaLabel: '피드 보기', value: view, options: views,
                 onChange: value => setFilter('view', value) }]} />
             </div>

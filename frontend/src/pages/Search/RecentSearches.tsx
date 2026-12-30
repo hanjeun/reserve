@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { CloseOutlined, SearchOutlined } from '../../components/common/icons';
 import AnimatedContent from '../../components/common/AnimatedContent';
+import Tooltip from '../../components/common/Tooltip';
 
 const EXIT_FALLBACK_MS = 280;
 
@@ -71,10 +72,10 @@ export default function RecentSearches({ terms, onSearch, onRemove, onClear, red
                                     <SearchOutlined aria-hidden="true" />
                                     <span>{term}</span>
                                 </button>
-                                <button type="button" className="reserve-search-recent-remove" aria-label={`최근 검색 삭제: ${term}`}
+                                <Tooltip title="최근 검색 삭제"><button type="button" className="reserve-search-recent-remove" aria-label={`최근 검색 삭제: ${term}`}
                                     onClick={event => deleteTerms(event, term)}>
                                     <CloseOutlined aria-hidden="true" />
-                                </button>
+                                </button></Tooltip>
                             </div>
                         </div>
                     </li>;

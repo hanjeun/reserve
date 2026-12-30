@@ -9,6 +9,7 @@ import FeedProfileFields from '../feed/FeedProfileFields';
 import { useFeedProfile } from '../../hooks/feedQueries';
 import useSaveFeedProfile from '../../hooks/useSaveFeedProfile';
 import { profileEditVersion } from '../../utils/assistantEditVersion';
+import { profileChanged, profileFields } from '../../utils/feedProfileDraft';
 import { authorPath } from '../../utils/feed';
 import { resolveProfileAvatar } from '../../utils/image';
 import { currentSession } from '../../api/sessionScope';
@@ -37,16 +38,22 @@ const activityAudienceOptions = [
     { value: 'PRIVATE', label: '나만 보기' },
 ];
 
-const activityValues = profile => profile?.activityVisibility
-    ? Object.fromEntries(Object.keys(activities).map(key => [key, profile.activityVisibility[key] ?? 'INHERIT']))
-    : undefined;
+const editorFields = profile => ({
+    ...profileFields(profile),
+    activityVisibility: profile?.activityVisibility
+        ? Object.fromEntries(Object.keys(activities).map(key => [key, profile.activityVisibility[key] ?? 'INHERIT']))
+        : undefined,
+    acceptsDirectMessages: profile?.acceptsDirectMessages,
+});
 
 export function PublicProfileEditor({ profile, guard, onSaved, onNavigate }) {
     const [form] = Form.useForm();
     const formId = useId();
     const lock = useRef(false);
     const session = useRef(currentSession().epoch);
-    const expectedVersion = useRef(profileEditVersion(profile));
+    // 백그라운드 조회가 편집 중인 값과 충돌 검사용 버전을 바꾸지 않도록 함께 보관해요.
+    const [savedProfile, setSavedProfile] = useState(profile);
+    const savedFields = editorFields(savedProfile);
     const accountImage = useAuthStore(state => state.user?.profileImageUrl || state.user?.profileImage);
     const reducedMotion = useReducedMotion();
     const [pendingPhoto, setPendingPhoto] = useState(null);
@@ -58,19 +65,23 @@ export function PublicProfileEditor({ profile, guard, onSaved, onNavigate }) {
         if (current) navigate(current.path, { replace: true });
     };
     const save = useSaveFeedProfile(data => {
-        expectedVersion.current = profileEditVersion(data);
-        form.setFieldsValue({ nickname: data.nickname, bio: data.bio, visibility: data.visibility || 'PRIVATE',
-            activityVisibility: activityValues(data), acceptsDirectMessages: data.acceptsDirectMessages });
+        setSavedProfile(data);
+        form.setFieldsValue(editorFields(data));
         setPendingPhoto(null);
         onSaved?.(data);
     }, guard);
-    const submit = async values => {
-        if (lock.current || save.isPending) return;
-        lock.current = true;
+    const visibleFields = values => {
         const { activityVisibility, acceptsDirectMessages, ...base } = values;
-        try { await save.mutateAsync({ ...base, ...(profile?.activityVisibility && { activityVisibility }),
-            ...(typeof profile?.acceptsDirectMessages === 'boolean' && { acceptsDirectMessages }),
-            session: session.current, expectedVersion: expectedVersion.current, avatarFile: pendingPhoto?.file,
+        return { ...base, ...(profile?.activityVisibility && { activityVisibility }),
+            ...(typeof profile?.acceptsDirectMessages === 'boolean' && { acceptsDirectMessages }) };
+    };
+    const changed = values => Boolean(pendingPhoto) || profileChanged(savedFields, values);
+    const submit = async values => {
+        const fields = visibleFields(values);
+        if (lock.current || save.isPending || !changed(fields)) return;
+        lock.current = true;
+        try { await save.mutateAsync({ ...fields,
+            session: session.current, expectedVersion: profileEditVersion(savedProfile), avatarFile: pendingPhoto?.file,
             resetPhoto: pendingPhoto === 'reset' }); }
         catch { /* 공유 저장 처리에서 오류를 표시하고 입력값을 보존한다. */ }
         finally { lock.current = false; }
@@ -86,9 +97,7 @@ export function PublicProfileEditor({ profile, guard, onSaved, onNavigate }) {
     const publicPath = authorPath(profile?.publicId);
     const legacyVisibility = Boolean(profile?.publicId && !profile.visibility);
     return <Form form={form} name={guard ? formId : undefined} layout="vertical" size="large" requiredMark={false} disabled={save.isPending} onFinish={submit}
-        initialValues={{ nickname: profile?.nickname || '', bio: profile?.bio || '',
-            visibility: legacyVisibility ? undefined : profile?.visibility || 'PRIVATE', activityVisibility: activityValues(profile),
-            acceptsDirectMessages: profile?.acceptsDirectMessages }}>
+        initialValues={savedFields}>
         <FeedProfileFields legacyVisibility={legacyVisibility}
             nicknameTool={<IconTool label="랜덤 닉네임" icon={<SyncOutlined aria-hidden="true" />} onClick={suggestNickname} disabled={save.isPending} />}
             avatarField={<Form.Item className="reserve-account-public-profile-avatar"
@@ -96,6 +105,7 @@ export function PublicProfileEditor({ profile, guard, onSaved, onNavigate }) {
                 disabled={save.isPending} to={publicPath} onClick={onNavigate} />}</>} style={{ marginBottom: 16 }}>
             <div className="reserve-profile-picker">
                 <ProfilePhotoPicker src={preview} disabled={save.isPending} animate={!reducedMotion && Boolean(pendingPhoto)}
+                    onDiscard={() => setPendingPhoto(pendingPhoto ? null : 'reset')}
                     onSelect={file => {
                         const url = profilePhotoPreviewUrl(file);
                         if (url) setPendingPhoto({ file, url });
@@ -118,7 +128,10 @@ export function PublicProfileEditor({ profile, guard, onSaved, onNavigate }) {
             name="acceptsDirectMessages" valuePropName="checked" extra="프로필을 볼 수 있는 로그인 회원이 대화를 시작할 수 있어요.">
             <Switch aria-label="새 메시지 받기" />
         </Form.Item>}
-        <Button htmlType="submit" loading={save.isPending} block>저장</Button>
+        <Form.Item noStyle shouldUpdate>
+            {({ getFieldsValue }) => <Button htmlType="submit" loading={save.isPending}
+                disabled={save.isPending || !changed(visibleFields(getFieldsValue(true)))} block>저장</Button>}
+        </Form.Item>
         <div className="reserve-account-public-profile-actions">
             {commentDraft && <span style={{ marginRight: 'auto' }}><IconTool kind="navigation" label="댓글로 돌아가기" icon={<ArrowLeftOutlined aria-hidden="true" />}
                 disabled={save.isPending} onClick={returnToComment} /></span>}
@@ -137,7 +150,7 @@ export default function PublicProfileTab() {
         return <DataState compact state="error" title="프로필을 불러오지 못했어요." error={profile.error}
             onRetry={profile.refetch} retrying={profile.isFetching} />;
     }
-    if (profile.isPending) return <PublicProfileSkeleton />;
+    if (profile.isPending || profile.data === undefined) return <PublicProfileSkeleton />;
     return <>
         <PublicProfileEditor key={`${memberId}:${sessionRevision}`} profile={profile.data} />
         {profile.isError && <DataState compact state="error" role="status" aria-live="polite"

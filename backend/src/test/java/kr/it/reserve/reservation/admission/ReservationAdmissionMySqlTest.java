@@ -55,6 +55,7 @@ class ReservationAdmissionMySqlTest extends ReservationAdmissionPersistenceTest 
     }
 
     @Test void editingCannotTakeASeatCommittedAfterItsInitialLookup() throws Exception {
+        IsolatedMySql.verifyVersion(jdbc, "8.0.");
         var original = bookingAt(LocalTime.of(11, 30));
         var existing = service.createReservation(original, customers.getFirst());
         var initialLookup = new CountDownLatch(1);

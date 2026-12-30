@@ -40,6 +40,8 @@ public class PasswordResetService {
     private final BCryptPasswordEncoder passwordEncoder;
     private final PwnedPasswordChecker pwnedPasswordChecker;
     private final RefreshTokenRepository refreshTokenRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MarketingConsentRecorder consentRecorder;
 
     /** 이메일 로그인이 활성인 회원에게만 코드를 발급한다. */
     @Transactional
@@ -104,6 +106,8 @@ public class PasswordResetService {
         member.setSecurityContactEmail(member.getEmail());
         member.rotateAuthVersion();
         refreshTokenRepository.deleteByMemberId(member.getId());
+        // 토큰 일괄 삭제가 영속성 컨텍스트를 비우기 전에 회원과 발송 계획을 같이 갱신해요.
+        VerifiedMailAddress.update(member, member.getEmail(), token.getEmail(), consentRecorder);
         tokenRepository.deleteByEmail(member.getEmail());
         log.info("Password reset completed: memberId={}", member.getId());
     }

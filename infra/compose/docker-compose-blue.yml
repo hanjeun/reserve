@@ -17,6 +17,7 @@ services:
       - APP_MARKETING_URL=${APP_MARKETING_URL:-https://reserve.it.kr}
       - APP_LEGACY_FRONTEND_URL=${APP_LEGACY_FRONTEND_URL:-}
       - JAVA_OPTS=-Xmx512m -Xms256m
+      - RESERVE_QR_LOGIN_ENABLED=${RESERVE_QR_LOGIN_ENABLED:-false}
       - RESERVE_MFA_ENABLED=${RESERVE_MFA_ENABLED:-false}
       - RESERVE_MFA_RP_ID=${RESERVE_MFA_RP_ID:-app.reserve.it.kr}
       - RESERVE_MFA_ORIGINS=${RESERVE_MFA_ORIGINS:-https://app.reserve.it.kr}

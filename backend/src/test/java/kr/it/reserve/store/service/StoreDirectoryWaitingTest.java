@@ -19,7 +19,7 @@ import static org.mockito.Mockito.*;
 class StoreDirectoryWaitingTest {
     private final StoreRepository stores = mock(StoreRepository.class);
     private final StoreWaitingCounts entries = mock(StoreWaitingCounts.class);
-    private final StoreDirectory directory = new StoreDirectory(stores, mock(StoreFulltextSearch.class), false, entries);
+    private final StoreDirectory directory = new StoreDirectory(stores, mock(StoreFulltextSearch.class), false, entries, null);
 
     @Test void detailUsesTheDirectoryActiveTeamAggregateWithoutReadingCustomerEntries() {
         Store store = Store.builder().id(31L).name("가게").waitingIntakeMode(WaitingIntakeMode.BOTH).waitingPaused(true).build();

@@ -112,10 +112,22 @@ it('renders sanitized HTML directly, without requesting MIME or exposing hidden 
         expect(document).not.toContain('<script>');
         expect(thread.textContent).not.toContain('hidden@example.test');
         expect(thread.querySelector('strong, script, pre')).toBeNull();
-        fireEvent.click(within(thread).getByRole('button', { name: '본문 텍스트 복사' }));
-        expect(writeText).toHaveBeenCalledWith('안내');
-        await screen.findByText('복사했어요.');
+        const copy = within(thread).getByRole('button', { name: '본문 텍스트 복사' });
+        fireEvent.click(copy);
+        expect(writeText).toHaveBeenCalledExactlyOnceWith('안내');
+        expect(await screen.findByText('복사했어요.')).toBeVisible();
+        expect(copy).toHaveAccessibleName('본문 텍스트 복사됨');
+        expect(copy.querySelector('.anticon-check svg')).toBeInTheDocument();
+        expect(within(thread).getByRole('button', { name: '문의 번호 복사' }).querySelector('.anticon-copy svg')).toBeInTheDocument();
+
+        writeText.mockRejectedValueOnce(new Error('blocked'));
+        fireEvent.click(copy);
+        expect(await screen.findByText(/복사하지 못했어요/)).toBeVisible();
+        expect(screen.queryByText('복사했어요.')).toBeNull();
+        expect(copy).toHaveAccessibleName('본문 텍스트 복사');
+        expect(copy.querySelector('.anticon-copy svg')).toBeInTheDocument();
         expect(api.get).toHaveBeenCalledTimes(1);
+        expect(api.post).not.toHaveBeenCalled();
     } finally {
         if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
         else Reflect.deleteProperty(navigator, 'clipboard');

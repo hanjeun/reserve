@@ -7,6 +7,7 @@ import { Avatar } from '../common';
 import CollapsibleContent from '../common/CollapsibleContent';
 import InterfaceIcon from '../common/InterfaceIcon';
 import TextLink from '../common/TextLink';
+import Tooltip from '../common/Tooltip';
 import IdentityBadges from '../common/IdentityBadges';
 import { StarFilled } from '../common/icons';
 import FeedItemMenu from '../feed/FeedItemMenu';
@@ -90,23 +91,25 @@ export default function ReviewCard({ review, cardRef, mine, signedIn, showStore,
     ] : [
         { key: 'report', icon: 'report', label: '리뷰 신고', onClick: signedIn ? () => onReport(id) : onLogin },
     ];
+    const likeLabel = liked ? '좋아요 취소' : '좋아요';
+    const commentLabel = commentsOpen ? '댓글 접기' : '댓글 보기';
     return <ReviewCardView review={review} cardRef={cardRef} showStore={showStore} actions={actions}
         comments={interactions && <CollapsibleContent id={commentsId} open={commentsOpen}>
             <ReviewComments id={id} queryKey={commentsKey} open={commentsOpen} signedIn={signedIn} onLogin={onLogin} onInteractions={onInteractions} />
         </CollapsibleContent>}>
         {interactions && <div className="reserve-feed-interactions" data-discovery-swipe-ignore="true">
-            <button type="button" className={liked ? 'reserve-feed-interaction is-liked' : 'reserve-feed-interaction'}
-                aria-label={liked ? '좋아요 취소' : '좋아요'} aria-pressed={liked} aria-busy={like.isPending}
+            <Tooltip title={likeLabel}><button type="button" className={liked ? 'reserve-feed-interaction is-liked' : 'reserve-feed-interaction'}
+                aria-label={likeLabel} aria-pressed={liked} aria-busy={like.isPending}
                 disabled={like.isPending} onClick={() => signedIn
                     ? like.mutate({ next: !liked, epoch: currentSession().epoch }) : onLogin()}>
                 <InterfaceIcon name="heart" filled={liked} />
                 {interactions.likeCount > 0 && <span>{interactions.likeCount.toLocaleString('ko-KR')}</span>}
-            </button>
-            <button type="button" className="reserve-feed-interaction" aria-label={commentsOpen ? '댓글 접기' : '댓글 보기'}
+            </button></Tooltip>
+            <Tooltip title={commentLabel}><button type="button" className="reserve-feed-interaction" aria-label={commentLabel}
                 aria-controls={commentsId} aria-expanded={commentsOpen} onClick={() => setCommentsOpen(open => !open)}>
                 <InterfaceIcon name="comment" />
                 {interactions.commentCount > 0 && <span>{interactions.commentCount.toLocaleString('ko-KR')}</span>}
-            </button>
+            </button></Tooltip>
         </div>}
     </ReviewCardView>;
 }

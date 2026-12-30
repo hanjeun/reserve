@@ -2,6 +2,9 @@
 let epoch = 0;
 let controller = new AbortController();
 
+// 다른 탭의 로그인이 쿠키부터 바꿔도 화면을 연 계정에만 저장해요.
+export const memberScope = (memberId: number | string) => ({ headers: { 'X-Reserve-Member-Id': String(memberId) } });
+
 export const currentSession = () => ({ epoch, signal: controller.signal });
 export const isCurrentSession = (value: number) => value === epoch;
 export const advanceSession = () => {

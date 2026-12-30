@@ -7,11 +7,15 @@ vi.mock('node:fs', () => ({
         .map(name => resolve(name)).includes(path) ? { isFile: () => true } : undefined,
 }));
 
-function request(url, method = 'GET') {
+function request(url, method = 'GET', stamp = 0) {
     const response = { writeHead: vi.fn(), end: vi.fn() };
     const next = vi.fn();
     const use = vi.fn();
-    migratedSourcePreview().configureServer({ config: { root: resolve('.') }, middlewares: { use } });
+    const getModuleById = id => id === resolve('src/hooks/draft.ts').replaceAll('\\', '/')
+        ? { lastHMRTimestamp: stamp } : undefined;
+    migratedSourcePreview().configureServer({
+        config: { root: resolve('.') }, middlewares: { use }, environments: { client: { moduleGraph: { getModuleById } } },
+    });
     use.mock.calls[0][0]({ method, url }, response, next);
     return { ...response, next };
 }
@@ -25,6 +29,15 @@ describe('migrated source preview', () => {
             expect(end.mock.calls[0][0]).toContain(`export * from "${target}"`);
             expect(end.mock.calls[0][0]).toContain('export default source.default');
             expect(request(url, 'HEAD').end).toHaveBeenCalledWith(undefined);
+        });
+
+    it.each(['/src/hooks/draft.js', '/src/hooks/draft.js?t=123'])(
+        'keeps static and lazy imports on the same hot module for %s', url => {
+            const source = request(url, 'GET', 456).end.mock.calls[0][0];
+            expect(source).toContain('import * as source from "/src/hooks/draft.ts?t=456"');
+            expect(source).toContain('export * from "/src/hooks/draft.ts?t=456"');
+            expect(source).not.toContain('draft.ts"');
+            expect(source).not.toContain('t=123');
         });
 
     it.each(['/src/legacy.js', '/src/missing.js', '/src/hooks/draft.jsx', '/src/hooks/draft.js?raw',

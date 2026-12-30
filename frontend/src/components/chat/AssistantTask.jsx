@@ -72,20 +72,23 @@ function Vacancy({ task, memberId, revision, review, localAutomation }) {
     return <div className="reserve-messenger-ai-booking">
         <strong>{name}</strong>
         {!automatic && <p>{date} · {from} 이상 {until} 미만 · {guests}명 · 예약금 0원</p>}
-        {!automatic && (outcome === 'waiting' ? <>
+        {!automatic && outcome === 'waiting' &&
             <p role="status">{active ? '이 대화가 보이는 동안 30초마다 확인해요. 요청 후 최대 10분간 유지돼요.'
-                : '지금은 빈자리가 없어요. 이 대화에서 최대 10분간 확인할 수 있어요.'}</p>
-            <Button variant="ghost-sm" size="sm" onClick={() => setActive(!active)}>
-                {active ? '확인 중지' : '빈자리 계속 확인'}</Button>
-        </> : found ? <Button size="sm" variant="primary" disabled={preview.isFetching}
-            onClick={() => { if (matches()) review(task, outcome); }}>{outcome} 예약 조건 검토</Button>
-            : <p role="status">조건을 확인할 수 없어 중지했어요. 예약을 신청하지 않았어요.</p>)}
-        {localAutomation && (found || outcome === 'waiting') && (automatic
-            ? <WatchApproval task={task} memberId={memberId} revision={revision} store={preview.data}
-                flow={flow} editing={editing} ready={snapshot.matches('ready')} refreshing={preview.isFetching || watch.isFetching} />
-            : <Button variant="ghost-sm" size="sm" disabled={watch.isPending || watch.isError || watch.isFetching
-                || preview.isFetching || !snapshot.can({ type: 'REVIEW' })}
-                onClick={() => { if (matches() && flow.send({ type: 'REVIEW' })) setActive(false); }}>자동 신청 설정</Button>)}
+                : '지금은 빈자리가 없어요. 이 대화에서 최대 10분간 확인할 수 있어요.'}</p>}
+        {!automatic && (!found && outcome !== 'waiting'
+            ? <p role="status">조건을 확인할 수 없어 중지했어요. 예약을 신청하지 않았어요.</p>
+            : <div className="reserve-messenger-ai-preference-actions">
+                {found ? <Button size="sm" variant="primary" disabled={preview.isFetching}
+                    onClick={() => { if (matches()) review(task, outcome); }}>{outcome} 예약 조건 검토</Button>
+                    : <Button variant="ghost-sm" size="sm" onClick={() => setActive(!active)}>
+                        {active ? '확인 중지' : '빈자리 계속 확인'}</Button>}
+                {localAutomation && <Button variant="ghost-sm" size="sm" disabled={watch.isPending || watch.isError || watch.isFetching
+                    || preview.isFetching || !snapshot.can({ type: 'REVIEW' })}
+                    onClick={() => { if (matches() && flow.send({ type: 'REVIEW' })) setActive(false); }}>자동 신청 설정</Button>}
+            </div>)}
+        {automatic && localAutomation && (found || outcome === 'waiting') &&
+            <WatchApproval task={task} memberId={memberId} revision={revision} store={preview.data}
+                flow={flow} editing={editing} ready={snapshot.matches('ready')} refreshing={preview.isFetching || watch.isFetching} />}
     </div>;
 }
 const taskProps = { task: PropTypes.object.isRequired, memberId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired,

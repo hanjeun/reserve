@@ -13,6 +13,19 @@
 
 관리자 발송 원장은 기본 비활성이에요. 표를 준비한 뒤 `RESERVE_MAIL_DELIVERY_LEDGER_ENABLED=true`로 켜요. 관리자 새 메일은 같은 요청 키로, 문의 답변은 같은 문의 번호로 재시도해요. 헤더 없이 보내는 구버전의 새 메일은 매번 별도 요청으로 처리해요. `SENT`는 추가 발송 없이 성공을 반환해요. `SENDING`과 `UNCERTAIN`은 중복 발송을 막아요. 보낸 메일함과 공급자의 수락·전달 기록을 대조하고, 기존 요청의 미발송을 확인한 뒤에만 재발송을 승인해요. 원장 사용 중에 이전 앱으로 복구할 때도 미확정 내역을 먼저 확인해요.
 
+## 광고성 이메일 수신동의 확인
+
+[메일 주소 인증 회차](../../backend/src/main/resources/db/manual/marketing-mail-address.sql)는 회원 엔티티에 필요한 열이에요. 새 서버보다 먼저 `member.mail_address_version`을 추가하고 기존 행은 비워 둬요. 가입 이메일, 소셜 프로필 값, 보안 연락처가 같아도 증빙으로 소급하지 않아요. 검증한 주소로 광고를 보낼 때와 수신동의 확인에 사용해요. 주소가 바뀌거나 탈퇴하면 이전 회차를 폐기해요.
+
+이전 서버로 되돌리기 전에는 광고와 정기 안내 접수·처리를 중단하고 미완료 요청을 대조해요. 호환 열은 보존해요. 이전 서버가 주소를 바꾼 기간은 변경 이력을 확인하고 인증 회차가 일치하지 않으면 발송을 재개하지 않아요.
+
+계획 기록과 발송은 기본 비활성이에요. [전용 표](../../backend/src/main/resources/db/manual/marketing-consent-notice.sql)는 기존 `marketing_consent_history`를 참조해요. 구조 적용 후 `VerifyDatabaseSchema`에 `RESERVE_MAIL_CONSENT_NOTICE_ENABLED=true`를 전달하면 열·키·실행 순서 인덱스·외래 키·스토리지 엔진을 검사해요. 발송 플래그만 켤 수 없어요.
+
+- 계획 기록에는 `RESERVE_MAIL_CONSENT_NOTICE_ADDRESS_KEY`에 별도의 안정적인 32바이트 이상 비밀값이 필요해요. 기존 주소 증거를 확인할 수 있도록 키 교체 전 계획 이관 방법을 확인해요.
+- 발송에는 `RESERVE_MAIL_CONSENT_NOTICE_DISPATCH_ENABLED`와 검증된 연령·법정대리인 확인 구현, 공유 발송 제한, 발신자와 기존 메일 공급자 설정이 필요해요. 로컬 모의 전송은 루프백의 합성 주소만 사용해요.
+- 중단 시 정기 안내 발송부터 꺼요. 계획 기록도 끄거나 이전 버전으로 전환할 때는 단건·일괄 광고 접수와 일괄 처리기를 먼저 멈추고 진행 중인 요청의 공급자 결과를 확인해요. 기존 이력과 표를 보존하고, 접수 당시 필요한 증빙 수준을 구분할 수 없는 구버전 광고 작업은 격리해요.
+- [DB 복원](backup.md#복구-원칙) 후에도 발송은 별도로 재개해요. 중단 중 누락된 동의·철회·탈퇴, 발송 기한, 수락 및 미확정 내역을 대조하고 접수 당시의 증빙을 검증할 수 있는 처리기만 재개해요.
+
 ## 변경 기준
 
 - 변경할 구조와 기존 데이터에 미치는 영향을 먼저 확인해요.
@@ -29,7 +42,7 @@
 | [scripts/sql](../../scripts/sql) | 개별 구조 변경 SQL |
 | [store-public-id.sql](../../scripts/sql/store-public-id.sql) | 가게의 고유 공개 UUID와 기존 행 채우기 |
 | [feed-public-ids.sql](../../scripts/sql/feed-public-ids.sql) | 피드 게시물·댓글과 가게 소식의 고유 공개 UUID |
-| [VerifyDatabaseSchema.java](../../scripts/java/kr/it/reserve/tools/VerifyDatabaseSchema.java) | 스키마 확인 도구 |
+| [VerifyDatabaseSchema.java](../../scripts/java/kr/it/reserve/tools/VerifyDatabaseSchema.java) | 후보 JAR의 엔티티 구조를 읽기 전용으로 검증해요. 후보와 같은 `RESERVE_RESERVATION_SLOT_LOCK_ENABLED`, `RESERVE_SCHEDULER_LEASES_ENABLED`를 전달하면 켜진 기능의 JDBC 전용 표도 InnoDB·열·키까지 확인해요. |
 | [login-methods.sql](../../backend/src/main/resources/db/manual/login-methods.sql) | 기존 회원을 보존하는 로그인 수단 관리와 검증 요청 |
 | [admin-mail-delivery.sql](../../backend/src/main/resources/db/manual/admin-mail-delivery.sql) | 관리자 메일 발송 요청과 결과를 기록해요. 표와 기본키를 확인한 뒤 별도 설정으로 활성화해요. |
 | [jwt-session.sql](../../backend/src/main/resources/db/manual/jwt-session.sql) | 원문 토큰을 저장하지 않는 기기별 로그인 세션 |

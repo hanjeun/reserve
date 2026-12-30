@@ -2,6 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import TextLink from '../common/TextLink';
 import DetailInfoRows from '../common/DetailInfoRows';
+import { kakaoAddressLink } from '../common/kakaoMapLocation';
 import {
     CalendarOutlined, ClockCircleOutlined, CreditCardOutlined, EnvironmentOutlined,
     FieldTimeOutlined, HourglassOutlined, RollbackOutlined, TeamOutlined, ThunderboltOutlined,
@@ -20,7 +21,7 @@ const formatMinLabel = (min) => {
 const buildAddressRow = (store) => {
     if (!store.address) return null;
     const full = store.addressDetail ? `${store.address} ${store.addressDetail}` : store.address;
-    return { Icon: EnvironmentOutlined, label: '주소', value: full, link: `https://map.kakao.com/link/search/${encodeURIComponent(full)}` };
+    return { Icon: EnvironmentOutlined, label: '주소', value: full, link: kakaoAddressLink(store.address) };
 };
 
 const buildHoursRow = (store) => {

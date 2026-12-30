@@ -22,6 +22,9 @@ it('offers a single full-card keyboard action to read checkout details and resto
     const user = userEvent.setup();
     const onTestCheckout = vi.fn();
     render(<App><PlanDialog open onClose={vi.fn()} plan={plan} onTestCheckout={onTestCheckout} /></App>);
+    const dialog = screen.getByRole('dialog', { name: '플랜 보기' });
+    expect(dialog.closest('.ant-modal-root')).toHaveClass('reserve-plan-modal', 'reserve-modal-sheet-content');
+    expect(dialog.querySelector('.ant-modal-footer')).toBeNull();
     const card = screen.getByRole('region', { name: '프로 플랜' });
     const action = within(card).getByRole('button', { name: '결제 안내 보기' });
     expect(within(card).getByText('9,900원')).toBeInTheDocument();
@@ -32,15 +35,18 @@ it('offers a single full-card keyboard action to read checkout details and resto
     action.focus();
     await user.keyboard('{Enter}');
     await screen.findByText('프로 결제 안내');
+    expect(dialog.querySelector('.ant-modal-footer')).toContainElement(screen.getByRole('button', { name: '모의 결제 승인' }));
     expect(onTestCheckout).not.toHaveBeenCalled();
     const back = await screen.findByRole('button', { name: '플랜으로 돌아가기' });
     await waitFor(() => expect(back).toHaveFocus());
     await user.click(back);
     await waitFor(() => expect(screen.getByRole('button', { name: '결제 안내 보기' })).toHaveFocus());
+    expect(dialog.querySelector('.ant-modal-footer')).toBeNull();
 });
 
 it('keeps the current pro plan card informational', () => {
     render(<App><PlanDialog open onClose={vi.fn()} plan={{ ...plan, pro: true }} /></App>);
+    expect(screen.getByRole('dialog').querySelector('.ant-modal-footer')).toBeNull();
     const card = screen.getByRole('region', { name: '프로 플랜' });
     expect(within(card).getByText('현재 플랜')).toBeInTheDocument();
     expect(within(card).queryByRole('button')).toBeNull();
@@ -86,6 +92,7 @@ it('shows the old prepared order amount separately from the new monthly price', 
     await user.click(screen.getByRole('button', { name: '결제 안내 보기' }));
     expect(await screen.findByText('19,900원')).toBeInTheDocument();
     const pay = screen.getByRole('button', { name: '19,900원 결제하기' });
+    expect(pay.closest('.ant-modal-footer')).toContainElement(screen.getByRole('checkbox', { name: /테스트 결제 금액과 이용 조건/ }));
     await user.click(screen.getByRole('checkbox', { name: /테스트 결제 금액과 이용 조건/ }));
     expect(pay).toBeDisabled();
     await user.click(screen.getByRole('button', { name: '신한', exact: true }));

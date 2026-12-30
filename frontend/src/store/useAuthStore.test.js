@@ -117,6 +117,113 @@ describe('auth identity transitions', () => {
         expect(useAuthStore.getState().sessionRevision).toBeGreaterThan(previous);
     });
 
+    it('keeps settings saved while multiple callers shared an older session read', async () => {
+        const pending = deferred();
+        const account = { ...a, marketingAgreed: true, emailNotificationEnabled: true, locationAddress: 'old' };
+        useAuthStore.getState().login(account);
+        api.get.mockReturnValueOnce(pending.promise);
+        const first = useAuthStore.getState().checkAuth(true);
+        useAuthStore.getState().updateUser({ ...account, name: 'new', marketingAgreed: false, locationAddress: 'new' });
+        const second = useAuthStore.getState().checkAuth(true);
+        pending.resolve({ member: { ...account, locationAddressDetail: 'old detail', emailNotificationEnabled: false, status: 'ACTIVE' } });
+        const expected = { ...account, name: 'new', marketingAgreed: false, locationAddress: 'new', emailNotificationEnabled: false, status: 'ACTIVE' };
+        expect(await first).toEqual(expected);
+        expect(await second).toEqual(expected);
+        expect(api.get).toHaveBeenCalledTimes(1);
+        expect(useAuthStore.getState().user).toEqual(expected);
+
+        api.get.mockResolvedValueOnce({ member: account });
+        expect(await useAuthStore.getState().checkAuth(true)).toEqual(account);
+    });
+
+    it.each([
+        ['marketingAgreed', true], ['emailNotificationEnabled', false], ['name', 'intermediate'], ['locationAddress', 'other'],
+    ])('keeps the final save to %s when it returns to the starting value during a shared read', async (field, value) => {
+        const account = { ...a, marketingAgreed: false, emailNotificationEnabled: true, locationAddress: 'initial',
+            locationAddressDetail: 'initial detail' };
+        const auth = useAuthStore.getState();
+        auth.login(account);
+        const pending = deferred();
+        api.get.mockReturnValueOnce(pending.promise);
+        const first = auth.checkAuth(true);
+        const intermediate = { ...account, [field]: value };
+        auth.updateUser(intermediate);
+        const second = auth.checkAuth(true);
+        auth.updateUser({ ...account });
+        const received = { ...intermediate, locationAddressDetail: 'server detail', profileImage: '/latest', status: 'ACTIVE' };
+        pending.resolve({ member: received });
+        const expected = { ...received, [field]: account[field],
+            locationAddressDetail: field === 'locationAddress' ? account.locationAddressDetail : received.locationAddressDetail };
+        expect(await first).toEqual(expected);
+        expect(await second).toEqual(expected);
+        expect(useAuthStore.getState().user).toEqual(expected);
+        expect(api.get).toHaveBeenCalledTimes(1);
+        api.get.mockResolvedValueOnce({ member: received });
+        expect(await auth.checkAuth(true)).toEqual(received);
+    });
+
+    it('keeps completed social agreements without masking unrelated server changes', async () => {
+        const pending = deferred();
+        const auth = useAuthStore.getState();
+        const account = { ...a, termsAgreed: false, marketingAgreed: false };
+        auth.login(account);
+        api.get.mockReturnValueOnce(pending.promise);
+        const read = auth.checkAuth(true);
+        auth.updateUser({ ...account, termsAgreed: true, marketingAgreed: true });
+        const received = { ...account, name: 'new', emailNotificationEnabled: true };
+        pending.resolve({ member: received });
+        expect(await read).toEqual({ ...received, termsAgreed: true, marketingAgreed: true });
+    });
+
+    it('does not carry saved fields over a failed read or into a new login with the same id', async () => {
+        const auth = useAuthStore.getState();
+        const account = { ...a, marketingAgreed: false };
+        auth.login(account);
+        const failed = deferred();
+        api.get.mockReturnValueOnce(failed.promise);
+        const first = auth.checkAuth(true);
+        auth.updateUser({ ...account, marketingAgreed: true });
+        failed.reject({ status: 503 });
+        expect(await first).toBeNull();
+        expect(useAuthStore.getState().user.marketingAgreed).toBe(true);
+        api.get.mockResolvedValueOnce({ member: account });
+        expect(await auth.checkAuth(true)).toEqual(account);
+
+        const pending = deferred();
+        api.get.mockReturnValueOnce(pending.promise);
+        const old = auth.checkAuth(true);
+        auth.updateUser({ ...account, marketingAgreed: true });
+        const next = { ...account, name: 'new session' };
+        auth.login(next);
+        pending.resolve({ member: { ...account, marketingAgreed: true } });
+        expect(await old).toBeNull();
+        expect(useAuthStore.getState().user).toEqual(next);
+    });
+
+    it.each(['profile', 'anonymous', 'expired'])('keeps logout pending when a %s session probe settles', async result => {
+        useAuthStore.getState().login(a);
+        const revision = useAuthStore.getState().sessionRevision;
+        const pending = deferred();
+        api.get.mockReturnValueOnce(pending.promise);
+        const refresh = useAuthStore.getState().checkAuth(true);
+        useAuthStore.getState().setLoggingOut(true);
+        if (result === 'expired') pending.reject({ status: 401 });
+        else pending.resolve({ member: result === 'profile' ? { ...a, name: 'late' } : null });
+        expect(await refresh).toBeNull();
+        expect(await useAuthStore.getState().checkAuth(true)).toBeNull();
+        expect(api.get).toHaveBeenCalledTimes(1);
+        expect(useAuthStore.getState()).toMatchObject({ isLoggingOut: true, sessionRevision: revision, user: a });
+        useAuthStore.getState().logout();
+        expect(useAuthStore.getState()).toMatchObject({ isLoggingOut: false, user: null });
+    });
+
+    it('keeps a pending logout when a profile update arrives', () => {
+        useAuthStore.getState().login(a);
+        useAuthStore.getState().setLoggingOut(true);
+        useAuthStore.getState().updateUser({ ...a, name: 'late' });
+        expect(useAuthStore.getState()).toMatchObject({ isLoggingOut: true, user: a });
+    });
+
     it('profile refresh is not a login and an old profile cannot replace another account', () => {
         useAuthStore.getState().login(a);
         const previous = useAuthStore.getState().sessionRevision;

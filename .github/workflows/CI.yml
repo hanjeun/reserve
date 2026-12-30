@@ -517,7 +517,29 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      # 비밀값을 받지 않는 PR은 실제 결제 채널 없이 같은 빌드와 자산 검사를 거친다.
+      - name: Create isolated PR build environment
+        if: github.event_name == 'pull_request' && (github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.head.repo.full_name != github.repository)
+        working-directory: frontend
+        env:
+          RESERVE_DOMAIN_SPLIT: ${{ vars.RESERVE_DOMAIN_SPLIT || 'false' }}
+        run: |
+          case "$RESERVE_DOMAIN_SPLIT" in
+            true) origin=https://app.reserve.it.kr ;;
+            false) origin=https://reserve.it.kr ;;
+            *) exit 1 ;;
+          esac
+          cat > .env.production << EOF
+          VITE_API_BASE_URL=
+          VITE_API_VERSION=v1
+          VITE_SKELETON_DELAY=0
+          VITE_APP_ORIGIN=$origin
+          VITE_MARKETING_ORIGIN=https://reserve.it.kr
+          VITE_LEGACY_APP_ORIGIN=https://reserve.it.kr
+          EOF
+
       - name: Create .env.production
+        if: ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.head.repo.full_name != github.repository)) }}
         working-directory: frontend
         env:
           VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}

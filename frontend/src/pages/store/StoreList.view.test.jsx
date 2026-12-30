@@ -127,6 +127,54 @@ describe('store list view selection with real URL pagination', () => {
         expect(sort).toHaveFocus();
     });
 
+    it('credits public address data only when distance results include a store without public coordinates', async () => {
+        storeService.getStores.mockResolvedValue({ content: [{ id: 1, name: '검토한 가게', latitude: null, longitude: null }] });
+        const normal = renderList('/stores');
+        await screen.findByText('검토한 가게');
+        expect(screen.queryByText('거리순 자료 · 행정안전부')).toBeNull();
+        normal.unmount();
+        renderList('/stores?sort=distance&lat=37&lng=127&region=all');
+        expect(await screen.findByText('거리순 자료 · 행정안전부')).toBeInTheDocument();
+    });
+
+    it('keeps the attribution until sorting replaces the displayed distance rows', async () => {
+        let resolveSort;
+        const content = [{ id: 1, name: '합성 가게', latitude: null, longitude: null }];
+        storeService.getStores.mockImplementation(({ sort }) => sort === 'distance'
+            ? Promise.resolve({ content })
+            : new Promise(resolve => { resolveSort = resolve; }));
+        renderList('/stores?sort=distance&lat=1&lng=2&region=all');
+        await screen.findByText('거리순 자료 · 행정안전부');
+        await applyFilters('리뷰순');
+        expect(screen.getByText('합성 가게')).toBeInTheDocument();
+        expect(screen.getByText('거리순 자료 · 행정안전부')).toBeInTheDocument();
+        await act(async () => resolveSort({ content }));
+        await waitFor(() => expect(screen.queryByText('거리순 자료 · 행정안전부')).toBeNull());
+    });
+
+    it('credits only the current page of mixed distance results', async () => {
+        const legacy = { id: 1, name: '기존 가게', latitude: 0, longitude: 0 };
+        const reviewed = { id: 2, name: '검토한 가게', latitude: null, longitude: null };
+        storeService.getStores.mockImplementation(async ({ page }) => ({
+            content: page ? [{ ...legacy, id: 3, name: '다음 가게' }] : [legacy, reviewed],
+            page: { totalPages: 2, totalElements: 13 },
+        }));
+        renderList('/stores?sort=distance&lat=1&lng=2&region=all');
+        await screen.findByText('거리순 자료 · 행정안전부');
+        fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }));
+        await screen.findByText('다음 가게');
+        expect(screen.queryByText('거리순 자료 · 행정안전부')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: '이전 페이지' }));
+        expect(await screen.findByText('거리순 자료 · 행정안전부')).toBeInTheDocument();
+    });
+
+    it('leaves an empty distance result unattributed', async () => {
+        storeService.getStores.mockResolvedValue({ content: [], page: { totalPages: 0, totalElements: 0 } });
+        renderList('/stores?sort=distance&lat=1&lng=2&region=all');
+        await screen.findByText('조건에 맞는 가게가 없어요.');
+        expect(screen.queryByText('거리순 자료 · 행정안전부')).toBeNull();
+    });
+
     it('uses a clicked live position for distance sort while preserving the selected domain', async () => {
         const coordinates = { latitude: 12.345678, longitude: 67.891234 };
         locationRequest.mockResolvedValue(coordinates);

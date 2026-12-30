@@ -22,6 +22,27 @@ beforeEach(() => {
 });
 const show = () => render(<MemoryRouter><Privacy /></MemoryRouter>);
 
+it('connects marketing and location notices to choices, actual recipients and rights', () => {
+    show();
+    const marketing = document.getElementById('marketing');
+    expect(marketing).toHaveTextContent('동의 철회 또는 회원 탈퇴 시까지');
+    expect(marketing).toHaveTextContent('동의하지 않아도 가입·예약');
+    expect(marketing).toHaveTextContent('이메일 마케팅 수신');
+    expect(marketing).toHaveTextContent('새 주소의 소유가 확인될 때까지 광고와 수신동의 확인 메일을 보류');
+    expect(marketing).toHaveTextContent('주소 변경이나 수신동의 확인으로 동의일이 바뀌지 않습니다.');
+    expect(document.getElementById('location')).toHaveTextContent('계정에 저장한 주소와 좌표는 별도로 관리');
+    expect(screen.getByText(/가게에 보내는 예약 안내 메일/)).toHaveTextContent('이메일 주소');
+    expect(screen.getByText(/법정대리인도/)).toHaveTextContent('동의 철회');
+    for (const processor of ['Resend', 'Sentry', 'OpenAI']) expect(screen.getByText(processor)).toBeInTheDocument();
+});
+
+it('distinguishes address providers from the visitor location used for sorting', () => {
+    show();
+    expect(screen.getByText(/행정안전부에/)).toHaveTextContent('회원 위치 설정에는 카카오');
+    expect(screen.getByText(/회원이 저장한 위치를/)).toHaveTextContent('방문 기록이나 공유한 링크');
+    expect(screen.getByText('주소 검색과 가게 거리순 정렬')).toBeInTheDocument();
+});
+
 it('distinguishes renewable photo copies from document and server retention', () => {
     show();
     const cache = screen.getByText(/사진은 최대 90일, 문서는 최대 7일/);

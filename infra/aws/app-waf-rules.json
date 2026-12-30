@@ -1,0 +1,95 @@
+[
+  {
+    "Name": "ReserveAddressReputation",
+    "OverrideAction": {
+      "Count": {}
+    },
+    "Statement": {
+      "ManagedRuleGroupStatement": {
+        "VendorName": "AWS",
+        "Name": "AWSManagedRulesAmazonIpReputationList"
+      }
+    },
+    "Priority": 0,
+    "VisibilityConfig": {
+      "SampledRequestsEnabled": false,
+      "CloudWatchMetricsEnabled": true,
+      "MetricName": "ReserveAddressReputation"
+    }
+  },
+  {
+    "Name": "ReserveApiRate",
+    "Action": {
+      "Count": {}
+    },
+    "Statement": {
+      "RateBasedStatement": {
+        "Limit": 6000,
+        "EvaluationWindowSec": 300,
+        "AggregateKeyType": "IP",
+        "ScopeDownStatement": {
+          "ByteMatchStatement": {
+            "FieldToMatch": {
+              "UriPath": {}
+            },
+            "PositionalConstraint": "STARTS_WITH",
+            "SearchString": "/api/",
+            "TextTransformations": [
+              {
+                "Priority": 0,
+                "Type": "URL_DECODE"
+              },
+              {
+                "Priority": 1,
+                "Type": "NORMALIZE_PATH"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "Priority": 1,
+    "VisibilityConfig": {
+      "SampledRequestsEnabled": false,
+      "CloudWatchMetricsEnabled": true,
+      "MetricName": "ReserveApiRate"
+    }
+  },
+  {
+    "Name": "ReserveLoginRate",
+    "Action": {
+      "Count": {}
+    },
+    "Statement": {
+      "RateBasedStatement": {
+        "Limit": 120,
+        "EvaluationWindowSec": 300,
+        "AggregateKeyType": "IP",
+        "ScopeDownStatement": {
+          "RegexMatchStatement": {
+            "FieldToMatch": {
+              "UriPath": {}
+            },
+            "RegexString": "^/api/(v1/)?auth/login/?$",
+            "TextTransformations": [
+              {
+                "Priority": 0,
+                "Type": "URL_DECODE"
+              },
+              {
+                "Priority": 1,
+                "Type": "NORMALIZE_PATH"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "Priority": 2,
+    "VisibilityConfig": {
+      "SampledRequestsEnabled": false,
+      "CloudWatchMetricsEnabled": true,
+      "MetricName": "ReserveLoginRate"
+    }
+  }
+]

@@ -30,6 +30,7 @@ vi.mock('antd', () => {
             Text: ({ children }) => <span>{children}</span>,
         },
         Divider: ({ children }) => <div>{children}</div>, Flex: ({ children }) => <div>{children}</div>,
+        Tooltip: ({ children }) => children,
         Checkbox: ({ children, ...props }) => <label><input type="checkbox" {...props} />{children}</label>,
         Modal: ({ title, open, children, onOk }) => open ? <section role="dialog">{title}{children}
             <button type="button" onClick={onOk}>확인</button></section> : null,

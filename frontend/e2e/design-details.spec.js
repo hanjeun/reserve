@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { dragPhotoToTrash } from './photo-touch.mjs';
+import { canonicalApiPath } from '../src/api/apiVersion.js';
 import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -28,7 +30,7 @@ async function setup(page) {
     let failSecond = true;
     await page.route('**/api/**', async route => {
         const request = route.request();
-        const pathname = new URL(request.url()).pathname;
+        const pathname = canonicalApiPath(new URL(request.url()).pathname);
         if (!pathname.startsWith('/api/')) return route.continue();
         const ok = data => route.fulfill({ json: { success: true, data } });
         if (/^\/api\/feed\/media\/\d+$/.test(pathname) || /\/messages\/\d+\/image$/.test(pathname))
@@ -69,6 +71,30 @@ async function setup(page) {
     });
     return requests;
 }
+
+test('store contact opens the matching room once and keeps the entry on the right surface', async ({ page, isMobile }) => {
+    await setup(page);
+    const opens = [];
+    page.on('request', request => {
+        const route = canonicalApiPath(new URL(request.url()).pathname);
+        if (route.startsWith('/api/chat/') && route.endsWith('/open')) opens.push([request.method(), route]);
+    });
+    const detail = `/store/${store.publicId}`;
+    await page.goto(detail);
+    const contact = page.getByRole('button', { name: '가게에 채팅 문의하기' });
+    await expect(contact).toBeVisible();
+    expect(opens).toEqual([]);
+    const opened = page.waitForResponse(response =>
+        canonicalApiPath(new URL(response.url()).pathname) === `/api/chat/stores/${store.id}/open`);
+    await contact.click();
+    expect((await opened).ok()).toBe(true);
+    const surface = page.locator(isMobile ? '.reserve-messenger--page' : '.reserve-chat-panel');
+    await expect(surface.locator('#reserve-messenger-thread-title')).toHaveText(store.name);
+    await expect(surface.getByLabel('첨부할 사진 선택')).toBeEnabled();
+    expect(new URL(page.url()).pathname).toBe(isMobile ? '/messages' : detail);
+    if (isMobile) expect(new URL(page.url()).searchParams.get('storeId')).toBe(String(store.id));
+    expect(opens).toEqual([['POST', `/api/chat/stores/${store.id}/open`]]);
+});
 
 test('three chat photos keep tools clear, animate after load and retry only the unsent photos', async ({ page }, testInfo) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -112,8 +138,14 @@ test('three chat photos keep tools clear, animate after load and retry only the 
     await capture(page, 'chat-three-photos', testInfo);
     const remove = async name => {
         const button = page.getByRole('button', { name: `첨부 사진 제거: ${name}` });
-        await page.locator('.reserve-chat-draft-photo').filter({ has: button }).hover();
-        await button.click();
+        const tile = page.locator('.reserve-chat-draft-photo').filter({ has: button });
+        if (!testInfo.project.use.hasTouch) {
+            await tile.hover();
+            await button.click();
+            return;
+        }
+        const preview = tile.getByRole('button', { name: '첨부 사진 크게 보기' });
+        await dragPhotoToTrash(page, preview, button);
     };
     await remove('second.webp');
     await expect(page.getByRole('button', { name: '첨부 사진 크게 보기' })).toHaveCount(2);
@@ -135,6 +167,17 @@ test('three chat photos keep tools clear, animate after load and retry only the 
     expect(requests[1].nonce).toBeTruthy();
     expect(requests[2].nonce).toBe(requests[1].nonce);
     await expect(page.getByRole('button', { name: '첨부 사진 크게 보기' })).toHaveCount(0);
+
+    // 터치 화면에 키보드를 연결할 때도 두 조작을 눈으로 확인하고 실행할 수 있어야 해요.
+    await input.setInputFiles([files[0]]);
+    const preview = page.getByRole('button', { name: '첨부 사진 크게 보기' });
+    const discard = page.getByRole('button', { name: '첨부 사진 제거: first.webp' });
+    await preview.press('Tab');
+    await expect(discard).toBeFocused();
+    await expect(page.locator('.reserve-chat-draft-photo .reserve-photo-actions').filter({ has: discard })).toHaveCSS('opacity', '1');
+    await discard.press('Enter');
+    await expect(preview).toHaveCount(0);
+    expect(requests).toHaveLength(4);
 });
 
 test('comment attachments expand above the field and keep its tools usable', async ({ page }, testInfo) => {

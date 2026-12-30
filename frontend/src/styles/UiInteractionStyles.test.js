@@ -17,6 +17,23 @@ const findRule = (root, selector, media) => {
 };
 
 describe('scoped UI interaction styles', () => {
+    it('모바일 플랜 시트는 바닥까지 이어지고 버튼이 있는 영역만 하단 안전 여백을 맡아요', () => {
+        const css = parse('modal-sheet.css');
+        const mobile = selector => declarations(findRule(css, selector, '(max-width: 575px)'));
+        const sheet = '.reserve-modal-sheet-root';
+        const panel = sheet + ' .ant-modal';
+        const inset = 'max(20px, env(safe-area-inset-bottom, 0px))';
+        expect(mobile('.ant-modal-root' + sheet + ' .ant-modal-wrap')).toMatchObject({
+            'align-items': 'flex-end', height: 'var(--reserve-modal-viewport-height, 100dvh)',
+        });
+        expect(mobile(sheet + ' .ant-modal-wrap > .ant-modal')).toMatchObject({ margin: '0', 'padding-bottom': '0', 'max-width': '100%' });
+        expect(mobile(panel + ' .ant-modal-body').padding).toBe('0 20px ' + inset);
+        expect(mobile(panel + ' .ant-modal-body:has(+ .ant-modal-footer:not(:empty))')['padding-bottom']).toBe('20px');
+        expect(mobile(panel + ' .ant-modal-footer:empty').display).toBe('none');
+        expect(mobile(panel + ' .ant-modal-footer').padding).toBe('16px 20px ' + inset);
+        expect(mobile('.reserve-plan-modal' + sheet + ' .ant-modal-container > :is(.ant-modal-header, .ant-modal-body, .ant-modal-footer)').background).toBe('transparent');
+    });
+
     it('keeps the original dialog zoom on both transitions only when selected and motion is allowed', () => {
         const css = parse('modal-sheet.css');
         const zoom = name => css.nodes.find(rule => rule.name === 'keyframes' && rule.params === name).nodes.map(declarations);
@@ -145,7 +162,14 @@ describe('scoped UI interaction styles', () => {
         });
     });
 
-    it('예약 시간·회차, 내 예약, 관리 패널과 프로필 탭은 목록 필터와 같은 선택 색을 사용해요', () => {
+    it('문의 유형은 네 열의 두 글자에 맞춰 필요한 경우에만 좌우 여백을 줄여요', () => {
+        const css = parse('interactions.css');
+        expect(declarations(findRule(css, '.reserve-inquiry-types .reserve-segmented-btn--wrap'))).toMatchObject({
+            padding: '9px clamp(8px, 50% - 1em - 2px, 15px)', 'font-size': '14px', 'word-break': 'keep-all',
+        });
+    });
+
+    it('예약 시간·회차, 문의 유형, 관리 패널과 프로필 탭은 목록 필터와 같은 선택 색을 사용해요', () => {
         const css = parse('navigation-and-media.css');
         const filter = '.reserve-list-filter-group .reserve-segmented-btn--';
         const slot = '.rsv-time-pill';
@@ -264,8 +288,10 @@ describe('scoped UI interaction styles', () => {
         expect(card).toMatchObject({ transform: 'scale(0.98)', opacity: '0.88' });
         const reservationCard = '.reserve-reservation-summary-card:has(.reserve-tap-card__trigger:active)';
         const reservationDetail = '.reserve-reservation-row-detail';
+        const reservationLead = '.reserve-reservation-row-lead';
+        const pressedLead = `${reservationLead}:has(${reservationDetail}:active)`;
         const reservationContent = '.reserve-reservation-row-detail-content';
-        const reservationPressedContent = `${reservationDetail}:active > ${reservationContent} > span`;
+        const reservationPressedContent = `${pressedLead} > ${reservationContent} > span`;
         expect(buttons.nodes.find(node => node.type === 'rule' && node.selectors.includes(reservationCard)).selectors).toContain(cardPressedSelector);
         expect(normalRule(reservationDetail + ':active')).toBeUndefined();
         expect(declarations(normalRule(reservationPressedContent))).toMatchObject({ transform: 'translateY(1px)', opacity: '0.92' });
@@ -280,13 +306,16 @@ describe('scoped UI interaction styles', () => {
         expect(declarations(findRule(surfaces, `${pricedReservation} ${reservationContent}`, storedMotion))).toMatchObject({
             'transform-origin': 'left center', transition: 'transform 0.12s ease, opacity 0.12s ease',
         });
-        expect(declarations(findRule(surfaces, `${pricedReservation} ${reservationDetail}:active > ${reservationContent}`, storedMotion))).toMatchObject(card);
-        expect(findRule(surfaces, `${pricedReservation} ${reservationDetail}:active + .reserve-reservation-row-side`, storedMotion)).toBeUndefined();
+        expect(declarations(findRule(surfaces, `${pricedReservation} ${pressedLead} > ${reservationContent}`, storedMotion))).toMatchObject(card);
+        expect(findRule(surfaces, `${pricedReservation} ${pressedLead} + .reserve-reservation-row-side`, storedMotion)).toBeUndefined();
         expect(declarations(findRule(surfaces, `${waitingRow} ${reservationPressedContent}`, storedMotion))).toMatchObject(card);
         expect(findRule(surfaces, '.reserve-reservation-row:has(.reserve-tap-card__trigger:active)')).toBeUndefined();
-        expect(declarations(findRule(surfaces, reservationDetail + ':focus-visible')).outline)
+        expect(declarations(findRule(surfaces, reservationLead + ':has(' + reservationDetail + ':focus-visible)')).outline)
             .toBe('var(--reserve-focus-ring)');
-        expect(declarations(normalRule(reservationDetail))).toMatchObject({ flex: '1 1 0', 'padding-inline': '0 var(--reserve-store-list-column-gap)' });
+        expect(declarations(normalRule(reservationLead))).toMatchObject({ flex: '1 1 0', 'padding-inline': '0 var(--reserve-store-list-column-gap)' });
+        expect(declarations(normalRule(reservationDetail + '::before'))).toMatchObject({ position: 'absolute', inset: '0' });
+        expect(declarations(normalRule('.reserve-booking-store-link'))['z-index']).toBe('1');
+        expect(declarations(normalRule('.reserve-booking-cover:has(.reserve-booking-photo) + .reserve-reservation-summary-card-body')).position).toBe('relative');
         expect(declarations(normalRule('.reserve-reservation-row-main'))['align-items']).toBe('stretch');
         expect(declarations(normalRule('.reserve-reservation-row-side'))).toMatchObject({
             'grid-auto-rows': 'minmax(var(--reserve-reservation-side-line-height), max-content)', 'align-items': 'center',

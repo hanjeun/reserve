@@ -1,13 +1,17 @@
 import { expect, test } from '@playwright/test';
 
 const business = { id: 9001, name: '검토 사업자', email: 'owner@example.test', role: 'BUSINESS', termsAgreed: true };
-const stores = [{ id: 9002, name: '첫 가게' }, { id: 9003, name: '둘째 가게' }];
+const stores = [
+    { id: 9002, name: '첫 가게', publicId: '00000000-0000-4000-8000-000000009002' },
+    { id: 9003, name: '둘째 가게', publicId: '00000000-0000-4000-8000-000000009003' },
+];
 
 async function mockReservations(page, count) {
     const requests = [];
     const rows = Array.from({ length: count }, (_, index) => ({
         id: count - index, storeId: index === count - 1 ? 9003 : 9002,
         storeName: index === count - 1 ? '둘째 가게' : '첫 가게',
+        storePublicId: stores[index === count - 1 ? 1 : 0].publicId, verifiedBusiness: index === count - 1,
         memberName: index === count - 1 ? '백번째밖예약자' : `검토 ${index + 1}`,
         reservationCode: `REVIEW-${count - index}`, guestCount: 1,
         reservationDate: '2030-01-01', reservationTime: '12:00:00', status: 'CONFIRMED', depositPaid: false,
@@ -33,6 +37,28 @@ async function mockReservations(page, count) {
     });
     return requests;
 }
+
+test('사업자 예약 가게명은 인증 표시와 관계없이 목록에서 밑줄 없이 연해진다', async ({ page, isMobile }) => {
+    const requests = await mockReservations(page, 2);
+    await page.goto('/business?tab=reservations&view=list');
+    const links = page.locator('.reserve-reservation-row .reserve-booking-store-link');
+    await expect(links).toHaveCount(2);
+    const count = requests.length;
+    for (const [index, store] of stores.entries()) {
+        const link = links.nth(index);
+        await expect(link).toHaveAccessibleName(store.name + ' 가게 보기');
+        await expect(link).toHaveAttribute('href', '/store/' + store.publicId);
+        const titleColor = await link.evaluate(node => getComputedStyle(node.parentElement).color);
+        await expect(link).toHaveCSS('color', titleColor);
+        if (!isMobile) {
+            const secondary = await page.locator('.reserve-reservation-row-meta').nth(index).evaluate(node => getComputedStyle(node).color);
+            await link.hover();
+            await expect(link).toHaveCSS('text-decoration-line', 'none');
+            await expect(link).toHaveCSS('color', secondary);
+        }
+    }
+    expect(requests).toHaveLength(count);
+});
 
 for (const count of [101, 201]) {
     test(`business reservations: all ${count} rows are counted and an older row is searchable`, async ({ page, isMobile }) => {

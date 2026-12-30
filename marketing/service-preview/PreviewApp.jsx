@@ -22,7 +22,6 @@ import { LiveUpdatesContext } from '../../frontend/src/hooks/useLiveUpdatesStatu
 import { appMessageConfig, buildThemeConfig, validateMessages } from '../../frontend/src/components/common/appProviderConfig';
 import { uiIconConfig } from '../../frontend/src/components/common/uiIconConfig';
 import { loadingConfig } from '../../frontend/src/components/common/loadingConfig';
-import { FilledChoicesContext, usesFilledChoices } from '../../frontend/src/components/common/segmentedStyle';
 import useTheme, { initTheme } from '../../frontend/src/hooks/useTheme';
 import useImagePreviewSwipe from '../../frontend/src/hooks/useImagePreviewSwipe';
 import useModalScrollLock from '../../frontend/src/hooks/useModalScrollLock';
@@ -56,11 +55,7 @@ function FixedPage({ scene, children }) {
         };
         return { createHref: to => typeof to === 'string' ? to : createPath(to), go: () => {}, push: move, replace: move };
     }, [scene]);
-    return <Router location={location} navigator={navigator}>
-        <FilledChoicesContext.Provider value={usesFilledChoices(location.pathname)}>
-            {children}
-        </FilledChoicesContext.Provider>
-    </Router>;
+    return <Router location={location} navigator={navigator}>{children}</Router>;
 }
 
 function PreviewStoreDetail() {

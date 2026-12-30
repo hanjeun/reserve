@@ -5,8 +5,10 @@ import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.ratelimit.UploadRateLimit;
 import kr.it.reserve.config.util.CookieUtil;
 import kr.it.reserve.global.common.ApiResponse;
+import kr.it.reserve.global.error.MemberException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.security.MemberRequestScope;
 import kr.it.reserve.member.MemberUpdateLimit;
 import kr.it.reserve.member.dto.LocationUpdateRequest;
 import kr.it.reserve.member.dto.MemberResponse;
@@ -17,6 +19,7 @@ import kr.it.reserve.member.service.MemberService;
 import kr.it.reserve.member.service.MemberWithdrawalService;
 import kr.it.reserve.lifecycle.dto.MemberWithdrawalReadiness;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import jakarta.servlet.http.HttpServletResponse;
@@ -65,7 +68,7 @@ public class MemberApiController {
     }
 
     // 프로필 이미지 업로드
-    @UploadRateLimit(value = Upload.PROFILE, parts = "image")
+    @UploadRateLimit(value = Upload.PROFILE, parts = "image", requireMemberScope = true)
     @PostMapping("/profile-image")
     public ApiResponse<MemberResponse> uploadProfileImage(@RequestParam("image") MultipartFile image, HttpServletRequest http) {
         Member member = limitedUpdate(http, UPDATE_PERMISSION_DENIED_MESSAGE);
@@ -83,9 +86,11 @@ public class MemberApiController {
 
     // 마케팅 수신 동의 토글 (선택 동의 — 가입 후 언제든 변경 가능)
     @PatchMapping("/me/marketing-consent")
-    public ApiResponse<MemberResponse> updateMarketingConsent(@RequestBody java.util.Map<String, Boolean> body, HttpServletRequest http) {
+    public ApiResponse<MemberResponse> updateMarketingConsent(@RequestBody java.util.Map<String, Object> body, HttpServletRequest http) {
         Member member = limitedUpdate(http, MEMBER_NOT_FOUND_MESSAGE);
-        boolean agreed = Boolean.TRUE.equals(body.get("marketingAgreed"));
+        if (!(body.get("marketingAgreed") instanceof Boolean agreed)) {
+            throw new MemberException("이메일 마케팅 수신 여부를 확인해주세요.", HttpStatus.BAD_REQUEST);
+        }
         MemberResponse updated = memberService.updateMarketingConsent(member.getId(), agreed);
         return ApiResponse.success(updated, agreed ? "마케팅 수신에 동의했어요." : "마케팅 수신 동의를 철회했어요.");
     }
@@ -100,6 +105,7 @@ public class MemberApiController {
 
     private Member limitedUpdate(HttpServletRequest http, String missingMemberMessage) {
         Member member = SecurityUtil.getCurrentMember(missingMemberMessage);
+        MemberRequestScope.require(http, member.getId());
         MemberUpdateLimit.require(limiter, member.getId(), IpExtractor.extract(http));
         return member;
     }

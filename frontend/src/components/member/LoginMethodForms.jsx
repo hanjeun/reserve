@@ -7,6 +7,9 @@ import Tooltip from '../common/Tooltip';
 import useExitAnimation from '../../hooks/useExitAnimation';
 import useReducedMotion from '../../hooks/useReducedMotion';
 import LoginMethodFormActions from './LoginMethodFormActions';
+import VerificationTime from '../common/VerificationTime';
+import { useDeadlineSeconds } from '../../hooks/useReservationPaymentState';
+import { formatTimer } from '../../utils/verificationTime';
 import LoginSecurityPanelHeading from './LoginSecurityPanelHeading';
 import { VALIDATION_RULES } from '../../utils/validation';
 import { useMessage } from '../../hooks';
@@ -57,6 +60,8 @@ export function LoginMethodPasswordSetup({ email, busy, onSend, onSubmit, onCanc
     const [form] = Form.useForm();
     const { message } = useMessage();
     const [challenge, setChallenge] = useState(null);
+    const deadline = Date.parse(challenge?.expiresAt);
+    const timeLeft = useDeadlineSeconds(Number.isFinite(deadline) ? deadline : null);
     const [sending, setSending] = useState(false);
     const sendLock = useRef(false);
     const mounted = useRef(false);
@@ -86,8 +91,9 @@ export function LoginMethodPasswordSetup({ email, busy, onSend, onSubmit, onCanc
         }
     };
     const submit = values => {
+        if (busy || sendLock.current) return;
         if (!challenge) return onError('이메일 인증 코드를 먼저 받아주세요.');
-        if (Date.now() >= Date.parse(challenge.expiresAt)) return onError('인증 코드가 만료됐어요. 다시 받아주세요.');
+        if (!(deadline > Date.now())) return onError('인증 코드가 만료됐어요. 다시 받아주세요.');
         return onSubmit({ challengeId: challenge.challengeId, code: values.code, password: values.password, confirmation: values.confirmation });
     };
     return <Form form={form} aria-label="이메일 로그인 설정" layout="vertical" requiredMark={false} initialValues={{ email: email?.endsWith('.local') ? '' : email }}
@@ -109,6 +115,8 @@ export function LoginMethodPasswordSetup({ email, busy, onSend, onSubmit, onCanc
             style={{ display: 'grid', gridTemplateRows: '1fr', animation: reducedMotion ? 'none'
                 : !challenge ? 'reserve-feed-replies-exit 200ms ease-in both' : 'reserve-feed-replies-enter 200ms ease-out both' }}>
             <div style={{ minHeight: 0, overflow: 'hidden' }}><Form.Item name="code" label="인증 코드" preserve={false}
+                extra={challenge && <VerificationTime warning={timeLeft <= 60}
+                    text={timeLeft ? `남은 시간 ${formatTimer(timeLeft)}` : '인증 코드가 만료됐어요. 다시 받아주세요.'} />}
                 rules={[{ required: true, pattern: /^[0-9]{6}$/, message: '6자리 인증 코드를 입력해주세요.' }]}>
                 <FormInput inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={busy || !challenge} />
             </Form.Item></div>
@@ -123,8 +131,8 @@ export function LoginMethodPasswordSetup({ email, busy, onSend, onSubmit, onCanc
         ]}>
             <FormInput type="password" autoComplete="new-password" maxLength={64} disabled={busy} />
         </Form.Item>
-        <p>인증 코드는 5분간 유효해요. 설정 후 다시 로그인해주세요.</p>
-        <LoginMethodFormActions submitLabel="이메일 로그인 설정" submitText="설정" busy={busy} onCancel={onCancel} cancelDisabled={sending}
+        <p>{!challenge && '인증 코드는 5분간 유효해요. '}설정 후 다시 로그인해주세요.</p>
+        <LoginMethodFormActions submitLabel="이메일 로그인 설정" submitText="설정" busy={busy && !sending} onCancel={onCancel} disabled={sending}
             unavailableReason={challenge ? '' : '먼저 이메일 인증 코드를 받아주세요.'} />
     </Form>;
 }

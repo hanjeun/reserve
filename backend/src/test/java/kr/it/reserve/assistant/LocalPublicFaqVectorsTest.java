@@ -89,6 +89,29 @@ class LocalPublicFaqVectorsTest {
     }
 
     @Test
+    void normalizesOnlyPublishedSynonymsForSupportedQuestionsAndStillChecksBothEmbeddings() throws Exception {
+        var worker = mock(LocalStoreEmbeddingWorker.class);
+        var review = help.exactArticle("리뷰는 언제 작성할 수 있나요?").orElseThrow();
+        var texts = new java.util.ArrayList<String>();
+        when(worker.dimensions()).thenReturn(LocalStoreEmbeddingWorker.MODEL_DIMENSIONS * 2);
+        when(worker.embed(anyList())).thenAnswer(call -> {
+            List<String> batch = call.getArgument(0);
+            texts.addAll(batch);
+            return batch.stream().map(text -> pair(text.equals(review.q()) || review.searchQuestions().contains(text)
+                    || text.equals("카페 리뷰는 어느 화면에서 작성해요?") ? 0 : 1)).toList();
+        });
+        var index = new PublicFaqVectorIndex(worker, help, System::nanoTime);
+        assertThat(index.prepare(false)).isTrue();
+        texts.clear();
+        assertThat(index.find(query("카페 후기는 어느 화면에서 작성해요?"))).contains(review);
+        assertThat(index.find(query("공방 후기는 언제 작성해요?"))).isEmpty();
+        assertThat(index.find(query("후기를 누구에게 남겨요?"))).isEmpty();
+        assertThat(index.find(query("후기를 어디서 익명으로 남길 수 있나요?"))).isEmpty();
+        assertThat(index.find(query("어디서 후기를 쓰는지 내 예약 내역 보여줘"))).isEmpty();
+        assertThat(texts).containsExactly("카페 리뷰는 어느 화면에서 작성해요?", "공방 리뷰는 언제 작성해요?", "후기를 누구에게 남겨요?");
+    }
+
+    @Test
     void invalidDimensionsOrOneFailedModelCannotPublishAPartialIndex() throws Exception {
         var worker = mock(LocalStoreEmbeddingWorker.class);
         var now = new AtomicLong();

@@ -40,12 +40,21 @@ class LogbackProfileTest {
             system.initialize(new LoggingInitializationContext(environment), configFile.toUri().toString(), null);
             Logger root = context.getLogger(Logger.ROOT_LOGGER_NAME);
             var appenders = new ArrayList<String>();
-            root.iteratorForAppenders().forEachRemaining(value -> appenders.add(value.getName()));
+            root.iteratorForAppenders().forEachRemaining(value -> {
+                appenders.add(value.getName());
+                assertThat(value.getCopyOfAttachedFiltersList()).anyMatch(LocationLogFilter.class::isInstance);
+            });
             boolean production = profile.equals("prod") || profile.equals("blue") || profile.equals("green");
             assertThat(appenders).containsExactlyElementsOf(production ? java.util.List.of("CONSOLE", "FILE") : java.util.List.of("CONSOLE"));
             assertThat(context.getStatusManager().getCopyOfStatusList())
                     .filteredOn(value -> value.getLevel() >= Status.WARN).isEmpty();
             assertThat(Files.exists(directory.resolve("app.log"))).isEqualTo(production);
+            if (production) {
+                root.warn("Backup complete");
+                root.warn("storeLatitude={}", "private-synthetic");
+                assertThat(Files.readString(directory.resolve("app.log"))).contains("Backup complete")
+                        .doesNotContain("private-synthetic");
+            }
         } finally {
             system.cleanUp();
             context.stop();

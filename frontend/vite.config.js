@@ -18,7 +18,7 @@ const revisionOf = (...paths) => {
     for (const path of paths) hash.update(readFileSync(new URL(path, import.meta.url)));
     return hash.digest('hex').slice(0, 12);
 };
-const messengerCoverRevision = revisionOf('./public/og-image.png');
+const messengerCoverRevision = revisionOf('./public/images/messenger-cover-light.png');
 const messengerDarkRevision = revisionOf('./public/images/messenger-cover-dark.png', './public/icons/RESERVE_logo_dark.png');
 
 export default defineConfig(async ({ command, mode, isPreview }) => {

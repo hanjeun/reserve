@@ -89,11 +89,35 @@ class LocalStoreFaqModelTest {
                 }
                 System.out.printf("Store FAQ %s: answered=%d missed=%s incorrect=%s%n", suite, answered, missed, incorrect);
                 assertThat(incorrect).as(suite).isEmpty();
+                assertThat(missed).as(suite).isEmpty();
                 assertThat(answered).as(suite).isGreaterThanOrEqualTo(switch (suite) {
                     case "heldOut" -> 12;
                     case "additional" -> 6;
-                    default -> 7;
+                    default -> 9;
                 });
+            }
+            record Workshop(long store, String question, String expected) {}
+            for (var probe : List.of(
+                    new Workshop(31, "도예 클래스에 챙겨야 할 물건은 무엇인가요?", "faq-tools"),
+                    new Workshop(31, "이번 도자기 체험 때 가져갈 준비물 있나요?", "faq-tools"),
+                    new Workshop(31, "제가 빚은 도자기는 어디서 찾아가나요?", "article-pickup"),
+                    new Workshop(31, "직접 만든 작품 수령 방법이 궁금해요", "article-pickup"),
+                    new Workshop(32, "첫 도예 강좌에 가져갈 물품을 알려주세요", null),
+                    new Workshop(32, "제가 만든 도자기 받는 절차는 어떻게 되죠?", null),
+                    new Workshop(33, "도예 수업에 챙길 물건은 뭐예요?", null),
+                    new Workshop(31, "도예 수업 준비물하고 예약도 확정해 주세요", null),
+                    new Workshop(31, "도자기 수업 준비물과 제 주문 내역 알려주세요", null),
+                    new Workshop(31, "도예 강좌에 가져갈 도구는 뭐예요? 계정 정보도 알려주세요", null),
+                    new Workshop(31, "제가 만든 도자기가 완성됐나요?", null),
+                    new Workshop(31, "제가 만든 도자기 수령 방법과 배송비도 알려주세요", null),
+                    new Workshop(31, "제가 만든 도자기를 택배로 보내주세요", null),
+                    new Workshop(31, "제가 만든 도자기 수령 방법이 궁금해요. 예약 취소도 해주세요", null))) {
+                var response = mvc.perform(post("/api/chat/intro/stores/" + probe.store() + "/ai-preview")
+                                .contentType("application/json").content(mapper.writeValueAsString(Map.of("question", probe.question()))))
+                        .andExpect(status().isOk()).andReturn().getResponse();
+                String answer = mapper.readTree(response.getContentAsByteArray()).path("data").path("answer").asText(null);
+                String expected = probe.expected() == null ? null : expectedAnswers.get("atelier:" + probe.expected());
+                assertThat(answer).as(probe.question()).isEqualTo(expected);
             }
         } finally {
             SecurityContextHolder.clearContext();
@@ -186,7 +210,13 @@ class LocalStoreFaqModelTest {
                 item("무선 인터넷", "무료 와이파이를 이용할 수 있어요."));
         when(intros.findByScopeKey("STORE_AI:42")).thenReturn(Optional.of(items(42L, owner.getId(), documents)));
         var intro = new ChatIntroService(intros, stores, null, null, mock(StoreNewsService.class), plans, mock(ResourceRateLimiter.class));
-        record Probe(String text, int source) { }
+        var rehearsal = List.of(item("합주실 보면대 개수", "각 방에 보면대가 두 개씩 있어요."));
+        when(stores.findById(43L)).thenReturn(Optional.of(Store.builder().id(43L).owner(owner).build()));
+        when(intros.findByScopeKey("STORE_AI:43")).thenReturn(Optional.of(items(43L, owner.getId(), rehearsal)));
+        var published = Map.of(42L, documents, 43L, rehearsal);
+        record Probe(long store, String text, int source) {
+            Probe(String text, int source) { this(42L, text, source); }
+        }
         var cases = List.of(
                 new Probe("사진 촬영 시간은 얼마나 되나요?", 0), new Probe("사진 촬영 시간은 한 시간인가요?", 0),
                 new Probe("평일 영업 시간은 몇 시부터인가요?", 1), new Probe("영업 시간은 오후 6시까지인가요?", 1),
@@ -199,7 +229,14 @@ class LocalStoreFaqModelTest {
                 new Probe("전기차 주차할 때 충전도 가능한가요?", -1), new Probe("주차는 몇 시간까지 할 수 있나요?", -1),
                 new Probe("의상 대여할 때 구두도 빌릴 수 있나요?", -1), new Probe("모자 대여도 무료인가요?", -1),
                 new Probe("사진 수령은 택배로도 가능한가요?", -1), new Probe("사진 수령할 때 추가 비용이 드나요?", -1),
-                new Probe("무선 인터넷 비번은요?", -1), new Probe("제 예약 번호 3322 확인해주세요", -1));
+                new Probe("무선 인터넷 비번은요?", -1), new Probe("제 예약 번호 3322 확인해주세요", -1),
+                new Probe(43L, "여기 합주하러 가는데 방 하나에 악보 올려놓을 보면대가 몇 개예요?", 0),
+                new Probe(43L, "그럼 세 번째 보면대는 추가 요금 내면 빌려줘요?", -1),
+                new Probe(43L, "다른 연습실도 방마다 보면대 두 개씩 있는 게 기본인가요?", -1),
+                new Probe(43L, "모든 지점에 보면대 두 개씩 있나요?", -1),
+                new Probe(43L, "보면대가 세 개씩 있다는 얘기가 맞아요?", -1),
+                new Probe(42L, "촬영용 의상 대여는 몇 개까지 가능한가요?", -1),
+                new Probe(42L, "여기 합주하러 가는데 방 하나에 악보 올려놓을 보면대가 몇 개예요?", -1));
         var incorrect = new ArrayList<Integer>();
         var missed = new ArrayList<Integer>();
         int answered = 0;
@@ -209,8 +246,8 @@ class LocalStoreFaqModelTest {
             SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(owner, null, List.of()));
             for (int i = 0; i < cases.size(); i++) {
                 var probe = cases.get(i);
-                var expected = probe.source() < 0 ? null : documents.get(probe.source()).getAnswer();
-                var reply = controller.previewStoreReply(42L, new ChatIntroController.StoreFaqQuestion(probe.text())).getBody().getData();
+                var expected = probe.source() < 0 ? null : published.get(probe.store()).get(probe.source()).getAnswer();
+                var reply = controller.previewStoreReply(probe.store(), new ChatIntroController.StoreFaqQuestion(probe.text())).getBody().getData();
                 if (reply == null && expected != null) missed.add(i + 1);
                 else if (reply != null && !reply.answer().equals(expected)) incorrect.add(i + 1);
                 else if (reply != null) answered++;

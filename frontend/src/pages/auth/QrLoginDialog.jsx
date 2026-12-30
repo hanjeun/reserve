@@ -159,7 +159,7 @@ export default function QrLoginDialog({ open, rememberMe, onClose, onOutcome }) 
         width={400} mobileSize="content" centered afterClose={() => {
             setChallenge(null); setError(''); setRetryManually(false); setPreparing(false);
         }}>
-        <div className="reserve-qr-login-content">
+        <div className="reserve-qr-login-content" data-sentry-block>
             <QrSymbol value={challenge ? qrLoginUrl(challenge.id) : ''} size={224} title="휴대폰으로 스캔할 RESERVE 로그인 QR"
                 placeholder={challenge ? null : qrPlaceholder} />
             <div className={challenge ? undefined : 'reserve-qr-login-pending'}>

@@ -3,6 +3,7 @@ import { Navigate, useLocation, Outlet } from 'react-router-dom';
 import useAuthStore from '../store/useAuthStore';
 import useMessage from '../hooks/useMessage';
 import { saveRedirect, pathFromLocation } from '../utils/redirect';
+import { isQrLoginId, QR_LOGIN_APPROVAL_PATH } from '../utils/qrLoginLink';
 
 import type { MemberRole } from '../services';
 
@@ -48,6 +49,10 @@ const PrivateRoute = ({ allowedRoles }: PrivateRouteProps): React.ReactElement =
 
     // 약관 미동의 유저 — 소셜 동의 페이지로 강제 이동
     if (termsNotAgreed) {
+        if (location.pathname === QR_LOGIN_APPROVAL_PATH) {
+            const id = new URLSearchParams(location.hash.slice(1)).get('request');
+            if (isQrLoginId(id)) saveRedirect(`${QR_LOGIN_APPROVAL_PATH}#request=${id}`);
+        }
         return <Navigate to="/signup/social" replace />;
     }
 

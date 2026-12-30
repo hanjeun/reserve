@@ -8,7 +8,7 @@ import IconToolSkeleton from '../common/IconToolSkeleton';
 import ListFilter from '../common/ListFilter';
 import DetailInfoRows from '../common/DetailInfoRows';
 import SkeletonText from '../common/SkeletonText';
-import LoadingUpload from '../common/LoadingUpload';
+import SortableImageUpload from '../common/SortableImageUpload';
 import { useAdPayment, useMessage, useImagePreview, useMyStores, useFormErrors, useQueryParamsState } from '../../hooks';
 import { adKeys } from '../../hooks/queryKeys';
 import { invalidateAdData } from '../../hooks/invalidateAfterWrite';
@@ -668,7 +668,7 @@ const AdManageTab = () => {
                                     <Text type="secondary" style={{ fontSize: fontSize.xs, display: 'block', marginBottom: 8 }}>
                                         정사각형 이미지(권장 1:1, 예: 800×800px) 한 장을 올려주세요. 다른 비율은 가운데를 기준으로 잘릴 수 있어요.
                                     </Text>
-                                    <LoadingUpload
+                                    <SortableImageUpload
                                         listType="picture-card"
                                         accept={IMAGE_ACCEPT}
                                         fileList={imageFiles}
@@ -683,7 +683,7 @@ const AdManageTab = () => {
                                             <PlusOutlined />
                                             <div style={{ marginTop: 8 }}>업로드</div>
                                         </div>
-                                    </LoadingUpload>
+                                    </SortableImageUpload>
                                 </FormField>
                                 {previewNode}
                             </>
@@ -759,7 +759,7 @@ const AdManageTab = () => {
                     <Text type="secondary" style={{ fontSize: fontSize.xs, display: 'block', marginBottom: 8 }}>
                         새 이미지를 고르지 않으면 기존 대표 이미지가 유지돼요. 정사각형(1:1)을 권장해요.
                     </Text>
-                    <LoadingUpload
+                    <SortableImageUpload
                         listType="picture-card"
                         accept={IMAGE_ACCEPT}
                         fileList={editImageFiles}
@@ -774,7 +774,7 @@ const AdManageTab = () => {
                             <PlusOutlined />
                             <div style={{ marginTop: 8 }}>업로드</div>
                         </div>
-                    </LoadingUpload>
+                    </SortableImageUpload>
                 </FormField>
                 {previewNode}
             </FormModal>

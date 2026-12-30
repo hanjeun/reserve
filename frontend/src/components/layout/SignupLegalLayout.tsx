@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Outlet, useLocation } from 'react-router-dom';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
+import RouteLoadingSkeleton from './RouteLoadingSkeleton';
 
 function SignupDocumentTitle({ social }: { social?: boolean }) {
     useDocumentTitle(social ? '서비스 이용 동의' : '회원가입');
@@ -23,7 +24,10 @@ export default function SignupLegalLayout({ signup, socialAgreement }: { signup:
         {form && <div hidden={!currentForm} inert={!currentForm || undefined} aria-hidden={!currentForm || undefined}>
             {form === '/signup/social' ? socialAgreement : signup}
         </div>}
-        <Outlet />
+        {/* 문서가 처음 로드될 때 가입 폼의 인증 증거까지 정리하지 않도록 경계를 나눠요. */}
+        <Suspense fallback={<RouteLoadingSkeleton />}>
+            <Outlet />
+        </Suspense>
     </>;
 }
 SignupLegalLayout.propTypes = { signup: PropTypes.node.isRequired, socialAgreement: PropTypes.node.isRequired };

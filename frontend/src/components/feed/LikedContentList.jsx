@@ -51,7 +51,9 @@ export default function LikedContentList({ type = 'ALL', view = 'cards', compact
     <div ref={listRef} className={className} aria-busy={list.isFetching}>
         {items.map(item => !item.available || !(item.post || item.comment || item.news) ? <div key={item.id} data-list-item-id={`liked:${item.id}`} className="reserve-liked-unavailable">
             <p className="reserve-feed-note">현재 공개되지 않는 {item.type === 'NEWS' ? '가게 소식' : item.type === 'COMMENT' ? '댓글' : '게시물'}이에요.</p>
-            <IconTool label="좋아요 취소" icon={<HeartFilled aria-hidden="true" style={{ color: 'var(--c-error)' }} />} loading={remove.isPending} onClick={() => remove.mutate({ item, session: currentSession().epoch })} />
+            <IconTool label="좋아요 취소" icon={<HeartFilled aria-hidden="true" style={{ color: 'var(--c-error)' }} />}
+                loading={remove.isPending && remove.variables?.item.id === item.id} disabled={remove.isPending}
+                onClick={() => remove.mutate({ item, session: currentSession().epoch })} />
         </div> : <LikedContentItem key={item.id} item={item} view={view} onReport={report} />)}
     </div>{list.hasNextPage && <Button variant="ghost-sm" size="sm" loading={list.isFetchingNextPage} onClick={() => list.fetchNextPage({ cancelRefetch: false })}>좋아요 더 보기</Button>}
     {reportDialog}</>;

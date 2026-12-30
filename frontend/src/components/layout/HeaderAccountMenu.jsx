@@ -14,10 +14,9 @@ import {
 import { useNavigate } from 'react-router-dom';
 import useWorkspaceNavigate from '../../hooks/useWorkspaceNavigate';
 import useWorkspaceAction from '../../hooks/useWorkspaceAction';
-import api from '../../api/axios';
+import { logoutSession, LOGOUT_UNCONFIRMED } from '../../services/logoutSession';
 import useAuthStore from '../../store/useAuthStore';
 import useMessage from '../../hooks/useMessage';
-import { API_ENDPOINTS } from '../../constants';
 import { USER_ROLE_LABELS, hasOwnerAccess } from '../../constants/roles';
 import { colors, fontSize, fontWeight, radius } from '../../styles/tokens';
 import Avatar from '../common/Avatar';
@@ -34,7 +33,7 @@ const HeaderAccountMenu = () => {
     const navigate = useWorkspaceNavigate();
     const navigateAfterLogout = useNavigate();
     const requestAction = useWorkspaceAction();
-    const { user, isLoggingOut, setLoggingOut } = useAuthStore();
+    const { user, isLoggingOut, sessionRevision } = useAuthStore();
     const { message } = useMessage();
     const [open, setOpen] = useState(false);
     const { data: plan } = useMemberPlan(open && user?.termsAgreed !== false && !isLoggingOut);
@@ -42,27 +41,12 @@ const HeaderAccountMenu = () => {
     const handleLogout = async () => {
         if (isLoggingOut) return;
         if (!await requestAction(() => {})) return;
-        setLoggingOut(true);
         const dismissProgress = message.loading({ content: '로그아웃하는 중이에요.', duration: 0, icon: <SpinIndicator /> });
-        let serverLogoutFailed = false;
-        try {
-            // 로그아웃은 더 이상 토큰이 필요 없는 단방향 요청이다. 401 refresh를 시도하거나
-            // 공용 30초 제한까지 기다리면 사용자에게 "로그아웃이 멈춘 것"처럼 보인다.
-            await api.post(API_ENDPOINTS.AUTH.LOGOUT, undefined, { timeout: 8000, skipAuthRefresh: true });
-        } catch {
-            // 서버 응답이 없더라도 이 기기의 세션·개인 캐시는 즉시 정리한다.
-            serverLogoutFailed = true;
-        } finally {
-            dismissProgress?.();
-            useAuthStore.getState().logout();
-            // 로그아웃 → 홈. 로고로 홈에 갈 때와 같은 방향(왼쪽에서)으로 돌아간다.
-            navigateAfterLogout('/', { replace: true, state: { reserveRouteMotion: 'from-left' } });
-            if (serverLogoutFailed) {
-                message.warning('이 기기에서 로그아웃했어요. 서버 연결은 확인하지 못했어요.');
-            } else {
-                message.success('로그아웃했어요.');
-            }
-        }
+        const result = await logoutSession(sessionRevision).finally(() => dismissProgress?.());
+        if (result === 'stale') return;
+        navigateAfterLogout('/', { replace: true, state: { reserveRouteMotion: 'from-left' } });
+        if (result === 'unconfirmed') message.warning(LOGOUT_UNCONFIRMED);
+        else message.success('로그아웃했어요.');
     };
 
     const openAccountPage = to => navigate(to, { state: { reserveRouteMotion: 'account' } });

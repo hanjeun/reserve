@@ -1,11 +1,12 @@
 import PropTypes from 'prop-types';
 import { AppstoreOutlined, UnorderedListOutlined } from '../common/icons';
+import Tooltip from '../common/Tooltip';
 
 export default function StoreListViewToggle({ view, onChange, disabled = false, cardsLabel = '사진형 보기로 전환' }) {
     const isList = view === 'list';
     const label = isList ? cardsLabel : '목록형 보기로 전환';
     return (
-        <button
+        <Tooltip title={label} disabled={disabled}><button
             type="button"
             className="reserve-store-view-toggle"
             aria-label={label}
@@ -15,7 +16,7 @@ export default function StoreListViewToggle({ view, onChange, disabled = false, 
             onClick={() => onChange(isList ? 'cards' : 'list')}
         >
             {isList ? <AppstoreOutlined aria-hidden="true" /> : <UnorderedListOutlined aria-hidden="true" />}
-        </button>
+        </button></Tooltip>
     );
 }
 

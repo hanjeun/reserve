@@ -38,22 +38,23 @@
     }
     .reserve-modal-sheet-form { --reserve-sheet-height: min(96svh, var(--reserve-sheet-available-height)); }
 
-    .reserve-modal-sheet-root .ant-modal-wrap {
+    .ant-modal-root.reserve-modal-sheet-root .ant-modal-wrap {
         box-sizing: border-box;
         display: flex;
         align-items: flex-end;
         justify-content: center;
         top: var(--reserve-modal-viewport-top, 0px);
         bottom: auto;
-        height: var(--reserve-modal-viewport-height, 100svh);
+        height: var(--reserve-modal-viewport-height, 100dvh);
         padding: 0;
         overflow: clip;
     }
-    .reserve-modal-sheet-root .ant-modal-wrap::before { display: none; }
+    .ant-modal-root.reserve-modal-sheet-root .ant-modal-wrap::before { display: none; }
     /* 피드 작성기의 데스크톱 centered 여백이 모바일 시트 바닥에 남지 않게 한다. */
     .reserve-feed-modal.reserve-modal-sheet-root .ant-modal-wrap.ant-modal-centered,
     .reserve-payment-modal.reserve-modal-sheet-root .ant-modal-wrap.ant-modal-centered { padding: 0; }
-    .reserve-modal-sheet-root .ant-modal {
+    /* AntD의 모바일 기본 여백보다 우선해 시트와 화면 하단 사이가 벌어지지 않게 한다. */
+    .reserve-modal-sheet-root .ant-modal-wrap > .ant-modal {
         flex: 0 1 auto;
         top: 0;
         width: 100% !important;
@@ -88,13 +89,15 @@
         overflow-x: clip;
         overflow-y: auto;
         overscroll-behavior: contain;
-        padding: 0 20px 20px;
+        padding: 0 20px max(20px, env(safe-area-inset-bottom, 0px));
     }
     .reserve-modal-sheet-tall .ant-modal .ant-modal-body,
     .reserve-modal-sheet-form .ant-modal .ant-modal-body { flex: 1 1 auto; }
-    .reserve-modal-sheet-root .ant-modal .ant-modal-body:last-child {
-        padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+    /* 본문 뒤에 글래스 장식이 붙어도 실제 버튼 영역이 있을 때만 안전 여백을 넘긴다. */
+    .reserve-modal-sheet-root .ant-modal .ant-modal-body:has(+ .ant-modal-footer:not(:empty)) {
+        padding-bottom: 20px;
     }
+    .reserve-modal-sheet-root .ant-modal .ant-modal-footer:empty { display: none; }
     .reserve-modal-sheet-root .ant-modal .ant-modal-footer {
         flex: none;
         align-self: stretch;
@@ -103,6 +106,9 @@
         margin: 0;
         padding: 16px 20px max(20px, env(safe-area-inset-bottom, 0px));
         border-top: 1px solid var(--c-border-light, #f2f4f6);
+    }
+    .reserve-plan-modal.reserve-modal-sheet-root .ant-modal-container > :is(.ant-modal-header, .ant-modal-body, .ant-modal-footer) {
+        background: transparent;
     }
     /* RegionSheet·QR의 진입 260ms·퇴장 220ms 모션을 재사용한다. */
     .reserve-modal-sheet-root .ant-modal.reserve-modal-sheet-motion-enter,

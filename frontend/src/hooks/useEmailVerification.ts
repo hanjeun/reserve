@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import api from '../api/axios';
 import useMessage from './useMessage';
+import { formatTimer } from '../utils/verificationTime';
 
 import { clearPendingEmail, expirePendingEmail, readPendingEmail, savePendingEmail } from '../utils/pendingEmail';
 
@@ -24,12 +25,6 @@ function errorMessage(error: unknown) {
 
 const calcRemaining = (endTime: number) =>
     Math.max(0, Math.floor((endTime - Date.now()) / 1000));
-
-const formatTimer = (sec: number) => {
-    const m = String(Math.floor(sec / 60)).padStart(2, '0');
-    const s = String(sec % 60).padStart(2, '0');
-    return `${m}:${s}`;
-};
 
 export default function useEmailVerification({
     sendEndpoint,
@@ -123,7 +118,7 @@ export default function useEmailVerification({
 
     // 코드 발송
     const sendCode = async () => {
-        if (!mountedRef.current || sendBusyRef.current) return;
+        if (!mountedRef.current || sendBusyRef.current || verifyBusyRef.current) return;
         sendBusyRef.current = true;
         const version = ++requestVersionRef.current;
         let email: string | undefined;

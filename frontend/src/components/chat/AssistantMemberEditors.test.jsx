@@ -351,6 +351,7 @@ it.each([{ editVersion: 'c'.repeat(64) }, { bio: '외부 변경' }, { visibility
 
 it.each(['account', 'unmount', 'expiry'])('expires profile approval at the %s boundary', async event => {
     const view = await openProfile();
+    edit('공개 닉네임', '승인 대기 중');
     fireEvent.click(button('저장'));
     const dialog = await modal();
     if (event === 'unmount') {
@@ -374,7 +375,8 @@ it.each(['account', 'unmount', 'expiry'])('expires profile approval at the %s bo
 it('does not put a foreign saved profile into the session cache', async () => {
     const { client } = await openProfile();
     const cache = vi.spyOn(client, 'setQueryData');
-    api.put.mockResolvedValueOnce({ ...profile, publicId: booking.storePublicId });
+    edit('공개 닉네임', '수정한 이름');
+    api.put.mockResolvedValueOnce({ ...profile, nickname: '수정한 이름', publicId: booking.storePublicId });
     fireEvent.click(button('저장'));
     await approve(await modal());
     expect(await screen.findByRole('alert')).toHaveTextContent('저장 결과를 확인하지 못했어요.');

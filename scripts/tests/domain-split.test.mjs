@@ -91,6 +91,27 @@ test('CSP aliases share the exact collector before generic API routing on both h
     }
 });
 
+test('app, guide and legacy HTML retain both policies and upstream headers are emitted once', () => {
+    for (const config of [installed, domainSplitNginx(installed)]) {
+        assert.equal(config.match(/^server_tokens off;/gm)?.length, 1);
+        const policies = config.match(/add_header Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'none'" always;/g);
+        assert.equal(policies?.length, config === installed ? 2 : 3);
+        const blocks = [...config.matchAll(/^ {4}location (.+) \{\r?\n([\s\S]*?)^ {4}\}/gm)];
+        const html = blocks.find(([, route, body]) => route === '/' && body.includes('sub_filter'));
+        assert.ok(html?.[2].includes("base-uri 'self'; object-src 'none'; frame-ancestors 'none'"));
+        assert.match(html[2], /Content-Security-Policy-Report-Only/);
+        const proxies = blocks.filter(([, , body]) => body.includes('proxy_pass http://$service_url') && body.includes('add_header X-Frame-Options'));
+        assert.equal(proxies.length, config === installed ? 4 : 7);
+        for (const [, route, body] of proxies) {
+            for (const name of ['Strict-Transport-Security', 'X-Content-Type-Options', 'X-Frame-Options']) {
+                assert.equal(body.split('proxy_hide_header ' + name + ';').length, 2, route);
+                assert.equal(body.split('add_header ' + name + ' ').length, 2, route);
+            }
+            if (route === '^~ /api/') assert.match(body, /client_max_body_size 10m;/);
+        }
+    }
+});
+
 test('the announcement composer can post a 7 MiB photo set within the existing 8 MiB multipart route', () => {
     const candidate = domainSplitNginx(installed);
     const routes = [...candidate.matchAll(/location ~ (\S+) \{\s*client_max_body_size 8m;([^{}]*)\}/g)];

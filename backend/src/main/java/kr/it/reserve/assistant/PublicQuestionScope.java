@@ -28,7 +28,7 @@ final class PublicQuestionScope {
     private PublicQuestionScope() {}
 
     static boolean onlyCondition(String text) {
-        return !REQUEST.matcher(text).find() && CONDITIONAL.matcher(END_MARKS.matcher(text).replaceFirst("")).find();
+        return !REQUEST.matcher(text).find() && (premise(text) || CONDITIONAL.matcher(END_MARKS.matcher(text).replaceFirst("")).find());
     }
 
     static String quotedPart(String question, String proposed) {

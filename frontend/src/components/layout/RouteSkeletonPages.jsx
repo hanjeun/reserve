@@ -196,12 +196,13 @@ function QrRouteSkeleton({ pathname }) {
         <PageTitle>{login ? '다른 기기 로그인 승인' : '방문 체크인'}</PageTitle>
         <PageDescription>{login ? '직접 연 로그인 화면의 QR을 스캔했다면 화면에 보이는 숫자를 입력해주세요.'
             : '현장에서 안내받은 QR의 방문을 확인해주세요.'}</PageDescription>
-        {login && <>
-            <TextBone>화면에 표시된 숫자 6자리</TextBone>
-            <Bone height={field.height} borderRadius={field.radius} />
-        </>}
-        {buttonBone}
-        <TextBone>{login ? 'RESERVE 홈' : 'QR 스캐너 열기'}</TextBone>
+        {login ? <div className="reserve-qr-approval-form">
+            <div className="reserve-qr-approval-field">
+                <TextBone>화면에 표시된 숫자 6자리</TextBone>
+                <Bone height={field.height} borderRadius={field.radius} />
+            </div>
+            <div className="reserve-login-actions">{buttonBone}{buttonBone}</div>
+        </div> : <>{buttonBone}<TextBone>QR 스캐너 열기</TextBone></>}
     </PageContainer>;
 }
 QrRouteSkeleton.propTypes = { pathname: PropTypes.string.isRequired };

@@ -88,12 +88,11 @@ const OK_BUTTON_PROPS = {
  * destroyOnHidden 덕에 모달이 완전히 닫힌 뒤 이 컴포넌트가 파괴되므로,
  * 다음에 열릴 때 항상 초기값(days=7, reason='')으로 새로 마운트된다.
  */
-const SanctionBody = ({ preset, onReady }) => {
+const SanctionBody = ({ preset, onReady, loading }) => {
     const [days, setDays] = useState(7);
     const [reason, setReason] = useState('');
 
-    // 부모(Modal의 onOk)가 현재 입력값을 읽을 수 있도록 ref 콜백으로 노출
-    onReady({ days, reason });
+    React.useLayoutEffect(() => { onReady({ days, reason }); }, [days, reason, onReady]);
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 8 }}>
@@ -103,13 +102,13 @@ const SanctionBody = ({ preset, onReady }) => {
             {preset.withDays && (
                 <div>
                     <Text style={{ display: 'block', marginBottom: 6 }}>{preset.daysLabel}</Text>
-                    <InputNumber min={1} max={365} value={days} onChange={(v) => setDays(v || 7)}
+                    <InputNumber min={1} max={365} value={days} disabled={loading} onChange={(v) => setDays(v || 7)}
                         style={{ width: '100%' }} />
                 </div>
             )}
             <div>
                 <Text style={{ display: 'block', marginBottom: 6 }}>{preset.reasonLabel} <FieldRequirement /></Text>
-                <FormTextArea rows={3} placeholder={preset.reasonPlaceholder} value={reason}
+                <FormTextArea rows={3} placeholder={preset.reasonPlaceholder} value={reason} disabled={loading}
                     onChange={(e) => setReason(e.target.value)} maxLength={preset.maxLength} showCount />
             </div>
         </div>
@@ -119,6 +118,7 @@ const SanctionBody = ({ preset, onReady }) => {
 SanctionBody.propTypes = {
     preset: PropTypes.object.isRequired,
     onReady: PropTypes.func.isRequired,
+    loading: PropTypes.bool,
 };
 
 /**
@@ -136,7 +136,7 @@ const SanctionModal = ({ open, presetKey, target, onCancel, onOk, loading }) => 
     if (!preset) return null;
 
     const targetLabel = target?.name || target?.email || '';
-    const adStoreName = presetKey === 'AD_SUSPEND' ? targetLabel : '';
+    const adStoreName = presetKey === 'AD_SUSPEND' ? target?.storeName || targetLabel : '';
     const iconColor = preset.icon === 'danger' ? colors.error.main : colors.warning.main;
 
     return (
@@ -148,11 +148,12 @@ const SanctionModal = ({ open, presetKey, target, onCancel, onOk, loading }) => 
                 </Flex>
             }
             open={open}
-            onCancel={() => requestClose(onCancel, { discard: false })}
-            onOk={() => onOk({ ...valuesRef.current })}
+            onCancel={() => { if (open && !loading) return requestClose(onCancel, { discard: false }); }}
+            onOk={() => { if (open && !loading) return onOk({ ...valuesRef.current }); }}
             okText={preset.okText}
             cancelText="취소"
             okButtonProps={{ ...OK_BUTTON_PROPS[preset.okStyle], loading }}
+            cancelButtonProps={{ disabled: loading }}
             centered
             /* destroyOnHidden: 닫힘 애니메이션이 끝난 뒤에 children을 파괴 —
                호출부의 key 토글 없이도 다음 오픈 때 입력값이 깨끗하게 초기화된다. */
@@ -162,7 +163,7 @@ const SanctionModal = ({ open, presetKey, target, onCancel, onOk, loading }) => 
             destroyOnHidden
         >
             {adStoreName && <DetailInfoRows rows={[{ Icon: ShopOutlined, label: '가게', value: adStoreName }]} />}
-            <SanctionBody preset={preset} onReady={(v) => { valuesRef.current = v; }} />
+            <SanctionBody preset={preset} loading={loading} onReady={(v) => { valuesRef.current = v; }} />
         </ResponsiveModal>
     );
 };

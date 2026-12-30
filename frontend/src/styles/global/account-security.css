@@ -31,11 +31,11 @@
 .reserve-mfa-verification-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .reserve-mfa-verification-actions > .reserve-mfa-alternatives { justify-content: flex-end; margin-top: 0; }
 .reserve-mfa-flow--settings .reserve-auth-secondary-actions { justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.reserve-login-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.reserve-login-actions > button { min-width: 0; }
-.reserve-login-actions > :is(button, .reserve-skeleton-block):only-child { grid-column: 1 / -1; }
 .reserve-login-help { text-align: center; word-break: keep-all; }
 .reserve-qr-approval-code { color: var(--c-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+.reserve-qr-approval-form { display: grid; gap: 24px; margin-top: 24px; word-break: keep-all; }
+.reserve-qr-approval-field { display: grid; gap: 8px; min-width: 0; }
+.reserve-qr-approval-field > [role="alert"] { color: var(--c-error); margin: 0; }
 .reserve-qr-login-content { display: grid; justify-items: center; gap: 12px; text-align: center; }
 .reserve-qr-login-pending { visibility: hidden; }
 .reserve-qr-login-actions { display: flex; align-items: center; gap: 12px; }
@@ -52,7 +52,10 @@
 .reserve-mfa-manual-key .reserve-copyable-text__value { overflow-wrap: anywhere; font-family: inherit; font-size: 14px; letter-spacing: .04em; }
 .reserve-mfa-recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px; margin: 24px 0; list-style: none; border: 1px solid var(--c-border-default); border-radius: 12px; }
 .reserve-mfa-recovery-codes code { display: block; font-family: inherit; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
-@media (max-width: 360px) { .reserve-login-actions { gap: 8px; } .reserve-login-actions > button { font-size: 14px; } .reserve-mfa-recovery-codes { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 360px) {
+    .reserve-login-actions > button { font-size: 14px !important; }
+    .reserve-mfa-recovery-codes { grid-template-columns: minmax(0, 1fr); }
+}
 .reserve-business-registry { margin-bottom: 12px; }
 .reserve-business-registry > .ant-form-item { margin-bottom: 12px; }
 .reserve-business-name { position: relative; }

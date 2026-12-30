@@ -32,6 +32,90 @@ class StoreUpdatePolicyContractTest {
     @Autowired StoreService service;
 
     @Test
+    void publicAddressReplacesTheOldLocationWithoutBorrowingItsCoordinatesOrUnit() {
+        Store store = store();
+        store.setAddress("기존로 1");
+        store.setAddressDetail("옛 건물 2층");
+        store.setZipCode("01234");
+        store.setLatitude(37.1);
+        store.setLongitude(127.2);
+        var request = new StoreUpdateRequest();
+        request.setAddress("새도로 2");
+        request.setZipCode("03456");
+        service.updateStore(store.getId(), request, store.getOwner());
+        em.flush(); em.clear();
+        Store saved = em.find(Store.class, store.getId());
+        assertThat(saved.getAddress()).isEqualTo("새도로 2");
+        assertThat(saved.getZipCode()).isEqualTo("03456");
+        assertThat(saved.getAddressDetail()).isNull();
+        assertThat(saved.getLatitude()).isNull();
+        assertThat(saved.getLongitude()).isNull();
+    }
+
+    @Test
+    void movingWithAnUnchangedHiddenPairDoesNotKeepThePreviousLocation() {
+        Store store = store();
+        store.setAddress("기존로 1");
+        store.setLatitude(37.1);
+        store.setLongitude(127.2);
+        var move = new StoreUpdateRequest();
+        move.setAddress("새도로 2");
+        move.setLatitude(store.getLatitude());
+        move.setLongitude(store.getLongitude());
+        service.updateStore(store.getId(), move, store.getOwner());
+        em.flush();
+        em.refresh(store);
+        assertThat(store.getLatitude()).isNull();
+        assertThat(store.getLongitude()).isNull();
+    }
+
+    @Test
+    void changedPostalCodeRejectsAPartialLocationWithoutClearingTheUnit() {
+        Store store = store();
+        store.setAddress("기존로 1");
+        store.setAddressDetail("3층");
+        store.setZipCode("01234");
+        store.setLatitude(37.1);
+        store.setLongitude(127.2);
+        var change = new StoreUpdateRequest();
+        change.setZipCode("03456");
+        change.setLongitude(129.1);
+        service.updateStore(store.getId(), change, store.getOwner());
+        em.flush();
+        em.refresh(store);
+        assertThat(store.getZipCode()).isEqualTo("03456");
+        assertThat(store.getAddress()).isEqualTo("기존로 1");
+        assertThat(store.getAddressDetail()).isEqualTo("3층");
+        assertThat(store.getLatitude()).isNull();
+        assertThat(store.getLongitude()).isNull();
+    }
+
+    @Test
+    void editingOnlyTheUnitKeepsCoordinatesAndAnExplicitNewPairStillMovesTheStore() {
+        Store store = store();
+        store.setAddress("기존로 1");
+        store.setZipCode("01234");
+        store.setLatitude(37.1);
+        store.setLongitude(127.2);
+        var request = new StoreUpdateRequest();
+        request.setAddress("기존로 1");
+        request.setAddressDetail("3층");
+        service.updateStore(store.getId(), request, store.getOwner());
+        assertThat(store.getAddressDetail()).isEqualTo("3층");
+        assertThat(store.getZipCode()).isEqualTo("01234");
+        assertThat(store.getLatitude()).isEqualTo(37.1);
+        assertThat(store.getLongitude()).isEqualTo(127.2);
+
+        var move = new StoreUpdateRequest();
+        move.setAddress("새도로 2");
+        move.setLatitude(35.3);
+        move.setLongitude(129.1);
+        service.updateStore(store.getId(), move, store.getOwner());
+        assertThat(store.getLatitude()).isEqualTo(35.3);
+        assertThat(store.getLongitude()).isEqualTo(129.1);
+    }
+
+    @Test
     void aPartialIdentityEditPreservesPeriodHolidaysCapacitySessionsAndCutoff() {
         Store store = store();
         var opening = store.getOpenDate();

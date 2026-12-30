@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import useChatThread from '../useChatThread';
@@ -6,6 +7,44 @@ import useAuthStore from '../../store/useAuthStore';
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 
 describe('chat response ownership', () => {
+    it('같은 진입에서 다시 실행한 효과는 읽음 요청을 한 번만 보내고 실제 재입장은 다시 조회해요', async () => {
+        const first = deferred();
+        const load = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({ roomId: 7, messages: [] });
+        const onLoaded = vi.fn();
+        const poll = vi.fn().mockResolvedValue([]);
+        const hook = renderHook(({ threadKey }) => useChatThread({ threadKey, myRole: 'MEMBER', load, poll, onLoaded }),
+            { wrapper: StrictMode, initialProps: { threadKey: 'store:81' } });
+        expect(load).toHaveBeenCalledTimes(1);
+        await act(async () => first.resolve({ roomId: 7, messages: [] }));
+        expect(onLoaded).toHaveBeenCalledTimes(1);
+        expect(hook.result.current.roomId).toBe(7);
+        hook.rerender({ threadKey: null });
+        expect(hook.result.current.thread).toBeNull();
+        hook.rerender({ threadKey: 'store:81' });
+        await waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(2));
+        expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    it('이전 로그인에서 대기 중인 방 열기 응답은 같은 회원이 재로그인해도 공유하지 않아요', async () => {
+        const previous = deferred();
+        const load = vi.fn().mockReturnValueOnce(previous.promise).mockResolvedValue({ roomId: 7, messages: [] });
+        const poll = vi.fn().mockResolvedValue([]);
+        const user = { id: 41, role: 'USER', email: 'user@example.test' };
+        useAuthStore.getState().login(user);
+        const hook = renderHook(() => useChatThread({ threadKey: 'store:81', myRole: 'MEMBER', load, poll }),
+            { wrapper: StrictMode });
+        try {
+            act(() => useAuthStore.getState().login(user));
+            await waitFor(() => expect(hook.result.current.roomId).toBe(7));
+            expect(load).toHaveBeenCalledTimes(2);
+            await act(async () => previous.resolve({ roomId: 7, messages: [{ id: 1, content: '이전 세션' }] }));
+            expect(hook.result.current.messages).toEqual([]);
+        } finally {
+            hook.unmount();
+            useAuthStore.getState().logout();
+        }
+    });
+
     it('preserves message/read cursors while removing private contents and never restores them through stale changes', async () => {
         const load = vi.fn().mockResolvedValue({ roomId: 1, messages: [
             { id: 2, content: '삭제할 내용', imageUrl: '/api/chat/images/2', canRetract: true, replyToMessageId: 1 },

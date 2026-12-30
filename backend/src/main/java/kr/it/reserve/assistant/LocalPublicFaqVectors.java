@@ -16,6 +16,7 @@ final class LocalPublicFaqVectors implements PublicFaqVectorIndex.Source {
     private static final double MIN_KEYWORD_SCORE = 0.75;
     private static final double MIN_KEYWORD_LEAD = 0.035;
     private static final Pattern PLACE_PREFIX = Pattern.compile("^(?:매장|가게|업체|업소)(?:에서는|에서|에선|의)\\s+");
+    private static final Pattern LOCATION = Pattern.compile("어디|(?:어느|어떤)(?:화면|메뉴|페이지)");
     private final LocalStoreEmbeddingWorker worker;
     private final List<PublicHelp.Article> articles;
     private final PublicHelp help;
@@ -125,14 +126,19 @@ final class LocalPublicFaqVectors implements PublicFaqVectorIndex.Source {
     private static String searchText(String question, PublicHelp.Article target) {
         // 장소 부사어가 다른 주제로 잡혀도 원문에서 확인한 주어와 의도가 그대로 남을 때만 검색어를 정리해요.
         var place = PLACE_PREFIX.matcher(question);
-        if (!place.find()) return question;
-        var focus = question.substring(place.end());
+        boolean prefix = place.find();
+        var focus = prefix ? question.substring(place.end()) : question;
         var normalized = PublicHelp.normalize(focus);
         if (!target.describesIntent(normalized)) return question;
         // 제목과 같은 공개 검색어 목록에 있는 주제어끼리만 함께 인코딩해요.
         var subjects = target.subjects().stream().filter(target.keywords()::contains).toList();
         if (subjects.stream().noneMatch(normalized::contains)) return focus;
-        return subjects.stream().filter(target.q()::contains).filter(subject -> !normalized.contains(subject))
-                .findFirst().map(subject -> focus + " (" + subject + ")").orElse(focus);
+        var canonical = subjects.stream().filter(target.q()::contains).filter(subject -> !normalized.contains(subject)).findFirst();
+        if (prefix) return canonical.map(subject -> focus + " (" + subject + ")").orElse(focus);
+        // 장소·시점에 근거가 있고 주제와 동작이 모두 맞으면 제목의 동의어로만 검색해요.
+        if (canonical.isEmpty() || !(target.namesLocation() && LOCATION.matcher(normalized).find()
+                || target.namesTime() && normalized.contains("언제"))) return question;
+        var aliases = subjects.stream().filter(question::contains).toList();
+        return aliases.size() == 1 ? question.replace(aliases.getFirst(), canonical.get()) : question;
     }
 }

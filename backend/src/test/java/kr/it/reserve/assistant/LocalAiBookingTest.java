@@ -203,6 +203,22 @@ class LocalAiBookingTest {
         assertThat(result.bookingDraft()).isNull();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "주말 오후에 자리 잡아줘. 아니다, 아직 일행이랑 얘기 중이야. 신청하지 마.",
+            "내일 오후 3시 두 명 예약해줘요. 아, 아직 접수하지 마세요",
+            "거기 자리를 잡아줘. 아니 신청은 하지 말아 줘"
+    })
+    void stopsBeforeOpeningAnyStoreWhenTheUserChangesTheirMind(String question) {
+        var answer = LocalAiBooking.route(turn(question, null, null), TODAY,
+                name -> { throw new AssertionError("Unexpected store resolution"); },
+                args -> { throw new AssertionError("Unexpected lookup"); }).get();
+        assertThat(answer.message()).contains("신청하지 않았어요");
+        assertThat(answer.bookingDraft()).isNull();
+        assertThat(answer.reservationAction()).isNull();
+        assertThat(answer.searchContext()).isNull();
+    }
+
     private static TurnResult selected(String question, Function<Map<String, Object>, TurnResult> lookup) {
         return LocalAiBooking.route(turn(question, CHOICES, SELECTED), TODAY,
                 name -> { throw new AssertionError("Unexpected store lookup"); }, lookup).get();

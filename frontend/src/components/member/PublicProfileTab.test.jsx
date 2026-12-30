@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import PublicProfileTab from './PublicProfileTab';
@@ -8,7 +8,10 @@ vi.mock('../../hooks/feedQueries', () => ({
     useFeedProfile: () => state.profile,
 }));
 vi.mock('../../hooks/useSaveFeedProfile', () => ({
-    default: () => ({ isPending: false, mutateAsync: state.save }),
+    default: onSaved => ({ isPending: false, mutateAsync: async values => {
+        const saved = await state.save(values);
+        if (saved?.nickname) onSaved(saved);
+    } }),
 }));
 vi.mock('../../api/sessionScope', () => ({ currentSession: () => ({ epoch: 1 }) }));
 vi.mock('../../store/useAuthStore', () => ({
@@ -46,6 +49,7 @@ vi.mock('../common/ProfilePhotoPicker', () => ({
 }));
 
 const view = () => <MemoryRouter><PublicProfileTab /></MemoryRouter>;
+const submit = () => screen.getByRole('button', { name: '저장', exact: true });
 afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
     state.profile = { data: { nickname: '기존 이름', bio: '', avatarSource: 'ACCOUNT' }, refetch: vi.fn() };
@@ -57,6 +61,72 @@ beforeEach(() => {
 });
 
 describe('public profile background read preservation', () => {
+    it('skips untouched, normalized and reverted values including inherited audiences and direct messages', async () => {
+        state.profile.data = { ...state.profile.data, bio: null, activityVisibility: { comments: null }, acceptsDirectMessages: false };
+        const { rerender } = render(view());
+        expect(submit()).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('공개 닉네임'), { target: { value: '  기존 이름  ' } });
+        fireEvent.change(screen.getByLabelText('소개'), { target: { value: ' ' } });
+        expect(submit()).toBeDisabled();
+        for (const [label, next, original] of [
+            ['프로필 공개 범위', 'MEMBERS', 'PRIVATE'], ['댓글 공개 범위', 'MEMBERS', 'INHERIT'],
+        ]) {
+            fireEvent.change(screen.getByLabelText(label), { target: { value: next } });
+            expect(submit()).toBeEnabled();
+            fireEvent.change(screen.getByLabelText(label), { target: { value: original } });
+            expect(submit()).toBeDisabled();
+        }
+        const direct = screen.getByRole('switch', { name: '새 메시지 받기' });
+        fireEvent.click(direct);
+        expect(submit()).toBeEnabled();
+        fireEvent.click(direct);
+        state.profile.data = { ...state.profile.data, nickname: '다른 곳에서 변경' };
+        rerender(view());
+        expect(submit()).toBeDisabled();
+        await act(async () => { fireEvent.submit(submit().form); });
+        expect(state.save).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes cancelling a photo from actually resetting it', async () => {
+        state.profile.data = { ...state.profile.data, avatarSource: 'CUSTOM', avatarUrl: '/images/profile.png' };
+        render(view());
+        const pick = name => fireEvent.click(screen.getByRole('button', { name }));
+        for (const action of ['사진 선택', '기본 이미지로 변경']) {
+            pick(action);
+            expect(submit()).toBeEnabled();
+            pick('사진 변경 취소');
+            expect(submit()).toBeDisabled();
+        }
+        expect(state.save).not.toHaveBeenCalled();
+        pick('기본 이미지로 변경');
+        fireEvent.click(submit());
+        await waitFor(() => expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            resetPhoto: true, avatarFile: undefined,
+        })));
+    });
+
+    it('keeps a failed draft, locks duplicate submissions, and compares the next edit to the saved response', async () => {
+        const version = 'b'.repeat(64);
+        const pending = Promise.withResolvers();
+        state.save.mockRejectedValueOnce(new Error('저장 실패')).mockReturnValueOnce(pending.promise);
+        render(view());
+        const input = screen.getByLabelText('소개');
+        fireEvent.change(input, { target: { value: '수정한 소개' } });
+        fireEvent.click(submit());
+        await waitFor(() => expect(state.save).toHaveBeenCalledOnce());
+        expect(input).toHaveValue('수정한 소개');
+        fireEvent.click(submit());
+        await waitFor(() => expect(state.save).toHaveBeenCalledTimes(2));
+        await act(async () => { fireEvent.submit(submit().form); });
+        expect(state.save).toHaveBeenCalledTimes(2);
+        await act(async () => pending.resolve({ ...state.profile.data, bio: '저장된 소개', editVersion: version }));
+        expect(input).toHaveValue('저장된 소개');
+        expect(submit()).toBeDisabled();
+        fireEvent.change(input, { target: { value: '' } });
+        fireEvent.click(submit());
+        await waitFor(() => expect(state.save).toHaveBeenLastCalledWith(expect.objectContaining({ bio: '', expectedVersion: version })));
+    });
+
     it('places the existing profile link in the photo title row', () => {
         const publicId = '11111111-1111-4111-8111-111111111111';
         state.profile.data = { ...state.profile.data, publicId };
@@ -129,6 +199,8 @@ describe('public profile background read preservation', () => {
         rerender(view());
         expect(screen.queryByRole('switch', { name: '새 메시지 받기' })).toBeNull();
         expect(screen.queryByLabelText('게시물 공개 범위')).toBeNull();
+        expect(submit()).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('소개'), { target: { value: '새 소개' } });
         fireEvent.click(screen.getByRole('button', { name: '저장', exact: true }));
         await waitFor(() => expect(state.save).toHaveBeenCalledOnce());
         const [saved] = state.save.mock.calls[0];

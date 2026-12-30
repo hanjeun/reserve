@@ -30,6 +30,25 @@
   {{ end }}
 </td></tr>
 {{ end }}
+{{ $title := printf "%v" .TemplateData.Title }}
+{{ $payload := printf "%#v %#v %#v %s %s" .Alerts.Firing .Alerts.Resolved .GroupLabels .Message .AlertPageUrl }}
+{{ $location := `(?i)addr(Coord|Link)Api|business\.juso\.go\.kr|juso[_ .-]?(coord|distance|building|address)|confmKey|bdMgtSn|rnMgtSn|admCd|udrtYn|buldMnnm|buldSlno|roadAddr|jibunAddr|(/|%2f)api\\*(/|%2f)(v[0-9]+\\*(/|%2f))?address\b|sort[\\"']*\s*([:=]|%3d)\s*[\\"']*distance|위도|경도|좌표|epsg[: _-]?5179|distanceBand|distanceCandidates|kilometres|(east|north)Metres|(^|[^a-z])(east|north)[\\"']*\s*[:=]|latitude|longitude|latlng|latlon|coordinates?|easting|northing|(^|[^a-z0-9])(store|user|current|visitor|center|geo)?(ent[_-]?[xy]|coords?|lng|lat|lon)($|[^a-z0-9])` }}
+{{ $pair := `(^|[^0-9])([0-9]{1,3}\.[0-9]{2,}\s*[\\"']*[,;/+ ]\s*[\\"']*-?[0-9]{1,3}\.[0-9]{2,}|[0-9]{6,7}(\.[0-9]+)?\s*[\\"']*[,;/+ ]\s*[\\"']*[0-9]{6,7}(\.[0-9]+)?([^0-9]|$))` }}
+{{ $encoded := `(?i)%(25|3[0-9]|[46][1-9a-f]|[57][0-9a])|\\u[0-9a-f]{4}|[0-9](%2e[0-9]+)?%2c(%20)*[0-9]` }}
+{{/* 단위·필드가 분명한 숫자만 쌍 검사에서 제외하고 위치 키와 인코딩은 원문에서 확인해요. */}}
+{{ $nonPair := `(?i)(^|[^a-z0-9])(d[\\"']*\s*[:=]\s*\\*["']m[mlhvcsqtaze.,+\d\s-]+\\*["']|((user|order|payment|store|reservation|request)_?)?ids?[\\"']*(\s*[:=]\s*|\s+)\[?[\\"']*\d{1,12}([\\"']*\s*,\s*[\\"']*\d{1,12}){1,64}([^\d.]|$)|([a-z_]{0,32}bytes|memory|heap|메모리|바이트)[\\"']*(\s*[:=]\s*|\s+)[\\"']*\d{1,12}\s*/\s*\d{1,12}([^\d.]|$))|(^|[^\d.])\d{1,12}\s*/\s*\d{1,12}\s*(bytes?|[kmgt]i?b|바이트)($|[^a-z0-9])` }}
+{{/* Grafana는 이미 만든 SMTP 제목과 첨부를 HTML과 별도로 보낸다. */}}
+{{ if or (regexMatch $location $title) (regexMatch $encoded $title) (and (regexMatch $pair $title) (regexMatch $pair (regexReplaceAll $nonPair $title "_"))) }}
+  {{ fail "Restricted alert subject" }}
+{{ end }}
+{{ if or (regexMatch $location $payload) (regexMatch $encoded $payload) (and (regexMatch $pair $payload) (regexMatch $pair (regexReplaceAll $nonPair $payload "_"))) }}
+{{ range .Alerts.Firing }}{{ if .EmbeddedImage }}{{ fail "Restricted alert attachment" }}{{ end }}{{ end }}
+{{ range .Alerts.Resolved }}{{ if .EmbeddedImage }}{{ fail "Restricted alert attachment" }}{{ end }}{{ end }}
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+  <title>{{ Subject .Subject .TemplateData "RESERVE 운영 알림" }}</title>
+</head><body>Grafana에서 운영 알림을 확인해 주세요.</body></html>
+{{ else }}
 <!doctype html>
 <html lang="ko">
 <head>
@@ -83,3 +102,4 @@
   </table>
 </body>
 </html>
+{{ end }}

@@ -1,5 +1,6 @@
 package kr.it.reserve.member.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import kr.it.reserve.member.entity.AuthProvider;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.MemberStatus;
@@ -7,6 +8,7 @@ import kr.it.reserve.member.entity.Role;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Getter
@@ -30,8 +32,14 @@ public class MemberResponse {
     private String locationAddress;
     private String locationZipCode;
     private String locationAddressDetail;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private LocalDate marketingConsentOn;
 
     public static MemberResponse fromEntity(Member member) {
+        return fromEntity(member, null);
+    }
+
+    public static MemberResponse fromEntity(Member member, LocalDate marketingConsentOn) {
         return new MemberResponse(
                 member.getId(),
                 member.getName(),
@@ -49,7 +57,8 @@ public class MemberResponse {
                 member.getLongitude(),
                 member.getLocationAddress(),
                 member.getLocationZipCode(),
-                member.getLocationAddressDetail()
+                member.getLocationAddressDetail(),
+                marketingConsentOn
         );
     }
 }

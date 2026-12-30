@@ -12,7 +12,7 @@ export function IdentityQuestion({ change, mode = 'create', personalRegistration
         {personalRegistration && <p className="reserve-onboarding-help">주소와 연락처는 공간 상세에 공개돼요.</p>}
         <Form.Item label={`${subject} 이름`} name="name" rules={onboardingFieldRules('name', values)}><FormInput placeholder={`${subject} 이름`} /></Form.Item>
         <Form.Item label="주소" name="address" rules={onboardingFieldRules('address', values)}>
-            <AddressSearch zipCode={values.zipCode || ''} addressDetail={values.addressDetail || ''}
+            <AddressSearch storeAddress zipCode={values.zipCode || ''} addressDetail={values.addressDetail || ''}
                 onMeta={change} onDetailChange={addressDetail => change({ addressDetail })} />
         </Form.Item>
         {['latitude', 'longitude', 'zipCode', 'addressDetail'].map(name => <Form.Item key={name} name={name} hidden><Input /></Form.Item>)}

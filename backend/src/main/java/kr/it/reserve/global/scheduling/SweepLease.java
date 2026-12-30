@@ -9,11 +9,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @RequiredArgsConstructor
 final class SweepLease implements AutoCloseable {
+    private static final long MAX_BOUNDARY_WAIT_MICROS = TimeUnit.MILLISECONDS.toMicros(100);
     private final JdbcTemplate jdbc;
     private final ScheduledExecutorService renewal = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("sweep-lease-renewal").daemon(true).factory());
@@ -41,18 +43,41 @@ final class SweepLease implements AutoCloseable {
             throw new IllegalStateException("A scheduler lease must precede the job transaction");
         }
         String token = UUID.randomUUID().toString();
-        if (!acquire(job, token)) return;
-        var heartbeat = renewal.scheduleWithFixedDelay(() -> extend(job, token), 25, 25, TimeUnit.SECONDS);
+        if (!acquireWhenDue(job, token)) return;
+        ScheduledFuture<?> heartbeat = null;
+        boolean completed = false;
         try {
+            heartbeat = renewal.scheduleWithFixedDelay(() -> extend(job, token), 25, 25, TimeUnit.SECONDS);
             work.run();
+            completed = true;
         } finally {
-            heartbeat.cancel(false);
+            if (heartbeat != null) heartbeat.cancel(false);
             try {
-                release(job, token, delayMs);
+                // 실패를 정상 완료로 기록하면 다음 작업자도 한 주기 동안 재시도할 수 없어요.
+                release(job, token, completed ? delayMs : 0);
             } catch (RuntimeException error) {
                 log.error("Scheduler lease release failed: job={}, type={}", job, error.getClass().getSimpleName());
             }
         }
+    }
+
+    private boolean acquireWhenDue(String job, String token) throws InterruptedException {
+        if (acquire(job, token)) return true;
+        // 스케줄러가 DB보다 조금 일찍 깬 경우에만 기다려요. 실행 중인 소유자의 기한은 건드리지 않아요.
+        Long remaining = jdbc.queryForObject("""
+                SELECT MIN(TIMESTAMPDIFF(MICROSECOND, UTC_TIMESTAMP(6), available_at))
+                FROM scheduled_job_lease WHERE job_name = ? AND owner_token IS NULL
+                """, Long.class, job);
+        if (remaining == null || remaining > MAX_BOUNDARY_WAIT_MICROS) return false;
+        if (remaining > 0) {
+            try {
+                TimeUnit.MICROSECONDS.sleep(remaining);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw interrupted;
+            }
+        }
+        return acquire(job, token);
     }
 
     boolean acquire(String job, String token) {

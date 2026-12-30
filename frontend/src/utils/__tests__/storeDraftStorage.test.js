@@ -162,6 +162,19 @@ it('isolates personal and business drafts even for the same member and mode', as
     expect(await readStoreDraft(other.key)).not.toBeNull();
 });
 
+it.each([true, false, null])('새 메일 유형 선택과 미선택을 초안에 보존해요 (%s)', async marketing => {
+    const form = { toEmail: 'reader@example.test', subject: '안내', body: '작성 중', marketing };
+    await saveMailDraft(7, { id: 'category', form, photos: [] });
+    expect((await readMailDraft(7, 'category')).form).toEqual(form);
+});
+
+it.each([[false, null], [true, true]])('이전 초안의 기본값만 다시 선택하도록 해요 (%s)', async (marketing, restored) => {
+    const key = 'member:7:mail:legacy';
+    const form = { toEmail: 'reader@example.test', subject: '이전 초안', body: '작성 중', marketing };
+    mailRecords.set(key, { id: 'legacy', key, form, photos: [], savedAt: Date.now(), expiresAt: Date.now() + 60_000 });
+    expect((await readMailDraft(7, 'legacy')).form).toEqual({ ...form, marketing: restored });
+});
+
 it('preserves the store forms and keeps local mail bodies and photos scoped by administrator', async () => {
     const key = 'member:7:store:create:new';
     const savedAt = Date.now();

@@ -518,6 +518,39 @@ describe('로그인과 기본 인증 인계', () => {
         expect(fixture.post).toHaveBeenCalledTimes(1);
         await act(async () => resolve({ mfaRequired: true, enrollmentRequired: true }));
     });
+    it('정책 대기와 실패를 비활성으로 오인하지 않고 QR만 재시도해요', async () => {
+        const first = Promise.withResolvers();
+        const second = Promise.withResolvers();
+        fixture.get.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        show('/login');
+        const qr = screen.getByRole('button', { name: 'QR로 로그인' });
+        expect(qr).toBeDisabled();
+        expect(qr).toHaveAttribute('aria-busy', 'true');
+        fireEvent.click(qr);
+        expect(fixture.message.info).not.toHaveBeenCalled();
+        await waitFor(() => expect(fixture.get).toHaveBeenCalledTimes(1));
+        await act(async () => first.reject(new Error('정책 응답 없음')));
+        const retry = await screen.findByRole('button', { name: 'QR 로그인 다시 시도' });
+        fireEvent.click(retry);
+        fireEvent.click(retry);
+        await waitFor(() => expect(fixture.get).toHaveBeenCalledTimes(2));
+        expect(retry).toHaveAttribute('aria-busy', 'true');
+        expect(screen.getByRole('button', { name: '로그인', exact: true })).not.toHaveAttribute('aria-busy', 'true');
+        expect(fixture.post).not.toHaveBeenCalled();
+        await act(async () => second.resolve({ qrLoginEnabled: true }));
+        expect(await screen.findByRole('dialog', { name: 'QR로 로그인' })).toBeVisible();
+        await waitFor(() => expect(fixture.post).toHaveBeenCalledWith('/api/auth/qr-login/requests',
+            { rememberMe: false, previousId: undefined }, expect.objectContaining({ skipAuthRefresh: true })));
+        expect(fixture.authenticate).not.toHaveBeenCalled();
+    });
+    it('정책을 다시 읽어도 비활성이면 QR을 만들지 않아요', async () => {
+        fixture.get.mockRejectedValueOnce(new Error('정책 응답 없음')).mockResolvedValueOnce({ qrLoginEnabled: false });
+        show('/login');
+        fireEvent.click(await screen.findByRole('button', { name: 'QR 로그인 다시 시도' }));
+        expect(await screen.findByRole('button', { name: 'QR로 로그인' })).toHaveAttribute('aria-disabled', 'true');
+        expect(fixture.message.info).toHaveBeenCalledExactlyOnceWith('휴대폰 승인 QR 로그인은 준비 중이에요.');
+        expect(fixture.post).not.toHaveBeenCalled();
+    });
     it('QR 아이콘은 별도의 안내를 표시하고 기존 패스키 인증을 시작하지 않아요', async () => {
         show('/login');
         expect(await screen.findByRole('button', { name: '패스키로 로그인' })).toBeEnabled();

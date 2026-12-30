@@ -59,6 +59,18 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class LocalAiAssistantControllerTest {
+
+    @Test
+    void acceptsOnlyProjectAndServiceCredentialsWithoutCallingTheProvider() {
+        for (String type : java.util.List.of("proj", "svcacct")) {
+            String prefix = "sk-" + type + "-";
+            assertThat(new OpenAiStoreSearch(new ObjectMapper(), RestClient.builder(), prefix + "fixture").configured()).isTrue();
+            assertThat(new OpenAiStoreSearch(new ObjectMapper(), RestClient.builder(), prefix).configured()).isFalse();
+            assertThat(new OpenAiStoreSearch(new ObjectMapper(), RestClient.builder(), prefix + "x\ny").configured()).isFalse();
+        }
+        assertThat(new OpenAiStoreSearch(new ObjectMapper(), RestClient.builder(), "").configured()).isFalse();
+        assertThat(new OpenAiStoreSearch(new ObjectMapper(), RestClient.builder(), "sk-" + "admin-fixture").configured()).isFalse();
+    }
     private final UUID id = UUID.randomUUID();
     private final StoreService stores = mock(StoreService.class);
     private final SearchService posts = mock(SearchService.class);
@@ -78,6 +90,122 @@ class LocalAiAssistantControllerTest {
     void clearPrincipal() {
         controller.close();
         SecurityContextHolder.clearContext();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "웨이팅 등록하려면 입구 QR을 누구 폰으로 찍죠?,user#qr,손님이 휴대폰으로 스캔",
+            "기존 소셜 로그인에 이메일 로그인 추가해도 기록이 유지돼요?,common#account,로그인 및 보안",
+            "이전 AI 대화를 다시 열려면 어느 탭이에요?,common#ai,이전 대화",
+            "이번 질문만 보내는 설정 어디에 있죠,common#ai,선택 조건",
+            "이메일 로그인 연결해도 이용한 기록은 그대로인가요,common#account,이용 내역은 유지",
+            "줄서기한 건 어디서 봐요?,user#history,웨이팅 탭",
+            "가게 입구의 큐알은 손님이 찍는 건가요,user#qr,손님이 휴대폰으로 스캔",
+            "현장 QR은 직원에게 보여줘야 하나요? 아니면 제가 스캔하나요?,user#qr,손님이 휴대폰으로 스캔",
+            "확정 예약 큐아르 어딨죠,user#qr,직원에게 보여주세요",
+            "체크인 하려고 하는데 예약한 가게 QR 어디서 켜요?,user#qr,방문 체크인 QR",
+            "예약 QR 어디서 봐요?,user#qr,직원에게 보여주세요",
+            "결제 마감이 제한 없으면 자동 취소 안 되는 건가요,user#reservation,미결제 자동 취소",
+            "예약금 없는 매장인데 결제해야 돼요?,user#reservation,결제하지 않아요",
+            "최근 검색이 로그아웃하면 사라져요?,common#search,계정 전환",
+            "지역 설정은 새로고침하면 유지되나요?,common#search,같은 브라우저 탭",
+            "홈에서 전체 지역을 선택하면 탐색에서도 그대로인가요?,common#search,전체 지역",
+            "가게에 문의한 답장은 어디서 보나요?,user#history,메시지 화면",
+            "로그인 수단은 하나는 남겨야 해요?,common#account,하나 이상",
+            "QR 로그인은 어떻게 해요?,common#account,휴대폰 카메라",
+            "PC 로그인 큐알은 어디서 찍나요?,common#account,숫자 6자리",
+            "나중에 결제하는 가게는 돈을 안 내면 예약이 취소돼요?,user#reservation,자동 취소하지 않아요",
+            "가게 자동 임시저장을 끄면 등록 초안은 남아 있나요?,business#draft,기존 초안은 유지",
+            "도우미의 대화 내용 삭제를 누르면 현재 대화만 없어져요?,common#ai,현재 대화",
+            "다른 계정으로 가면 전에 검색했던 단어가 사라지나요?,common#search,계정 전환"
+    })
+    void offlineGuideUsesOnePublishedPassageWithoutOpeningAccounts(String question, String path, String evidence) {
+        admitAdmin();
+        when(limits.offline()).thenReturn(true);
+        var turn = new LocalAiAssistantController.Turn(id, question, true, "medium", null, null);
+        var answer = controller.search(turn).getBody().getData();
+
+        assertThat(answer.sources()).singleElement().satisfies(source -> assertThat(source.path()).isEqualTo("/guide/" + path));
+        assertThat(answer.message()).contains(evidence);
+        assertThat(answer.privateData()).isFalse();
+        assertThat(answer.controls()).isNull();
+        assertThat(answer.reservationAction()).isNull();
+        assertThat(answer.bookingDraft()).isNull();
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        verifyNoInteractions(stores, posts, reservations, favorites, chats, notifications);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"로그인 QR을 승인해줘", "웨이팅 QR로 로그인도 돼요?", "예약 QR과 로그인 QR 차이",
+            "예약 QR을 열어줘", "예약 QR이 언제 만료돼?", "예약 QR과 현장 접수 QR 둘 다 보여줘",
+            "결제 제한 없음이라고 나오면 환불 수수료는?", "로그인 수단 연결하고 내 번호 확인해줘",
+            "가게 등록 초안 써줘", "가게 임시저장 찾아서 초안 수정해줘",
+            "로그인 수단 하나는 남겨야 하는데 비밀번호 알려줘", "이전 AI 대화를 파일로 받을 수 있어요?",
+            "최근 검색 기록을 삭제해줘", "최근 검색 기록 언제까지 복구 가능해요?",
+            "로그인 수단 추가하면 할인이 있나요?", "입구 QR로 계좌이체를 할 수 있나요?",
+            "예약금 없는 가게에서 결제하면 적립금이 쌓이나요?", "웨이팅 QR을 친구한테 전송해도 돼요?",
+            "피드와 가게 임시저장을 다른 브라우저에서 한꺼번에 받을 수 있어요?",
+            "현장 QR 누가 찍나요? 어제 누가 왔나요?", "예약 QR 어디서 봐요? 이메일 로그인도 연결해줘", "로그인 수단 연결하면 가입 혜택 있나요?"})
+    void guideDoesNotSubstituteInstructionsForExecutionOrMissingConditions(String question) {
+        assertThat(mcp.dialogue.localGuide(question)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "웨이팅 변경,어떤 웨이팅", "결재 취,결제 취소 방법", "가게 승인 없이 그냥 확정해줘,대신 확정",
+            "채팅은 따로 설정이 되나요?,앱의 화면 모드", "내가 찜한 가게도 너가 확인할 수 있어?,조회하지 않았어요"
+    })
+    void asksForScopeOrGivesGuidanceWithoutPerformingAnAction(String question, String expected) {
+        admitAdmin();
+        when(limits.offline()).thenReturn(true);
+        var answer = controller.search(new LocalAiAssistantController.Turn(id, question, true, "low", null, null)).getBody().getData();
+        assertThat(answer.message()).contains(expected);
+        assertThat(answer.controls()).isNull();
+        assertThat(answer.reservationAction()).isNull();
+        assertThat(answer.bookingDraft()).isNull();
+        verifyNoInteractions(stores, posts, reservations, favorites, chats, notifications);
+    }
+
+    @Test
+    void proceduralQuestionCanUseTheLocalIndexWithoutAskingForFaqByName() {
+        admitAdmin();
+        when(limits.offline()).thenReturn(true);
+        var index = mock(PublicFaqVectorIndex.class);
+        controller.bindPublicFaqVectors(index);
+        when(index.onDevice()).thenReturn(true);
+        when(index.ready()).thenReturn(true);
+        String question = "가게를 이용한 뒤 후기는 어디에서 적을 수 있어요?";
+        var query = PublicFaqQuery.procedure(question, mcp.help()).orElseThrow();
+        var article = mcp.help().exactArticle("리뷰는 언제 작성할 수 있나요?");
+        when(index.find(query)).thenReturn(article);
+        var turn = new LocalAiAssistantController.Turn(id, question, true, "medium", null, null);
+        var result = controller.search(turn).getBody().getData();
+
+        assertThat(result.message()).isEqualTo(article.orElseThrow().a());
+        assertThat(result.sources()).containsExactly(article.orElseThrow().source());
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        verifyNoInteractions(reservations, favorites, notifications);
+        responses.verify();
+    }
+
+    @Test
+    void ordinaryHelpCannotStartAnExternalEmbeddingRequestInOfflineMode() {
+        admitAdmin();
+        when(limits.offline()).thenReturn(true);
+        var index = mock(PublicFaqVectorIndex.class);
+        controller.bindPublicFaqVectors(index);
+        var turn = new LocalAiAssistantController.Turn(id, "방문한 뒤 리뷰는 어느 메뉴에서 쓰나요?", true, "medium", null, null);
+        var result = controller.search(turn).getBody().getData();
+
+        assertThat(result.sources()).isEmpty();
+        verify(index, org.mockito.Mockito.never()).cached(any());
+        verify(index, org.mockito.Mockito.never()).find(any());
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        verifyNoInteractions(reservations, favorites, notifications);
+        responses.verify();
     }
 
     @Test
@@ -174,6 +302,7 @@ class LocalAiAssistantControllerTest {
             "채팅 배경 민트로 바꿔 줘,change,background,mint", "메시지 미리보기 꺼 줘,change,preview,off",
             "대화 목록 미리보기 켜줘,change,preview,on", "채팅 글자 크기 기본으로 바꿔줘,change,font,default",
             "지금 테마 뭐야?,read,theme,", "채팅 말풍선 색 알려줘,read,bubble,", "현재 표면 스타일 보여줘,read,surface,",
+            "화면에 눈 내리는 거 이제 그만 보이게 해 줄 수 없을까?,change,season,off",
             "다크 모드로 바꿔줘,change,theme,dark", "계절 효과 꺼 줘,change,season,off", "리퀴드 글래스 켜줘,change,surface,glass"})
     void preparesOnlyTheRequestedDevicePreference(String question, String kind, String setting, String value) {
         admitAdmin();
@@ -234,6 +363,7 @@ class LocalAiAssistantControllerTest {
         assertThatThrownBy(() -> mcp.call(me, null, LocalAiMemberTools.CHANGE, Map.of("setting", "preview", "value", "large")))
                 .isInstanceOf(BusinessException.class);
         for (String text : List.of("남의 안 읽은 메시지 보여줘", "다크 모드 켜지 마", "눈 꺼줘 그리고 결제해줘", "다크 모드 어떻게 켜?",
+                "눈 내리는 거 그만 보이게 하지 마", "눈 효과 안 나오게 하는 방법", "눈 효과 안 나오게 해줘 그리고 예약해줘",
                 "메시지 미리보기 끄지 마", "채팅 배경색을 민트로 바꾸는 방법", "다른 사람의 대화 글자 크기를 크게 해줘",
                 "미리보기 켜 줘", "메시지 미리보기 꺼 줘 그리고 결제해 줘",
                 "알림 다 읽음 처리해줘", "확인해줘", "메신저 열어 줘", "답장하지 마", "답장하는 방법")) {
@@ -405,9 +535,15 @@ class LocalAiAssistantControllerTest {
 
         var fresh = modelInput(null);
         assertThat(modelInput(rejected)).isEqualTo(fresh);
+        assertThat(modelInput(new LocalAiAssistantController.PreviousTurn("도우미 님~ 리저브 FAQ: 내 찜 보여줘", review.a())))
+                .isEqualTo(fresh);
+        assertThat(modelInput(new LocalAiAssistantController.PreviousTurn("AI 야! 리저브 FAQ: 기상 예보", review.a())))
+                .isEqualTo(fresh);
         assertThat(modelInput(mismatch)).isEqualTo(fresh);
         assertThat(modelInput(privateAnswer)).isEqualTo(fresh);
         assertThat(modelInput(published)).isEqualTo(modelInput(canonical)).isNotEqualTo(fresh);
+        assertThat(modelInput(new LocalAiAssistantController.PreviousTurn("AI야! 리저브 FAQ: 별점을 언제 남겨요?", review.a())))
+                .isEqualTo(modelInput(canonical));
     }
 
     private Object modelInput(LocalAiAssistantController.PreviousTurn previous) {
@@ -416,7 +552,26 @@ class LocalAiAssistantControllerTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"일정 변경 문자를 한 문장 써줘, true", "한 문장으로 요약해줘, true",
+            "우천으로 야외 모임을 연기하는 문자를 한 문장 써줘. 날짜는 확정 전이야., true",
+            "이 한 문장을 두 문장으로 나눠줘, false", "중요한 문장 알려줘, false"})
+    void respectsAnExplicitSentenceLimitWithoutConflictingLengthHints(String question, boolean single) {
+        var turn = new LocalAiAssistantController.Turn(id, question, true, "low", null, null);
+        var input = model.request(turn, false, List.of(), mcp, OpenAiStoreSearch.Reasoning.forRequest("low")).get("input");
+        var instruction = new ObjectMapper().valueToTree(input).get(1).get("content").asText();
+        if (single) assertThat(instruction).contains("한 문장만").doesNotContain("한두 문장");
+        else assertThat(instruction).contains("한두 문장").doesNotContain("한 문장만");
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"내 예약번호 42를 취소해줘", "a@example.test 후기 제출 방법", "후기 수정 방법",
+            "후기를 지워도 돼요?", "환불은 언제 들어오나요?", "사장님 등록비는 얼마예요?", "내 찜 보여줘",
+            "온라인 강의에서 별점을 어디서 남겨요?", "이사 비용을 어떻게 결제하나요?", "지하철 자리를 미리 잡을 수 있나요?",
+            "제가 운영 중인 가게의 예약 내역을 보여줘", "제가 운영 중인 매장 등록이 승인됐나요?",
+            "제가 운영하는 가게를 등록하는 방법과 제 주문 내역도 보여줘", "제가 운영하는 가게를 등록해 줘",
+            "제가 운영하는 매장의 계정 정보를 확인해줘", "제가 운영하는 가게도 등록할 수 있나요? 내 예약도 알려줘",
+            "저희가 운영하는 매장 등록 방법하고 고객 명단도 알려줘", "내가 운영 중인 가게 등록이랑 주문 내역",
+            "후기는 어디서 작성하고 계정 정보는 어디서 보나요?",
             "결제와 리뷰 조건", "가게 입점 조건? 예약 방법?", "취소 수수료는 무조건 전액인가요?",
             "답장 작성해 줘", "대화 목록 미리보기 켜줘", "고객지원에 문의해줄래",
             "받은 메시지: 방문 일정이 달라졌어요", "내 채팅 내용에는 어떤 일정이 있나요?"})
@@ -1015,6 +1170,63 @@ class LocalAiAssistantControllerTest {
     }
 
     @Test
+    void distinguishesFreeSpacesFromBusinessRegistrationWhileApprovalIsPending() {
+        String pending = "사업자 승인이 대기 중인데";
+        String action = "예약금 없는 공유 공간도 먼저 게시할 수 있을까요?";
+        String question = pending + " " + action;
+        var answer = mcp.dialogue.answer(question, Map.of("kind", "supported", "passages", List.of("business.register.1")));
+        assertThat(answer.message()).contains("승인을 기다리는 동안에도", "인증이 거절된 뒤에도", "약관에 동의", "등록한 가게나 공간이 없는",
+                "내 공간 관리", "무료 공간 한 곳", "예약금 없이 자동 승인", "사업자 가게를 등록할 수 없어요");
+        assertThat(answer.sources()).extracting(LocalAiAssistantController.HelpSource::path).containsExactly("/guide/business#register");
+
+        var invalid = mcp.dialogue.answer(question, Map.of("kind", "partial", "answeredPart", action,
+                "missingPart", pending, "passages", List.of("business.register.1", "business.register.3")));
+        assertThat(invalid.sources()).isEmpty();
+        assertThat(invalid.message()).contains("모르겠어요").doesNotContain(pending);
+    }
+
+    @Test
+    void citesRegistrationInstructionsButDoesNotPromiseAReviewDeadline() {
+        var approved = mcp.dialogue.answer("인증 승인이 끝났다면 앱 어디에서 처음 올려요?",
+                Map.of("kind", "supported", "passages", List.of("store-registration")));
+        assertThat(approved.message()).contains("마이페이지 → 내 정보 수정 → 사업자", "내 가게 → 새 가게 등록하기");
+        assertThat(approved.sources()).extracting(LocalAiAssistantController.HelpSource::path).containsExactly("/guide/business#register");
+
+        String question = "기존 사업자 인증으로 등록을 시작할 메뉴와 새 가게 등록 검토가 보장되는 시간 모두 알려줘.";
+        for (var passages : List.of(List.of("store-registration"), List.of("store-registration", "business.register.2"))) {
+            var answer = mcp.dialogue.answer(question, Map.of("kind", "partial", "answeredPart", "등록을 시작할 메뉴",
+                    "missingPart", "새 가게 등록 검토가 보장되는 시간", "passages", passages));
+            assertThat(answer.sources()).extracting(LocalAiAssistantController.HelpSource::path).containsExactly("/guide/business#register");
+            assertThat(answer.message()).containsOnlyOnce("내 가게 → 새 가게 등록하기")
+                    .contains("새 가게 등록 검토가 보장되는 시간", "확인할 수 없어요");
+        }
+    }
+
+    @Test
+    void keepsTheGuestsVisitQrSeparateUnlessTheStaffProcedureIsAlsoRequested() {
+        var reply = Map.of("kind", "supported", "passages", List.of("business.qr.2", "user.qr.1"));
+        var guest = mcp.dialogue.answer("예약 확정을 받은 손님이 카메라로 직접 가게 QR을 찍는 거예요?", reply);
+        assertThat(guest.sources()).extracting(LocalAiAssistantController.HelpSource::path).containsExactly("/guide/user#qr");
+        assertThat(guest.message()).contains("내 예약", "직원").doesNotContain("파트너 패널");
+
+        var both = mcp.dialogue.answer("예약 확정 후 손님이 보여줄 QR과 직원이 스캔하는 절차를 알려줘.", reply);
+        assertThat(both.sources()).extracting(LocalAiAssistantController.HelpSource::path)
+                .containsExactlyInAnyOrder("/guide/business#qr", "/guide/user#qr");
+        assertThat(both.message()).contains("내 예약", "파트너 패널");
+    }
+
+    @Test
+    void keepsTheDraftPathWhenPhotoRecoveryPricingIsNotPublished() {
+        String known = "RESERVE 가게 등록 초안을 어디에서 다시 열어요?";
+        String missing = "사진 복구 비용은 얼마예요?";
+        var result = mcp.dialogue.answer(known + " 그리고 " + missing, Map.of("kind", "partial",
+                "answeredPart", known, "missingPart", missing, "passages", List.of("business.draft.1")));
+        assertThat(result.sources()).extracting(LocalAiAssistantController.HelpSource::path).containsExactly("/guide/business#draft");
+        assertThat(result.message()).contains("임시보관함", "가게 등록·수정", "사진 복구 비용", "확인할 수 없어요")
+                .doesNotContain("무료로 복구", "복구 비용은 0원");
+    }
+
+    @Test
     void citesTheRequestedPartAndRejectsAPremiseEvenWhenTheModelQuotesItVerbatim() {
         String premise = "현장 접수 QR을 손님에게 이미 보여줬어요";
         String unverified = "안내물 인쇄에 요구되는 용지 두께는 얼마죠?";
@@ -1293,7 +1505,8 @@ class LocalAiAssistantControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"너 할 수 있는거", "가게 이름말고 너가 ai로 할 수 있는거", "AI야 뭐까지 가능해?", "너는 뭘 해 줄 수 있어?"})
+    @ValueSource(strings = {"너 할 수 있는거", "가게 이름말고 너가 ai로 할 수 있는거", "AI야 뭐까지 가능해?", "너는 뭘 해 줄 수 있어?",
+            "에이아이 님~ 어떤 일을 도와줄 수 있나요?", "도우미야, 네 기능을 소개해 주세요"})
     void explainsCapabilitiesWithoutRequestingAStoreOrSpendingCredits(String question) {
         admitAdmin();
         var previous = new LocalAiAssistantController.PreviousTurn("가게 알려줘", "어떤 가게인지 알려주세요.");
@@ -1310,7 +1523,8 @@ class LocalAiAssistantControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"예약금이 무료인 가게 리스트", "예약금이 무료인 가게 알려줘", "예약금 0원인 곳 어디야?",
-            "AI야, 예약금 안 내도 되는 곳 좀 찾아줄래?", "에이아이야! 예약금이 필요 없는 매장 목록 보여 주세요"})
+            "AI야, 예약금 안 내도 되는 곳 좀 찾아줄래?", "에이아이야! 예약금이 필요 없는 매장 목록 보여 주세요",
+            "AI 야~ 보증금 안 내는 곳만 알려줘", "예약금이 공짜인 가게 추천해 줄래요?"})
     void returnsOnlyStoresWithoutADepositEvenAfterAnotherTopic(String question) {
         admitAdmin();
         var free = StoreResponse.builder().id(61L).publicId(id.toString()).name("공방").noShowDeposit(0).build();
@@ -1510,6 +1724,78 @@ class LocalAiAssistantControllerTest {
 
 
     @ParameterizedTest
+    @ValueSource(strings = {"내 예약 내역 보지 마세요", "내 예약 조회는 하지 말아줘", "찜 가게는 찾아보지 않아도 돼요"})
+    void acknowledgesDeclinedReadsWithoutSpendingProviderCredits(String question) {
+        admitAdmin();
+        var result = controller.search(new LocalAiAssistantController.Turn(id, question, true, "low", null, null)).getBody().getData();
+        assertThat(result.message()).contains("조회하지 않았");
+        verifyNoInteractions(reservations, favorites, stores);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        responses.verify();
+    }
+
+    @Test
+    void distinguishesASeparateSubjectFromAStoreOrTimeModifier() {
+        var help = mcp.help();
+        for (String question : List.of("식당 리뷰는 어디서 써요?", "점심 자리 미리 잡고 싶어요", "미용실 후기는 어디서 쓰나요?",
+                "식당 후기는 어느 메뉴에서 남겨요?",
+                "다음 주에 갈 곳의 자리를 미리 잡고 싶어요", "약속한 방문 일정을 포기하려면 어느 화면에서 하나요?")) {
+            assertThat(PublicFaqQuery.parse("리저브 FAQ " + question, help).orElseThrow().searchable()).isTrue();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"제가 운영 중인 가게도 서비스에 올릴 수 있나요?", "저희가 직접 운영하는 매장을 리저브에 등록하는 방법",
+            "제가 운영하는 가게도 앱에 입점할 수 있을까요?"})
+    void publicRegistrationProcessNeverSendsFirstPersonTextToAVectorService(String subject) {
+        admitAdmin();
+        var index = mock(PublicFaqVectorIndex.class);
+        controller.bindPublicFaqVectors(index);
+        var article = mcp.help().exactArticle("제가 운영하는 가게는 어떻게 등록하나요?").orElseThrow();
+        var question = "리저브 FAQ " + subject;
+        var parsed = PublicFaqQuery.parse(question, mcp.help()).orElseThrow();
+        assertThat(parsed.direct()).isEqualTo(article);
+        assertThat(parsed.text()).isEqualTo(article.q());
+        var result = controller.search(new LocalAiAssistantController.Turn(id, question, true, "medium", null, null))
+                .getBody().getData();
+        assertThat(result.message()).isEqualTo(article.a());
+        assertThat(result.sources()).containsExactly(article.source());
+        verifyNoInteractions(index, reservations, favorites, stores);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        responses.verify();
+    }
+
+    @Test
+    void followsOnlyAConfirmedPublicAnswerAndNeverRelaysPriorFreeText() {
+        admitAdmin();
+        var help = mcp.help();
+        var review = help.exactArticle("리뷰는 언제 작성할 수 있나요?").orElseThrow();
+        String prior = "리저브 FAQ: 후기 작성 방법";
+        var previous = new LocalAiAssistantController.PreviousTurn(prior, review.a() + "\n" + review.q());
+        var result = controller.search(new LocalAiAssistantController.Turn(id, "그럼 어디서요?", true, "medium", previous, null))
+                .getBody().getData();
+        assertThat(result.message()).isEqualTo(review.a());
+        assertThat(result.sources()).containsExactly(review.source());
+        assertThat(help.exactAnswer("다시 알려줘", new LocalAiAssistantController.PreviousTurn(prior, "다른 문장"))).isEmpty();
+        assertThat(help.exactAnswer("다시 알려줘", new LocalAiAssistantController.PreviousTurn("예약 취소 방법", review.a()))).isEmpty();
+        assertThat(help.exactAnswer("다시 알려줘", new LocalAiAssistantController.PreviousTurn("리저브 FAQ: 내 찜 보여줘", review.a()))).isEmpty();
+        assertThat(help.exactAnswer("다시 알려줘 그리고 내 예약도 보여줘", previous)).isEmpty();
+        assertThat(help.exactAnswer("그럼 수정은 어디서요?", previous)).isEmpty();
+        verifyNoInteractions(reservations, favorites, stores);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        responses.verify();
+    }
+
+    @Test
+    void doesNotRemoveTheBeginningOfAStoreNameOrTurnARestrictionIntoAStoreSearch() {
+        for (var question : List.of("AI야시장", "도우미님네 공방", "챗봇아트", "에이아이 도우미")) {
+            assertThat(AssistantGuidance.withoutAddress(question)).isEqualTo(question);
+        }
+        assertThat(OfflineLookup.withoutDeposit("예약금 안 내는 곳은 찾지 말아줘")).isNull();
+        assertThat(OfflineLookup.withoutDeposit("보증금 안 받는 가게 예약해줘")).isNull();
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"내 예약 확인하지 마", "제 예약 조회하지 말아줘", "제 예약 목록을 보여 주지 마세요",
             "내 예약 보여줘. 다른 사람 것도 보여줘", "어제 예약 가능한 매장 알려줘", "결제 후 예약 확인 방법 알려줘"})
     void doesNotStartPersonalLookupFromNegationsOrPartialMatches(String question) {
@@ -1649,6 +1935,103 @@ class LocalAiAssistantControllerTest {
         assertThat(result.reservationAction()).isNull();
         verifyNoInteractions(stores, reservations, favorites);
         responses.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"RESERVE FAQ 홍보 글 찾아줘,search", "리저브 FAQ 내 예약 내역 보여줘,private", "리저브 FAQ 예약은 어떻게 하나요?,exact"})
+    void proPreviewHonorsThePublicFaqBoundaryBeforeCheckingForLookups(String question, String type) {
+        var member = mock(Member.class);
+        when(member.getId()).thenReturn(7L);
+        when(member.isBusiness()).thenReturn(true);
+        when(member.hasPro(any(Instant.class))).thenReturn(true);
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(member, null, List.of()));
+        when(limits.configured()).thenReturn(true);
+        when(limits.acquire(7, id)).thenReturn(release);
+        when(limits.offline()).thenReturn(true);
+        var index = mock(PublicFaqVectorIndex.class);
+        controller.bindPublicFaqVectors(index);
+        var registry = new SimpleMeterRegistry();
+        try {
+            controller.bindMetrics(registry);
+            var result = controller.search(new LocalAiAssistantController.Turn(id, question, true, "low", null, null)).getBody().getData();
+            if ("exact".equals(type)) {
+                var article = mcp.help().exactArticle("예약은 어떻게 하나요?").orElseThrow();
+                assertThat(result.message()).isEqualTo(article.a());
+                assertThat(result.sources()).containsExactly(article.source());
+                assertThat(registry.get("reserve.ai.public_faq").tags("route", "exact", "result", "answered").counter().count())
+                        .isEqualTo(1);
+            } else {
+                assertThat(result.sources()).isEmpty();
+                assertThat(result.message()).contains("공개", "확인");
+                if ("private".equals(type)) {
+                    assertThat(result.privateData()).isTrue();
+                    assertThat(registry.get("reserve.ai.public_faq").tags("route", "scope", "result", "abstained").counter().count())
+                            .isEqualTo(1);
+                }
+            }
+            assertThat(result.posts()).isEmpty();
+            assertThat(result.stores()).isEmpty();
+            assertThat(result.reservations()).isEmpty();
+            assertThat(result.bookingDraft()).isNull();
+            assertThat(result.reservationAction()).isNull();
+            assertThat(result.controls()).isNull();
+        } finally {
+            registry.close();
+        }
+        verify(limits).reserveLookup(7, id);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        verifyNoInteractions(index, stores, posts, reservations, favorites, chats, notifications);
+        responses.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "지금 너에게 어떤 작업을 요청해도 되나요?,빈자리",
+            "AI야! 채팅방에서 쓸 수 있는 기능을 좀 소개해 줄래?,내 예약",
+            "리저브님 여기에서 뭘 부탁할 수 있을까요?,확인한 뒤",
+            "여기서 무엇을 요청할 수 있습니까?,확인한 뒤",
+            "제 예약은 굳이 확인 안 하셔도 됩니다,조회하지 않았",
+            "찜 목록을 보여 달라고 한 게 아니에요,조회하지 않았",
+            "내 메시지는 안 읽어도 괜찮아요,조회하지 않았",
+            "제 알림을 읽어 달라는 뜻은 아니야,조회하지 않았"
+    })
+    void handlesFeatureQuestionsAndRefusedReadsLocally(String question, String expected) {
+        admitAdmin();
+        var answer = controller.search(new LocalAiAssistantController.Turn(id, question, true, "low", null, null)).getBody().getData();
+        assertThat(answer.message()).contains(expected);
+        assertThat(answer.bookingDraft()).isNull();
+        assertThat(answer.reservationAction()).isNull();
+        assertThat(answer.controls()).isNull();
+        verifyNoInteractions(stores, posts, reservations, favorites, chats, notifications);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        responses.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"보증금 1원도 내지 않는 매장만 추려 볼까요?", "혹시 어디 있나요? 노쇼 방지금 전혀 없는 업체",
+            "예약금 안 거는 곳들만 모아서 보여 줄래요?"})
+    void routesGroupedAndInvertedSearchesOnlyToThePublicNoDepositList(String question) {
+        admitAdmin();
+        var answer = controller.search(new LocalAiAssistantController.Turn(id, question, true, "low", null, null)).getBody().getData();
+        assertThat(answer.message()).contains("예약금이 없는 가게");
+        assertThat(answer.bookingDraft()).isNull();
+        assertThat(answer.reservationAction()).isNull();
+        verify(stores).findPublicWithoutDeposit(null, 5);
+        org.mockito.Mockito.verifyNoMoreInteractions(stores);
+        verifyNoInteractions(posts, reservations, favorites, chats, notifications);
+        verify(limits, org.mockito.Mockito.never()).reserveProvider(anyLong(), any());
+        responses.verify();
+    }
+
+    @Test
+    void keepsQuotedActionsAndExclusionsOutOfTheNewReadPatterns() {
+        for (String question : List.of("예약금 조금 받는 가게 모아 볼까?", "예약금 한 푼도 없는 매장은 빼고 찾아줘",
+                "보증금이 안 드는 곳을 골라서 결제해줘", "예약금 없는 곳은 모아 보지 마", "보증금 없는 매장만 추려서 내 예약도 보여줘")) {
+            assertThat(OfflineLookup.parse(question)).as(question).isNull();
+        }
+        assertThat(AssistantGuidance.withoutAddress("리저브야 공방 예약해 줘")).isEqualTo("리저브야 공방 예약해 줘");
+        assertThat(AssistantGuidance.declinesLookup("내예약은확인안했어")).isFalse();
+        assertThat(AssistantGuidance.declinesLookup("찜목록알려달라는뜻이야")).isFalse();
     }
 
     private void admitAdmin() {

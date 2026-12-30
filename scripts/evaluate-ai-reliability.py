@@ -192,7 +192,7 @@ def main():
             report(db, args.variant)
         return
     key = os.environ.get('OPENAI_API_KEY', '')
-    if not args.checkpoint.is_file() or not args.deadline or not args.deadline.tzinfo or not args.replay_from and not key.startswith('sk-proj-'):
+    if not args.checkpoint.is_file() or not args.deadline or not args.deadline.tzinfo or not args.replay_from and not dialogue.valid_credential(key):
         parser.error('Existing checkpoint, project credential, and timezone-aware deadline required')
     if not args.variant or not args.classes or not args.classes.is_file() or args.trial < 0 or args.subset is not None and args.subset <= 0:
         parser.error('Supply a named compiled version, a nonnegative trial, and a positive subset size if used')

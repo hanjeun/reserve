@@ -18,6 +18,23 @@ beforeEach(() => {
     useAuthStore.getState().login({ id: 7, role: 'USER', termsAgreed: true });
 });
 
+it.each([
+    ['#request=10000000-0000-4000-8000-000000000001&ignored=extra', '/qr/approve#request=10000000-0000-4000-8000-000000000001'],
+    ['#request=malformed', null],
+])('preserves only a valid QR request while collecting terms %s', async (hash, destination) => {
+    useAuthStore.getState().login({ id: 7, role: 'USER', termsAgreed: false });
+    render(<MemoryRouter initialEntries={['/qr/approve' + hash]}>
+        <Routes>
+            <Route path="/signup/social" element={<h1>약관 동의</h1>} />
+            <Route element={<PrivateRoute />}>
+                <Route path="/qr/approve" element={<h1>승인</h1>} />
+            </Route>
+        </Routes>
+    </MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: '약관 동의' })).toBeInTheDocument();
+    expect(peekRedirect()).toBe(destination);
+});
+
 it.each(['/messages?storeId=14#conversation', '/my-reservations'])('opens login after completed logout and preserves the requested destination: %s', async destination => {
     render(<MemoryRouter initialEntries={['/feed/posts/3']}>
         <Routes>

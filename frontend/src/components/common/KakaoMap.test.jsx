@@ -3,6 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { createStoreOverlayContent } from './kakaoMapOverlay';
 
 describe('KakaoMap store overlay security boundary', () => {
+    it('places the arrow tip at the bottom anchor without a font-dependent offset', () => {
+        const content = createStoreOverlayContent('합성 가게', vi.fn());
+        const arrow = content.querySelector('[aria-hidden="true"]');
+        expect(content.style.display).toBe('flex');
+        expect(content.style.top).toBe('-6px');
+        expect(arrow.style.bottom).toBe('-7px');
+        expect(arrow.style.left).toBe('50%');
+    });
+
     it('keeps store and address input out of HTML event-handler strings', () => {
         const storeName = `가게 <img src=x onerror=alert('name')>`;
         const restore = vi.fn();

@@ -165,6 +165,7 @@ public class ChatIntroService {
                     && items.contains(suggested.source()) && supportsSemantic(faqText(question), suggested.source())
                     ? suggested.source().answer() : null;
         }
+        if (!publicQuestion(faqText(question))) return null;
         String literal = faqLiteral(question);
         var exact = items.stream().filter(item -> literal.equals(faqLiteral(item.question()))).toList();
         var answers = exact.stream().map(ReplySource::answer).distinct().toList();
@@ -179,7 +180,10 @@ public class ChatIntroService {
     }
 
     private static boolean isAutomaticReplyQuestion(String question) {
-        return question != null && !question.isBlank() && question.length() <= 240 && publicQuestion(faqText(question));
+        if (question == null || question.isBlank() || question.length() > 240) return false;
+        String text = faqText(question);
+        var lesson = StoreFaqConditions.lesson(text);
+        return publicQuestion(lesson == null ? text : lesson.query());
     }
 
     private static List<ReplySource> learnedReplies(StoreAiKnowledge knowledge) {
@@ -229,7 +233,10 @@ public class ChatIntroService {
         var noAnswer = StoreAiKnowledge.Preview.immediate(null);
         if (question == null || question.isBlank() || question.length() > 240) return noAnswer;
         String normalized = faqText(question);
-        if (!publicQuestion(normalized)) return noAnswer;
+        if (!publicQuestion(normalized)) {
+            if (exactOnly || StoreFaqConditions.lesson(normalized) == null) return noAnswer;
+            return semanticPreview(normalized, knowledge, learnedReplies(knowledge));
+        }
         String literal = faqLiteral(normalized);
         if (literal.isEmpty()) return noAnswer;
         var learned = learnedReplies(knowledge);
@@ -278,8 +285,14 @@ public class ChatIntroService {
 
     private static StoreAiKnowledge.Preview semanticPreview(String normalized, StoreAiKnowledge knowledge, List<ReplySource> learned) {
         if (normalized.length() > 300 || faqLiteral(normalized).isEmpty()) return StoreAiKnowledge.Preview.immediate(null);
-        var candidates = learned.stream().filter(item -> publicQuestion(faqText(item.question())) && supportsSemantic(normalized, item)).toList();
-        return new StoreAiKnowledge.Preview(null, normalized, knowledge, candidates);
+        var lesson = StoreFaqConditions.lesson(normalized);
+        String query = lesson == null ? normalized : lesson.query();
+        if (!publicQuestion(query)) return StoreAiKnowledge.Preview.immediate(null);
+        var candidates = learned.stream().filter(item -> publicQuestion(faqText(item.question()))
+                && supportsSemantic(query, item, lesson)).toList();
+        // 수업 또는 수령 방법을 한 가지로 확정할 수 없으면 다른 문답을 추측하지 않아요.
+        if (lesson != null && candidates.size() != 1) return StoreAiKnowledge.Preview.immediate(null);
+        return new StoreAiKnowledge.Preview(null, query, knowledge, candidates);
     }
 
     public ChatIntroResponse.ReplySource confirmSemanticReply(Member owner, Long storeId, StoreAiKnowledge.Preview preview, ReplySource match) {
@@ -304,7 +317,14 @@ public class ChatIntroService {
     }
 
     private static boolean supportsSemantic(String question, ReplySource source) {
+        var lesson = StoreFaqConditions.lesson(question);
+        return supportsSemantic(lesson == null ? question : lesson.query(), source, lesson);
+    }
+
+    private static boolean supportsSemantic(String question, ReplySource source, StoreFaqConditions.Lesson lesson) {
         String evidence = faqText(source.question() + " " + source.answer());
+        if (lesson != null && !lesson.supportedBy(evidence)) return false;
+        if (lesson != null && !lesson.pickup()) evidence = evidence.replace("도예", "도자기");
         return StoreFaqConditions.from(question).isSupportedBy(question, evidence)
                 && StoreFaqConditions.supportsSemanticDetails(question, evidence);
     }

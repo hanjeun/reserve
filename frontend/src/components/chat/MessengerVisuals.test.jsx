@@ -111,9 +111,9 @@ describe('messenger image display boundary', () => {
     });
 
     it('versions the messenger cover by its actual contents', () => {
-        const revision = createHash('sha256').update(readFileSync(resolve(cwd(), 'public/og-image.png')))
+        const revision = createHash('sha256').update(readFileSync(resolve(cwd(), 'public/images/messenger-cover-light.png')))
             .digest('hex').slice(0, 12);
-        expect(MESSENGER_COVER_IMAGE).toBe(`/og-image.png?v=${revision}`);
+        expect(MESSENGER_COVER_IMAGE).toBe(`/images/messenger-cover-light.png?v=${revision}`);
         expect(getMessengerImageUrl(MESSENGER_COVER_IMAGE)).toBe(MESSENGER_COVER_IMAGE);
     });
 

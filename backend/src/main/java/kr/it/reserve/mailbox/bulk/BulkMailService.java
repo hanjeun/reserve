@@ -4,7 +4,6 @@ import kr.it.reserve.file.service.MailAttachment;
 import kr.it.reserve.global.error.BusinessException;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.mailbox.service.AdminMailService;
-import kr.it.reserve.member.repository.MemberRepository;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
@@ -13,22 +12,19 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 public final class BulkMailService {
     private final BulkMailStore store;
     private final AdminMailService mail;
-    private final MemberRepository members;
     private final RateLimiter rates;
     private final String from;
     private final boolean local;
     private final Clock clock;
 
-    BulkMailService(BulkMailStore store, AdminMailService mail, MemberRepository members, RateLimiter rates,
+    BulkMailService(BulkMailStore store, AdminMailService mail, RateLimiter rates,
                     String from, boolean local, Clock clock) {
         this.store = store;
         this.mail = mail;
-        this.members = members;
         this.rates = rates;
         this.from = from;
         this.local = local;
@@ -50,13 +46,6 @@ public final class BulkMailService {
         if (existing.isPresent()) return existing.get();
         if (!rates.tryConsume("admin:" + admin, RateLimiter.Policy.ADMIN_MAIL_BATCH)) {
             throw new BusinessException("일괄 발송 요청이 많아요. 잠시 후 다시 시도해주세요.", HttpStatus.TOO_MANY_REQUESTS);
-        }
-        if (request.requiresConsent()) {
-            var allowed = members.findConsentingMailAddresses(to).stream()
-                    .map(value -> value.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
-            if (!allowed.containsAll(to)) {
-                throw new BusinessException("광고 수신 동의를 확인할 수 없는 주소가 있어요.", HttpStatus.BAD_REQUEST);
-            }
         }
         var payload = new BulkMailPayload(from, request.subject(), request.body(), mail.buildReplyHtml(request.body()),
                 request.requiresConsent(), files);

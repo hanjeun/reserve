@@ -105,7 +105,7 @@ function WaitingJoinForm({ store, preview, isPC }: Props) {
         description: '가게에 도착해 안내된 현장 접수 QR을 휴대폰 카메라로 스캔해주세요. QR을 스캔하는 것만으로 접수되지는 않아요.',
     } : {
         title: '방문 전에 원격 접수해요',
-        description: '아래 버튼에서 웨이팅을 접수할 수 있어요. 예약 시간을 선택하는 대신 대기 번호를 받고 호출을 기다려요.',
+        description: '접수 후 대기 번호를 받고 호출을 기다려요.',
     };
     const joinClassName = `reserve-waiting-join${store.reservationEnabled !== false ? ' reserve-waiting-join--after-reservation' : ''}`;
     return <section className={joinClassName} aria-label="가게 웨이팅 접수">
@@ -114,20 +114,20 @@ function WaitingJoinForm({ store, preview, isPC }: Props) {
                 : onsite ? '가게에 도착한 뒤 현장 QR로 대기 번호를 받아요.' : '방문 전에 원격으로 대기 번호를 받아요.'}</p>
             {paused && <p className="reserve-waiting-join-status" role="status">웨이팅 접수가 잠시 중지돼 있어요. 기존 대기는 유지되고 호출·입장 안내를 확인할 수 있어요.</p>}
             <ol className="reserve-waiting-join-steps" aria-label="웨이팅 이용 순서">
-                <li><div><strong>회원가입·로그인해요</strong>
-                    <p>앱에서 접수하려면 로그인이 필요해요. 계정이 없다면 먼저 회원가입해주세요.</p></div></li>
+                {!loggedIn && <li><div><strong>로그인해요</strong>
+                    <p>계정이 없다면 먼저 회원가입해주세요.</p></div></li>}
                 <li><div><strong>{intakeGuide.title}</strong><p>{intakeGuide.description}</p></div></li>
                 <li><div><strong>인원과 동의를 확인해요</strong>
-                    <p>함께 입장할 인원을 입력하고 개인정보 제공에 동의한 뒤, 접수하기를 눌러주세요. 접수가 완료되면 대기 번호가 생겨요.</p></div></li>
+                    <p>함께 입장할 인원을 입력하고 개인정보 제공에 동의한 뒤 접수해주세요.</p></div></li>
                 <li><div><strong>내 예약에서 순서를 확인해요</strong>
-                    <p>내 예약의 웨이팅에서 앞에 남은 팀과 호출 상태를 확인해요. 호출되면 입장 QR을 직원에게 보여주세요. 방문이 어렵다면 접수를 취소할 수 있어요.</p></div></li>
+                    <p>앞에 남은 팀과 호출 상태를 확인해요. 호출되면 직원에게 입장 QR을 보여주세요. 방문이 어렵다면 취소할 수 있어요.</p></div></li>
             </ol>
-            <div className="reserve-waiting-join-actions">
+            <div className="reserve-action-pair reserve-waiting-join-actions">
+                {loggedIn && !preview && <TextLink to="/my-reservations?tab=waiting" className="reserve-waiting-my-link">내 웨이팅 확인</TextLink>}
                 {allowed && <Button variant="primary" block onClick={start} disabled={preview || pending}>
                     {loggedIn ? termsNotAgreed ? '이용 동의하고 접수' : '웨이팅 접수' : '로그인하고 접수'}
                 </Button>}
                 {!paused && !allowed && !loggedIn && <Button variant="primary" block onClick={goToLogin} disabled={preview}>로그인하기</Button>}
-                {loggedIn && !preview && <TextLink to="/my-reservations?tab=waiting" className="reserve-waiting-my-link">내 웨이팅 확인</TextLink>}
             </div>
         </StoreActionPanel>
         <FormModal title={`${store.name} 웨이팅`} open={open} onClose={() => { if (!operation.current) setOpen(false); }}

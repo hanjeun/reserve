@@ -28,7 +28,7 @@ describe('메신저 최초 로딩', () => {
         expect(screen.getByLabelText('대화 목록을 불러오는 중')).toBeInTheDocument();
         expect(container.querySelector('.reserve-messenger--panel')).toBeInTheDocument();
         expect(container.querySelector('.reserve-messenger-list-heading .reserve-messenger-list-actions')).toBeInTheDocument();
-        expect(container.querySelector('.reserve-messenger-list-filters .reserve-segmented')).toBeInTheDocument();
+        expect(container.querySelector('.reserve-messenger-list-filters .reserve-segmented')).toHaveClass('reserve-segmented--filled');
         expect(container.querySelector('.reserve-messenger-list-scroll .reserve-messenger-row')).toBeInTheDocument();
         expect(container.querySelector('.reserve-messenger-list-scroll + .reserve-messenger-footer')).toBeInTheDocument();
     });

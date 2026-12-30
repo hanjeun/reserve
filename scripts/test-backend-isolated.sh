@@ -247,7 +247,8 @@ if [[ "$streams" == 1 ]]; then
     [[ "$stream_bound" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]] || { printf 'Invalid stream fixture port\n' >&2; exit 1; }
     fixture_environment+=("RESERVE_TEST_STREAMS_PORT=${BASH_REMATCH[1]}" "RESERVE_TEST_OUTBOX_MYSQL=1"
         "RESERVE_TEST_OUTBOX_REDIS=1" "RESERVE_TEST_OUTBOX_PASSWORD=$stream_password"
-        "RESERVE_TEST_MAIL_REDIS=1" "RESERVE_TEST_MAIL_PASSWORD=$stream_password")
+        "RESERVE_TEST_MAIL_REDIS=1" "RESERVE_TEST_MAIL_PASSWORD=$stream_password"
+        "RESERVE_TEST_QR_REDIS=1" "RESERVE_TEST_QR_PASSWORD=$stream_password")
     stream_ready=false
     for ((attempt=0; attempt<30; attempt++)); do
         if [[ "$(REDISCLI_AUTH="$stream_password" docker --context default exec -e REDISCLI_AUTH "$stream_id" redis-cli ping 2>/dev/null)" == PONG ]]; then

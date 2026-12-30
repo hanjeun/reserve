@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Upload } from 'antd';
 import LoadingUpload from './LoadingUpload';
+import ProfilePhotoGesture from './ProfilePhotoGesture';
 import ImageUploadButton from './ImageUploadButton';
 import LoadingStatus from './LoadingStatus';
 import { SpinIndicator } from './Loading';
@@ -37,6 +38,8 @@ export default function ProfilePhotoUpload({ src, disabled = false, uploading = 
     return <div style={{ width: '100%' }}>
         <LoadingUpload className="reserve-profile-photo-upload" listType="picture-circle" fileList={files} maxCount={1} multiple={false}
             accept={IMAGE_ACCEPT} disabled={locked} aria-label={label} beforeUpload={select}
+            itemRender={(item, file, current, actions) => <ProfilePhotoGesture src={file.url}
+                disabled={locked || !current.includes(file)} onDiscard={onRemove ? actions.remove : undefined}>{item}</ProfilePhotoGesture>}
             onClickCapture={suppressLinkNavigation} onPreview={file => handlePreview(file, files)} onRemove={remove}
             showUploadList={{ showPreviewIcon: true, showRemoveIcon: Boolean(onRemove), showDownloadIcon: false }}>
             {files.length === 0 && <button type="button" className="reserve-profile-image-button" aria-label={`${label} 선택`} disabled={locked}

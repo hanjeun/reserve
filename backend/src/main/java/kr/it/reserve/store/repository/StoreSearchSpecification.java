@@ -31,7 +31,21 @@ public final class StoreSearchSpecification {
     private static final char LIKE_ESCAPE = '!';
     private static final double EARTH_RADIUS_KM = 6_371.0088;
 
-    public record DistanceCandidates(Double latitude, Double longitude, double radiusKm) {}
+    public record DistanceBand(String publicId, String name, String address, String zipCode, double kilometres) {
+        @Override public String toString() { return "DistanceBand[redacted]"; }
+    }
+
+    public record DistanceCandidates(Double latitude, Double longitude, double radiusKm, List<DistanceBand> bands) {
+        public DistanceCandidates {
+            bands = bands.stream().filter(b -> b.kilometres() >= 0 && b.kilometres() <= radiusKm).toList();
+        }
+
+        public DistanceCandidates(Double latitude, Double longitude, double radiusKm) {
+            this(latitude, longitude, radiusKm, List.of());
+        }
+
+        @Override public String toString() { return "DistanceCandidates[redacted]"; }
+    }
 
     private StoreSearchSpecification() {
     }
@@ -88,16 +102,48 @@ public final class StoreSearchSpecification {
             }
 
             boolean distanceSort = "distance".equals(sort) && latitude != null && longitude != null;
+            Expression<Double> distanceOrder = null;
             if (distanceSort) {
-                addBoundingBoxPredicate(
-                        predicates, root, builder, latitude, longitude, distanceCandidateRadiusKm);
+                List<Predicate> box = new ArrayList<>();
+                addBoundingBoxPredicate(box, root, builder, latitude, longitude, distanceCandidateRadiusKm);
+                Predicate candidates = builder.and(box.toArray(Predicate[]::new));
+                if (!isCountQuery(query)) distanceOrder = distanceCosine(root, builder, latitude, longitude);
+                // 좌표 없는 가게는 검토한 주소에만 정렬 구간을 적용하고 공개·검색 조건은 그대로 유지한다.
+                if (!distanceCandidates.bands().isEmpty()) {
+                    CriteriaBuilder.Case<Double> order = builder.selectCase();
+                    for (DistanceBand band : distanceCandidates.bands()) {
+                        Predicate match = reviewedStore(root, builder, band);
+                        candidates = builder.or(candidates, match);
+                        if (distanceOrder != null) {
+                            order.when(match, Math.cos(band.kilometres() / EARTH_RADIUS_KM));
+                        }
+                    }
+                    if (distanceOrder != null) distanceOrder = order.otherwise(distanceOrder);
+                }
+                predicates.add(candidates);
             }
 
             if (!isCountQuery(query)) {
-                applyOrdering(root, query, builder, sort, latitude, longitude, today);
+                applyOrdering(root, query, builder, sort, distanceOrder, today);
             }
             return builder.and(predicates.toArray(Predicate[]::new));
         };
+    }
+
+    private static Predicate reviewedStore(Root<Store> root, CriteriaBuilder builder, DistanceBand band) {
+        return builder.and(
+                builder.isNull(root.get("latitude")), builder.isNull(root.get("longitude")),
+                builder.isFalse(root.get("personalRegistration")),
+                builder.equal(root.get("publicId"), band.publicId()),
+                exactText(root.get("name"), band.name(), builder),
+                exactText(root.get(ADDRESS_FIELD), band.address(), builder),
+                exactText(root.get("zipCode"), band.zipCode(), builder));
+    }
+
+    private static Predicate exactText(Expression<String> field, String expected, CriteriaBuilder builder) {
+        // MySQL의 기본 문자열 비교가 무시하는 대소문자와 뒤 공백까지 검토값과 같아야 한다.
+        return builder.and(builder.equal(field, expected),
+                builder.equal(builder.length(builder.replace(field, expected, "")), 0));
     }
 
     private static void addKeywordPredicate(
@@ -244,8 +290,7 @@ public final class StoreSearchSpecification {
             CriteriaQuery<?> query,
             CriteriaBuilder builder,
             String sort,
-            Double latitude,
-            Double longitude,
+            Expression<Double> distanceOrder,
             LocalDate today) {
         List<Order> orders = new ArrayList<>();
         Subquery<Long> promotedStores = query.subquery(Long.class);
@@ -263,7 +308,9 @@ public final class StoreSearchSpecification {
                 .otherwise(1);
         orders.add(builder.asc(promotionRank));
         switch (sort) {
-            case "distance" -> orders.add(builder.desc(distanceCosine(root, builder, latitude, longitude)));
+            case "distance" -> {
+                if (distanceOrder != null) orders.add(builder.desc(distanceOrder));
+            }
             case "recommended" -> {
                 orders.add(builder.desc(builder.coalesce(root.get("rating"), 0.0)));
                 orders.add(builder.desc(builder.coalesce(root.get("reviewCount"), 0)));

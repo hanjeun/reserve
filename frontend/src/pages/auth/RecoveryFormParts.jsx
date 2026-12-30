@@ -3,7 +3,8 @@ import { Flex, Form } from 'antd';
 import FormInput from '../../components/common/FormInput';
 import TextLink from '../../components/common/TextLink';
 import { VALIDATION_RULES } from '../../utils/validation';
-import { animation, colors, fontSize } from '../../styles/tokens';
+import { animation, fontSize } from '../../styles/tokens';
+import VerificationTime from '../../components/common/VerificationTime';
 
 export function RecoveryLoginLink() {
     return <Flex justify="center" style={{ marginTop: 20 }}>
@@ -21,8 +22,8 @@ export function RecoveryEmailFields({ emailPlaceholder, sent, pending, timeLeft,
                 buttonLoading={pending === 'send'} buttonDisabled={Boolean(pending)} onButtonClick={onSend} />
         </Form.Item>
         {sent && <Form.Item name="verificationCode" validateTrigger={[]} rules={[{ required: true, message: '인증번호를 입력해주세요' }]}
-            style={{ animation: animation?.slideUpIn }} extra={<span role={codeNotice ? 'status' : undefined}
-                style={{ color: timeLeft <= 60 ? colors.error.main : colors.text.tertiary, fontSize: 12 }}>{codeNotice || timerText}</span>}>
+            style={{ animation: animation?.slideUpIn }}
+            extra={<VerificationTime text={codeNotice || timerText} warning={timeLeft <= 60} announce={Boolean(codeNotice)} />}>
             <FormInput.WithButton placeholder="6자리 인증번호" buttonText="확인" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
                 disabled={Boolean(pending)} buttonLoading={pending === 'verify'} buttonDisabled={!timeLeft || Boolean(pending)} onButtonClick={onVerify} />
         </Form.Item>}

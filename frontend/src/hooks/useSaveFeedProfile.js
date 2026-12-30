@@ -6,6 +6,7 @@ import { assertCurrentSession } from '../api/sessionScope';
 import useAuthStore from '../store/useAuthStore';
 import { reviewKeys } from './queryKeys';
 import { isEditVersion } from '../utils/assistantEditVersion';
+import { profilePayload } from '../utils/feedProfileDraft';
 
 /* 첫 글쓰기와 마이페이지에서 같은 프로필을 편집한다. */
 export default function useSaveFeedProfile(onSaved, guard) {
@@ -15,13 +16,7 @@ export default function useSaveFeedProfile(onSaved, guard) {
         ...(guard && { networkMode: 'always', retry: false, gcTime: 0 }),
         mutationFn: async values => {
             assertCurrentSession(values.session);
-            const activityVisibility = values.activityVisibility && Object.fromEntries(Object.entries(values.activityVisibility)
-                .map(([activity, audience]) => [activity, audience === 'INHERIT' ? null : audience]));
-            const data = { nickname: values.nickname.trim(), bio: values.bio?.trim() || '',
-                visibility: values.visibility, resetPhoto: values.resetPhoto === true,
-                ...(values.expectedVersion != null && { expectedVersion: values.expectedVersion }),
-                ...(activityVisibility && { activityVisibility }),
-                ...(typeof values.acceptsDirectMessages === 'boolean' && { acceptsDirectMessages: values.acceptsDirectMessages }) };
+            const data = profilePayload(values);
             if (guard) {
                 if (data.expectedVersion !== 'new' && !isEditVersion(data.expectedVersion)) {
                     throw new Error('최신 프로필을 확인할 수 없어요. 마이페이지에서 다시 확인해 주세요.');

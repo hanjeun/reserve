@@ -5,6 +5,7 @@ import useInputModality from '../../hooks/useInputModality';
 import useTouchTapGuard from '../../hooks/useTouchTapGuard';
 import { PHOTO_SORT_HOLD_MS } from '../../utils/photoPreview';
 import LoadingImage from './LoadingImage';
+import Tooltip from './Tooltip';
 import { DeleteOutlined, EyeOutlined } from './icons';
 
 const TOOL_TARGET = 44;
@@ -58,13 +59,12 @@ export default function PhotoUploadThumbnail({ src, file, alt, crossOrigin, clas
             alt={active ? alt : ''} crossOrigin={crossOrigin} draggable={false} className="reserve-photo-upload-image"
             onLoad={event => measure(event.currentTarget)} onError={() => setLoadedPhoto({ url, ratio: 0 })} /></div>}
         {hasTools && <div {...(!previewOnTap ? tap : {})} className="reserve-photo-actions" aria-hidden={!active || undefined}>
-            {canPreview && <button type="button" aria-label={previewLabel} disabled={!active}
-                onClick={() => onPreview(url)} onKeyDown={onPreviewKeyDown}><EyeOutlined aria-hidden="true" /></button>}
-            {onRemove && <button type="button" aria-label={removeLabel} disabled={removeDisabled || !active}
-                onClick={onRemove}><DeleteOutlined aria-hidden="true" /></button>}
+            {canPreview && <Tooltip title={previewLabel} disabled={inputModality === 'touch'}><button type="button" aria-label={previewLabel} disabled={!active}
+                className={previewOnTap ? 'reserve-photo-quick-preview' : undefined}
+                onClick={() => onPreview(url)} onKeyDown={onPreviewKeyDown}><EyeOutlined aria-hidden="true" /></button></Tooltip>}
+            {onRemove && <Tooltip title={removeLabel} disabled={inputModality === 'touch'}><button type="button" aria-label={removeLabel} disabled={removeDisabled || !active}
+                onClick={onRemove}><DeleteOutlined aria-hidden="true" /></button></Tooltip>}
         </div>}
-        {previewOnTap && <button type="button" tabIndex={-1} aria-hidden="true" disabled={!active}
-            className="reserve-photo-quick-preview" onClick={() => onPreview(url)} />}
     </div>;
 }
 

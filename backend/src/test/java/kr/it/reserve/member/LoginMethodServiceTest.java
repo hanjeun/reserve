@@ -12,6 +12,7 @@ import kr.it.reserve.global.security.PwnedPasswordChecker;
 import kr.it.reserve.member.entity.*;
 import kr.it.reserve.member.repository.*;
 import kr.it.reserve.member.service.LoginMethodService;
+import kr.it.reserve.member.service.MarketingConsentRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,6 +45,7 @@ class LoginMethodServiceTest {
     private final EmailService emails = mock(EmailService.class);
     private final TokenProvider tokens = mock(TokenProvider.class);
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
+    private final MarketingConsentRecorder recorder = mock(MarketingConsentRecorder.class);
     private final Map<String, LoginMethodChallenge> rows = new HashMap<>();
     private LoginMethodService service;
     private final kr.it.reserve.member.mfa.MfaService mfa = mock(kr.it.reserve.member.mfa.MfaService.class);
@@ -53,6 +55,7 @@ class LoginMethodServiceTest {
         service = new LoginMethodService(members, challenges, subjects, refresh, resets, emails, tokens,
                 mock(PwnedPasswordChecker.class), mock(ApplicationEventPublisher.class));
         ReflectionTestUtils.setField(service, "mfa", mfa);
+        ReflectionTestUtils.setField(service, "consentRecorder", recorder);
         when(mfa.browserStatus(any())).thenReturn("DISABLED");
         when(mfa.linkBinding(any(), any())).thenReturn("disabled");
         when(mfa.consumeSensitive(any(), any())).thenReturn(new kr.it.reserve.member.mfa.MfaService.SensitiveProof(NOW.plusMinutes(5), false, "disabled"));
@@ -175,6 +178,8 @@ class LoginMethodServiceTest {
     @Test void linkingKeepsTheExistingOwnerAndProfileAndRevokesPreviousSessions() {
         String previousHash = member.getPassword();
         assertThat(complete(flow(false), "naver-owner")).isSameAs(member);
+        assertThat(member.getMailAddressVersion()).isNull();
+        verifyNoInteractions(recorder);
         assertThat(member.getId()).isEqualTo(7L);
         assertThat(member.getRole()).isEqualTo(Role.BUSINESS);
         assertThat(member.getName()).isEqualTo("사업자 기존 이름");
@@ -239,8 +244,11 @@ class LoginMethodServiceTest {
         assertThatThrownBy(() -> complete(flow(AuthProvider.GOOGLE, false), AuthProvider.GOOGLE, "google-owner", member.getEmail(), Map.of("email_verified", false)))
                 .isInstanceOf(OAuth2AuthenticationException.class);
         assertThat(member.getProvider()).isEqualTo(AuthProvider.LOCAL);
-        assertThat(complete(flow(AuthProvider.GOOGLE, false), AuthProvider.GOOGLE, "google-owner", "Owner@Gmail.com", Map.of("email_verified", true))).isSameAs(member);
+        assertThat(complete(flow(AuthProvider.GOOGLE, false), AuthProvider.GOOGLE, "google-owner", "Owner@Gmail.com",
+                Map.of("email", "Owner@Gmail.com", "email_verified", true))).isSameAs(member);
         assertThat(member.getEmail()).isEqualTo("owner@gmail.com");
+        assertThat(member.getMailAddressVersion()).isNotNull();
+        verify(recorder).addressChanged(member);
     }
     @Test void kakaoLinkRequiresBothEmailValidityAndVerification() {
         member.setEmail("owner@kakao.com");
@@ -251,8 +259,10 @@ class LoginMethodServiceTest {
             assertThat(member.getProvider()).isEqualTo(AuthProvider.LOCAL);
         }
         complete(flow(AuthProvider.KAKAO, false), AuthProvider.KAKAO, "kakao-owner", member.getEmail(),
-                Map.of("kakao_account", Map.of("is_email_valid", true, "is_email_verified", true)));
+                Map.of("kakao_account", Map.of("email", member.getEmail(), "is_email_valid", true, "is_email_verified", true)));
         assertThat(member.getProvider()).isEqualTo(AuthProvider.KAKAO);
+        assertThat(member.getMailAddressVersion()).isNotNull();
+        verify(recorder).addressChanged(member);
     }
     @Test void anIdentityAlreadyOwnedByAnotherMemberIsNotMerged() {
         MockHttpServletRequest request = flow(false);
@@ -356,8 +366,12 @@ class LoginMethodServiceTest {
     }
     @Test void passwordSetupRequiresFreshSocialProofAndAnEmailCodeAndPreservesMembership() {
         socialOnly();
+        member.confirmMailAddress(member.getEmail());
+        String previous = member.getMailAddressVersion();
         var issued = service.sendPasswordCode(member, NOW.minusSeconds(30), "Owner@Example.test");
         String code = sentCode();
+        assertThat(member.getMailAddressVersion()).isEqualTo(previous);
+        verifyNoInteractions(recorder);
         assertThat(rows.get(issued.challengeId()).getCodeHash()).isNotEqualTo(code);
         service.setPassword(member, NOW.minusSeconds(30), issued.challengeId(), code, "NewPassword123!", "NewPassword123!");
         assertThat(encoder.matches("NewPassword123!", member.getPassword())).isTrue();
@@ -367,8 +381,12 @@ class LoginMethodServiceTest {
         assertThat(member.getAuthVersion()).isEqualTo(1);
         assertThat(rows.get(issued.challengeId()).isConsumed()).isTrue();
         assertThat(rows.get(issued.challengeId()).getCodeHash()).isNull();
+        assertThat(member.getSecurityContactEmail()).isEqualTo(member.getEmail()).isEqualTo("owner@example.test");
+        assertThat(member.getMailAddressVersion()).isNotNull().isNotEqualTo(previous);
         assertThatThrownBy(() -> service.setPassword(member, NOW, issued.challengeId(), code, "OtherPassword123!", "OtherPassword123!"))
                 .isInstanceOf(MemberException.class);
+        verify(recorder).addressChanged(member);
+        verifyNoMoreInteractions(recorder);
     }
     @Test void fiveWrongCodesExhaustTheChallengeEvenIfTheCorrectCodeIsLaterPresented() {
         socialOnly();
@@ -378,6 +396,8 @@ class LoginMethodServiceTest {
         for (int attempt = 0; attempt < 5; attempt++) assertThatThrownBy(() ->
                 service.setPassword(member, NOW, issued.challengeId(), wrong, "Password123!", "Password123!")).isInstanceOf(MemberException.class);
         assertThat(rows.get(issued.challengeId()).getAttemptCount()).isEqualTo(5);
+        assertThat(member.getMailAddressVersion()).isNull();
+        verifyNoInteractions(recorder);
         assertThatThrownBy(() -> service.setPassword(member, NOW, issued.challengeId(), correct, "Password123!", "Password123!"))
                 .isInstanceOfSatisfying(MemberException.class, error ->
                         assertThat(error.getStatus()).isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST));

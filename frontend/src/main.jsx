@@ -30,6 +30,9 @@ Sentry.init({
     graphQL: { document: false, variables: false },
   },
   attachStacktrace: false,
+  transport: options => telemetryPrivacy.guardTransport(Sentry.makeFetchTransport({
+    ...options, fetchOptions: { ...options.fetchOptions, referrerPolicy: 'no-referrer' },
+  })),
   traceLifecycle: 'static',
   beforeSend: telemetryPrivacy.beforeSend,
   beforeSendTransaction: telemetryPrivacy.beforeSend,

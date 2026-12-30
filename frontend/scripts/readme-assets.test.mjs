@@ -35,6 +35,27 @@ test('README uses canonical screenshots and the current promotional and architec
     assert.equal(architecture.readUInt32BE(20), 940);
 });
 
+test('sharing uses one versioned image on both sites and keeps the messenger cover separate', () => {
+    const bytes = readFileSync(new URL('frontend/public/og-image.png', repositoryUrl));
+    assert.deepEqual(readmeImageDimensions(bytes), { width: 1200, height: 630 });
+    const cover = readFileSync(new URL('frontend/public/images/messenger-cover-light.png', repositoryUrl));
+    assert.ok(!bytes.equals(cover));
+    const references = new Set();
+    for (const file of ['frontend/index.html', 'marketing/index.html']) {
+        const html = readText(file);
+        for (const tag of ['og:image', 'og:image:secure_url', 'twitter:image']) {
+            const entries = [...html.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]+)"/g)]
+                .filter(([, key]) => key === tag);
+            assert.equal(entries.length, 1, file + ' ' + tag);
+            const url = new URL(entries[0][2]);
+            assert.equal(url.pathname, '/og-image.png');
+            assert.match(url.searchParams.get('v') ?? '', /^\d{8}$/);
+            references.add(url.href);
+        }
+    }
+    assert.equal(references.size, 1);
+});
+
 test('the capture tool uses the shared filename mapping and no deleted generator', () => {
     const source = readText('frontend/scripts/capture-readme-live.mjs');
     assert.ok(source.includes("from './readme-image-paths.mjs'"));

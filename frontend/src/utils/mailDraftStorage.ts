@@ -2,8 +2,9 @@ import { deleteDraftRecord, LOCAL_DRAFT_TTL_MS, runDraftTransaction } from './lo
 
 type Owner = number | string;
 export type MailDraftForm = { toEmail: string; subject: string; body: string; marketing: boolean };
-type DraftInput = { id?: string; form: MailDraftForm; photos: File[] };
+type DraftInput = { id?: string; form: Omit<MailDraftForm, 'marketing'> & { marketing: boolean | null }; photos: File[] };
 export type MailDraft = Required<DraftInput> & { key: string; savedAt: number; expiresAt: number };
+type StoredMailDraft = MailDraft & { purposeSelected?: boolean };
 type DraftSummary = Pick<MailDraft, 'id' | 'savedAt'> & Pick<MailDraftForm, 'toEmail' | 'subject'> & { bodyPreview: string };
 
 const OBJECT_STORE = 'mail-forms';
@@ -16,8 +17,8 @@ export async function saveMailDraft(userId: Owner | null, { id = crypto.randomUU
     if (userId == null) throw new Error('관리자 계정을 확인할 수 없어 임시저장하지 못했어요.');
     const savedAt = Date.now();
     const { toEmail, subject, body, marketing } = form;
-    const record: MailDraft = { id, key: mailKey(userId, id), form: { toEmail, subject, body, marketing }, photos,
-        savedAt, expiresAt: savedAt + LOCAL_DRAFT_TTL_MS };
+    const record: StoredMailDraft = { id, key: mailKey(userId, id), form: { toEmail, subject, body, marketing }, photos,
+        purposeSelected: typeof marketing === 'boolean', savedAt, expiresAt: savedAt + LOCAL_DRAFT_TTL_MS };
     await run('readwrite', store => store.put(record));
 }
 
@@ -44,9 +45,14 @@ export async function readMailDraft(userId: Owner | null, id: string): Promise<M
     if (userId == null || !id) return null;
     let draft: MailDraft | null = null;
     await run('readonly', store => {
-        const request: IDBRequest<MailDraft | undefined> = store.get(mailKey(userId, id));
+        const request: IDBRequest<StoredMailDraft | undefined> = store.get(mailKey(userId, id));
         request.onsuccess = () => {
-            if (request.result && request.result.expiresAt > Date.now()) draft = request.result;
+            const record = request.result;
+            if (!record || !(record.expiresAt > Date.now())) return;
+            // 이전 초안의 false는 미선택 기본값과 구분할 수 없어요. 직접 체크한 광고 분류만 이어받아요.
+            const { form, purposeSelected, ...metadata } = record;
+            const confirmed = form.marketing === true || (form.marketing === false && purposeSelected === true);
+            draft = { ...metadata, form: { ...form, marketing: confirmed ? form.marketing : null } };
         };
     });
     return draft;

@@ -26,6 +26,17 @@ html[data-reserve-modal-open="true"] { overscroll-behavior: none; }
     max-width: 100%;
     margin-left: auto;
 }
+/* 임시저장까지 있는 작성 화면은 읽는 순서대로 두 열에 놓는다. */
+.reserve-modal-actions:has(> .reserve-btn:nth-child(3)) {
+    display: inline-grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.reserve-modal-actions:has(> .reserve-btn:nth-child(3)) > .reserve-btn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+@media (max-width: 575px) {
+    .reserve-modal-actions:has(> .reserve-btn:nth-child(3)) { width: 100%; }
+}
 .reserve-modal-actions > .reserve-btn {
     box-sizing: border-box;
     min-width: 0;

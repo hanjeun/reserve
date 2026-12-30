@@ -34,6 +34,7 @@
 .reserve-tap-card .reserve-waiting-actions { position: relative; z-index: 1; }
 .reserve-waiting-detail-trigger { padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
 .reserve-waiting-detail-trigger:enabled:not([aria-disabled="true"]):is(:hover, :focus-visible, :active) { color: var(--c-text-primary); text-decoration: underline; text-underline-offset: 3px; }
+.reserve-waiting-entries--list .reserve-waiting-detail-trigger:enabled:not([aria-disabled="true"]):hover { color: var(--c-text-secondary); text-decoration: none; }
 .reserve-waiting-detail-trigger:not(.reserve-tap-card__trigger):focus-visible,
 .reserve-waiting-detail-trigger.reserve-tap-card__trigger:focus-visible::after { outline: var(--reserve-focus-ring); outline-offset: 2px; }
 .reserve-waiting-entries--cards { align-items: start; background: transparent; }

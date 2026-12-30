@@ -58,6 +58,68 @@ test.beforeEach(async ({ page }) => {
     await page.route('**/api/feed/config', route => route.fulfill({ json: { success: true, data: { enabled: false } } }));
 });
 
+test('touch hover leaves only the selected discovery tab dark', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '터치 화면의 잔류 hover를 확인해요.');
+    await page.goto('/benefits');
+    const nav = page.locator('.reserve-discovery-top-nav');
+    const waiting = nav.getByRole('link', { name: '웨이팅' });
+    await waiting.hover();
+    await expect(nav.locator('[aria-current="page"]')).toHaveText('혜택');
+    const muted = await nav.getByRole('link', { name: '탐색' }).evaluate(node => getComputedStyle(node).color);
+    await expect(waiting).toHaveCSS('color', muted);
+    await expect(nav.locator('[aria-current="page"]')).not.toHaveCSS('color', muted);
+});
+
+test('regional swipe follows the finger, cancels, and returns through the cached list', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '모바일 지역 목록의 터치 이동을 확인해요.');
+    const calls = [];
+    await page.route('**/api/stores/regions', route => route.fulfill({ json: {
+        success: true, data: [{ name: '서울', count: 1 }, { name: '경기', count: 1 }],
+    } }));
+    await page.route(/\/api\/stores\?/, route => {
+        const region = new URL(route.request().url()).searchParams.get('region');
+        if (!region) return route.fallback();
+        calls.push(region);
+        const id = region === '서울' ? 1 : 2;
+        return route.fulfill({ json: { success: true, data: {
+            content: [{ id, publicId: `01JQX2HM1MKVG2WRVX1Z70GP7${id}`, name: `${region} 식당` }],
+            page: { number: 0, totalElements: 1, totalPages: 1, size: 4 },
+        } } });
+    });
+    await page.goto('/?region=all');
+    const panel = page.getByRole('region', { name: '지역별 BEST' });
+    const track = panel.locator('.reserve-discovery-regional-track');
+    const ink = panel.locator('.ant-tabs-ink-bar');
+    const selected = panel.getByRole('tab', { selected: true });
+    await panel.scrollIntoViewIfNeeded();
+    await expect(panel.getByText('서울 식당')).toBeVisible();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x ? [{ x, y }] : [] });
+    const drag = async dx => {
+        const box = await track.boundingBox();
+        const x = Math.round(box.x + box.width / 2);
+        const y = Math.round(box.y + box.height / 2);
+        await touch('touchStart', x, y);
+        await touch('touchMove', x + dx, y);
+        await expect(track).toHaveCSS('translate', `${dx}px`);
+        await expect(ink).not.toHaveCSS('translate', 'none');
+        await expect(page.locator('.ant-layout-content')).not.toHaveClass(/swipe-dragging/);
+        await touch('touchEnd');
+    };
+    await drag(-23);
+    await expect(track).toHaveCSS('translate', 'none');
+    await expect(selected).toHaveText('서울');
+    expect(calls).toEqual(['서울']);
+    await drag(-112);
+    await expect(selected).toHaveText('경기');
+    await expect(panel.getByText('경기 식당')).toBeVisible();
+    await drag(112);
+    await expect(selected).toHaveText('서울');
+    await expect(panel.getByText('서울 식당')).toBeVisible();
+    expect(calls).toEqual(['서울', '경기']);
+    await expect(page.locator('.reserve-discovery-top-nav [aria-current="page"]')).toHaveText('홈');
+});
+
 test('top tabs move only their content in the selected direction, including browser back', async ({ page }) => {
     await page.goto('/');
     const header = page.locator('.reserve-header-inner');
@@ -244,7 +306,7 @@ test('a slow lazy tab stays still through the visible skeleton and the resolved 
     const lazyModuleGate = new Promise(resolve => {
         releaseLazyModule = resolve;
     });
-    await page.route('**/src/pages/discovery/Waiting.jsx*', async route => {
+    await page.route(/\/(?:src\/pages\/discovery\/Waiting\.jsx|assets\/Waiting-[\w-]+\.js)(?:\?.*)?$/, async route => {
         lazyModuleRequested = true;
         await lazyModuleGate;
         await route.continue();

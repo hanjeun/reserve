@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -45,6 +46,7 @@ import static org.mockito.Mockito.when;
 class EmailVerificationServiceContractTest {
 
     private static final String EMAIL = "verification@example.com";
+    private static final String DIFFERENT_RECIPIENT = "vérification@example.com";
     private static final String EXISTING_CODE = "123456";
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 3, 12, 0);
 
@@ -126,6 +128,61 @@ class EmailVerificationServiceContractTest {
         verify(verificationRepository).findTopByEmailOrderByCreatedAtDesc(EMAIL);
         verifyNoMoreInteractions(memberRepository, verificationRepository);
         verifyNoInteractions(emailService);
+    }
+
+    @Test
+    void resendBindsTheCodeToTheNewRecipientOnlyAfterTheCooldown() {
+        var previous = verification(NOW.minusSeconds(59), NOW.plusMinutes(4));
+        previous.setVerified(true);
+        previous.setVerificationTicketHash("old-proof");
+        when(verificationRepository.findTopByEmailOrderByCreatedAtDesc(DIFFERENT_RECIPIENT))
+                .thenReturn(Optional.of(previous));
+
+        assertThatThrownBy(() -> service.sendVerificationCode(DIFFERENT_RECIPIENT))
+                .isInstanceOfSatisfying(EmailException.class, failure ->
+                        assertThat(failure.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS));
+        assertThat(previous.getEmail()).isEqualTo(EMAIL);
+        assertThat(previous.getVerificationTicketHash()).isEqualTo("old-proof");
+        verifyNoInteractions(emailService);
+
+        previous.setCreatedAt(NOW.minusMinutes(1));
+        service.sendVerificationCode(DIFFERENT_RECIPIENT);
+        assertThat(previous.getEmail()).isEqualTo(DIFFERENT_RECIPIENT);
+        assertThat(previous.getVerified()).isFalse();
+        assertThat(previous.getVerificationTicketHash()).isNull();
+        verify(emailService).sendVerificationEmail(DIFFERENT_RECIPIENT, previous.getVerificationCode());
+        when(verificationRepository.findTopByEmailOrderByCreatedAtDesc(EMAIL)).thenReturn(Optional.of(previous));
+        assertThatThrownBy(() -> service.verifyCode(EMAIL, previous.getVerificationCode()))
+                .isInstanceOf(EmailException.class);
+        assertThat(service.verifyCode(DIFFERENT_RECIPIENT, previous.getVerificationCode())).isTrue();
+    }
+
+    @Test
+    void onlyCaseChangesCanReuseTheRecipientCodeAndTicketEvenWhenTheDatabaseMatchesOtherAddresses() {
+        String differentCase = "Verification@EXAMPLE.com";
+        var row = verification(NOW.minusMinutes(1), NOW.plusMinutes(4));
+        for (String address : new String[]{DIFFERENT_RECIPIENT, differentCase}) {
+            when(verificationRepository.findTopByEmailOrderByCreatedAtDesc(address)).thenReturn(Optional.of(row));
+            when(verificationRepository.findByEmailAndVerifiedTrue(address)).thenReturn(Optional.of(row));
+        }
+
+        assertThatThrownBy(() -> service.verifyCode(DIFFERENT_RECIPIENT, "000000"))
+                .isInstanceOf(EmailException.class);
+        assertThatThrownBy(() -> service.verifyCodeAndIssueTicket(DIFFERENT_RECIPIENT, EXISTING_CODE))
+                .isInstanceOf(EmailException.class);
+        assertThat(row.getVerified()).isFalse();
+        assertThat(row.getAttemptCount()).isEqualTo(2);
+        assertThat(row.getVerificationTicketHash()).isNull();
+        verify(verificationRepository, never()).save(row);
+
+        var proof = service.verifyCodeAndIssueTicket(differentCase, EXISTING_CODE);
+        assertThat(service.isEmailVerified(DIFFERENT_RECIPIENT)).isFalse();
+        assertThat(service.isEmailVerified(differentCase)).isTrue();
+        assertThatThrownBy(() -> service.consumeVerifiedEmail(DIFFERENT_RECIPIENT, proof.verificationTicket()))
+                .isInstanceOf(EmailException.class);
+        verify(verificationRepository, never()).delete(row);
+        service.consumeVerifiedEmail(differentCase, proof.verificationTicket());
+        verify(verificationRepository).delete(row);
     }
 
     @Test

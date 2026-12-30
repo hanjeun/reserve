@@ -739,7 +739,13 @@ test('messenger: message actions, private photo preview and motion settle withou
     if (isMobile) await expect(emojiSearch).not.toBeFocused();
     await page.keyboard.press('Escape');
     await surface.getByLabel('첨부할 사진 선택').setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png });
-    await surface.getByRole('button', { name: '첨부 사진 크게 보기' }).click();
+    const draft = surface.getByRole('button', { name: '첨부 사진 크게 보기' });
+    if (isMobile) {
+        // 사진 오른쪽을 탭해도 삭제 대신 확대되어야 해요.
+        const { width, height } = await draft.boundingBox();
+        expect(width).toBeCloseTo((await surface.locator('.reserve-chat-draft-photo').boundingBox()).width, 0);
+        await draft.tap({ position: { x: width * 0.8, y: height / 2 } });
+    } else await draft.click();
     await expect(page.locator('.reserve-image-preview')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('.reserve-image-preview')).toBeHidden();

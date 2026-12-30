@@ -4,7 +4,7 @@ import TextLink from '../common/TextLink';
 import { storeDetailPath } from '../../utils/storePublicAddress';
 
 import type { MyWaiting } from '../../services/waitingService';
-import { WAITING_ENTRY_LABELS as STATUS_LABELS } from './waitingDirectoryFilters';
+import WaitingStatusText from './WaitingStatusText';
 
 type Detail = Pick<MyWaiting, 'entry' | 'storeName'> & Partial<Pick<MyWaiting, 'teamsAhead' | 'storePublicId'>>;
 type Props = { detail?: Detail | null; open: boolean; onClose: () => void };
@@ -34,7 +34,7 @@ export default function WaitingDetailModal({ detail, open, onClose }: Props) {
         footer={null} centered mobileSize="content">
         <div className="reserve-waiting-detail-heading">
             <strong>{storeName}</strong>
-            <span className="reserve-waiting-status" data-status={entry.status}>{STATUS_LABELS[entry.status] || '상태 확인'}</span>
+            <WaitingStatusText status={entry.status} />
         </div>
         <p className="reserve-waiting-detail-progress">{progress}</p>
         <dl className="reserve-waiting-detail-fields">

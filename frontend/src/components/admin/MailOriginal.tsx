@@ -15,7 +15,60 @@ type OriginalProps = {
     mode: MailView;
 };
 
-// 스크립트·폼·팝업·프레임 이동은 허용하지 않고, 부모가 본문 높이와 링크 클릭만 읽는다.
+function fitMail(frame: HTMLIFrameElement, body: HTMLElement) {
+    const viewport = frame.parentElement;
+    if (!viewport) return;
+    const root = body.ownerDocument.documentElement;
+    const media = body.querySelectorAll<HTMLElement>('table,img');
+    let pending = 0;
+    const measure = () => {
+        pending = 0;
+        const available = viewport.clientWidth;
+        if (!available || !frame.isConnected || frame.contentDocument?.body !== body) return;
+        // 회전·이미지 로드 후에도 발신자의 모바일 서식을 먼저 적용한 뒤 고정 폭만 축소해요.
+        frame.style.width = '';
+        let width = available;
+        // 중첩 표의 여백을 한 번 더 반영하되 비정상적으로 큰 본문은 프레임 안에서 스크롤해요.
+        for (let pass = 0; pass < 2; pass++) {
+            const rect = body.getBoundingClientRect();
+            let needed = Math.max(root.scrollWidth, rect.right, body.scrollWidth + rect.left);
+            // overflow:hidden 안의 큰 헤더는 문서의 scrollWidth에 반영되지 않아요.
+            for (const item of media) {
+                if (item.offsetHeight > 1) needed = Math.max(needed, item.offsetWidth);
+            }
+            const next = Math.min(4096, Math.ceil(needed));
+            if (next <= width) break;
+            width = next;
+            frame.style.width = width + 'px';
+        }
+        const rect = body.getBoundingClientRect();
+        const height = Math.ceil(Math.max(body.scrollHeight, rect.height) + Math.max(0, rect.top));
+        const drawnHeight = Math.max(48, Math.min(16000, height));
+        const scale = available / width;
+        frame.style.height = drawnHeight + 'px';
+        frame.style.transform = scale < 1 ? 'scale(' + scale + ')' : '';
+        viewport.style.height = scale < 1 ? Math.ceil(drawnHeight * scale) + 'px' : '';
+    };
+    const schedule = () => {
+        if (!pending) pending = requestAnimationFrame(measure);
+    };
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+    observer?.observe(viewport);
+    observer?.observe(body);
+    if (!observer) window.addEventListener('resize', schedule);
+    body.addEventListener('load', schedule, true);
+    body.addEventListener('error', schedule, true);
+    measure();
+    return () => {
+        observer?.disconnect();
+        if (pending) cancelAnimationFrame(pending);
+        if (!observer) window.removeEventListener('resize', schedule);
+        body.removeEventListener('load', schedule, true);
+        body.removeEventListener('error', schedule, true);
+    };
+}
+
+// 스크립트·폼·팝업·프레임 이동은 허용하지 않고, 부모가 본문 크기와 링크 클릭만 읽는다.
 function OriginalFrame({ document, title }: { document: MailDocument; title: string }) {
     const frame = useRef<HTMLIFrameElement>(null);
     const cleanup = useRef<(() => void) | null>(null);
@@ -28,14 +81,7 @@ function OriginalFrame({ document, title }: { document: MailDocument; title: str
         const element = frame.current;
         const body = element?.contentDocument?.body;
         if (!body || !element) return;
-        const measure = () => {
-            const rect = body.getBoundingClientRect();
-            const height = Math.ceil(Math.max(body.scrollHeight, rect.height) + Math.max(0, rect.top));
-            element.style.height = Math.max(48, Math.min(16000, height)) + 'px';
-        };
-        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-        observer?.observe(body);
-        measure();
+        const stopFitting = fitMail(element, body);
         // 링크로 쓰는 이미지는 원래 동작을 유지하고 본문 사진만 공통 뷰어로 연다.
         for (const image of body.querySelectorAll<HTMLImageElement>('img[src^="data:image/" i]')) {
             if (image.closest('a[data-mail-link]')) continue;
@@ -71,14 +117,16 @@ function OriginalFrame({ document, title }: { document: MailDocument; title: str
         body.addEventListener('click', activate);
         body.addEventListener('keydown', activate);
         cleanup.current = () => {
-            observer?.disconnect();
+            stopFitting?.();
             body.removeEventListener('click', activate);
             body.removeEventListener('keydown', activate);
         };
     };
     return <>
-        <iframe className="reserve-mail-original" ref={frame} title={title} onLoad={loaded}
-            srcDoc={document.srcDoc} sandbox="allow-same-origin" referrerPolicy="no-referrer" />
+        <div className="reserve-mail-viewport">
+            <iframe className="reserve-mail-original" ref={frame} title={title} onLoad={loaded}
+                srcDoc={document.srcDoc} sandbox="allow-same-origin" referrerPolicy="no-referrer" />
+        </div>
         {previewNode}
     </>;
 }

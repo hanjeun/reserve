@@ -16,6 +16,7 @@ import { reservationKeys } from '../../hooks/queryKeys';
 import useExitAnimation from '../../hooks/useExitAnimation';
 import useReducedMotion from '../../hooks/useReducedMotion';
 import RollingFieldValue from '../../components/common/RollingFieldValue';
+import Tooltip from '../common/Tooltip';
 import ReservationEntryNotice from './ReservationEntryNotice';
 import ReservationConsentField from './ReservationConsentField';
 import reservationService from '../../services/reservationService';
@@ -29,12 +30,12 @@ const GuestCountInput = ({ id, value = 1, max, onChange, disabled = false, 'aria
         <div id={id} role="group" aria-labelledby={labelledBy} aria-describedby={describedBy} aria-invalid={invalid} style={inputStyles.wrapper}>
             <span style={inputStyles.count}><RollingFieldValue value={value}>{`${value}명`}</RollingFieldValue></span>
             <div style={inputStyles.btnGroup}>
-                <button type="button" className="rsv-tap-btn reserve-guest-count-step" aria-label="인원 줄이기" onClick={dec} disabled={disabled || value <= 1}>
+                <Tooltip title="인원 줄이기"><button type="button" className="rsv-tap-btn reserve-guest-count-step" aria-label="인원 줄이기" onClick={dec} disabled={disabled || value <= 1}>
                     <MinusOutlined style={{ fontSize: 12 }} />
-                </button>
-                <button type="button" className="rsv-tap-btn reserve-guest-count-step" aria-label="인원 늘리기" onClick={inc} disabled={disabled || atLimit}>
+                </button></Tooltip>
+                <Tooltip title="인원 늘리기"><button type="button" className="rsv-tap-btn reserve-guest-count-step" aria-label="인원 늘리기" onClick={inc} disabled={disabled || atLimit}>
                     <PlusOutlined style={{ fontSize: 12 }} />
-                </button>
+                </button></Tooltip>
             </div>
         </div>
     );

@@ -183,8 +183,9 @@ export default function PlanManagement({ query, returnedPaymentId, planReturnRef
                 <SegmentedControl aria-label="대표 배지" options={badgeOptions(admin)} value={selectedBadge} disabled={changesDisabled}
                     onChange={value => {
                         if (value === selectedBadge) return;
-                        if (value === 'hidden') void update('visibility', id => memberService.setBadgeVisibility(id, false));
-                        else void update('badge', id => memberService.setBadgePreference(id, value));
+                        void update('badge', id => value === 'hidden'
+                            ? memberService.setBadgeVisibility(id, false)
+                            : memberService.setBadgePreference(id, value));
                     }} />
             </div>}
             {failure === 'badge' && <p role="alert" className="reserve-field-error">대표 배지를 저장하지 못했어요.</p>}

@@ -30,7 +30,7 @@ test('messenger swaps decoded theme images and opens a document chooser from the
     await expect(page.locator('.reserve-messenger-brand-cover')).toHaveCSS('height', '200px');
     await expect(page.locator('.reserve-messenger-welcome-sender .reserve-messenger-avatar')).toHaveCSS('width', '40px');
     await page.emulateMedia({ colorScheme: 'light' });
-    await checkImage(cover, /^\/og-image\.png\?v=[a-f0-9]{12}$/);
+    await checkImage(cover, /^\/images\/messenger-cover-light\.png\?v=[a-f0-9]{12}$/);
     await checkImage(avatar, '/icons/RESERVE_logo.png');
     await page.emulateMedia({ colorScheme: 'dark' });
     await checkImage(cover, darkCover);
@@ -315,6 +315,16 @@ test('assistant renders streamed replies and preserves a JSON rejection', { tag:
     const entry = page.getByRole('button', { name: 'AI 도우미', exact: true });
     await expect(entry).toBeVisible();
     await expect(entry).toHaveCSS('overflow', 'hidden');
+    const homeActions = page.locator('.reserve-messenger-welcome .reserve-action-pair > button');
+    await expect(homeActions).toHaveCount(2);
+    const [support, ai] = await homeActions.evaluateAll(nodes => nodes.map(node => ({
+        left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth,
+        fits: node.scrollWidth <= node.clientWidth + 1,
+    })));
+    expect(support.top).toBe(ai.top);
+    expect(support.left + support.width).toBeLessThan(ai.left);
+    expect(Math.abs(support.width - ai.width)).toBeLessThanOrEqual(1);
+    expect(support.fits && ai.fits).toBe(true);
     await expectMovingAssistantGradient(entry);
     const outgoing = await entry.evaluate(button => {
         const home = button.closest('.reserve-messenger-home');
@@ -427,7 +437,7 @@ test('neutral hidden-conversation controls keep touch clear and keyboard focus v
     await mockApi(page, account, []);
     await page.goto('/');
     await page.getByRole('button', { name: '메시지 열기' }).click();
-    await expect(page.locator('.reserve-messenger-brand-cover img')).toHaveAttribute('src', /\/og-image\.png\?v=[a-f0-9]{12}$/);
+    await expect(page.locator('.reserve-messenger-brand-cover img')).toHaveAttribute('src', /\/images\/messenger-cover-light\.png\?v=[a-f0-9]{12}$/);
     await page.getByRole('navigation', { name: '메신저 화면' }).getByRole('button', { name: '대화' }).click();
     const toggle = page.locator('.reserve-messenger-list-actions button[aria-pressed]');
     await expect(toggle).toHaveAccessibleName('숨긴 대화 보기');

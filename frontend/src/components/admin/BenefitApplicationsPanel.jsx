@@ -194,8 +194,8 @@ export default function BenefitApplicationsPanel() {
             submitting={busy} navigationDirty={Boolean(selection.open && note)}
             onClose={() => { if (!review.isPending && !submitLock.current) setSelection(current => ({ ...current, open: false })); }}
             footer={<ModalActionGroup>
-                <Button variant="outline" size="sm" onClick={() => decide(false)} disabled={!canReview || busy}>반려</Button>
-                <Button size="sm" onClick={() => decide(true)} loading={review.isPending} disabled={!canReview || !photosReady || busy}>승인</Button></ModalActionGroup>}>
+                <Button variant="outline" size="sm" onClick={() => decide(false)} loading={review.isPending && review.variables?.approved === false} disabled={!canReview || busy}>반려</Button>
+                <Button size="sm" onClick={() => decide(true)} loading={review.isPending && review.variables?.approved === true} disabled={!canReview || !photosReady || busy}>승인</Button></ModalActionGroup>}>
             {unavailable ? <DataState state="empty" kind="news" title="삭제되거나 철회된 소식이에요." />
                 : !news && detail.isPending || !news && detail.isFetching ? <BenefitDetailSkeleton preview role="status" aria-label="혜택 신청 내용을 불러오는 중" aria-busy="true" />
                 : !news && detail.isError ? <DataState state="error" title="신청 내용을 불러오지 못했어요." error={detail.error} onRetry={reload} retrying={detail.isFetching} />

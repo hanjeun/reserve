@@ -17,9 +17,6 @@
     line-height: 22px;
     transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
 }
-.reserve-segmented-btn--active {
-    border-color: var(--c-text-primary);
-}
 /* 모양의 아이콘과 글자가 실제로 한 줄을 넘을 때만 양쪽 여백을 나눠 써요. */
 .reserve-appearance-section .reserve-segmented {
     min-width: 0;
@@ -49,7 +46,6 @@
     color: var(--c-bg-paper);
 }
 @media (hover: hover) and (pointer: fine) {
-    .reserve-segmented-btn:hover:not(:disabled),
     .reserve-search-keywords button:hover:not(:disabled) {
         background-color: var(--c-hover-surface);
     }

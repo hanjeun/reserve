@@ -4,6 +4,8 @@ import kr.it.reserve.member.entity.AuthProvider;
 import kr.it.reserve.member.entity.Member;
 import kr.it.reserve.member.entity.Role;
 import kr.it.reserve.member.repository.MemberRepository;
+import kr.it.reserve.member.service.MarketingConsentRecorder;
+import kr.it.reserve.member.service.VerifiedMailAddress;
 import kr.it.reserve.config.oauth2.subject.OAuthSubjectSecurity;
 import kr.it.reserve.config.oauth2.subject.OAuthSubjectSecurityService;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +36,8 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
     private final OAuthSubjectSecurityService subjectSecurity;
     @org.springframework.beans.factory.annotation.Autowired
     private kr.it.reserve.member.service.LoginMethodService loginMethods;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MarketingConsentRecorder consentRecorder;
 
     @Override
     @Transactional
@@ -172,6 +176,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         if (!member.isLoginMethodsManaged()) member.updateOAuth(userInfo.getName(), userInfo.getProfileImage());
 
         // 이메일 변경 처리 로직 (이메일은 특수한 경우이므로 별도 처리)
+        String previousEmail = member.getEmail();
         if (!member.isLoginMethodsManaged() && userInfo.getEmail() != null && !userInfo.getEmail().equals(member.getEmail())) {
             Optional<Member> existingEmail = memberRepository.findByEmailAndDeletedAtIsNull(userInfo.getEmail());
             if (existingEmail.isEmpty()) {
@@ -182,6 +187,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         // Access Token 업데이트
         member.setOauthAccessToken(accessToken);
         member.setOauthAuthenticatedAt(authenticatedAt);
+        VerifiedMailAddress.fromOAuth(member, userInfo, previousEmail, consentRecorder);
 
         return memberRepository.save(member);
     }
@@ -200,7 +206,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         }
 
         // Builder 내부에 도메인 규칙 적용
-        return memberRepository.save(Member.builder()
+        Member member = Member.builder()
                 .email(email)
                 .name(userInfo.getName() != null ? userInfo.getName() : "사용자")
                 .profileImage(userInfo.getProfileImage())
@@ -209,7 +215,9 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
                 .oauthAccessToken(accessToken)
                 .oauthAuthenticatedAt(authenticatedAt)
                 .role(Role.USER)
-                .build());
+                .build();
+        VerifiedMailAddress.fromOAuth(member, userInfo, email, null);
+        return memberRepository.save(member);
     }
 
     /**

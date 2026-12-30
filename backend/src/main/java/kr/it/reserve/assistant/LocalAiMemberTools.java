@@ -53,6 +53,9 @@ final class LocalAiMemberTools {
     private static final Pattern SURFACE = Pattern.compile("(?:표면스타일|표면|화면)?(?:을|를)?(리퀴드글래스|글래스|기본)(?:모드|스타일)?(?:으?로)?" + SET);
     private static final Pattern TOGGLE = Pattern.compile("(계절효과|눈효과|눈내리기|눈|리퀴드글래스|글래스|다크모드)(?:을|를)?(?:좀)?"
             + "(켜|꺼)(?:줘요?|주세요|줄래요?|줄수있(?:어|어요|나요|을까요))?");
+    private static final Pattern STOP_SNOW = Pattern.compile(
+            "(?:이?화면에|앱에서?)?(?:눈(?:이)?내리는(?:거|것|효과)|계절효과|눈효과)(?:가|를|는|좀)?(?:이제)?"
+            + "(?:그만|안)(?:좀)?(?:보이게|나오게|내리게)(?:해(?:줘요?|주세요|줄래요?|줄수(?:있|없)(?:어|어요|나요|을까요?)))");
     private static final Pattern BUBBLE = Pattern.compile("(?:채팅|메신저|대화)?(?:내)?말풍선(?:색상?|컬러)?(?:을|를)?"
             + "(블루|파랑|파란색|바이올렛|보라색?|틸|청록색?|로즈|분홍색?|핑크|그레이|회색)(?:으?로)?" + SET);
     private static final Map<String, String> COLORS = Map.ofEntries(
@@ -77,7 +80,9 @@ final class LocalAiMemberTools {
                 .replaceFirst("^(?:지금|현재)?(?:내|나의|제)?", "");
         if (INBOX.matcher(text).matches()) return new Intent(UNREAD, Map.of());
         // 이름은 방 식별자로 쓰지 않아요. 동명이인도 목록에서 직접 구분해요.
+        // 받은 답장을 어디서 보는지 묻는 안내 질문은 작성 창을 열지 않아요.
         boolean compose = (text.contains("답장") || text.contains("답변초안"))
+                && !text.matches(".*답장(?:을|은|이)?(?:어디|보러|보는|확인하|찾으|읽으).*")
                 && !text.matches(".*(?:방법|사용법|기능|끄는법|어떻게해|하지마|하지말아줘)요?");
         if (compose || text.matches("(?:.+(?:과|와|이랑|랑)(?:나눈)?)?(?:대화|채팅|메시지|메세지)(?:내용|내역|방)?(?:을|를)?"
                 + "(?:읽어|보여|확인해)(?:줘요?|주세요|줄래요?)?")) {
@@ -118,6 +123,7 @@ final class LocalAiMemberTools {
             case "라이트" -> "light";
             default -> "system";
         });
+        if (STOP_SNOW.matcher(text).matches()) return change("season", "off");
         var toggle = TOGGLE.matcher(text);
         if (toggle.matches()) {
             boolean on = "켜".equals(toggle.group(2));

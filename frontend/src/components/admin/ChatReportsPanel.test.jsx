@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { App as AntApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import ChatReportsPanel from './ChatReportsPanel';
 import { chatService } from '../../services';
 import chatRetentionService from '../../services/chatRetentionService';
@@ -106,7 +106,9 @@ describe('ChatReportsPanel', () => {
         }));
     });
 
-    it('loads report conversation context only when an admin asks to view it', async () => {
+    it.each([575, 576])('loads report conversation context only when an admin asks to view it at %ipx', async width => {
+        vi.stubGlobal('innerWidth', width);
+        onTestFinished(() => vi.unstubAllGlobals());
         const user = userEvent.setup();
         chatService.listReports.mockResolvedValue({
             content: [{
@@ -123,7 +125,12 @@ describe('ChatReportsPanel', () => {
 
         await screen.findByText('가게31');
         expect(chatService.getReportContext).not.toHaveBeenCalled();
-        await user.click(screen.getByRole('button', { name: '내용 보기' }));
+        const view = screen.getByRole('button', { name: '내용 보기' });
+        if (width === 575) expect(view).toHaveClass('reserve-icon-tool');
+        else expect(view).toHaveTextContent('내용 보기');
+        expect(screen.getByRole('button', { name: '검토 시작' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: '보존 설정' })).toHaveTextContent('보존 설정');
+        await user.click(view);
 
         await waitFor(() => expect(chatService.getReportContext).toHaveBeenCalledWith(9));
         expect(await screen.findAllByText('외부 계좌로 보내세요')).toHaveLength(2);

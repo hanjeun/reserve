@@ -8,6 +8,7 @@ import useReducedMotion from '../../hooks/useReducedMotion';
 import useAuthStore from '../../store/useAuthStore';
 import { chatAttachmentKind, formatChatFileSize, CHAT_DOCUMENT_ACCEPT, CHAT_PHOTO_ACCEPT } from '../../utils/chatAttachments';
 import PhotoUploadThumbnail from '../common/PhotoUploadThumbnail';
+import Tooltip from '../common/Tooltip';
 import SortablePhotoList, { SortablePhotoItem } from '../common/SortablePhotoList';
 
 const IMAGE_LABELS = { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WEBP', 'image/gif': 'GIF' };
@@ -24,7 +25,7 @@ function AnimatedAttachment({ file, active, disabled, onRemove, itemKey, onExite
     if (!shouldRender) return null;
     if (photo) return <>
         <PhotoUploadThumbnail className="reserve-chat-attachment reserve-chat-draft-photo" file={file} alt="첨부 사진" active={active}
-            animate={!reduced} onPreview={url => handlePreview({ url })} previewLabel="첨부 사진 크게 보기"
+            animate={!reduced} touchPreview onPreview={url => handlePreview({ url })} previewLabel="첨부 사진 크게 보기"
             onPreviewKeyDown={event => {
                 if (event.key === 'Escape' && previewOpen) { event.stopPropagation(); handleCancel(); }
             }} onRemove={onRemove} removeLabel={label} removeDisabled={disabled} />
@@ -38,8 +39,8 @@ function AnimatedAttachment({ file, active, disabled, onRemove, itemKey, onExite
             <small>{formatChatFileSize(file.size)}</small>
         </span>
         <div className="reserve-chat-draft-tools" aria-hidden={!active || undefined}>
-            <button type="button" className="reserve-chat-tool" aria-label={label}
-                disabled={disabled || !active} onClick={onRemove}><DeleteOutlined aria-hidden="true" /></button>
+            <Tooltip title={label}><button type="button" className="reserve-chat-tool" aria-label={label}
+                disabled={disabled || !active} onClick={onRemove}><DeleteOutlined aria-hidden="true" /></button></Tooltip>
         </div>
     </div>;
 }
@@ -106,15 +107,27 @@ export default function ChatImagePicker({ file, onChange, disabled, enabled, onF
         <input key={revision} ref={input} id={inputId} type="file" accept={allowDocuments ? accept + ',' + CHAT_DOCUMENT_ACCEPT : accept}
             multiple={Boolean(onStageFiles || onFilesChange)} onChange={select} disabled={attachDisabled}
             hidden aria-label={`첨부할 ${attachmentLabel} 선택`} />
-        {!toolsRef && <button ref={attach} type="button" className="reserve-chat-tool" aria-label={`${attachmentLabel} 첨부`}
-            disabled={attachDisabled} onClick={() => input.current?.click()}><PaperClipOutlined aria-hidden="true" /></button>}
+        {!toolsRef && <Tooltip title={`${attachmentLabel} 첨부`}><button ref={attach} type="button" className="reserve-chat-tool" aria-label={`${attachmentLabel} 첨부`}
+            disabled={attachDisabled} onClick={() => input.current?.click()}><PaperClipOutlined aria-hidden="true" /></button></Tooltip>}
     </>;
     const entries = retained.entries.map(entry => ({ ...entry, id: `${revision}:${entry.key}`,
         active: selectedFiles.includes(entry.file), photo: chatAttachmentKind(entry.file) === 'photo' }));
     const photos = entries.filter(entry => entry.active && entry.photo);
     const canSort = Boolean(onMovePhoto) && !disabled && photos.length > 1;
+    const canRemove = !disabled && Boolean(onRemoveFile || onChange);
+    const remove = (entry, event) => {
+        if (!canRemove || !entry.active) return;
+        if (event?.currentTarget === document.activeElement) restoreAttachFocus.current = true;
+        setError('');
+        if (onRemoveFile) onRemoveFile(entry.file);
+        else onChange(null);
+    };
+    const previewPhoto = (id, src) => {
+        const entry = photos.find(item => item.id === id);
+        return entry ? <PhotoUploadThumbnail src={src} file={entry.file} alt="" /> : null;
+    };
     const previews = retained.entries.length || error ? <>
-        <SortablePhotoList ids={photos.map(entry => entry.id)} disabled={!canSort} onMove={(from, to) => {
+        <SortablePhotoList ids={photos.map(entry => entry.id)} disabled={!canSort && !canRemove} renderPreview={previewPhoto} onMove={(from, to) => {
             const source = photos.find(entry => entry.id === from);
             const target = photos.find(entry => entry.id === to);
             if (source && target) onMovePhoto?.(source.file, target.file);
@@ -124,14 +137,12 @@ export default function ChatImagePicker({ file, onChange, disabled, enabled, onF
                     const attachment = <AnimatedAttachment key={entry.id} itemKey={entry.key} onExited={retire}
                         file={entry.file} active={entry.active} disabled={disabled}
                         label={files ? `${entry.photo ? '첨부 사진' : '첨부 파일'} 제거: ${entry.file.name}` : '첨부 사진 제거'}
-                        onRemove={event => {
-                            if (event.currentTarget === document.activeElement) restoreAttachFocus.current = true;
-                            setError('');
-                            if (onRemoveFile) onRemoveFile(entry.file);
-                            else onChange(null);
-                        }} />;
+                        onRemove={event => remove(entry, event)} />;
                     return entry.photo ? <SortablePhotoItem key={entry.id} id={entry.id}
-                        className="reserve-chat-sortable-photo" disabled={!canSort || !entry.active}>{attachment}</SortablePhotoItem> : attachment;
+                        className="reserve-chat-sortable-photo" disabled={(!canSort && !canRemove) || !entry.active}
+                        touchOnly={!canSort} onDiscard={canRemove && entry.active ? () => remove(entry) : undefined}>
+                        {attachment}
+                    </SortablePhotoItem> : attachment;
                 })}
             </div>
         </SortablePhotoList>

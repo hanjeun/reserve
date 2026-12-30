@@ -1,7 +1,7 @@
 import React, { useReducer, useState, useRef, useEffect, useCallback, useId } from 'react';
 import PropTypes from 'prop-types';
 import { EnvironmentOutlined } from '../../common/icons';
-import api from '../../../api/axios';
+import { searchMemberAddresses as searchKakaoAddresses, searchStoreAddresses } from '../../../services/addressService';
 import useSearchInput from '../../../hooks/useSearchInput';
 import SearchSuggestions from '../../common/SearchSuggestions';
 import { colors, field, fontSize, radius, heights } from '../../../styles/tokens';
@@ -9,15 +9,13 @@ import { animation } from '../../../styles/tokens/animations';
 import useExitAnimation from '../../../hooks/useExitAnimation';
 import { ArcSpinner } from '../../common/Loading';
 import DataState from '../../common/DataState';
-import { API_ENDPOINTS } from '../../../constants';
 
 function describeAddress(doc) {
-    const road = doc.road_address?.address_name;
-    const jibun = doc.address?.address_name ?? doc.address_name;
+    const { roadAddress: road, jibunAddress: jibun, zipCode, buildingName } = doc;
     return {
-        key: road || jibun,
+        key: [road, jibun, zipCode, buildingName].join('|'),
         title: road || jibun,
-        note: doc.road_address?.zone_no,
+        note: zipCode,
         detail: road && jibun ? '지번 ' + jibun : '',
     };
 }
@@ -55,7 +53,7 @@ function reducer(state, action) {
         case 'SEARCH_EMPTY':
             return { ...state, results: [], open: false, activeIdx: -1, loading: false, searchStatus: 'idle' };
         case 'SEARCH_ERROR':
-            return { ...state, results: [], open: false, activeIdx: -1, loading: false, searchStatus: 'error' };
+            return { ...state, results: [], open: false, activeIdx: -1, loading: false, searchStatus: 'error', throttled: action.throttled };
         case 'QUERY_CHANGE':
             // 주소를 다시 입력할 때 이전 주소의 우편번호와 상세주소도 함께 비운다.
             return {
@@ -87,15 +85,16 @@ function reducer(state, action) {
 }
 
 // id prop: Form.Item이 label for 연결을 위해 주입 — 메인 input에 전달
-const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetail: addressDetailProp = '', onChange, onMeta, onDetailChange, placeholder = '도로명 또는 지번 주소를 검색하세요' }) => {
+const AddressSearch = ({ id, value = '', storeAddress = false, zipCode: zipCodeProp = '', addressDetail: addressDetailProp = '', onChange, onMeta, onDetailChange, placeholder = '도로명 또는 지번 주소를 검색하세요' }) => {
+    // 운영은 명시적으로 전환한 뒤에만 공공 검색을 써요. 실패해도 다른 제공자에게 검색어를 다시 보내지 않아요.
+    const usesJuso = storeAddress && (import.meta.env.DEV || import.meta.env.VITE_JUSO_STORE_SEARCH_ENABLED === 'true');
     const [state, dispatch] = useReducer(reducer, initialState);
     const [activeField, setActiveField] = useState(/** @type {'query' | 'detail' | null} */ (null));
 
     const containerRef   = useRef(null);
     const detailRef      = useRef(null);
     const isEditMode     = useRef(false);
-    // search()는 useCallback([]) 로 고정되어 클로저가 최초 상태를 캡처하므로,
-    // 매 검색 시점의 최신 selected 값을 동기적으로 읽기 위한 ref 미러 (state.selected와 effect로 동기화)
+    const clearingSelection = useRef(false);
     const selectedRef    = useRef(false);
     const queryRef       = useRef('');
     const searchRequestRef = useRef(0);
@@ -117,6 +116,12 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
     useEffect(() => { selectedRef.current = state.selected; }, [state.selected]);
 
     useEffect(() => {
+        // 기존 선택을 폼에서 해제할 때 새로 입력한 검색어는 유지한다.
+        if (clearingSelection.current && !value) {
+            clearingSelection.current = false;
+            return;
+        }
+        clearingSelection.current = false;
         searchRequestRef.current += 1;
         queryRef.current = value?.trim() || '';
         selectedRef.current = !!value?.trim();
@@ -150,16 +155,14 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
         }
         dispatch({ type: 'SEARCH_LOADING' });
         try {
-            const data = await api.get(API_ENDPOINTS.ADDRESS.SEARCH, { params: { query } });
+            const results = await (usesJuso ? searchStoreAddresses(query) : searchKakaoAddresses(query));
             if (requestId !== searchRequestRef.current || selectedRef.current) return;
-            const docs = data?.documents ?? [];
-            if (!Array.isArray(docs)) throw new Error('Invalid address results');
-            dispatch({ type: 'SEARCH_RESULTS', results: docs });
-        } catch {
+            dispatch({ type: 'SEARCH_RESULTS', results });
+        } catch (error) {
             if (requestId !== searchRequestRef.current || selectedRef.current) return;
-            dispatch({ type: 'SEARCH_ERROR' });
+            dispatch({ type: 'SEARCH_ERROR', throttled: (error?.response?.status ?? error?.status) === 429 });
         }
-    }, []);
+    }, [usesJuso]);
 
     useEffect(() => { void search(debouncedQuery); }, [debouncedQuery, search]);
     useEffect(() => () => { searchRequestRef.current += 1; }, []);
@@ -182,15 +185,12 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
         if (!state.open || !state.results.includes(doc)) return;
         searchRequestRef.current += 1;
         selectedRef.current = true;
-        const road     = doc?.road_address?.address_name || doc?.address?.address_name || doc?.address_name;
-        const zone     = doc?.road_address?.zone_no || '';
-        const building = doc?.road_address?.building_name || '';
-        const lat      = Number.parseFloat(doc?.y);
-        const lng      = Number.parseFloat(doc?.x);
+        const road = doc.roadAddress || doc.jibunAddress;
+        const { zipCode: zone, buildingName: building, latitude, longitude } = doc;
         dispatch({ type: 'SELECT_RESULT', road, zone, building });
         isEditMode.current = false;
         emitChange(road);
-        onMeta?.({ zipCode: zone, addressDetail: building, latitude: lat, longitude: lng });
+        onMeta?.({ zipCode: zone, addressDetail: building, latitude, longitude });
     };
 
     const handleQueryChange = (e) => {
@@ -206,7 +206,10 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
             isEditMode.current = false;
         }
         dispatch({ type: 'QUERY_CHANGE', value: v, wasSelected });
-        if (!v) onChange?.('');
+        if (!v || (storeAddress && wasSelected)) {
+            clearingSelection.current = !!(v && value);
+            onChange?.('');
+        }
     };
 
     // 상위 폼에도 상세주소를 전달해 화면과 제출 값이 어긋나지 않게 한다.
@@ -243,7 +246,7 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
     else if (state.animateSection) sectionAnimation = animation.slideUpIn;
 
     return (
-        <div ref={containerRef} style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
+        <div ref={containerRef} data-sentry-block="" style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
 
             <div style={{ position: 'relative' }}>
                 <div className="reserve-store-form-address-box" style={boxStyle(activeField === 'query')}>
@@ -289,13 +292,15 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
                 </div>
 
                 <SearchSuggestions id={listId} label="주소 검색 결과" listRef={listRef}
+                    source={usesJuso ? '행정안전부' : undefined}
                     open={resultsVisible} results={state.results} active={state.activeIdx}
                     onActive={setActive} onPick={handleSelect} describe={describeAddress}
                     icon={<EnvironmentOutlined style={{ color: colors.primary.main, marginTop: 3, flexShrink: 0, fontSize: 13 }} />} />
             </div>
 
             {state.searchStatus === 'error' && (
-                <DataState id={searchStatusId} state="error" title="주소 검색에 실패했어요."
+                <DataState id={searchStatusId} state="error"
+                    title={state.throttled ? '요청이 많아요. 잠시 후 다시 검색해주세요.' : '주소 검색에 실패했어요.'}
                     onRetry={() => search(state.query)} compact />
             )}
             {state.searchStatus === 'success' && state.results.length === 0 && (
@@ -362,6 +367,7 @@ const AddressSearch = ({ id, value = '', zipCode: zipCodeProp = '', addressDetai
 
 AddressSearch.propTypes = {
     id:             PropTypes.string,
+    storeAddress:   PropTypes.bool,
     value:          PropTypes.string,
     zipCode:        PropTypes.string,
     addressDetail:  PropTypes.string,

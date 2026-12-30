@@ -7,7 +7,8 @@ export default function FeedProfileAvatarField({ value, onChange, accountImage, 
     const reset = source => { onReset(); onChange(source); };
     const preview = value === 'CUSTOM' ? pendingImage || customImage : value === 'ACCOUNT' ? accountImage : undefined;
     return <div id={id} style={{ display: 'flex', alignItems: 'center', flexDirection: 'column', gap: 8 }}>
-        <ProfilePhotoPicker src={preview} disabled={disabled} onSelect={select} label="피드 프로필 사진 변경" animate={Boolean(pendingImage)} />
+        <ProfilePhotoPicker src={preview} disabled={disabled} onSelect={select} onDiscard={() => reset('NONE')}
+            label="피드 프로필 사진 변경" animate={Boolean(pendingImage)} />
         {value !== 'NONE' && <ProfilePhotoResetButton disabled={disabled} onClick={() => reset('NONE')} />}
         {value !== 'ACCOUNT' && <ProfilePhotoResetButton disabled={disabled} onClick={() => reset('ACCOUNT')}>계정 사진으로 되돌리기</ProfilePhotoResetButton>}
     </div>;

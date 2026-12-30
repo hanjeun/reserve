@@ -13,9 +13,10 @@ import {
     Button, AdminTableSkeleton, DataState, FilterToolbar, FormTextArea, FormField, PagedDataTable, ModalLoading,
 } from '../common';
 import { ModalActionGroup } from '../common/ModalActions';
+import IconTool from '../common/IconTool';
 import ResponsiveModal from '../common/ResponsiveModal';
 import useWorkspaceDraftGuard from '../../hooks/useWorkspaceDraftGuard';
-import { useMessage, useQueryParamsState } from '../../hooks';
+import { useMessage, useQueryParamsState, useWindowWidth } from '../../hooks';
 import { adminKeys } from '../../hooks/queryKeys';
 import { isBlockingListReadError } from '../../hooks/liveUpdateQueries';
 import { invalidateAdminData } from '../../hooks/invalidateAfterWrite';
@@ -150,6 +151,7 @@ RejectModal.propTypes = {
 
 const BusinessVerificationTab = ({ mode = 'pending' }) => {
     const { message, confirm } = useMessage();
+    const mobile = useWindowWidth() < 576;
     const queryClient = useQueryClient();
 
     const [detailItem, setDetailItem]       = useState(null);
@@ -319,7 +321,10 @@ const BusinessVerificationTab = ({ mode = 'pending' }) => {
                             icon={<StopOutlined />} loading={revokeMutation.isPending && revokeMutation.variables === r.memberId}
                             onClick={() => handleRevoke(r)}>자격취소</Button>
                     )}
-                    <Button variant="ghost-sm-primary" onClick={() => openDetail(r)}><EyeOutlined /> 상세보기</Button>
+                    {mobile
+                        ? <IconTool label="상세보기" icon={<EyeOutlined aria-hidden="true" style={{ color: colors.primary.main }} />}
+                            busy={detailOpen && detailLoading && detailRequestId === r.id} onClick={() => openDetail(r)} />
+                        : <Button variant="ghost-sm-primary" onClick={() => openDetail(r)}><EyeOutlined aria-hidden="true" /> 상세보기</Button>}
                 </div>
             ),
         },
@@ -436,7 +441,7 @@ const BusinessVerificationTab = ({ mode = 'pending' }) => {
                                     onClick={() => { setDetailOpen(false); openRejectModal(detailItem); }}>
                                     <CloseOutlined /> 거절
                                 </Button>
-                                <Button variant="outline" size="sm" icon={<CheckOutlined />} loading={actionLoading} style={{ color: colors.success.main, borderColor: colors.success.main }}
+                                <Button variant="outline" size="sm" icon={<CheckOutlined />} disabled={actionLoading} loading={approveMutation.isPending && approveMutation.variables === detailItem.id} style={{ color: colors.success.main, borderColor: colors.success.main }}
                                     onClick={() => { setDetailOpen(false); handleApprove(detailItem); }}>
                                     승인
                                 </Button>

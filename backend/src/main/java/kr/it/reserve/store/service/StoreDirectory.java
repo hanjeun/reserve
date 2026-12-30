@@ -14,6 +14,7 @@ import kr.it.reserve.store.search.StoreFulltextSearch;
 import kr.it.reserve.store.util.StoreRegionNames;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import java.util.HashMap;
@@ -29,12 +30,15 @@ final class StoreDirectory {
     private final StoreFulltextSearch storeFulltextSearch;
     private final boolean fulltextEnabled;
     private final StoreWaitingCounts waitingCounts;
+    private final JusoDistanceIndex jusoDistances;
 
-    StoreDirectory(StoreRepository stores, StoreFulltextSearch fulltext, boolean enabled, StoreWaitingCounts waitingCounts) {
+    StoreDirectory(StoreRepository stores, StoreFulltextSearch fulltext, boolean enabled, StoreWaitingCounts waitingCounts,
+                   JusoDistanceIndex jusoDistances) {
         storeRepository = stores;
         storeFulltextSearch = fulltext;
         fulltextEnabled = enabled;
         this.waitingCounts = waitingCounts;
+        this.jusoDistances = jusoDistances;
     }
 
     List<StoreResponse> getMyStores(Member member) {
@@ -100,15 +104,21 @@ final class StoreDirectory {
         ServiceDomain domainFilter = ServiceDomain.parseOrNull(scope.domain());
         String regionFilter = scope.region() == null ? "" : scope.region().trim();
         String normalized = keyword == null ? "" : keyword.trim();
+        List<StoreSearchSpecification.DistanceBand> bands = jusoDistances != null && DISTANCE_SORT.equals(normalizedSort)
+                ? jusoDistances.bands(lat, lng) : List.of();
         // 공개 상태·검색·분야(legacy null 추론)·지역·노출형 우선순위·거리 후보를 같은 DB 쿼리/count에 적용한다.
-        // Pageable은 그대로 전달하되 정렬은 Specification이 허용 목록으로만 구성한다.
+        // Spring Data가 거리순과 동점 기준을 외부 정렬로 덮어쓰지 않도록 한다.
+        if (DISTANCE_SORT.equals(normalizedSort) && pageable.getSort().isSorted()) {
+            pageable = pageable.isPaged() ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())
+                    : Pageable.unpaged();
+        }
         Specification<Store> literalSearch = StoreSearchSpecification.publicSearch(
                         normalized,
                         normalizedSort,
                         domainFilter,
                         regionFilter,
                         scope.addressTerm(),
-                        new StoreSearchSpecification.DistanceCandidates(lat, lng, DISTANCE_CANDIDATE_RADIUS_KM),
+                        new StoreSearchSpecification.DistanceCandidates(lat, lng, DISTANCE_CANDIDATE_RADIUS_KM, bands),
                         ServiceTime.today());
         // 예약금이 없는 가게를 먼저 고른 뒤 정렬과 페이지 제한을 적용해요.
         if (withoutDeposit) {

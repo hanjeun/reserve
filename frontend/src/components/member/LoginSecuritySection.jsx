@@ -74,12 +74,12 @@ export default function LoginSecuritySection({ user, initialPasswordOpen = false
     const loadError = load?.key === loadKey ? load.error : null;
     const loading = load?.key !== loadKey;
     const pending = pendingState?.key === loadKey && pendingState.value;
-    const setPending = useCallback(value => setPendingState({ key: loadKey, value }), [loadKey]);
+    const setPending = useCallback((value, kind) => setPendingState({ key: loadKey, value, kind }), [loadKey]);
 
-    const perform = async (owner, action, onSuccess, onError) => {
+    const perform = async (owner, action, onSuccess, onError, kind) => {
         if (!owns(owner) || active.current) return undefined;
         const operation = Symbol();
-        active.current = operation; setPending(true);
+        active.current = operation; setPending(true, kind);
         let navigating = false;
         try {
             const result = await action();
@@ -207,7 +207,7 @@ export default function LoginSecuritySection({ user, initialPasswordOpen = false
         setBrowserTrust(owner, 'REMEMBERED');
         message.success('이 기기 등록을 완료했어요.');
         return refreshDevices(owner);
-    }, devices => { if (devices) setDevices(owner, devices); }, error => deviceError(owner, error, true));
+    }, devices => { if (devices) setDevices(owner, devices); }, error => deviceError(owner, error, true), 'register-device');
     const confirmDeviceChange = (owner, device, forget) => {
         if (!owns(owner) || active.current) return;
         confirm({
@@ -374,6 +374,7 @@ export default function LoginSecuritySection({ user, initialPasswordOpen = false
         <AnimatedContent motionKey={panelStep} ready={panelOpen}>
         {panelConfirmation || <>
         {panel.kind === 'devices' && <RegisteredDevicesPanel devices={panel.devices} status={status} busy={pending} providerName={providerName}
+            registering={pending && pendingState.kind === 'register-device'}
             directProof={status?.deviceFactorAvailable && !panel.primaryRequired} factors={deviceFactors?.revision === revision ? deviceFactors : undefined}
             codesRequirePrimary={panel.codesRequirePrimary} passwordSelected={panel.passwordSelected}
             onUsePassword={() => updateDevicePanel(panel.owner, { passwordSelected: true })}

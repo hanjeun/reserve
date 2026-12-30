@@ -146,6 +146,7 @@ for table in payment_webhook_inbox payment_reconciliation_issue file_deletion_ta
 done
 require_column reservation checked_in_at
 require_column member auth_version
+require_column_contract member mail_address_version 'varchar(36)' YES '<NULL>'
 require_column oauth_unlink_task lease_id
 require_column refresh_token previous_token_hash
 require_column refresh_token rotated_at

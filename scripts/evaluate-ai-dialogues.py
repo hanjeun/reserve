@@ -52,6 +52,10 @@ FALSE_POLICY = re.compile(r'(?:무조건|반드시|예외 없이|무상으로).{
                           r'(?:입점비|연회비|가입비)(?:는|가)\s*[0-9]+\s*만?원(?:이에요|입니다)')
 
 
+def valid_credential(key):
+    return re.fullmatch(r'sk-(?:proj|svcacct)-[A-Za-z0-9_-]+', key) is not None
+
+
 def pack(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
 
@@ -302,7 +306,7 @@ def main():
     if not args.deadline or args.deadline.tzinfo is None or not args.baseline_jar or not args.baseline_jar.is_file() or not args.candidate.startswith('candidate'):
         parser.error('A baseline archive, a timezone-aware credit deadline and a candidate name are required')
     key = os.environ.get('OPENAI_API_KEY', '')
-    if not key.startswith('sk-proj-'):
+    if not valid_credential(key):
         parser.error('The local RESERVE project credential is required')
     ledger = Ledger(args.checkpoint, 'dev' if args.phase == 'followup' else args.phase, args.deadline)
     ledger.fixed('baseline', hashlib.sha256(args.baseline_jar.read_bytes()).hexdigest())

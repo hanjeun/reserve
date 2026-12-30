@@ -14,9 +14,10 @@ type SuggestionProps<T> = {
     onPick: (item: T) => void;
     describe: (item: T) => { key: Key; title: ReactNode; note?: ReactNode; detail?: ReactNode };
     icon?: ReactNode;
+    source?: string;
 };
 
-export default function SearchSuggestions<T>({ id, label, listRef, open, results, active, onActive, onPick, describe, icon }: SuggestionProps<T>) {
+export default function SearchSuggestions<T>({ id, label, listRef, open, results, active, onActive, onPick, describe, icon, source }: SuggestionProps<T>) {
     const { shouldRender, isClosing } = useExitAnimation(open, 200);
     // 닫는 중에도 마지막 목록을 유지하고 선택만 막는다.
     const [last, setLast] = useState<readonly T[]>([]);
@@ -58,6 +59,9 @@ export default function SearchSuggestions<T>({ id, label, listRef, open, results
                     </div>
                 </div>;
             })}
+            {source && <div role="presentation" style={{ padding: '8px 14px', textAlign: 'right', fontSize: fontSize.xs, color: colors.text.tertiary }}>
+                출처 · {source}
+            </div>}
         </div>
     );
 }

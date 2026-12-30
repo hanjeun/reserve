@@ -19,7 +19,7 @@ dependencyLocking {
 group = 'kr.it.reserve'
 // 프론트 package.json과 릴리스 버전을 맞춘다.
 
-version = '2.30.2'
+version = '2.31.0'
 description = 'We are reserve'
 
 java {
@@ -137,6 +137,10 @@ tasks.named('bootJar') {
     doFirst {
         if (!file('../frontend/dist/index.html').isFile()) {
             throw new GradleException('Build the frontend before packaging store pages')
+        }
+        // 이전 토큰 호환성 검사용 JJWT가 서버 실행 경로에 섞이지 않도록 해요.
+        if (classpath.files.any { it.name.startsWith('jjwt-') && it.name.endsWith('.jar') }) {
+            throw new GradleException('JJWT must remain on the compatibility test classpath')
         }
     }
 }

@@ -12,7 +12,7 @@ const DRAG_OFFSET = '--reserve-messenger-row-drag-offset';
 export default function ConversationRowActions({ children, title, hidden = false, onVisibilityChange, onLeave }) {
     const [side, setSide] = useState(0);
     const [dragging, setDragging] = useState(false);
-    const [pending, setPending] = useState(false);
+    const [pending, setPending] = useState(null);
     const root = useRef(null);
     const gesture = useRef(null);
     const suppressClick = useRef(false);
@@ -115,7 +115,7 @@ export default function ConversationRowActions({ children, title, hidden = false
     const runAction = async action => {
         if (busy.current || !mounted.current) return;
         busy.current = true;
-        setPending(true);
+        setPending(action);
         const returnFocus = root.current?.closest('.reserve-messenger')?.querySelector('.reserve-messenger-list-heading [aria-pressed]');
         try {
             if (action === 'leave') await onLeave();
@@ -127,7 +127,7 @@ export default function ConversationRowActions({ children, title, hidden = false
                 : '대화 표시를 변경하지 못했어요. 다시 시도해주세요.');
         } finally {
             busy.current = false;
-            if (mounted.current) setPending(false);
+            if (mounted.current) setPending(null);
         }
     };
     const confirmAction = action => {
@@ -194,7 +194,7 @@ export default function ConversationRowActions({ children, title, hidden = false
         <div className="reserve-messenger-row-front">{children}</div>
         <div className="reserve-messenger-row-swipe-action reserve-messenger-row-visibility"
             inert={!visibilityVisible || undefined} aria-hidden={!visibilityVisible}>
-            <Button variant="ghost-sm" size="sm" loading={pending} tabIndex={visibilityVisible ? undefined : -1}
+            <Button variant="ghost-sm" size="sm" loading={pending === 'visibility'} disabled={pending !== null} tabIndex={visibilityVisible ? undefined : -1}
                 onClick={() => runAction('visibility')}
                 aria-label={`${title} ${visibilityLabel}`}>
                 {visibilityIcon}{visibilityLabel}
@@ -202,7 +202,7 @@ export default function ConversationRowActions({ children, title, hidden = false
         </div>
         {onLeave && <div className="reserve-messenger-row-swipe-action reserve-messenger-row-leave"
             inert={!leaveVisible || undefined} aria-hidden={!leaveVisible}>
-            <Button variant="ghost-sm-danger" size="sm" icon={<LogoutOutlined aria-hidden="true" />} loading={pending} tabIndex={leaveVisible ? undefined : -1}
+            <Button variant="ghost-sm-danger" size="sm" icon={<LogoutOutlined aria-hidden="true" />} loading={pending === 'leave'} disabled={pending !== null} tabIndex={leaveVisible ? undefined : -1}
                 onClick={() => confirmAction('leave')}
                 aria-label={`${title} 채팅방 나가기`}>
                 나가기

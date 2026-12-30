@@ -82,7 +82,7 @@ const ProfileImageTab = ({ user }) => {
     const handleSave = () => {
         if (!pending?.file) return;
         const request = beginRequest('saving');
-        if (request) return savePhoto(request, () => memberService.uploadProfileImage(pending.file), '프로필 사진이 변경됐어요');
+        if (request) return savePhoto(request, () => memberService.uploadProfileImage(user.id, pending.file), '프로필 사진이 변경됐어요');
     };
 
     const handleResetToDefault = () => {
@@ -99,7 +99,7 @@ const ProfileImageTab = ({ user }) => {
                 // Portal에 남은 확인창은 원래 회원·세션과 현재 컴포넌트에서만 실행한다.
                 if (!isCurrent(request) || request.phase !== 'confirm') return;
                 request.phase = 'saving';
-                return savePhoto(request, () => memberService.deleteProfileImage(), '기본 이미지로 변경됐어요');
+                return savePhoto(request, () => memberService.deleteProfileImage(user.id), '기본 이미지로 변경됐어요');
             },
         });
     };
@@ -114,6 +114,7 @@ const ProfileImageTab = ({ user }) => {
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
 
             <ProfilePhotoPicker src={previewSrc} disabled={loading} onSelect={handleFileChange}
+                onDiscard={pending ? handleCancel : handleResetToDefault}
                 animate={!reducedMotion && (Boolean(pending?.previewUrl) || buttonsShouldRender)} />
 
             <div style={{ display: 'grid', alignItems: 'start', width: '100%', marginTop: 4 }}>

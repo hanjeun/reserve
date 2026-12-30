@@ -33,7 +33,8 @@ class MemberControllerPrincipalContractTest {
     private final MemberService service = mock(MemberService.class);
     private final CookieUtil cookies = mock(CookieUtil.class);
     private final MemberWithdrawalService withdrawal = mock(MemberWithdrawalService.class);
-    private final MemberApiController controller = new MemberApiController(service, cookies, withdrawal, mock(RateLimiter.class));
+    private final RateLimiter limiter = mock(RateLimiter.class);
+    private final MemberApiController controller = new MemberApiController(service, cookies, withdrawal, limiter);
 
     @AfterEach
     void clearAuthentication() {
@@ -58,7 +59,7 @@ class MemberControllerPrincipalContractTest {
         SecurityContextHolder.clearContext();
         assertThatThrownBy(() -> action.accept(controller))
                 .isInstanceOf(MemberException.class).hasMessage(message);
-        verifyNoInteractions(service, cookies, withdrawal);
+        verifyNoInteractions(service, cookies, withdrawal, limiter);
     }
 
     @Test

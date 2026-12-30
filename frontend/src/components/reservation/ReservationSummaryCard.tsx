@@ -2,7 +2,7 @@ import React, { type ReactNode } from 'react';
 import type { Reservation } from '../../services/reservationService';
 import { FileTextOutlined, ClockCircleOutlined } from '../common/icons';
 import { Card } from '../common';
-import FittedTitle from '../common/FittedTitle';
+import { ReservationStorePhoto, ReservationStoreTitle } from './ReservationStore';
 import IdentityBadges from '../common/IdentityBadges';
 import ReservationStatusBadge from './ReservationStatusBadge';
 import PaymentCountdown from './PaymentCountdown';
@@ -13,12 +13,12 @@ import { storeCoverUrl } from '../../utils/storeImages';
 
 type Props = { reservation: Reservation; onOpenDetail: () => void; actions?: ReactNode; extraNote?: ReactNode; showMemberInfo?: boolean };
 type LayoutProps = Omit<Props, 'reservation' | 'showMemberInfo'> & {
-    itemKey: string; storeName: string; imageUrl?: string | null; detailLabel: string; verifiedBusiness?: boolean;
+    itemKey: string; storeName: string; storePublicId?: string | null; imageUrl?: string | null; detailLabel: string; verifiedBusiness?: boolean;
     titleAccessory?: ReactNode; statusLabel: ReactNode; reference: ReactNode; actionNotice?: ReactNode; children: ReactNode;
 };
 
 export function ReservationSummaryCardLayout({
-    itemKey, storeName, imageUrl, onOpenDetail, detailLabel, titleAccessory, verifiedBusiness,
+    itemKey, storeName, storePublicId, imageUrl, onOpenDetail, detailLabel, titleAccessory, verifiedBusiness,
     statusLabel, reference, actions, actionNotice, extraNote, children,
 }: LayoutProps) {
     const cardActions = React.Children.toArray(actions).map(action => {
@@ -31,13 +31,17 @@ export function ReservationSummaryCardLayout({
     return <Card hoverable className="reserve-reservation-summary-card" data-list-item-id={itemKey}
         actions={cardActions.length > 0 ? cardActions : undefined}>
         <div className="reserve-tap-card reserve-reservation-summary-card-content">
-            <Card.Cover src={getThumbnailUrl(storeCoverUrl(imageUrl, 'card'))} fallbackSrc={getThumbnailUrl(imageUrl)} alt="" />
+            <ReservationStorePhoto imageUrl={imageUrl} storeName={storeName} card>
+                <Card.Cover src={getThumbnailUrl(storeCoverUrl(imageUrl, 'card'))} fallbackSrc={getThumbnailUrl(imageUrl)} alt="" />
+            </ReservationStorePhoto>
             <div className="reserve-reservation-summary-card-body">
                 <div className="reserve-reservation-summary-card-heading">
-                    <button type="button" className="reserve-tap-card__trigger reserve-reservation-summary-card-trigger"
-                        onClick={onOpenDetail} aria-label={detailLabel}>
-                        <strong><FittedTitle badge={verifiedBusiness ? <IdentityBadges verifiedStore /> : null}>{storeName}</FittedTitle></strong>{titleAccessory}
-                    </button>
+                    <div className="reserve-reservation-summary-card-trigger">
+                        <strong><ReservationStoreTitle storeName={storeName} storePublicId={storePublicId} verifiedBusiness={verifiedBusiness} /></strong>
+                        {titleAccessory}
+                        <button type="button" className="reserve-tap-card__trigger reserve-booking-card-detail"
+                            onClick={onOpenDetail} aria-label={detailLabel} />
+                    </div>
                     {statusLabel}
                 </div>
                 <div className="reserve-reservation-summary-card-details">
@@ -67,6 +71,7 @@ export default function ReservationSummaryCard({ reservation, onOpenDetail, acti
     );
 
     return <ReservationSummaryCardLayout itemKey={'reservation:' + reservation.id} storeName={storeName} imageUrl={storeMainImageUrl} verifiedBusiness={reservation.verifiedBusiness}
+        storePublicId={reservation.storePublicId}
         onOpenDetail={onOpenDetail} detailLabel={storeName + ' 예약 상세 보기'}
         titleAccessory={specialRequest && <FileTextOutlined className="reserve-reservation-summary-card-request" title={reservation.personalRegistration ? '메모 있음' : '요청사항 있음'} />}
         statusLabel={<ReservationStatusBadge status={status} unpaid={unpaid} reservation={reservation} />} reference={reservationCode || '예약번호 없음'}

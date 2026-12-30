@@ -1,5 +1,5 @@
 import LoadingStatus from '../../components/common/LoadingStatus';
-import LoadingUpload from '../../components/common/LoadingUpload';
+import SortableImageUpload from '../common/SortableImageUpload';
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { Typography, Form, Upload } from 'antd';
 import { ClockCircleOutlined, UploadOutlined } from '../../components/common/icons';
@@ -367,7 +367,7 @@ const BusinessForm = ({ form, fileList, onFileListChange, onPreview, onPreviewCl
                         : Promise.reject(new Error('사업자 등록증 이미지를 업로드해주세요'))),
                 }] : undefined}
             >
-                <LoadingUpload
+                <SortableImageUpload
                     listType="picture-card"
                     fileList={fileList}
                     onChange={onFileListChange}
@@ -382,7 +382,7 @@ const BusinessForm = ({ form, fileList, onFileListChange, onPreview, onPreviewCl
                         <UploadOutlined style={{ fontSize: 20, color: colors.text.tertiary }} />
                         <div style={{ marginTop: 8, fontSize: fontSize.xs, color: colors.text.tertiary }}>업로드</div>
                     </div>
-                </LoadingUpload>
+                </SortableImageUpload>
             </Form.Item>
 
             {/* Button 은 우리 공용 컴포넌트라 htmlType 을 전달하지 않는다 → submit() 을 직접 호출한다. */}

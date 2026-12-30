@@ -64,7 +64,7 @@ it('keeps photo upload and explicit default-reset confirmation at their existing
     show();
     fireEvent.click(screen.getByRole('button', { name: '사진 선택' }));
     fireEvent.click(await screen.findByRole('button', { name: '저장', exact: true }));
-    await waitFor(() => expect(fixture.upload).toHaveBeenCalledWith(fixture.file));
+    await waitFor(() => expect(fixture.upload).toHaveBeenCalledWith(user.id, fixture.file));
     await screen.findByRole('button', { name: '기본 이미지로 변경' });
     expect(fixture.checkAuth).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByRole('button', { name: '기본 이미지로 변경' }));
@@ -124,7 +124,7 @@ it('permits a new reset after cancellation and executes a confirmed reset once',
     expect(fixture.remove).not.toHaveBeenCalled();
     const confirmation = fixture.confirm.mock.calls[1][0];
     await act(async () => { await Promise.all([confirmation.onOk(), confirmation.onOk()]); });
-    expect(fixture.remove).toHaveBeenCalledTimes(1);
+    expect(fixture.remove).toHaveBeenCalledExactlyOnceWith(user.id);
     expect(fixture.checkAuth).toHaveBeenCalledWith(true);
     expect(fixture.message.success).toHaveBeenCalledWith('기본 이미지로 변경됐어요');
 });

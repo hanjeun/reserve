@@ -29,6 +29,7 @@ import { adKeys } from '../../hooks/queryKeys';
 import { SERVICE_DOMAIN_FILTER_OPTIONS, SORT_OPTIONS } from '../../constants';
 import { formatRegionLabel } from '../../constants/regions';
 import useDistanceSort from '../../hooks/useDistanceSort';
+import { colors, fontSize } from '../../styles/tokens';
 
 // 같은 결과의 보기만 바꿔도 카드/행은 재마운트된다. 노출 집계는 안정적인 결과 관문에서 한다.
 function StoreListResult({ children, isAdvertised, adId, onImpression }) {
@@ -48,7 +49,7 @@ const StoreList = ({ rowImageLoading }) => {
     const preview = React.useContext(DiscoveryPreviewContext);
     const {
         stores, totalElements, openingObservedAt,
-        loading, initialLoading: coldLoading = loading, refetching, page, resultPage, resultOrder, sorting, pageSize, setPage, refetch,
+        loading, initialLoading: coldLoading = loading, refetching, page, resultPage, resultOrder, resultDistance, sorting, pageSize, setPage, refetch,
         searchParams, setSearchParams,
         error, hasData = stores.length > 0 || !loading && !error,
     } = useStoreList();
@@ -73,6 +74,9 @@ const StoreList = ({ rowImageLoading }) => {
         void adService.recordImpression(adId);
     }, [preview]);
     const resultClassName = view === 'list' ? 'reserve-store-list-rows' : 'rsv-store-grid';
+    // 거리순 결과 중 공개 좌표가 없는 항목만 서버에서 공공 주소 자료로 정렬한다.
+    const usesAddressData = !loading && !blockingError && resultDistance
+        && stores.some(store => store.latitude === null && store.longitude === null);
     let resultMotionClassName = '';
     if (!reducedMotion && paging) {
         resultMotionClassName = ` reserve-explore-result--page-${pageMotion.direction}`;
@@ -214,6 +218,7 @@ const StoreList = ({ rowImageLoading }) => {
                 onRetry={refetch} retrying={refetching} compact />}>
                 {renderResult()}
             </AnimatedListingContent>
+            {usesAddressData && <p style={styles.source}>거리순 자료 · 행정안전부</p>}
             {hasData && !blockingError && totalElements > 0 && (
                 <nav aria-label="가게 목록 페이지" className="reserve-listing-pagination">
                     <Pagination
@@ -248,6 +253,7 @@ const StoreList = ({ rowImageLoading }) => {
 StoreList.propTypes = { rowImageLoading: PropTypes.oneOf(['lazy', 'eager']) };
 
 const styles = {
+    source: { margin: '8px 0 0', textAlign: 'right', color: colors.text.tertiary, fontSize: fontSize.xs },
     skeletonWrap: { position: 'relative', overflow: 'hidden' },
     fadeOut: {
         position: 'absolute',

@@ -4,6 +4,8 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.Instant;
+import java.util.Locale;
+import java.util.UUID;
 import jakarta.persistence.*;
 import lombok.*;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -32,6 +34,35 @@ public class Member implements LoginIdentity {
 
     @Column(name = "email", nullable = false, unique = true)
     private String email;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Setter(AccessLevel.NONE)
+    @Column(name = "mail_address_version", length = 36)
+    private String mailAddressVersion;
+
+    public void setEmail(String email) {
+        if (!sameMailAddress(email)) mailAddressVersion = null;
+        this.email = email;
+    }
+
+    private boolean sameMailAddress(String other) {
+        return email != null && other != null && email.toLowerCase(Locale.ROOT).equals(other.toLowerCase(Locale.ROOT));
+    }
+
+    public void invalidateMailAddressProof() {
+        mailAddressVersion = null;
+    }
+
+    // 주소 변경 후 이전 주소로 돌아와도 과거 발송 건의 증명을 재사용하지 않아요.
+    public boolean confirmMailAddress(String verifiedEmail) {
+        if (mailAddressVersion != null || isDeleted() || !sameMailAddress(verifiedEmail)
+                || email.length() > 254 || !email.matches("[^\\s@<>]+@[^\\s@<>]+\\.[a-zA-Z]{2,}")) return false;
+        String domain = email.substring(email.indexOf('@') + 1).toLowerCase(Locale.ROOT);
+        if (domain.endsWith(".local") || domain.endsWith(".invalid")
+                || domain.endsWith(".localhost") || domain.endsWith(".example")) return false;
+        mailAddressVersion = UUID.randomUUID().toString();
+        return true;
+    }
 
     @Column(name = "password")  // OAuth 사용자는 password가 null일 수 있음
     private String password;
@@ -212,7 +243,12 @@ public class Member implements LoginIdentity {
     }
 
     public void softDelete() {
-        this.deletedAt = LocalDateTime.now(Clock.systemDefaultZone());
+        setDeletedAt(LocalDateTime.now(Clock.systemDefaultZone()));
+    }
+
+    public void setDeletedAt(LocalDateTime deletedAt) {
+        if (deletedAt != null) mailAddressVersion = null;
+        this.deletedAt = deletedAt;
     }
 
     public boolean isDeleted() {
@@ -226,6 +262,7 @@ public class Member implements LoginIdentity {
     public void withdraw(String anonymizedEmail) {
         this.name = "탈퇴한 회원";
         this.email = anonymizedEmail;
+        this.mailAddressVersion = null;
         this.password = null;
         this.securityContactEmail = null;
         this.accountRecoveryDigest = null;

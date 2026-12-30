@@ -362,6 +362,8 @@ it('opens a waiting detail, updates its status from the own list and removes it 
     const view = showMine();
     fireEvent.click(await screen.findByRole('button', { name: '내 접수 가게 4번 웨이팅 상세 보기' }));
     const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('대기 중')).not.toHaveClass('reserve-waiting-status');
+    expect(document.querySelector('.reserve-booking-store-link')).toHaveAttribute('href', '/store/' + own.content[0].storePublicId);
     expect(within(dialog).getByText('내 이름')).toBeInTheDocument();
     expect(within(dialog).getByText('내 앞에 3팀이 있어요.')).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: '가게 상세 보기' })).toHaveAttribute('href', '/store/00000000-0000-4000-8000-000000000031');
@@ -370,7 +372,7 @@ it('opens a waiting detail, updates its status from the own list and removes it 
     await act(async () => view.client.setQueriesData({ queryKey: ['waiting', 1, 'my', 7] }, {
         ...own, content: [{ ...own.content[0], entry: { ...own.content[0].entry, status: 'SEATED', finishedAt: '2026-10-10T02:00:00Z' } }],
     }));
-    await within(dialog).findByText('입장 완료');
+    expect(await within(dialog).findByText('입장 완료')).not.toHaveClass('reserve-waiting-status');
     expect(dialog).toHaveTextContent('입장 시각');
     Object.assign(auth, { sessionRevision: 2, user: { id: 8 } });
     waitingService.getMine.mockResolvedValue(pageWith('다른 계정 가게'));

@@ -5,6 +5,7 @@ const LAYOUT = '--marketing-layout-height';
 const PHONE_WIDTH = '--marketing-preview-phone-width';
 const TOOLBAR_TOP = '--marketing-toolbar-top';
 const TOOLBAR_BOTTOM = '--marketing-toolbar-bottom';
+const VISIBLE_HEIGHT = '--marketing-visible-height';
 const EDITING = 'data-marketing-preview-editing';
 export const MARKETING_PREVIEW_EDITS = 'reserve:marketing-preview-editing';
 
@@ -49,6 +50,9 @@ export function installMarketingViewport(document) {
         const bottom = covered - top;
         const atEnd = footer && view.innerWidth === lastWidth && height < stableHeight
             && !keyboardResized(stableHeight, height) && Math.abs(root.scrollHeight - lastHeight - view.scrollY) <= 1;
+        // 장면의 정지 위치는 유지하고 내부 시연만 브라우저 바가 덮지 않는 높이에 맞춰요.
+        if (covered) root.style.setProperty(VISIBLE_HEIGHT, `${layout - covered}px`);
+        else if (insetTop || insetBottom) root.style.removeProperty(VISIBLE_HEIGHT);
         if (top !== insetTop) root.style.setProperty(TOOLBAR_TOP, `${top}px`);
         if (bottom !== insetBottom) footer?.style.setProperty(TOOLBAR_BOTTOM, `${bottom}px`);
         insetTop = top;
@@ -141,6 +145,7 @@ export function installMarketingViewport(document) {
             reset();
             releaseLayout();
             root.style.removeProperty(TOOLBAR_TOP);
+            root.style.removeProperty(VISIBLE_HEIGHT);
             footer?.style.removeProperty(TOOLBAR_BOTTOM);
             if (frame != null) view.cancelAnimationFrame(frame);
             view.removeEventListener('resize', schedule);

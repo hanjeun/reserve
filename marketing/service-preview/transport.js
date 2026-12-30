@@ -44,7 +44,12 @@ export function createPreviewTransport({ scene, now = Date.now } = {}) {
         breakStartTime: '12:00', breakEndTime: '14:00',
         reviewCount: 0, noShowDeposit: 0, maxCapacityPerSlot: 6, bookingDeadlineHours: 1, maxAdvanceBookingDays: 30,
         closedDays: [1], allowDuplicateReservation: false, autoApprovalEnabled: true };
-    const stores = [store, { ...store, id: 82, publicId: '00000000-0000-4000-8000-000000000082', name: '청담 헤어살롱', category: '헤어', serviceDomain: 'BEAUTY_CLINIC', address: '서울 강남구 예시길 24', mainImageUrl: '/marketing-images/hair.jpg', detailImageUrls: ['/marketing-images/hair.jpg'], squareListImage: false }];
+    const stores = [store, {
+        ...store, id: 82, publicId: '00000000-0000-4000-8000-000000000082',
+        name: '청담 헤어살롱', category: '헤어', serviceDomain: 'BEAUTY_CLINIC',
+        description: '어울리는 헤어스타일을 함께 찾아요.', address: '서울 강남구 예시길 24',
+        mainImageUrl: '/marketing-images/hair.jpg', detailImageUrls: ['/marketing-images/hair.jpg'], squareListImage: false,
+    }];
     const ownedStores = business ? stores.filter(item => item.ownerId === member.id) : [];
     const busyDate = firstOpenDay(store, 1);
     // 한 날짜의 마지막 두 자리를 채워 마감과 취소 후 복원을 시연할 수 있게 한다.

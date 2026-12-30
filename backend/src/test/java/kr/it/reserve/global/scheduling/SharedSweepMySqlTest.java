@@ -101,7 +101,7 @@ class SharedSweepMySqlTest {
 
     @Test void failureDoesNotSuppressNextRunOrBlockOtherJobs() throws Throwable {
         var calls = new AtomicInteger();
-        assertThatThrownBy(() -> leases.execute("failure", 0, () -> {
+        assertThatThrownBy(() -> leases.execute("failure", TimeUnit.HOURS.toMillis(1), () -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             leases.execute("independent", 0, calls::incrementAndGet);
             throw new IllegalStateException("synthetic failure");

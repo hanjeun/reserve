@@ -96,6 +96,7 @@ export function PublicProfileEditor({ profile, guard, onSaved, onNavigate }) {
                 disabled={save.isPending} to={publicPath} onClick={onNavigate} />}</>} style={{ marginBottom: 16 }}>
             <div className="reserve-profile-picker">
                 <ProfilePhotoPicker src={preview} disabled={save.isPending} animate={!reducedMotion && Boolean(pendingPhoto)}
+                    onDiscard={() => setPendingPhoto(pendingPhoto ? null : 'reset')}
                     onSelect={file => {
                         const url = profilePhotoPreviewUrl(file);
                         if (url) setPendingPhoto({ file, url });

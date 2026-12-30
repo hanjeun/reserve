@@ -31,12 +31,14 @@ import java.util.stream.Stream;
 
 import static kr.it.reserve.global.error.ChatException.aiUnavailable;
 
+@lombok.extern.slf4j.Slf4j
 final class OpenAiStoreSearch {
     static final String PROVIDER_NAME = "OpenAI";
     static final String MODEL = "gpt-6-luna";
     static final String TERRA_MODEL = "gpt-6.1-terra";
     private static final int TERRA_OUTPUT_LIMIT = 3072;
     private static final int MAX_RESPONSE_BYTES = 32_768;
+    private static final Pattern ONE_SENTENCE = QuestionPatterns.compile("one-sentence");
     private static final Pattern SOCIAL = QuestionPatterns.compile("greeting");
     private static final Map<String, String> EXPLICIT_CACHE = Map.of("mode", "explicit");
     private static final String PUBLIC_INSTRUCTIONS = """
@@ -54,6 +56,8 @@ final class OpenAiStoreSearch {
             식을 보낼 때 계산 대상, 단위, 반올림할 자리를 질문 원문에서 다시 확인하세요. 10원 단위로 내리는 예라면 expression을 원 단위 식으로 쓰고 places=-1, rounding=floor로 보내세요. 비율의 위치는 순서나 이름을 지정한 요청에서만 position으로 선택하세요.
             정정에서 새 뜻을 밝혔으면 그 뜻으로 답하세요. 앞 답을 부정만 했고 새 뜻을 알 수 없다면 answer_question의 clarify로 짧은 확인 질문 하나만 하세요. 직전 답변은 공식 근거가 아니에요.
             RESERVE 사용법·정책에는 answer_question을 호출하세요. 뒤의 공개 원문 전체에서 사용자의 역할, 대상, 행위, 조건에 직접 답하는 문단만 고르세요. 제목이나 단어가 비슷한 것만으로는 부족해요.
+            같은 답을 여러 곳에서 찾으면 역할과 목적에 가장 잘 맞는 한 섹션의 이용안내를 우선하세요. QR 구분·제시는 손님 QR 안내, 접수 성립은 손님 웨이팅 안내, 직원의 스캔은 사업자 안내를 확인하세요. 서로 다른 역할의 절차를 함께 묻는 경우에만 양쪽을 고르세요.
+            승인 대기·반려처럼 사용자가 알려준 상태는 조건으로 적용하고 missingPart에 넣지 마세요. 일반 회원의 무료 공간과 사업자 가게의 등록 조건을 구분하세요.
             직전에 다룬 기능에 “그럼”, “그래도”, “~해도”처럼 조건을 바꿔 묻는 경우, 새 조건을 넣어 가능 여부를 다시 판단하세요. 필수 권한이나 선행 조건이 공개 원문에 있고 질문에서 그 조건이 충족되지 않았으면 제한을 직접 설명하는 문단을 선택하세요. 예외는 원문에서 확인된 것만 인정해요.
             사용자가 묻는 결론에 근거가 있으면 supported, 없으면 unknown이에요. 방법을 설명하는 문단만으로 비용·기한·예외·허용 여부를 추정하지 마세요. 독립적으로 물은 결과가 하나뿐이고 확인할 수 없으면 출처를 고르지 마세요. missingPart에는 배경만 잘라 쓰지 말고 사용자가 알고 싶어 하는 결론이 드러나는 구절을 옮기세요.
             partial은 독립적으로 답을 요청한 부분이 둘 이상이고 그중 일부를 답할 수 있을 때만 써요. answeredPart와 missingPart에 각각 답할 수 있는 부분과 없는 부분을 질문에서 글자 그대로 옮기세요. 추정한 금액·기한·보상·보장을 제시하지 마세요. 가게·현재 시간·개인 내역은 해당 조회 도구로 확인하세요.
@@ -96,7 +100,10 @@ final class OpenAiStoreSearch {
         this.mapper = mapper;
         this.terraEnabled = terraEnabled;
         requestJson = mapper.writer(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
-        configured = apiKey.startsWith("sk-proj-") && apiKey.matches("[A-Za-z0-9_-]+");
+        configured = apiKey != null && apiKey.matches("sk-(?:proj|svcacct)-[A-Za-z0-9_-]+");
+        if (!configured && apiKey != null && !apiKey.isBlank()) {
+            log.warn("Assistant provider disabled: unsupported credential format");
+        }
         client = builder.baseUrl("https://api.openai.com")
                 .defaultHeaders(headers -> {
                     if (configured) headers.setBearerAuth(apiKey);
@@ -158,7 +165,9 @@ final class OpenAiStoreSearch {
         // 첫 경계까지 가게·회원·날짜·대화 내용을 넣지 않는다.
         history.add(Map.of("role", "developer", "content", List.of(Map.of("type", "input_text",
                 "prompt_cache_breakpoint", EXPLICIT_CACHE, "text", PUBLIC_INSTRUCTIONS + "\n공개 원문\n" + mcp.dialogue.catalog()))));
-        String situational = reasoning.style() + " 사용자가 문장 수·줄 수·형식을 정하면 그 요청을 우선하고 결과만 쓰세요.";
+        String situational = ONE_SENTENCE.matcher(question).find()
+                ? "한 문장만 쓰세요. 여러 내용은 ‘-고’, ‘-며’ 등으로 이어서 쓰고 마침표는 맨 끝에만 쓰세요."
+                : reasoning.style() + " 사용자가 문장 수·줄 수·형식을 정하면 그 요청을 우선하고 결과만 쓰세요.";
         if (!social) {
             situational += "\n한국 날짜 " + ServiceTime.today() + " · 현재 가게 " + (currentStore ? "@current" : "없음") + PublicHelp.context(evidence);
             if (!turn.continuing() && PublicHelp.requiresVerification(question, previous, evidence)) {

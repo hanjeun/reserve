@@ -13,6 +13,7 @@ import kr.it.reserve.reservation.repository.ReservationRepository;
 import kr.it.reserve.reservation.service.ReservationService;
 import kr.it.reserve.store.entity.Store;
 import kr.it.reserve.store.repository.StoreRepository;
+import kr.it.reserve.testsupport.IsolatedMySql;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -66,7 +67,7 @@ class ReservationCapacityMySqlReleaseTest {
 
     @Test
     void editingCannotTakeASeatCommittedAfterItsInitialLookup() throws Exception {
-        assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.");
+        IsolatedMySql.verifyVersion(jdbc, "8.0.");
         Member owner = member(Role.BUSINESS);
         Member first = member(Role.USER);
         Member second = member(Role.USER);

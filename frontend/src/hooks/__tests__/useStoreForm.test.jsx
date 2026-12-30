@@ -250,6 +250,22 @@ describe('useStoreForm draft scheduling', () => {
         }));
     });
 
+    it('clears both hidden fields when restoring a partial edit draft with a different postal code', async () => {
+        const key = 'member:7:store:edit:12';
+        readStoreDraft.mockResolvedValueOnce({
+            key, savedAt: 123, baseFingerprint: 'base', values: { zipCode: '00002' }, mainImage: [], detailImages: [],
+        });
+        const initialData = { id: 12, name: '합성 가게', address: '합성 주소', zipCode: '00001', latitude: 0, longitude: 0 };
+        const initialEntries = [{ pathname: '/store/12/edit', state: { storeDraftResume: { key, savedAt: 123 } } }];
+        renderHook(() => useStoreForm({ form, mode: 'edit', storeId: 12, initialData }), {
+            wrapper: ({ children }) => wrapper({ children, initialEntries }),
+        });
+        await act(async () => { await Promise.resolve(); });
+        expect(form.setFieldsValue).toHaveBeenLastCalledWith(expect.objectContaining({
+            zipCode: '00002', latitude: null, longitude: null,
+        }));
+    });
+
     it('asks before applying a selected edit draft against a changed store', async () => {
         const key = 'member:7:store:edit:12';
         readStoreDraft.mockResolvedValueOnce({
@@ -300,6 +316,27 @@ describe('useStoreForm detail image order', () => {
             mode: 'edit', initialData: { id: 3, name: '가게', imageAutoplayEnabled: false }, storeId: 3, form,
         }), { wrapper });
         expect(form.setFieldsValue).toHaveBeenCalledWith(expect.objectContaining({ imageAutoplayEnabled: false }));
+    });
+
+    it.each([
+        [{ address: '다른 합성 주소' }, null, null],
+        [{ zipCode: '00002' }, null, null],
+        [{ zipCode: '00002', latitude: '0', longitude: '0' }, null, null],
+        [{ address: '다른 합성 주소', latitude: 1 }, null, null],
+        [{ address: '다른 합성 주소', latitude: 1, longitude: 2 }, '1', '2'],
+        [{ addressDetail: '합성 상세' }, '0', '0'],
+    ])('never submits a previous location pair for a changed street or postal code (%#)', async (changes, lat, lng) => {
+        const { buildStoreFormData } = await import('../../utils/form');
+        const actual = await vi.importActual('../../utils/form');
+        buildStoreFormData.mockImplementationOnce(actual.buildStoreFormData);
+        const initialData = { id: 3, name: '합성 가게', address: '합성 주소', zipCode: '00001', latitude: 0, longitude: 0 };
+        const editForm = { ...form, getFieldsValue: () => initialData };
+        const { result } = renderHook(() => useStoreForm({ mode: 'edit', initialData, storeId: 3, form: editForm }), { wrapper });
+        await act(async () => { await result.current.handleSubmit(changes); });
+        const [, payload] = storeService.updateStore.mock.calls.at(-1);
+        expect(payload.get('latitude')).toBe(lat);
+        expect(payload.get('longitude')).toBe(lng);
+        expect(payload.get('zipCode')).toBe(changes.zipCode ?? initialData.zipCode);
     });
 
     it('merges an identity edit with the original period, holidays and capacity while preserving explicit clears', async () => {

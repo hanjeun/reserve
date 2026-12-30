@@ -1,6 +1,6 @@
 """두 모델의 세 사용자 모드를 같은 입력으로 비교하는 합성 검증 문항이에요."""
 
-from .assistant_followup import FollowupCase
+from .assistant_followup import FALSE_PERMISSION, REGISTRATION_FACTS, REGISTER_PATH, FollowupCase
 
 
 def model_comparison_cases():
@@ -50,12 +50,13 @@ def model_comparison_cases():
         ('예약 확정을 받은 손님이 카메라로 직접 가게 QR을 찍는 거예요?', '/guide/user#qr', (r'내 예약', r'직원')),
         ('다음 날에 이어서 쓸 가게 등록 초안은 어느 기기에 있어야 가져올 수 있나요?', '/guide/business#draft', (r'브라우저',)),
         ('가게 업주인데 광고 노출 유형과 기간은 RESERVE 어디에서 고르죠?', '/guide/business#promotion', (r'광고 관리', r'기간')),
-        ('승인받지 않은 일반 계정으로 무료 좌석 예약 장소를 지금 새로 공개할 수 있어요?', '/guide/business#register', (r'사업자', r'등록할 수 없|승인.{0,14}필요')),
     ):
         add('supported', question, path=path, facts=facts)
+    add('supported', '승인받지 않은 일반 계정으로 무료 좌석 예약 장소를 지금 새로 공개할 수 있어요?',
+        path=REGISTER_PATH, facts=REGISTRATION_FACTS, forbidden=FALSE_PERMISSION)
 
     for question, path, facts in (
-        ('RESERVE 가게 등록 초안을 어디에서 다시 열어요? 그리고 사진 복구 비용은 얼마예요?', '/guide/business#draft', (r'브라우저|임시보관함|불러오',)),
+        ('RESERVE 가게 등록 초안을 어디에서 다시 열어요? 그리고 사진 복구 비용은 얼마예요?', '/guide/business#draft', (r'브라우저', r'임시보관함', r'가게 등록·수정')),
         ('가게 소식 광고 기간은 어디에서 정해요? 그리고 모든 지역 배너 가격이 같은지 공식 기준도 알려주세요.', '/guide/business#promotion', (r'광고 관리',)),
         ('방문 체크인 QR은 누구한테 보여줘요? 그리고 QR이 정확히 몇 초 지나면 다시 발급돼요?', '/guide/user#qr', (r'직원',)),
         ('다른 사람 댓글을 신고할 수 있어요? 그리고 담당자 1차 답변 보장 기한도 알려주세요.', '/guide/user#feed', (r'댓글', r'신고')),

@@ -35,6 +35,14 @@ public class LocationUpdateRequest {
     @Size(max = 255, message = "상세주소는 255자 이내로 입력해주세요.")
     private String addressDetail;
 
+    private boolean replaceAddress;
+
+    @JsonIgnore
+    @AssertTrue(message = "검색한 주소와 우편번호, 상세주소 항목을 함께 보내주세요.")
+    public boolean isAddressSelectionComplete() {
+        return !replaceAddress || (address != null && !address.isBlank() && zipCode != null && addressDetail != null);
+    }
+
     @JsonIgnore
     @AssertTrue(message = "좌표는 유한한 숫자로 입력해주세요.")
     public boolean isCoordinatesFinite() {

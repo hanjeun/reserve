@@ -27,6 +27,8 @@ final class LocalAiBooking {
     private static final Pattern GUARDED = Pattern.compile("자동(?:으로)?|[다라으되나기하리릴열있없일이비]면|거든|"
             + "(?:가능|오픈|취소|발생|열릴)\\h*시(?:\\h|$)|경우|(?:날|될|할|릴|을|는)\\h*때|"
             + "말고|대신|하지\\h*(?:마|말|않)|안\\h*(?:해|예약|취소|변경)|알림|취소표");
+    private static final Pattern STOP_REQUEST = Pattern.compile(
+            "(?:신청|예약|접수)(?:을|는|은)?하지(?:마|말아|마세)(?:요|줘요?|주세요)?$");
     private static final Pattern CHANGE_REQUEST = Pattern.compile("예약.*(?:취소|수정|변경|바꿔|옮겨)"
             + "(?:\\h*(?:해\\h*)?" + PLEASE + "|하지\\h*(?:마|말아)(?:\\h*줘)?)?\\h*[?？!.]*$");
     private static final Pattern PARTY_REPLY = Pattern.compile("[0-9]{1,9}\\h*(?:명|인)(?:으로|로|이요|요|은|는|이면|면)?[?？!.]*");
@@ -59,6 +61,11 @@ final class LocalAiBooking {
                 ? "취소할 예약이 몇 번인가요?" : "변경할 예약이 몇 번인가요?").withReservationAction(action);
         if (CHANGE_REQUEST.matcher(text).find()) return () -> TurnResult.note(
                 "예약을 변경하거나 취소하지 않았어요. 원하는 작업을 하나만 알려주세요. 시각은 오전·오후를 구분해 주세요.").forMember();
+        String compact = PublicHelp.normalize(text);
+        if ((compact.contains("예약") || compact.contains("자리잡아") || compact.contains("자리를잡아"))
+                && STOP_REQUEST.matcher(compact).find()) {
+            return () -> TurnResult.note("이번 요청으로 예약을 신청하지 않았어요.").forMember();
+        }
         var prior = turn.searchContext();
         if (AssistantGuidance.delegatedBooking(turn)) {
             if (PublicHelp.normalize(text).matches("(?:아놔|아니|그럼)?(?:너가|네가|니가|직접)(?:알아서)?해줘")) {

@@ -4,6 +4,7 @@
     <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
 
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <filter class="kr.it.reserve.config.LocationLogFilter"/>
         <encoder>
             <pattern>%d{yyyy-MM-dd HH:mm:ss} %-5level [%thread] %logger{36} - %msg%n</pattern>
         </encoder>
@@ -17,6 +18,7 @@
 
     <springProfile name="prod | blue | green">
         <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <filter class="kr.it.reserve.config.LocationLogFilter"/>
             <file>/var/log/reserve/app.log</file>
             <encoder>
                 <pattern>%d{yyyy-MM-dd HH:mm:ss} %-5level [%thread] %logger{36} - %msg%n</pattern>

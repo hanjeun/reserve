@@ -143,3 +143,52 @@ it('ignores a detached observer after unmount', async () => {
     await flush();
     expect(preflight).not.toHaveBeenCalled();
 });
+
+it('retries only an offline failure on visible reconnect with the same URL and preserves onError', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const onError = vi.fn();
+    render(<><LoadingAntImage src={FIRST} alt="가게" onError={onError} /><LoadingAntImage src={SECOND} alt="다른 사진" /></>);
+    const img = screen.getByAltText('가게');
+    fireEvent.error(img);
+    fireEvent.error(img);
+    expect(onError).toHaveBeenCalledTimes(2);
+    const count = preflight.mock.calls.length;
+    visibility.mockReturnValue('hidden');
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    expect(img).toHaveAttribute('src', FIRST);
+    visibility.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    const detachedChecks = () => preflight.mock.calls.slice(count).filter((_, i) => !preflight.mock.contexts[count + i].isConnected);
+    await waitFor(() => expect(detachedChecks()).toEqual([[FIRST]]));
+    expect(screen.getByAltText('가게')).toHaveAttribute('src', FIRST);
+    const restored = preflight.mock.calls.length;
+    fireEvent.error(screen.getByAltText('가게'));
+    fireEvent(window, new Event('online'));
+    await flush();
+    expect(detachedChecks()).toEqual([[FIRST]]);
+    expect(preflight).toHaveBeenCalledTimes(restored);
+});
+
+it('drops disconnected retries after a source change, fallback success or unmount', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const view = render(<LoadingAntImage src={FIRST} alt="가게" />);
+    fireEvent.error(screen.getByAltText('가게'));
+    view.rerender(<LoadingAntImage src={SECOND} alt="가게" />);
+    const image = screen.getByAltText('가게');
+    fireEvent.error(image);
+    Object.defineProperty(image, 'naturalWidth', { value: 200, configurable: true });
+    const count = preflight.mock.calls.length;
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    await flush();
+    expect(screen.getByAltText('가게')).toHaveAttribute('src', SECOND);
+    expect(preflight).toHaveBeenCalledTimes(count);
+    online.mockReturnValue(false);
+    fireEvent.error(image);
+    view.unmount();
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    await flush();
+    expect(preflight).toHaveBeenCalledTimes(count);
+});

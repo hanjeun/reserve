@@ -25,7 +25,7 @@ export default function MessengerListHeading({ headingLevel = 2, onRefresh, refr
                         {showHidden ? <EyeOutlined aria-hidden="true" /> : <EyeInvisibleOutlined aria-hidden="true" />}
                     </button></Tooltip>
                 )}
-                <button
+                <Tooltip title="대화 목록 새로고침"><button
                     type="button"
                     className={`reserve-messenger-list-refresh${refreshing ? ' is-refreshing' : ''}`}
                     onClick={reload}
@@ -34,7 +34,7 @@ export default function MessengerListHeading({ headingLevel = 2, onRefresh, refr
                     aria-busy={refreshing || undefined}
                 >
                     <SyncOutlined spin={refreshing} aria-hidden="true" />
-                </button>
+                </button></Tooltip>
             </div>
         </header>
     );

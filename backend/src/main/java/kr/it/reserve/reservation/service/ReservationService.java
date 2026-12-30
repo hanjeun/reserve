@@ -451,6 +451,7 @@ public class ReservationService {
     // 금융 잠금 전 ID 조회의 RR snapshot으로 대기 중 확정된 예약을 놓치지 않는다.
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse updateReservation(Long id, ReservationUpdateRequest request, Member member) {
+        // 금융 잠금이 예약자와 점주를 ID 순으로 먼저 잠가요. 요청자만 따로 선점하면 이 순서가 뒤집힐 수 있어요.
         Reservation reservation = findByIdForUpdateOrThrow(id);
         ReservationAccess.editable(reservation, member);
 

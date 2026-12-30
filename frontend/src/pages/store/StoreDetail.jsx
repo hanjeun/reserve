@@ -189,7 +189,7 @@ export const StoreDetailPCLayout = ({ sliderImages, identityProps, panelProps, r
                     {infoContent ?? <StoreInfoSection store={store} />}
                     {!preview && <div style={{ marginTop: 20, marginBottom: 8 }}>
                         <KakaoMap latitude={store.latitude} longitude={store.longitude}
-                            address={store.address} storeName={store.name} height={220} />
+                            address={store.address} zipCode={store.zipCode} storeName={store.name} height={220} />
                     </div>}
                 </div>
                 {showPanel && <div style={styles.pcRight}>
@@ -233,7 +233,7 @@ export const StoreDetailMobileLayout = ({ sliderImages, identityProps, panelProp
             {showLocation && <section id="store-detail-location" className="reserve-store-section-target"
                 aria-label="위치" tabIndex={-1} style={{ marginTop: 16, marginBottom: 8 }}>
                 <KakaoMap latitude={store.latitude} longitude={store.longitude}
-                    address={store.address} storeName={store.name} height={200} />
+                    address={store.address} zipCode={store.zipCode} storeName={store.name} height={200} />
             </section>}
             {bookingLabel && <>
                 <Divider style={styles.divider} />

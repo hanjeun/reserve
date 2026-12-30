@@ -144,6 +144,25 @@ it('shows the visibility switch when only one badge is available', () => {
     expect(screen.queryByRole('radiogroup', { name: '대표 배지' })).toBeNull();
 });
 
+it.each(['표시 안 함', '배지 공개'])('%s 선택 시 같은 API를 호출해도 선택한 컨트롤만 처리 중으로 보여요', async action => {
+    const request = Promise.withResolvers();
+    const update = vi.spyOn(memberService, 'setBadgeVisibility').mockReturnValueOnce(request.promise);
+    const current = { ...plan, publicBadgePreference: 'BOTH' };
+    show(current, undefined, 'ADMIN');
+    const visibility = screen.getByRole('switch', { name: '배지 공개' });
+    const hidden = screen.getByRole('radio', { name: '표시 안 함' });
+    const fromBadge = action === '표시 안 함';
+    fireEvent.click(fromBadge ? hidden : visibility);
+    expect(update).toHaveBeenCalledExactlyOnceWith(7, false);
+    expect(visibility).toBeDisabled();
+    expect(visibility.classList.contains('ant-switch-loading')).toBe(!fromBadge);
+    expect(hidden.closest('[aria-busy]')).toHaveAttribute('aria-busy', String(fromBadge));
+    await act(async () => request.resolve({ ...current, publicBadgesVisible: false }));
+    await waitFor(() => expect(hidden).toBeChecked());
+    expect(visibility).not.toBeChecked();
+    expect(visibility).toBeEnabled();
+});
+
 it('lets a Pro administrator show either badge, both, or neither', async () => {
     const adminPlan = { ...plan, publicBadgePreference: 'BOTH' };
     let saved = adminPlan;

@@ -42,7 +42,7 @@ export default function LoadingUpload({ itemRender, className, showUploadList: l
             };
             item = <PhotoUploadThumbnail src={src} file={localFile} alt={file.name || '사진'} crossOrigin={file.crossOrigin}
                 active={files.some(current => current.uid === file.uid)} onPreview={showPreview ? preview : undefined}
-                onRemove={showRemove ? actions.remove : undefined} removeDisabled={disabled} touchPreview={touchPreview} />;
+                onRemove={showRemove ? actions.remove : undefined} removeDisabled={disabled} touchPreview={touchPreview && showRemove} />;
         } else item = withLoadingPictures(originNode);
         return itemRender ? itemRender(item, file, files, actions) : item;
     }, [checkImageUrl, disabled, itemRender, onPreview, options, touchPreview, usePhotoThumbnail]);

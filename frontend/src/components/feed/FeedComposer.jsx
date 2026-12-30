@@ -28,7 +28,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
     const [photoProgress, setPhotoProgress] = useState('');
     const [preparingPhotos, setPreparingPhotos] = useState(false);
     const [preparingPreview, setPreparingPreview] = useState(false);
-    const [preparingSave, setPreparingSave] = useState(false);
+    const [saveAction, setSaveAction] = useState(null);
     const [persistedTarget, setPersistedTarget] = useState(null);
     const urls = useRef(new Set());
     const dirty = useRef(false);
@@ -133,7 +133,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
         onSettled: () => setPhotoProgress(''),
     });
 
-    const busy = save.isPending || preparingPhotos || preparingPreview || preparingSave;
+    const busy = save.isPending || preparingPhotos || preparingPreview || saveAction !== null;
     const blockedTarget = persistedTarget && !['DRAFT', 'PUBLISHED'].includes(persistedTarget.state);
     const togglePreview = async () => {
         if (busy || submitLock.current) return;
@@ -148,7 +148,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
         if (busy || submitLock.current || blockedTarget) return;
         const session = currentSession().epoch;
         submitLock.current = true;
-        setPreparingSave(true);
+        setSaveAction(draft ? 'draft' : 'publish');
         try {
             const fields = await form.validateFields();
             if (!draft && !fields.content?.trim() && !images.length) {
@@ -160,7 +160,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
             if (guard && !await guard.approve({ fields, draft, images, post, profile })) return;
             await save.mutateAsync({ draft, fields, selected: [...images], session });
         } catch { /* 필드·저장 오류는 기존 표시 위치를 유지한다. */ }
-        finally { submitLock.current = false; setPreparingSave(false); }
+        finally { submitLock.current = false; setSaveAction(null); }
     };
     const close = () => {
         if (busy || submitLock.current) return;
@@ -215,8 +215,8 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
         onClose: close, scrollResetKey: preview, width: 680, footer: <ModalActionGroup>
             <Button variant="outline" size="sm" onClick={close} disabled={busy}>닫기</Button>
             <Button variant="secondary" size="sm" onClick={togglePreview} disabled={busy}>{preview ? '작성으로' : '미리보기'}</Button>
-            {(!persistedTarget || editingState === 'DRAFT') && <Button variant="secondary" size="sm" onClick={() => submit(true)} disabled={busy}>임시저장</Button>}
-            <Button size="sm" onClick={() => submit(false)} loading={save.isPending || preparingSave} disabled={preparingPhotos || preparingPreview || blockedTarget}>{editingState === 'PUBLISHED' ? '수정 저장' : '게시하기'}</Button>
+            {(!persistedTarget || editingState === 'DRAFT') && <Button variant="secondary" size="sm" onClick={() => submit(true)} loading={saveAction === 'draft'} disabled={busy}>임시저장</Button>}
+            <Button size="sm" onClick={() => submit(false)} loading={saveAction === 'publish'} disabled={busy || blockedTarget}>{editingState === 'PUBLISHED' ? '수정 저장' : '게시하기'}</Button>
         </ModalActionGroup> });
     return <>
         <div hidden={preview}>

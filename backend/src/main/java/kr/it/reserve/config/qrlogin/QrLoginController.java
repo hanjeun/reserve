@@ -8,6 +8,7 @@ import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.error.AuthException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
+import kr.it.reserve.global.security.MemberRequestScope;
 import kr.it.reserve.global.security.ip.IpLoginProtection;
 import kr.it.reserve.global.common.ApiResponse;
 import kr.it.reserve.member.dto.MemberResponse;
@@ -78,11 +79,12 @@ public class QrLoginController {
     }
 
     @PostMapping("/approve")
-    public ApiResponse<Void> approve(@RequestBody Approve body, HttpServletResponse response) {
+    public ApiResponse<Void> approve(@RequestBody Approve body, HttpServletRequest request, HttpServletResponse response) {
         noCache(response);
         var member = SecurityUtil.getCurrentMember();
         var sid = SecurityUtil.getSessionId();
         if (sid == null || !member.isTermsAgreed() || member.isAccountProtected()) throw AuthException.forbidden("현재 로그인 상태에서 승인할 수 없어요.");
+        MemberRequestScope.require(request, member.getId());
         throttle("qr-approve:" + member.getId(), RateLimiter.Policy.LOGIN_METHOD_VERIFY, response, 60);
         requireId(body.id());
         var current = requests.current(body.id(), System.currentTimeMillis());

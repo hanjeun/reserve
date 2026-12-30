@@ -9,6 +9,25 @@ import test from 'node:test';
 const run = promisify(execFile);
 const docker = (...args) => run('docker', ['--context', 'default', ...args], { timeout: 120_000, maxBuffer: 512 * 1024 });
 
+test('login rate observations cover exactly the legacy and versioned API paths', async () => {
+    const rules = JSON.parse(await readFile(new URL('../../infra/aws/app-waf-rules.json', import.meta.url), 'utf8'));
+    const rule = rules.find(entry => entry.Name === 'ReserveLoginRate');
+    assert.deepEqual(rule.Action, { Count: {} });
+    assert.equal(rule.VisibilityConfig.SampledRequestsEnabled, false);
+    const rate = rule.Statement.RateBasedStatement;
+    assert.equal(rate.AggregateKeyType, 'IP');
+    const login = rate.ScopeDownStatement.RegexMatchStatement;
+    assert.deepEqual(login.FieldToMatch, { UriPath: {} });
+    const paths = new RegExp(login.RegexString);
+    for (const prefix of ['/api/', '/api/v1/']) {
+        assert.match(prefix + 'auth/login', paths);
+        assert.match(prefix + 'auth/login/', paths);
+        assert.doesNotMatch(prefix + 'auth/login/mfa', paths);
+        assert.doesNotMatch(prefix + 'auth/login-extra', paths);
+    }
+    assert.doesNotMatch('/other/api/auth/login', paths);
+});
+
 test('real nginx applies the same CSP size and shared rate limits through both API aliases',
     { skip: process.env.RESERVE_NGINX_ALIAS_TEST !== '1', timeout: 180_000 }, async () => {
     const endpoint = (await docker('context', 'inspect', 'default', '--format', '{{.Endpoints.docker.Host}}')).stdout.trim();
@@ -25,10 +44,17 @@ test('real nginx applies the same CSP size and shared rate limits through both A
     let id;
     try {
         const collector = legacy.replace('include /etc/nginx/conf.d/service-env.inc;', 'set $service_url 127.0.0.1:8081;');
-        await writeFile(config, 'events {}\nhttp { access_log off; error_log /dev/stderr crit; limit_req_zone $binary_remote_addr zone=csp_zone:1m rate=2r/s;'
-            + 'server { listen 8081; add_header X-Collector-Path $uri always; location / { return 204; } }'
-            + 'server { listen 8080; location = /ready { return 204; } ' + versioned + collector
-            + 'location ^~ /api/ { return 418; } } }');
+        const api = source.match(/location \^~ \/api\/ \{[\s\S]*?\n {4}\}/)?.[0]
+            .replaceAll('include /etc/nginx/conf.d/service-env.inc;', 'set $service_url 127.0.0.1:8081;');
+        const zones = source.match(/^(?:server_tokens|limit_req_zone \$binary_remote_addr|limit_conn_zone)[^\n]+/gm);
+        const html = source.match(/add_header Content-Security-Policy(?:-Report-Only)? "[^\n]+?" always;/g);
+        assert.ok(api && zones && html?.length === 4);
+        await writeFile(config, 'events {}\nhttp { access_log off; error_log /dev/stderr crit; ' + zones.join('\n')
+            + 'limit_req_zone $binary_remote_addr zone=upload_zone:1m rate=12r/m;'
+            + 'server { listen 8081; client_max_body_size 8256k; add_header X-Collector-Path $uri always; add_header X-Frame-Options DENY;'
+            + 'add_header Strict-Transport-Security upstream; add_header X-Content-Type-Options nosniff; location / { return 204; } }'
+            + 'server { listen 8080; location = /ready { return 204; } ' + versioned + collector + api
+            + 'location / { ' + html.slice(-2).join('\n') + ' return 200 "ok"; } } }');
         id = (await docker('run', '--detach', '--name', name, '--label', 'kr.it.reserve.test-owner=' + owner,
             '--memory=128m', '--memory-swap=128m', '--pids-limit=64', '--cpus=0.5', '--publish', '127.0.0.1::8080',
             '--mount', 'type=bind,source=' + config + ',target=/etc/nginx/nginx.conf,readonly', image,
@@ -40,6 +66,24 @@ test('real nginx applies the same CSP size and shared rate limits through both A
             try { if ((await fetch(base + '/ready')).status === 204) break; } catch {}
             if (attempt > 80) throw new Error('Owned Nginx fixture did not become ready');
             await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        for (const path of ['/', '/guide/user']) {
+            const html = await fetch(base + path);
+            assert.equal(html.headers.get('server'), 'nginx');
+            assert.match(html.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+            assert.match(html.headers.get('content-security-policy-report-only'), /report-uri/);
+        }
+        const mib = 1024 * 1024;
+        for (const [path, size] of [['/api/reviews', 7], ['/api/v1/feed/me/profile', 7],
+            ['/api/v1/admin/chat/announcements', 7], ['/api/v1/chat/rooms/1/images', 8]]) {
+            const form = new FormData();
+            form.append('image', new Blob([new Uint8Array(size * mib)]), 'synthetic.jpg');
+            form.append('content', '합성'.repeat(1000));
+            const response = await fetch(base + path, { method: 'POST', body: form });
+            assert.equal(response.status, 204, path);
+            assert.equal(response.headers.get('x-frame-options'), 'DENY');
+            assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+            assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains');
         }
         const paths = ['/api/csp-reports', '/api/v1/csp-reports'];
         for (const path of paths) {

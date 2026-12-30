@@ -1,13 +1,14 @@
 /*
  * 제재 모달·테이블 골격을 공유하고 조회 조건을 URL·캐시 키에 유지한다.
  */
-import React, { useState } from 'react';
+import React from 'react';
 import { Typography, Tag } from 'antd';
 import StatusHint from '../common/StatusHint';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { PauseCircleOutlined, StopOutlined, UndoOutlined, StarFilled } from '../common/icons';
 import { Button, FilterToolbar, AdminTableSkeleton, DataState, PagedDataTable } from '../common';
 import SanctionModal from './SanctionModal';
+import useSanctionDialog from './useSanctionDialog';
 import { useMessage, useQueryParamsState } from '../../hooks';
 import { adminKeys } from '../../hooks/queryKeys';
 import { isBlockingListReadError } from '../../hooks/liveUpdateQueries';
@@ -50,10 +51,6 @@ const StoresAdminTab = () => {
     const page = Number(pageStr) || 1;
     const setPage = (p) => setQuery({ page: String(p) });
 
-    const [storeSanctionTarget, setStoreSanctionTarget] = useState(null);
-    const [storeSuspendOpen, setStoreSuspendOpen]       = useState(false);
-    const [storeBanOpen, setStoreBanOpen]               = useState(false);
-
     const {
         data, isLoading: storeLoading, isFetching, isPlaceholderData, error: storesError, refetch,
     } = useQuery({
@@ -86,24 +83,23 @@ const StoresAdminTab = () => {
         invalidateStoreData(queryClient),
     ]);
 
-    const suspendMutation = useMutation({
-        mutationFn: ({ id, days, reason }) => api.post(API_ENDPOINTS.ADMIN_MANAGE.STORE_SUSPEND(id), { days: String(days), reason: reason || '' }),
-        onSuccess: (_, { days }) => {
-            message.success(`${days}일간 영업정지 처리됐어요.`);
-            setStoreSuspendOpen(false);
-            void invalidateStores();
+    const sanction = useSanctionDialog({
+        suspend: {
+            submit: ({ id, days, reason }) => api.post(API_ENDPOINTS.ADMIN_MANAGE.STORE_SUSPEND(id), { days: String(days), reason: reason || '' }),
+            onSuccess: ({ days }) => {
+                message.success(`${days}일간 영업정지 처리됐어요.`);
+                void invalidateStores();
+            },
+            onError: () => message.error('영업정지 처리에 실패했어요.'),
         },
-        onError: () => message.error('영업정지 처리에 실패했어요.'),
-    });
-
-    const banMutation = useMutation({
-        mutationFn: ({ id, reason }) => api.post(API_ENDPOINTS.ADMIN_MANAGE.STORE_BAN(id), { reason: reason || '' }),
-        onSuccess: () => {
-            message.success('영구 폐업 처리됐어요.');
-            setStoreBanOpen(false);
-            void invalidateStores();
+        ban: {
+            submit: ({ id, reason }) => api.post(API_ENDPOINTS.ADMIN_MANAGE.STORE_BAN(id), { reason: reason || '' }),
+            onSuccess: () => {
+                message.success('영구 폐업 처리됐어요.');
+                void invalidateStores();
+            },
+            onError: () => message.error('영구 폐업 처리에 실패했어요.'),
         },
-        onError: () => message.error('영구 폐업 처리에 실패했어요.'),
     });
 
     const unbanMutation = useMutation({
@@ -114,16 +110,6 @@ const StoresAdminTab = () => {
         },
         onError: () => message.error('해제에 실패했어요.'),
     });
-
-    const handleStoreSuspend = ({ days, reason }) => {
-        if (!storeSanctionTarget) return;
-        suspendMutation.mutate({ id: storeSanctionTarget.id, days, reason });
-    };
-
-    const handleStoreBan = ({ reason }) => {
-        if (!storeSanctionTarget) return;
-        banMutation.mutate({ id: storeSanctionTarget.id, reason });
-    };
 
     // 정지 해제 — 되돌리기 애매한 액션이라 즉시 실행 대신 확인 모달 한 번 거침
     const handleStoreUnban = (r) => {
@@ -156,8 +142,8 @@ const StoresAdminTab = () => {
             // 가게 삭제는 사업자 본인만 가능 (StoreApiController)
             <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', alignItems: 'center', whiteSpace: 'nowrap' }}>
                 {(!r.status || r.status === 'ACTIVE') && (<>
-                    <Button variant="ghost-sm" onClick={() => { setStoreSanctionTarget(r); setStoreSuspendOpen(true); }} style={{ color: '#fa8c16' }}><PauseCircleOutlined /> 영업정지</Button>
-                    <Button variant="ghost-sm-danger" onClick={() => { setStoreSanctionTarget(r); setStoreBanOpen(true); }}><StopOutlined /> 영구폐업</Button>
+                    <Button variant="ghost-sm" disabled={sanction.busy} onClick={() => sanction.show('suspend', r)} style={{ color: '#fa8c16' }}><PauseCircleOutlined aria-hidden="true" /> 영업정지</Button>
+                    <Button variant="ghost-sm-danger" disabled={sanction.busy} onClick={() => sanction.show('ban', r)}><StopOutlined aria-hidden="true" /> 영구폐업</Button>
                 </>)}
                 {(r.status === 'SUSPENDED' || r.status === 'BANNED') && (
                     <Button variant="ghost-sm-success" icon={<UndoOutlined />} loading={unbanMutation.isPending && unbanMutation.variables === r.id} onClick={() => handleStoreUnban(r)}>정지해제</Button>
@@ -203,22 +189,8 @@ const StoresAdminTab = () => {
 
             {/* key 토글 제거 — SanctionModal의 destroyOnHidden이 입력값 초기화를 담당하므로
                 강제 remount 없이도 닫힘 애니메이션이 정상 재생된다 */}
-            <SanctionModal
-                presetKey="STORE_SUSPEND"
-                open={storeSuspendOpen}
-                target={storeSanctionTarget}
-                onCancel={() => setStoreSuspendOpen(false)}
-                onOk={handleStoreSuspend}
-                loading={suspendMutation.isPending}
-            />
-            <SanctionModal
-                presetKey="STORE_BAN"
-                open={storeBanOpen}
-                target={storeSanctionTarget}
-                onCancel={() => setStoreBanOpen(false)}
-                onOk={handleStoreBan}
-                loading={banMutation.isPending}
-            />
+            <SanctionModal presetKey="STORE_SUSPEND" {...sanction.dialog('suspend')} />
+            <SanctionModal presetKey="STORE_BAN" {...sanction.dialog('ban')} />
         </>
     );
 };

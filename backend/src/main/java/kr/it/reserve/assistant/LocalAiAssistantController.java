@@ -309,12 +309,25 @@ class LocalAiAssistantController {
             return local.get();
         }
         if (!offline) return providerAnswer(turn, request, active, events, named);
+        var read = OfflineLookup.parse(turn.question());
+        // 일상적인 절차 질문은 실행·개인 조회보다 뒤에서 로컬 공개 색인만 사용해요.
+        if (read == null && !turn.continuing() && faqVectors != null && faqVectors.onDevice()) {
+            var guide = PublicFaqQuery.procedure(turn.question(), mcp.help());
+            if (guide.isPresent()) {
+                var query = guide.get();
+                if (query.direct() != null) return localFaq(turn, request, active, "exact", Optional.of(query.direct()));
+                return vectorFaqAnswer(turn, request, active, events, query);
+            }
+        }
         limits.reserveLookup(request.member().getId(), turn.requestId());
         active.check();
-        var read = OfflineLookup.parse(turn.question());
         if (read != null) return lookup(turn, request, active, events, read.tool(), read.arguments());
-        if (!turn.continuing() && canExplain(turn, request)) return explain(turn, request, active, events);
-        return TurnResult.note("어떤 내용을 확인할까요? 가게 이름이나 원하는 작업을 알려주세요.");
+        if (!turn.continuing()) {
+            var passage = mcp.dialogue.localGuide(turn.question());
+            if (passage.isPresent()) return passage.get();
+            if (canExplain(turn, request)) return explain(turn, request, active, events);
+        }
+        return AssistantGuidance.clarify(turn.question());
     }
 
     // 이전 탭은 알 수 없는 설정 키가 포함된 응답 전체를 거부해요.
@@ -463,6 +476,14 @@ class LocalAiAssistantController {
     private TurnResult proLookup(Turn turn, Request request, LocalAiActiveTurns.Active active, LocalAiNdjson events) {
         limits.reserveLookup(request.member().getId(), turn.requestId());
         active.check();
+        // 공개 FAQ 요청은 검색어나 개인 조회로 다시 해석하지 않아요.
+        var faq = PublicFaqQuery.parse(turn.question(), mcp.help());
+        if (faq.isPresent()) {
+            var query = faq.get();
+            if (!query.searchable()) return faqResult(turn, request, active, "scope", Optional.empty());
+            if (query.direct() != null) return faqResult(turn, request, active, "exact", Optional.of(query.direct()));
+            return TurnResult.note(NO_PUBLIC_FAQ_MATCH);
+        }
         var read = OfflineLookup.parse(turn.question());
         if (read != null && switch (read.tool()) {
             case LocalAiMcp.STORES, LocalAiMcp.POSTS, LocalAiMcp.DETAILS, LocalAiMcp.MY_RESERVATIONS, LocalAiMcp.MY_FAVORITES -> true;
@@ -470,9 +491,9 @@ class LocalAiAssistantController {
         }) {
             return lookup(turn, request, active, events, read.tool(), read.arguments());
         }
-        var faq = PublicFaqQuery.parse(turn.question(), mcp.help());
-        if (faq.isPresent() && faq.get().direct() != null) {
-            return faqResult(turn, request, active, "exact", Optional.of(faq.get().direct()));
+        if (read == null && !turn.continuing()) {
+            var passage = mcp.dialogue.localGuide(turn.question());
+            if (passage.isPresent()) return passage.get();
         }
         if (canExplain(turn, request)) return explain(turn, request, active, events);
         return TurnResult.note("프로 미리보기에서는 가게와 공개 글, 내 예약과 찜을 조회할 수 있어요. 신청이나 변경은 해당 화면에서 확인해 주세요.");

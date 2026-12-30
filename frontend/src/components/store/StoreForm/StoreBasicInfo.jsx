@@ -174,6 +174,7 @@ const BasicSection = ({ isMobile = true, form, zipCode = '', addressDetail = '' 
 
             <Form.Item label="주소" name="address" rules={VALIDATION_RULES.address} style={mb}>
                 <AddressSearch
+                    storeAddress
                     placeholder="도로명 또는 지번 주소 입력"
                     zipCode={zipCode}
                     addressDetail={addressDetail}

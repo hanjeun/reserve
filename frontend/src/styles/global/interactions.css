@@ -396,6 +396,12 @@
         font-size: 12.5px;
     }
 }
+/* 문의 유형은 네 열을 유지하고 두 글자가 들어갈 만큼만 좌우 여백을 줄여요. */
+.reserve-inquiry-types .reserve-segmented-btn--wrap {
+    padding: 9px clamp(8px, 50% - 1em - 2px, 15px);
+    font-size: 14px;
+    word-break: keep-all;
+}
 
 /* fitContent는 모든 열 너비가 고정된 표에서 AntD의 min-width:100% 확장을 해제한다. */
 .reserve-table-fit-content .ant-table table {

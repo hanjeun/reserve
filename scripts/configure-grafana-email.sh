@@ -24,12 +24,20 @@ cd /home/ubuntu
 [[ -f "$smtp" ]]
 [[ "$(sha256sum "$template_candidate" | cut -d ' ' -f 1)" = "${expected_sha,,}" ]]
 [[ "$(sudo -n docker inspect grafana --format '{{index .Config.Labels "com.docker.compose.project"}}')" = ubuntu ]]
-[[ "$(sudo -n docker inspect grafana --format '{{.Config.Image}}')" = grafana/grafana:10.2.0 ]]
+expected_image='grafana/grafana:12.4.15@sha256:2894082f6cf7081aefdc1389265c04000812309208c190d75e8c65f7a30e4b7e'
+[[ "$(sudo -n docker inspect grafana --format '{{.Config.Image}}')" = "$expected_image" ]]
 case "$(sudo -n docker inspect grafana --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}')" in
     "$base,$smtp"|"$base,$smtp,$email") ;;
     *) echo 'Unexpected Grafana compose files; aborting.' >&2; exit 1 ;;
 esac
-[[ "$(sudo -n docker inspect grafana --format '{{range .Mounts}}{{if eq .Destination "/var/lib/grafana"}}{{.Name}}{{end}}{{end}}')" = ubuntu_grafana-data ]]
+grafana_volume() {
+    sudo -n docker inspect grafana --format '{{range .Mounts}}{{if and (eq .Destination "/var/lib/grafana") (eq .Type "volume")}}{{.Name}}{{end}}{{end}}'
+}
+volume_before=$(grafana_volume)
+case "$volume_before" in
+    ubuntu_grafana-data|ubuntu_grafana-data-v12-4-15) ;;
+    *) echo 'Unexpected Grafana volume; aborting.' >&2; exit 1 ;;
+esac
 
 case "$(sudo -n sed -n 's/^[[:space:]]*set \$service_url \(blue\|green\);[[:space:]]*$/\1/p' /home/ubuntu/nginx/service-env.inc)" in
     blue) app=blue; port=8080 ;;
@@ -66,9 +74,10 @@ env = sorted(item for item in env if not item.startswith("GF_SERVER_ROOT_URL="))
 print(hashlib.sha256(json.dumps(env, separators=(",", ":")).encode()).hexdigest())'
 }
 alert_fingerprint() {
-    sudo -n python3 - <<'PY'
+    sudo -n python3 - "$volume_before" <<'PY'
 import hashlib,json,sqlite3
-db = sqlite3.connect('file:/var/lib/docker/volumes/ubuntu_grafana-data/_data/grafana.db?mode=ro', uri=True)
+import sys
+db = sqlite3.connect('file:/var/lib/docker/volumes/' + sys.argv[1] + '/_data/grafana.db?mode=ro', uri=True)
 db.execute('begin')
 state = {}
 for table in ('alert_rule', 'alert_configuration', 'ngalert_configuration'):
@@ -83,7 +92,30 @@ db.close()
 PY
 }
 # 보간된 설정은 검증기로만 전달하며 출력하지 않는다.
-compose -f "$base" -f "$smtp" -f "$override_candidate" config --quiet
+compose -f "$base" -f "$smtp" -f "$override_candidate" config --format json | python3 -c '
+import json,sys
+settings = json.load(sys.stdin)
+grafana = settings["services"]["grafana"]
+env = grafana.get("environment", {})
+# Grafana의 본문 형식은 [emails]에서 결정하며 별도 본문과 캡처는 HTML 검사를 거치지 않는다.
+for key, expected in {
+    "GF_EMAILS_CONTENT_TYPES": "text/html",
+    "GF_EMAILS_TEMPLATES_PATTERN": "emails/*.html, emails/*.txt",
+    "GF_UNIFIED_ALERTING_SCREENSHOTS_CAPTURE": "false",
+}.items():
+    if key + "__FILE" in env or env.get(key, expected) != expected:
+        raise SystemExit("Unexpected Grafana notification setting: " + key)
+templates = [mount for mount in grafana.get("volumes", []) if mount["target"] == sys.argv[4]]
+if (len(templates) != 1 or templates[0]["type"] != "bind" or
+        templates[0]["source"] != sys.argv[3] or templates[0].get("read_only") is not True):
+    raise SystemExit("Expected the reviewed read-only Grafana email template")
+volumes = [mount["source"] for mount in grafana.get("volumes", [])
+           if mount["type"] == "volume" and mount["target"] == "/var/lib/grafana"]
+if len(volumes) != 1 or settings["volumes"][volumes[0]]["name"] != sys.argv[2]:
+    raise SystemExit("Unexpected Grafana volume")
+if grafana["image"] != sys.argv[1] or grafana.get("ports"):
+    raise SystemExit("Unexpected Grafana image or ports")
+' "$expected_image" "$volume_before" "$template_path" "$container_template"
 if [[ "$public_url_approved" = --public-url-approved ]]; then
     compose -f "$base" -f "$smtp" -f "$override_candidate" config --format json | python3 -c \
         'import json,sys; assert json.load(sys.stdin)["services"]["grafana"]["environment"]["GF_SERVER_ROOT_URL"] == "https://grafana.reserve.it.kr/"'
@@ -92,7 +124,7 @@ else
         'import json,sys; assert "GF_SERVER_ROOT_URL" not in json.load(sys.stdin)["services"]["grafana"].get("environment", {})'
 fi
 untouched_names=()
-for name in blue green mysql nginxserver loki promtail; do
+for name in blue green mysql nginxserver loki promtail alloy; do
     if sudo -n docker inspect "$name" >/dev/null 2>&1; then untouched_names+=("$name"); fi
 done
 untouched_before=$(sudo -n docker inspect "${untouched_names[@]}" --format '{{.Name}} {{.Id}} {{.State.StartedAt}}')
@@ -144,7 +176,7 @@ chmod 600 "$email"
 compose -f "$base" -f "$smtp" -f "$email" up -d --no-deps --force-recreate --pull never grafana
 healthy=false
 for attempt in {1..15}; do
-    if curl -fsS http://127.0.0.1:3000/api/health | python3 -c \
+    if sudo -n docker exec grafana curl -fsS http://127.0.0.1:3000/api/health | python3 -c \
         'import json,sys; assert json.load(sys.stdin)["database"] == "ok"' 2>/dev/null; then
         healthy=true
         break
@@ -153,7 +185,7 @@ for attempt in {1..15}; do
 done
 "$healthy"
 [[ "$(sudo -n docker exec grafana sha256sum "$container_template" | cut -d ' ' -f 1)" = "${expected_sha,,}" ]]
-[[ "$(sudo -n docker inspect grafana --format '{{range .Mounts}}{{if eq .Destination "/var/lib/grafana"}}{{.Name}}{{end}}{{end}}')" = ubuntu_grafana-data ]]
+[[ "$(grafana_volume)" = "$volume_before" ]]
 [[ "$environment_before" = "$(environment_fingerprint)" ]]
 [[ "$alerts_before" = "$(alert_fingerprint)" ]]
 [[ "$untouched_before" = "$(sudo -n docker inspect "${untouched_names[@]}" --format '{{.Name}} {{.Id}} {{.State.StartedAt}}')" ]]

@@ -32,7 +32,7 @@ vi.mock('../common', async () => ({
     FilterToolbar: () => null,
     SegmentedControl: (await import('../common/SegmentedControl')).default,
     RefreshButton: ({ onReload }) => <button onClick={onReload}>새로고침</button>,
-    FormField: ({ children, label, error }) => <label>{label}{children}{error && <span role="alert">{error}</span>}</label>,
+    FormField: (await import('../common/FormModal')).FormField,
     FormInput: ({ value, onChange, placeholder }) => <input value={value} onChange={onChange} placeholder={placeholder} />,
     FormTextArea: ({ value, onChange, placeholder }) => <textarea value={value} onChange={onChange} placeholder={placeholder} />,
     FormModal: ({ open, children, onSubmit }) => open && <section role="dialog" aria-label="새 메일 작성">{children}<button onClick={onSubmit}>보내기</button></section>,
@@ -128,8 +128,16 @@ it('closes a successful nonmarketing mail draft and refreshes the sent cache', a
     client.setQueryData(retainedKey, { mails: [] });
     fireEvent.click(await screen.findByRole('button', { name: /새 메일$/ }));
     fillMail();
+    expect(screen.getByRole('radio', { name: '일반 안내' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: '광고성 메일' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: '미리보기' }));
+    expect(screen.getByText('메일 유형을 선택해주세요.')).toBeVisible();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: '일반 안내' }));
+    expect(screen.queryByText('메일 유형을 선택해주세요.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '미리보기' }));
     expect(await screen.findByTitle('발송될 메일 디자인')).toBeInTheDocument();
+    expect(screen.getByText('일반 안내')).toBeVisible();
     expect(api.post).toHaveBeenCalledExactlyOnceWith(API_ENDPOINTS.MAIL.PREVIEW, {
         toEmail: 'reader@example.com', subject: '시험 안내', body: '안내 내용', marketing: false,
     }, { signal: expect.any(AbortSignal) });

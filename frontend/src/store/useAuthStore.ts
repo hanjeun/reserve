@@ -32,6 +32,20 @@ type AuthState = {
 };
 type SetAuth = StoreApi<AuthState>['setState'];
 
+const preferences = ['name', 'emailNotificationEnabled', 'marketingAgreed', 'termsAgreed'] as const;
+const address = ['latitude', 'longitude', 'locationAddress', 'locationZipCode', 'locationAddressDetail'] as const;
+type ProfileVersions = Partial<Record<typeof preferences[number] | typeof address[number], number>>;
+// 조회 중 설정을 켰다가 다시 꺼도 마지막 저장이 우선해요. 같은 요청은 최초 조회 시점을 공유해요.
+const probeStart = new WeakMap<Promise<Member | null>, ProfileVersions>();
+let profileVersions: ProfileVersions = {};
+const mergeProfile = (received: Member, before?: ProfileVersions, current?: Member | null): Member => {
+    if (!before || !current || current.id !== received.id || current.role !== received.role) return received;
+    const changed = (key: keyof ProfileVersions) => before[key] !== profileVersions[key];
+    const fields = [...preferences.filter(changed), ...(address.some(changed) ? address : [])];
+    if (!fields.length) return received;
+    return { ...received, ...Object.fromEntries(fields.map(field => [field, current[field]])) };
+};
+
 const STARTUP_AUTH_RETRY_DELAYS_MS = [400, 1200];
 let authRestoreRuns = 0;
 const restoringDuring = async <T>(set: SetAuth, get: () => AuthState, action: () => Promise<T>) => {
@@ -58,6 +72,7 @@ const applyUser = (set: SetAuth, get: () => AuthState, user: Member | null, forc
     const sessionRevision = changed ? advanceSession() : currentSession().epoch;
     if (storedAccount && identity(storedAccount) !== identity(user)) void clearMemberChatAttachments(storedAccount.id);
     if (changed) {
+        profileVersions = {};
         void clearMemberChatAttachments(previous?.id);
         useLocationStore.getState().setLiveLocation(null);
     }
@@ -91,7 +106,12 @@ const useAuthStore = create<AuthState>()(
 
             // 프로필 표시 갱신은 새 로그인과 다르다. 다른 계정의 늦은 콜백은 반영하지 않는다.
             updateUser: (userData) => {
-                if (identity(get().user) === identity(userData)) applyUser(set, get, userData);
+                const { user, isLoggingOut } = get();
+                if (isLoggingOut || !user || identity(user) !== identity(userData)) return;
+                for (const field of [...preferences, ...address]) {
+                    if (user[field] !== userData[field]) profileVersions[field] = (profileVersions[field] ?? 0) + 1;
+                }
+                applyUser(set, get, userData);
             },
 
             logout: () => {
@@ -105,20 +125,25 @@ const useAuthStore = create<AuthState>()(
              * force=true면 서버에 무조건 요청
              */
             checkAuth: async (force = false, options = {}) => {
-                if (!get().isLoggedIn && !force) return null;
+                if (get().isLoggingOut || (!get().isLoggedIn && !force)) return null;
                 const { rethrowTransient = false, timeout } = options;
                 const started = currentSession().epoch;
                 try {
-                    const userData = await readSession(started, timeout);
+                    const probe = readSession(started, timeout);
+                    if (!probeStart.has(probe)) probeStart.set(probe, { ...profileVersions });
+                    const userData = await probe;
+                    // 로그아웃 요청 중에는 앞서 출발한 세션 확인이 화면을 다시 열지 않게 해요.
+                    if (get().isLoggingOut) return null;
                     if (!isCurrentSession(started)) return identity(get().user) === identity(userData) ? get().user : null;
                     if (userData?.email) {
-                        applyUser(set, get, userData);
-                        return userData;
+                        const member = mergeProfile(userData, probeStart.get(probe), get().user);
+                        applyUser(set, get, member);
+                        return member;
                     }
                     applyUser(set, get, null);
                     return null;
                 } catch (failure) {
-                    if (!isCurrentSession(started)) return null;
+                    if (get().isLoggingOut || !isCurrentSession(started)) return null;
                     const err = sessionFailure(failure);
                     // 인증 만료(401/403) 또는 세션 만료가 확정된 경우에만 로그아웃 처리
                     // 네트워크 오류 등 일시적인 문제로는 기존 로그인 상태를 유지

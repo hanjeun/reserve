@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 import static kr.it.reserve.assistant.LocalAiAssistantController.HelpSource;
@@ -77,6 +78,14 @@ final class PublicDialogue {
     String catalog() { return catalog; }
     McpSchema.Tool responseTool() { return responseTool; }
 
+    Optional<TurnResult> localGuide(String question) {
+        return PublicGuideLookup.find(question)
+                .flatMap(topic -> Optional.ofNullable(passages.get(topic.id()))
+                        .filter(passage -> topic.supports(question, passage.source().title(), passage.text())))
+                .filter(passage -> PublicQuestionScope.supportsQuantity(question, passage.text()))
+                .map(passage -> new TurnResult(false, List.of(), List.of(), passage.text(), List.of(), List.of(passage.source())));
+    }
+
     TurnResult answer(String question, Object reply) {
         if (!(reply instanceof Map<?, ?> arguments) || !(arguments.get("kind") instanceof String kind)) return TurnResult.note(UNKNOWN);
         if ("general".equals(kind) || "clarify".equals(kind)) {
@@ -102,10 +111,17 @@ final class PublicDialogue {
         for (var id : ids) {
             var passage = passages.get(id);
             if (passage == null) return TurnResult.note(UNKNOWN);
+            // 신청·등록 경로가 겹치면 답변과 출처를 같은 이용안내 원문으로 맞춘다.
+            if ("store-registration".equals(id)) {
+                if (ids.contains("business.register.1")) continue;
+                passage = passages.getOrDefault("business.register.2", passage);
+            }
             if (!selected.contains(passage)) selected.add(passage);
         }
-        // 권한과 신청 위치를 함께 설명하는 가이드가 있으면 같은 안내의 FAQ를 반복하지 않는다.
-        if (ids.contains("business.register.1")) selected.remove(passages.get("store-registration"));
+        // 예약 손님이 할 일만 물었다면 현장 접수·직원 스캔 안내가 함께 선택돼도 분리한다.
+        if (ids.contains("user.qr.1") && ids.size() > 1 && asksOnlyAboutVisitingGuest(requested)) {
+            selected.removeIf(passage -> passage.source().path().equals("/guide/business#qr"));
+        }
         // 일부 답변의 출처는 서버가 확인한 한 가지 요청에 연결한다.
         if (partial) {
             var source = selected.getFirst().source();
@@ -115,5 +131,13 @@ final class PublicDialogue {
         if (!PublicQuestionScope.supportsQuantity(requested, answer)) return TurnResult.note(missing);
         if (partial) answer += "\n\n" + missing;
         return new TurnResult(false, List.of(), List.of(), answer, List.of(), selected.stream().map(Passage::source).distinct().toList());
+    }
+
+    private static boolean asksOnlyAboutVisitingGuest(String question) {
+        String text = PublicHelp.normalize(question);
+        return text.contains("예약") && text.contains("qr")
+                && text.matches(".*(?:확정|체크인|방문).*")
+                && text.matches(".*(?:(?:손님|고객)[이은]|(?:예약자|방문자|이용자)[가는]).*")
+                && !text.matches(".*(?:직원|점주|사장|업주|사업자|운영자|관리자|파트너|가게(?:에서|가|는|측)|매장(?:에서|이|은|측)|현장접수|웨이팅|각각).*");
     }
 }

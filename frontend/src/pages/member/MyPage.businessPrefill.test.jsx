@@ -179,8 +179,11 @@ describe('MyPage business edit prefill', () => {
         const marketingSwitch = screen.getByRole('switch', { name: '이메일 마케팅 수신' });
         fireEvent.click(mailSwitch);
         fireEvent.click(marketingSwitch);
-        await settle(marketing, {});
-        await settle(mail, {});
+        expect(memberService.updateMember).toHaveBeenCalledExactlyOnceWith(7, { emailNotificationEnabled: false });
+        expect(memberService.updateMarketingConsent).toHaveBeenCalledExactlyOnceWith(7, true);
+        // 두 응답 모두 다른 항목은 저장되기 전 값을 담고 있어요.
+        await settle(marketing, { id: 7, role: 'USER', emailNotificationEnabled: true, marketingAgreed: true });
+        await settle(mail, { id: 7, role: 'USER', emailNotificationEnabled: false, marketingAgreed: false });
         expect(useAuthStore.getState().user).toMatchObject({ emailNotificationEnabled: false, marketingAgreed: true });
         expect(mailSwitch).not.toBeChecked();
         expect(marketingSwitch).toBeChecked();
@@ -198,7 +201,7 @@ describe('MyPage business edit prefill', () => {
         const mailSwitch = screen.getByRole('switch', { name: '예약 알림 메일' });
         fireEvent.click(mailSwitch);
         act(() => useAuthStore.setState({ sessionRevision: 71 }));
-        await settle(request, {});
+        await settle(request, { id: 7, role: 'USER', emailNotificationEnabled: false, marketingAgreed: false });
         expect(useAuthStore.getState().user.emailNotificationEnabled).toBe(true);
         expect(mailSwitch).toBeChecked();
     });

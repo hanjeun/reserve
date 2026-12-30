@@ -493,7 +493,8 @@ it('offers an explicit retry when the shared partner store lookup fails', async 
     expect(await screen.findByRole('radio', { name: '전체 가게' })).toBeEnabled();
 });
 
-it('keeps a failed business verification detail open and retries only that item', async () => {
+it.each([575, 576])('keeps a failed business verification detail open and retries only that item at %ipx', async width => {
+    state.width = width;
     state.renderBusinessRows = true;
     state.query.data = {
         items: [{ id: 73, memberId: 31, memberName: '테스트 회원', memberEmail: 'member@example.com', businessName: '테스트 상호', status: 'APPROVED' }],
@@ -504,7 +505,11 @@ it('keeps a failed business verification detail open and retries only that item'
         .mockResolvedValueOnce({ id: 73, memberName: '테스트 회원', memberEmail: 'member@example.com', businessName: '테스트 상호', status: 'APPROVED' });
     render(<BusinessVerificationTab />);
 
-    fireEvent.click(screen.getByRole('button', { name: /상세보기/ }));
+    const detail = screen.getByRole('button', { name: '상세보기' });
+    if (width === 575) expect(detail).toHaveClass('reserve-icon-tool');
+    else expect(detail).toHaveTextContent('상세보기');
+    expect(screen.getByRole('button', { name: /자격취소/ })).toHaveTextContent('자격취소');
+    fireEvent.click(detail);
     expect(await screen.findByRole('alert')).toHaveTextContent('상세 정보를 불러오지 못했어요.');
     expect(screen.getByRole('dialog', { name: '사업자 인증 상세' })).toBeInTheDocument();
 

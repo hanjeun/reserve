@@ -60,11 +60,15 @@ public class ChatMessageResponse {
 
     /** 신원 ID를 직렬화하지 않고, 인증된 조회자의 본인 메시지 여부만 내려준다. */
     public static ChatMessageResponse from(ChatMessage m, Long viewerId) {
-        return build(m, false, viewerId);
+        return from(m, viewerId, false);
     }
 
     public static ChatMessageResponse from(ChatMessage m, Long viewerId, boolean hidden) {
-        if (!hidden) return from(m, viewerId);
+        return from(m, viewerId, hidden, false);
+    }
+
+    public static ChatMessageResponse from(ChatMessage m, Long viewerId, boolean hidden, boolean hiddenReply) {
+        if (!hidden) return build(m, false, viewerId, hiddenReply);
         // ID는 페이지/읽음 커서에 남기되 개인 삭제한 원문·사진은 응답에도 넣지 않는다.
         return builder().id(m.getId()).senderRole(m.getSenderRole().name()).createdAt(m.getCreatedAt())
                 .retractionRevision(m.getRetractionRevision()).hidden(true).build();
@@ -72,10 +76,10 @@ public class ChatMessageResponse {
 
     /** 신고 컨텍스트 전용. 일반 참가자 응답에는 원문/사진을 다시 노출하지 않는다. */
     public static ChatMessageResponse forReport(ChatMessage m) {
-        return build(m, true, null);
+        return build(m, true, null, false);
     }
 
-    private static ChatMessageResponse build(ChatMessage m, boolean reportContext, Long viewerId) {
+    private static ChatMessageResponse build(ChatMessage m, boolean reportContext, Long viewerId, boolean hiddenReply) {
         // 지원 대화의 담당자는 계정이 바뀌어도 같은 브랜드로 표시하고 개인 프로필은 노출하지 않는다.
         boolean supportAdmin = m.getSenderRole() == SenderRole.ADMIN
                 && m.getRoom() != null && m.getRoom().getType() == ChatRoom.RoomType.SUPPORT;
@@ -90,7 +94,7 @@ public class ChatMessageResponse {
                 .storeAiReply(m.isStoreAiReply())
                 .content(resolveContent(m, reportContext))
                 .clientMessageId(m.isStoreAiReply() ? null : m.getClientMessageId())
-                .replyToMessageId(!reportContext && !m.isRetracted() && !m.isPurged() ? m.getReplyToMessageId() : null)
+                .replyToMessageId(!reportContext && !hiddenReply && !m.isRetracted() && !m.isPurged() ? m.getReplyToMessageId() : null)
                 .imageUrl(imageUrl)
                 .imageThumbnailUrl(reportContext || imageUrl == null ? null : imageUrl + "/thumbnail")
                 .imageOriginalFilename(imageUrl == null ? null : m.getImageOriginalFilename())

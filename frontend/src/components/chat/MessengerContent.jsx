@@ -20,6 +20,7 @@ import ConversationRowActions from './ConversationRowActions';
 import { afterMessageRead, chatUnreadCounts } from './chatUnread';
 import useChatImageDraft from '../../hooks/useChatImageDraft';
 import { chatAttachmentKind } from '../../utils/chatAttachments';
+import { invalidateChatImages } from '../../utils/chatImageCache';
 import useChatThread from '../../hooks/useChatThread';
 import { canReplyToMessage } from './chatReply';
 import useChatNotifications from '../../hooks/useChatNotifications';
@@ -44,11 +45,13 @@ import {
     introVisibilityOf,
     matchesSelection,
     messengerLayoutOf,
+    selectionForRoom,
     selectionKeyOf,
     supportFallback,
     threadCopyOf,
     useConversationLists,
     viewerRoleOf,
+    withoutRoomHistory,
 } from './messengerContentModel';
 import {
     ConversationListPanel,
@@ -335,7 +338,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     }, [isWide, notify, onSent, selection, threadKey, focusedMessageId]);
 
     const {
-        messages, thread, loading, loadError, sending, sendAttachments, reload, captureHistory, prepend, cancelSend, updateMessage,
+        messages, thread, loading, loadError, sending, sendAttachments, reload, forgetHistory, captureHistory, prepend, cancelSend, updateMessage,
     } = useChatThread({
         threadKey,
         myRole: viewerRoleOf(selection),
@@ -500,19 +503,41 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         if (showThread && matchesSelection(row, selection)) finishConversationList();
         message.success(hidden ? '대화를 숨겼어요. 숨긴 대화에서 다시 볼 수 있어요.' : '대화를 복원했어요.');
     };
-    const leaveRow = async row => {
+    const removeHistory = async (row, leave) => {
         const identity = messengerIdentityOf(useAuthStore.getState());
-        if (identity !== sessionIdentity || !['MEMBER', 'OWNER'].includes(row.viewerRole)) return;
-        await chatService.leave(row.roomId, row.viewerRole);
+        if (identity !== sessionIdentity || !row.roomId || !['MEMBER', 'OWNER'].includes(row.viewerRole)) return;
+        const scope = readScopeRef.current;
+        const active = scope?.roomId === row.roomId && scope.viewerRole === row.viewerRole;
+        if (leave) await chatService.leave(row.roomId, row.viewerRole);
+        else await chatService.clearMessages(row.roomId, row.viewerRole);
         if (identity !== messengerIdentityOf(useAuthStore.getState())) return;
         const queryKey = row.type === 'STORE' && row.viewerRole === 'OWNER' ? chatKeys.inbox() : chatKeys.conversations();
-        queryClient.setQueriesData({ queryKey }, data => data?.pages ? {
-            ...data, pages: data.pages.map(page => ({ ...page, content: page.content.filter(item => item.roomId !== row.roomId) })),
+        const searchKey = ['chat', 'search', identity];
+        await Promise.all([queryClient.cancelQueries({ queryKey }), queryClient.cancelQueries({ queryKey: searchKey })]);
+        if (identity !== messengerIdentityOf(useAuthStore.getState())) return;
+        queryClient.setQueriesData({ queryKey }, data => withoutRoomHistory(data, row.roomId, leave));
+        queryClient.setQueriesData({ queryKey: searchKey }, data => data ? {
+            ...data,
+            conversations: data.conversations?.filter(item => item.roomId !== row.roomId),
+            messages: data.messages?.filter(item => item.roomId !== row.roomId),
         } : data);
+        void queryClient.invalidateQueries({ queryKey: searchKey });
+        if (leave) setDraft(selectionKeyOf(selectionForRoom(row)), '', identity);
+        if (active) invalidateChatImages(messages.map(item => item.id));
+        if (active && readScopeRef.current === scope) {
+            setReplyId(null);
+            setHistory({ key: selectionKey, ...EMPTY_HISTORY });
+            forgetHistory();
+            if (leave) {
+                imageDraft.clear();
+                finishConversationList();
+            } else if (focusedMessageId) leaveMessageContext();
+            else reload();
+        }
         refreshConversationLists();
-        if (showThread && matchesSelection(row, selection)) finishConversationList();
-        message.success('채팅방에서 나갔어요.');
+        message.success(leave ? '채팅방에서 나갔어요.' : '대화 내용을 삭제했어요.');
     };
+    const leaveRow = row => removeHistory(row, true);
     const changeNotificationVisibility = hidden => {
         setNotificationHidden(hidden);
         message.success(hidden ? '알림 대화를 숨겼어요.' : '알림 대화를 다시 표시했어요.');
@@ -796,9 +821,11 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                         thread,
                         onChanged: handleModerationChanged,
                         onHidden: handleVisibilityChanged,
+                        onClear: row => removeHistory(row, false),
+                        onLeave: leaveRow,
                         hidden: showHidden && Boolean(selectedRow?.roomId),
                         pending: selection.kind !== 'admin' && (loading || !thread),
-                        disabled: returningToList || loading,
+                        disabled: returningToList || loading || sending,
                     }}
                     threadBodyRef={threadBodyRef}
                     retentionNoticeVisible={retentionNoticeVisible}

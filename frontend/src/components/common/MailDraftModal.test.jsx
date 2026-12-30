@@ -64,8 +64,22 @@ it('requires the full preview before sending and allows retry without losing the
     await user.click(screen.getByRole('button', { name: '다시 불러오기' }));
     expect(await screen.findByTitle('발송될 메일 디자인')).toHaveAttribute('sandbox', '');
     expect(screen.getByTitle('발송될 메일 디자인').getAttribute('srcdoc')).toContain("default-src 'none'");
+    expect(screen.getByTitle('발송될 메일 디자인').getAttribute('srcdoc')).not.toContain("font-src");
     await user.click(screen.getByRole('button', { name: '보내기' }));
     expect(onSend).toHaveBeenCalledExactlyOnceWith([]);
+});
+
+it('embeds the local brand font in the sandboxed outgoing preview only', async () => {
+    const html = HTML.replace('RESERVE', '<span style="font-size:20px;font-weight:800;color:#3182f6;">RESERVE</span>');
+    const { user, onSend } = setup(vi.fn().mockResolvedValue(html));
+    await user.click(await screen.findByRole('button', { name: '미리보기' }));
+    const frame = await screen.findByTitle('발송될 메일 디자인');
+    expect(frame).toHaveAttribute('sandbox', '');
+    expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+    const preview = frame.getAttribute('srcdoc');
+    expect(preview).toContain("default-src 'none'; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+    expect(preview).toContain('@font-face{font-family:ReserveMail;src:url("data:font/woff2;base64,');
+    expect(onSend).not.toHaveBeenCalled();
 });
 
 it('discards a late preview when the user returns to editing', async () => {

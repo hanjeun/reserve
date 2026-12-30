@@ -1,5 +1,11 @@
 package kr.it.reserve.config;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.nimbusds.jwt.JWTClaimsSet;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.jwt.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.Cookie;
@@ -16,6 +22,36 @@ import static org.mockito.Mockito.*;
 
 class JwtAuthenticationFilterLifecycleTest {
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
+    @Test void expiredCookieRemainsAnonymousAndOnlyUnexpectedFailuresAreErrors() throws Exception {
+        TokenProvider tokens = mock(TokenProvider.class);
+        var expired = new SignedTokens.Expired(new JWTClaimsSet.Builder().build());
+        when(tokens.verifyAuthentication("synthetic-cookie")).thenThrow(expired)
+                .thenThrow(new IllegalStateException("synthetic-cookie"));
+        var request = new MockHttpServletRequest();
+        request.setCookies(new Cookie("access_token", "synthetic-cookie"));
+        var response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+        var filter = new JwtAuthenticationFilter(tokens);
+        var logger = (Logger) LoggerFactory.getLogger(JwtAuthenticationFilter.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            filter.doFilter(request, response, chain);
+            assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+            assertThat(appender.list).noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN));
+            filter.doFilter(request, response, chain);
+            verify(chain, times(2)).doFilter(request, response);
+            assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.ERROR)
+                    .extracting(ILoggingEvent::getFormattedMessage)
+                    .containsExactly("JWT filter internal error: errorType=IllegalStateException");
+            assertThat(appender.list).noneMatch(event -> event.getFormattedMessage().contains("synthetic-cookie"));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
     @Test void authenticationUsesOneVerifiedResultAndTheCurrentDatabaseRole() throws Exception {
         TokenProvider tokens = mock(TokenProvider.class);
         var member = Member.builder().id(1L).role(Role.ADMIN).build();

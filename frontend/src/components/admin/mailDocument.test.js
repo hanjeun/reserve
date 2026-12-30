@@ -24,7 +24,7 @@ it('contains paragraph margins in the measured body without overriding sender la
     expect(srcDoc).toContain('<main><p>답장</p></main>');
 });
 
-it('keeps external images opt-in per message and does not permit arbitrary image schemes', () => {
+it('keeps the initial document offline and only enables validated HTTPS images for an open message', () => {
     const html = '<img src="//assets.example.test/public.png"><img src="https://127.0.0.1/img">' +
         '<img src="data:image/svg+xml;base64,QQ=="><img src="http://example.test/x"><img src="cid:missing">';
     const closed = mailDocument(html);
@@ -34,6 +34,18 @@ it('keeps external images opt-in per message and does not permit arbitrary image
     expect(opened.srcDoc).toContain('img-src data: https://assets.example.test');
     expect(opened.srcDoc).toContain('src="https://assets.example.test/public.png"');
     expect(opened.srcDoc.match(/src="/g)).toHaveLength(1);
+});
+
+it('keeps disallowed origins and origins beyond the 32-host limit out of open messages', () => {
+    const forbidden = ['https://localhost/banner', 'https://mail.internal/banner', 'https://example.test:8443/banner',
+        'https://user@example.test/banner', 'https://[::1]/banner', window.location.origin + '/banner'];
+    const hosts = Array.from({ length: 33 }, (_, index) => 'https://cdn' + index + '.example.test/photo');
+    const html = [...forbidden, ...hosts, hosts[0] + '/again'].map(src => '<img src="' + src + '">').join('');
+    const { srcDoc } = mailDocument(html, new Map(), true);
+    for (const src of [...forbidden, hosts[32]]) expect(srcDoc).not.toContain(src);
+    expect(srcDoc).toContain('src="' + hosts[31] + '"');
+    expect(srcDoc).toContain('src="' + hosts[0] + '/again"');
+    expect(srcDoc.match(/src="https:/g)).toHaveLength(33);
 });
 
 it('renders only static markup and hands valid links to the parent for explicit confirmation', () => {
@@ -53,7 +65,7 @@ it('falls back to text when the original cannot be rendered within limits', () =
     expect(mailDocument('x'.repeat(2 * 1024 * 1024 + 1))).toBeNull();
 });
 
-it('places the policy on the real head and applies image consent to CSS backgrounds', () => {
+it('places the policy on the real head and applies image restrictions to CSS backgrounds', () => {
     const html = '<html class="<head>"><head><style>.hero{background:url(https://static.example.test/hero.png)}</style></head>' +
         '<body style="background-image:url(cid:logo)"></body></html>';
     const photos = new Map([['logo', 'data:image/png;base64,QUJD']]);

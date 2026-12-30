@@ -31,10 +31,11 @@ export default function useAiAccess(user, isSettings) {
     const { data: hasHistory } = useQuery({
         queryKey: ['local-ai-history-exists', memberId, sessionRevision],
         queryFn: () => hasAiHistory(memberId),
-        enabled: allowed && (status?.available === false || Boolean(statusError)),
+        enabled: localReadOnly || (allowed && !canSend),
+        refetchOnWindowFocus: true,
         retry: false,
     });
     const assistantAvailable = Boolean(canSend || localReadOnly || (allowed && hasHistory));
     return { memberId, sessionRevision, canCheckAssistant, status, statusError, checkingStatus,
-        canSend, localReadOnly, allowed, assistantAvailable, localPro, admin };
+        canSend, localReadOnly, allowed, assistantAvailable, hasHistory, localPro, admin };
 }

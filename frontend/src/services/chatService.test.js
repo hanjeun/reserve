@@ -3,8 +3,14 @@ import chatService from './chatService';
 import api from '../api/axios';
 import { cachedChatImage, chatImageCacheScope, clearChatImageCache, rememberChatImage } from '../utils/chatImageCache';
 
-vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn(), head: vi.fn() } }));
+vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn(), head: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 describe('chat transport contracts', () => {
+    it('distinguishes personal history clearing from leaving a room', () => {
+        chatService.clearMessages(42, 'OWNER');
+        chatService.leave(42, 'MEMBER');
+        expect(api.delete).toHaveBeenCalledWith('/api/chat/rooms/42/messages', { params: { viewerRole: 'OWNER' } });
+        expect(api.put).toHaveBeenCalledWith('/api/chat/rooms/42/leave', undefined, { params: { viewerRole: 'MEMBER' } });
+    });
     it('opens the public target and reuses the room with a stable client message ID', () => {
         api.post.mockClear();
         const signal = new AbortController().signal;

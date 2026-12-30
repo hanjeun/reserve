@@ -523,6 +523,19 @@ it('uses a result’s own search conditions when selecting it after a different 
     expect(chat.state.getState().searchContext).toEqual({ ...conditions, storePublicId: shopA.publicId });
 });
 
+it.each(['failed', 'edited', 'leave'])('clears restored questions and preserves only an unsent draft in a retained room (%s)', async mode => {
+    const chat = getLocalAiConversation(7);
+    streamLocalAiTurn.mockRejectedValueOnce({ status: 429, message: '잠시 후 다시 시도해주세요.' });
+    chat.setDraft('지울 질문');
+    await chat.ask();
+    expect(chat.state.getState().draft).toBe('지울 질문');
+    if (mode !== 'failed') chat.setDraft('작성 중');
+    await chat.clear({ leave: mode === 'leave' });
+    expect(history.deleteAiHistory).toHaveBeenCalledWith(7, mode === 'leave' ? undefined : expect.any(Number));
+    expect(chat.state.getState()).toMatchObject({ draft: mode === 'edited' ? '작성 중' : '', turns: [] });
+    expect(rows.size).toBe(0);
+});
+
 it('retries a confirmed rate limit with a fresh request while protecting an unconfirmed retry', async () => {
     const chat = getLocalAiConversation(7);
     streamLocalAiTurn.mockRejectedValueOnce({

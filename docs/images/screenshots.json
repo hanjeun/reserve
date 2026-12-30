@@ -43,16 +43,16 @@
     },
     {
       "path": "business.jpg",
-      "bytes": 43567,
-      "sha256": "79045f17fc789eb3301d6ebb95aaf02bb6d48ca58aacb2f73e34c3bfb8710ac4",
-      "source": "https://app.reserve.it.kr/business?tab=analytics",
-      "capturedAt": "2026-10-26T07:19:50.384Z",
+      "bytes": 113224,
+      "sha256": "3ff79739bfa9072aa45454ce5bd25be9c66e2e265cfebb567b2c07f80185ce39",
+      "source": "/business?tab=analytics",
+      "capturedAt": "2026-12-30T15:03:24.286Z",
       "viewport": {
-        "width": 1521,
-        "height": 722
+        "width": 1440,
+        "height": 846
       },
       "mimeType": "image/jpeg",
-      "generator": "Chrome browser capture"
+      "generator": "Playwright Chromium, local build with synthetic business statistics"
     },
     {
       "path": "admin.png",

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore,
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore,
     type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { Typography, Divider } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -121,14 +121,11 @@ const MailPhotos = ({ id, received }: { id: number; received: boolean }) => {
 };
 
 const MailDetailContent = ({ mail, received, ownerId, onReply, onTrash, trashing, back }: MailDetailProps) => (
-    <>
-        {back}
-        <MailThread received={received} mailId={mail.id} ownerId={ownerId} formatDate={formatFullDate} mail={mail}
-            selectedName={received ? mail.memberName : undefined}
-            onReply={onReply} onTrash={onTrash} trashing={trashing}>
-            {(received ? mail.content : mail.body) != null ? <LegacyMailContent mail={mail} received={received} /> : null}
-        </MailThread>
-    </>
+    <MailThread received={received} mailId={mail.id} ownerId={ownerId} formatDate={formatFullDate} mail={mail}
+        selectedName={received ? mail.memberName : undefined} back={back}
+        onReply={onReply} onTrash={onTrash} trashing={trashing}>
+        {(received ? mail.content : mail.body) != null ? <LegacyMailContent mail={mail} received={received} /> : null}
+    </MailThread>
 );
 
 const LegacyMailContent = ({ mail, received }: MessageProps) => (
@@ -187,6 +184,13 @@ const MailboxTab = ({ siteInquiries = false }: { siteInquiries?: boolean }) => {
     const opener = useRef<HTMLButtonElement>(null);
     const listScroll = useRef<number | null>(null);
     const backButton = useRef<HTMLDivElement>(null);
+    const restoreBackFocus = useRef(false);
+    const attachBack = useCallback((element: HTMLDivElement | null) => {
+        // 요약이 선택한 대화로 바뀔 때 목록 버튼에 남아 있던 포커스만 이어받아요.
+        if (!element) restoreBackFocus.current = !!backButton.current?.contains(document.activeElement);
+        else if (restoreBackFocus.current) element.querySelector('button')?.focus({ preventScroll: true });
+        backButton.current = element;
+    }, []);
 
     const mail = useMailData(received, page, search, siteInquiries);
     const client = useQueryClient();
@@ -268,7 +272,7 @@ const MailboxTab = ({ siteInquiries = false }: { siteInquiries?: boolean }) => {
     const detail = selectedMail && (
         <AnimatedContent motionKey={`${folder}:${selectedMail.id}`} animateOnMount direction={isMobile ? 'right' : 'up'}>
             <MailDetailContent mail={selectedMail} received={received} ownerId={ownerId}
-                back={isMobile && <div className="reserve-mail-back" ref={backButton}><IconTool kind="navigation" label="목록으로"
+                back={isMobile && <div className="reserve-mail-back" ref={attachBack}><IconTool kind="navigation" label="목록으로"
                     icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={backToList} /></div>}
                 onReply={reply.setTarget} onTrash={trash.askAndTrash} trashing={trash.trashing} />
         </AnimatedContent>

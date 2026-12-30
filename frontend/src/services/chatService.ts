@@ -158,6 +158,7 @@ const chatService = {
     setHidden: (roomId: Id, viewerRole: string, hidden: boolean) => api.put<void>(`/api/chat/rooms/${roomId}/visibility`, undefined,
         { params: { viewerRole, hidden } }),
     leave: (roomId: Id, viewerRole: string) => api.put<void>(`/api/chat/rooms/${roomId}/leave`, undefined, { params: { viewerRole } }),
+    clearMessages: (roomId: Id, viewerRole: string) => api.delete<void>(`/api/chat/rooms/${roomId}/messages`, { params: { viewerRole } }),
     reportConversation: (roomId: Id, viewerRole: string, report: ReportRequest) => api.post<Report>(
         API_ENDPOINTS.CHAT.ROOM_REPORTS(roomId), report, { params: { viewerRole } }),
     listReports: (page: number, status?: string | null): Promise<Page<Report>> => api.get<Page<Report>>(

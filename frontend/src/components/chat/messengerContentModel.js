@@ -21,6 +21,27 @@ export const selectionKeyOf = (selection) => {
     return messengerSelectionKey(selection);
 };
 
+export const selectionForRoom = row => {
+    if (row.type === 'SUPPORT') return { kind: 'support' };
+    if (row.type === 'DIRECT') return { kind: 'direct', roomId: row.roomId };
+    if (row.viewerRole === 'OWNER') return { kind: 'owner', roomId: row.roomId };
+    return { kind: 'store', storeId: row.storeId };
+};
+
+export const withoutRoomHistory = (data, roomId, leave) => {
+    if (!data?.pages) return data;
+    return {
+        ...data,
+        pages: data.pages.map(page => ({
+            ...page,
+            content: contentOf(page).flatMap(row => {
+                if (row.roomId !== roomId) return [row];
+                return leave ? [] : [{ ...row, lastMessagePreview: null, lastMessageAt: null, unread: 0 }];
+            }),
+        })),
+    };
+};
+
 export const matchesSelection = (row, selection) => {
     if (selection?.kind === 'admin') {
         return (row.roomId ?? row.id) === selection.roomId

@@ -1,6 +1,47 @@
 import { expect, it, vi } from 'vitest';
-import { persistableAiTurn, threadKey, writeAiSearchContext } from './localAiHistory';
+import { deleteAiHistory, hasAiHistory, persistableAiTurn, readAiThreads, threadKey, writeAiSearchContext, writeAiTurn } from './localAiHistory';
 import * as database from './localDraftDatabase';
+
+it.each(['legacy', 'selected'])('retains only the empty %s room until leaving or writing a new turn', async id => {
+    const key = threadKey(7, id);
+    const marker = [[7], id];
+    const contexts = new Map();
+    const remove = vi.fn();
+    const store = { delete: remove, getKey: () => ({}), index: () => ({ openCursor: () => ({}) }), add: vi.fn() };
+    const inRange = (low, high) => [...contexts.values()].filter(item => Array.isArray(item.key[0])
+        && low[0][0] === item.key[0][0] && item.key[1] <= high[1]);
+    const context = {
+        getAll: range => ({ result: inRange(...range) }),
+        getKey: range => ({ result: inRange(...range)[0]?.key }),
+        delete: key => contexts.delete(JSON.stringify(key)),
+        put: row => contexts.set(JSON.stringify(row.key), row),
+    };
+    vi.stubGlobal('IDBKeyRange', { bound: (from, to) => [from, to] });
+    const tx = vi.spyOn(database, 'runAiTransaction').mockImplementation((stores, _mode, operation) => {
+        expect(stores).toEqual(['ai-turns', 'ai-context']);
+        return operation(store, context);
+    });
+    try {
+        context.put({ key, value: { keyword: '지울 검색' } });
+        context.put({ key: [[8], id], createdAt: 2 });
+        await deleteAiHistory(key, 11);
+        expect(remove).toHaveBeenCalledWith([[key, ''], [key, '\uffff']]);
+        expect([...contexts.values()]).toEqual([{ key: [[8], id], createdAt: 2 }, { key: marker, createdAt: 11 }]);
+        expect(await readAiThreads(7)).toEqual([{ threadId: id, createdAt: 11 }]);
+        expect(await hasAiHistory(7)).toBe(true);
+        await writeAiTurn(key, { id: 'turn', createdAt: 12, question: '새 질문' }, true);
+        expect(store.add).toHaveBeenCalledOnce();
+        expect(contexts.has(JSON.stringify(marker))).toBe(false);
+        await deleteAiHistory(key, 12);
+        await deleteAiHistory(key);
+        expect(await hasAiHistory(7)).toBe(false);
+        expect(await readAiThreads(7)).toEqual([]);
+        expect(await readAiThreads(8)).toEqual([{ threadId: id, createdAt: 2 }]);
+    } finally {
+        tx.mockRestore();
+        vi.unstubAllGlobals();
+    }
+});
 
 it('keeps the selected conversation key when a stored context is reused', async () => {
     const put = vi.fn();

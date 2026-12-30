@@ -4,18 +4,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { App, ConfigProvider } from 'antd';
 import api from '../../api/axios';
+import { WorkspaceActivityContext } from '../layout/workspaceActivity';
 import MailThread from './MailThread';
 
 vi.mock('../../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 afterEach(() => vi.resetAllMocks());
 
-function openThread({ received = true, id = 12, selectedName, onTrash } = {}) {
+function openThread({ received = true, id = 12, selectedName, onTrash, back } = {}) {
     const onReply = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<MemoryRouter>
         <ConfigProvider theme={{ token: { motion: false } }}>
             <App><QueryClientProvider client={client}>
-                <MailThread mailId={id} received={received} selectedName={selectedName}
+                <MailThread mailId={id} received={received} selectedName={selectedName} back={back}
                     formatDate={value => value} onReply={onReply} onTrash={onTrash} ownerId={5}>
                     기존 문의
                 </MailThread>
@@ -234,7 +235,10 @@ it('switches just one message to text or inert HTML and restores its design on a
     expect(code).toHaveAttribute('aria-pressed', 'false');
     const frame = within(first).getByTitle('받은 메일 원본');
     expect(frame.getAttribute('srcdoc')).toContain('<b>서식</b>');
-    expect(frame.getAttribute('srcdoc')).not.toMatch(/<script|static\.example\.test/);
+    expect(frame.getAttribute('srcdoc')).not.toMatch(/<script|bad\(\)/);
+    expect(frame.getAttribute('srcdoc')).toContain("script-src 'none'");
+    expect(frame.getAttribute('srcdoc')).toContain('src="https://static.example.test/abc.png"');
+    expect(otherFrame.getAttribute('srcdoc')).not.toContain('static.example.test');
     fireEvent.click(text);
     fireEvent.click(text);
     expect(within(first).getByTitle('받은 메일 원본')).toBeVisible();
@@ -273,9 +277,11 @@ it('keeps the selected reply between earlier and later pages and requests only i
         olderCursor: 35, newerCursor: 36, hasMore: true })
         .mockResolvedValueOnce({ messages: [message(11, true, '앞선 문의')], newerCursor: 34 })
         .mockResolvedValueOnce({ messages: [later], olderCursor: 37 });
-    openThread();
+    openThread({ back: <button>목록으로</button> });
     const reply = await screen.findByRole('article', { name: '받은 답장' });
     expect(reply).toHaveAttribute('aria-current', 'true');
+    const back = screen.getByRole('button', { name: '목록으로' });
+    expect(back.nextElementSibling).toBe(within(reply).getByRole('heading', { name: '받은 답장' }));
     fireEvent.click(screen.getByRole('button', { name: '이전 메일 더 보기' }));
     await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(3));
     expect(api.get.mock.lastCall[1].params).toEqual({ page: 0, focus: true, before: 35 });
@@ -311,12 +317,61 @@ it('recovers missing HTML automatically and allows external images only in the s
     await waitFor(() => expect(finish).toBeTypeOf('function'));
     await act(async () => finish({ html, attachments: [] }));
     const frame = await screen.findByTitle('받은 메일 원본');
-    expect(frame.getAttribute('srcdoc')).not.toContain('https://static.example.test');
+    expect(frame).toHaveAttribute('sandbox', 'allow-same-origin');
+    expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(frame.getAttribute('srcdoc')).toContain('img-src data: https://static.example.test');
     expect(api.get.mock.lastCall[0]).toBe('/api/admin/mail/received/12/original');
     expect(api.get).toHaveBeenCalledTimes(2);
-    fireEvent.click(screen.getAllByRole('button', { name: '외부 이미지 표시' })[0]);
+    expect(screen.queryByRole('button', { name: /외부 이미지/ })).toBeNull();
     expect(frame.getAttribute('srcdoc')).toContain('https://static.example.test/notice.png');
     expect(screen.getByTitle('보낸 메일 원본').getAttribute('srcdoc')).not.toContain('https://static.example.test');
+});
+
+it('only enables remote images for the open design in the active workspace, including a selected sent reply', async () => {
+    const html = '<img src="https://assets.example.test/badge.png"><img src="http://blocked.example.test/badge.png">' +
+        '<a href="https://links.example.test/">주소 확인</a>';
+    api.get.mockResolvedValueOnce({ messages: [message(12, true, '이전 메일', { html }), message(12, false, '답장', { html })] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const view = active => <MemoryRouter><QueryClientProvider client={client}>
+        <WorkspaceActivityContext.Provider value={active}>
+            <MailThread mailId={12} received={false} formatDate={value => value} />
+        </WorkspaceActivityContext.Provider>
+    </QueryClientProvider></MemoryRouter>;
+    const { rerender } = render(view(false));
+    expect(api.get).not.toHaveBeenCalled();
+    rerender(view(true));
+    const sent = within(await screen.findByRole('article', { name: '보낸 답장' }));
+    const source = () => sent.getByTitle('보낸 메일 원본').getAttribute('srcdoc');
+    expect(source()).toContain('src="https://assets.example.test/badge.png"');
+    expect(source()).not.toContain('blocked.example.test');
+    expect(source()).toContain('data-mail-link="0"');
+    expect(source()).not.toContain(' href=');
+    expect(screen.getByTitle('받은 메일 원본').getAttribute('srcdoc')).not.toContain('assets.example.test');
+    fireEvent.click(sent.getByRole('button', { name: 'HTML 태그 보기' }));
+    expect(sent.queryByTitle('보낸 메일 원본')).toBeNull();
+    fireEvent.click(sent.getByRole('button', { name: '글자로만 보기' }));
+    expect(sent.queryByTitle('보낸 메일 원본')).toBeNull();
+    fireEvent.click(sent.getByRole('button', { name: '글자로만 보기' }));
+    expect(source()).toContain('assets.example.test');
+    rerender(view(false));
+    expect(source()).not.toContain('assets.example.test');
+    expect(api.get).toHaveBeenCalledTimes(1);
+});
+
+it('waits for inline attachments before putting a remote URL into the selected frame', async () => {
+    const html = '<img src="cid:inline"><img src="https://static.example.test/banner.png">';
+    let finish;
+    api.get.mockResolvedValueOnce({ messages: [message(12, true, '합성 내용', {
+        html, attachments: [{ id: 3, filename: 'photo.png', contentType: 'image/png', size: 3, contentId: 'inline' }],
+    })] }).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    openThread();
+    const frame = await screen.findByTitle('받은 메일 원본');
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    expect(frame.getAttribute('srcdoc')).not.toContain('static.example.test');
+    await act(async () => finish(new Blob(['png'], { type: 'image/png' })));
+    await waitFor(() => expect(frame.getAttribute('srcdoc')).toContain('data:image/png;base64,cG5n'));
+    expect(frame.getAttribute('srcdoc')).toContain('src="https://static.example.test/banner.png"');
+    expect(api.get).toHaveBeenCalledTimes(2);
 });
 
 it('never falls back to local message contents after an access denial', async () => {

@@ -38,5 +38,10 @@ export default defineConfig({
             name: 'mobile-chromium',
             use: { ...devices['Pixel 7'] },
         },
+        ...(process.env.RESERVE_E2E_WEBKIT === 'true' ? [{
+            name: 'iphone-webkit',
+            testMatch: /(?:qr-login|qr-mobile-viewport|chat-history-actions)\.spec\.js$/,
+            use: { ...devices['iPhone 15 Pro'], browserName: 'webkit' },
+        }] : []),
     ],
 });

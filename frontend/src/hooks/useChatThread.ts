@@ -437,6 +437,12 @@ export default function useChatThread({
         setReloadRevision((value) => value + 1);
     }, [threadKey, scope]);
 
+    const forgetHistory = useCallback(() => {
+        if (activeRef.current?.scope !== scope) return;
+        setMessages([]);
+        setThread(current => current && { ...current, messages: [], hasOlderMessages: false, nextBeforeId: null });
+    }, [scope]);
+
     const captureHistory = useCallback(() => {
         const active = activeRef.current;
         if (!active || active.scope !== scope || !active.ready || active.invalidated) return null;
@@ -455,6 +461,6 @@ export default function useChatThread({
 
     return {
         messages, roomId, thread, loading, loadError, sending,
-        send: submit, sendAttachments: sendQueue, reload, prepend, captureHistory, cancelSend, updateMessage,
+        send: submit, sendAttachments: sendQueue, reload, forgetHistory, prepend, captureHistory, cancelSend, updateMessage,
     };
 }

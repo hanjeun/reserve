@@ -294,6 +294,51 @@
       "file": "upstream/kotlin-2.3.21-notice.txt",
       "source": "https://raw.githubusercontent.com/JetBrains/kotlin/v2.3.21/license/NOTICE.txt",
       "sha256": "0b09a83d3ef7795c7dec65e815866597c066c53898f2852a76599b8f5552941a"
+    },
+    "zxing-3.6.0-license": {
+      "file": "upstream/zxing-3.5.4-license.txt",
+      "source": "https://raw.githubusercontent.com/zxing/zxing/zxing-3.6.0/LICENSE",
+      "sha256": "3f62881f0566227a24b12e5a754cc79f39aaa94883038e95c94812e1f50af42f"
+    },
+    "zxing-3.6.0-notice": {
+      "file": "upstream/zxing-3.5.4-notice.txt",
+      "source": "https://raw.githubusercontent.com/zxing/zxing/zxing-3.6.0/NOTICE",
+      "sha256": "4db4b60aace29ec6c5c4f13ca9cac1930d3c0c54bcc67dceead0c10771120e66"
+    },
+    "nimbus-jwt-10.11.1": {
+      "file": "upstream/nimbus-jwt.txt",
+      "source": "https://bitbucket.org/connect2id/nimbus-jose-jwt/raw/10.11.1/LICENSE.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "twelvemonkeys-3.15.3": {
+      "file": "upstream/twelvemonkeys.txt",
+      "source": "https://raw.githubusercontent.com/haraldk/TwelveMonkeys/twelvemonkeys-3.15.3/LICENSE.txt",
+      "sha256": "10e1e2688c74b337e0ca9e3a6a02e16319c3ee4cec79b768bca28ab8823ffde2"
+    },
+    "mcp-java-2.2.1": {
+      "file": "upstream/mcp-java-2.2.0.txt",
+      "source": "https://raw.githubusercontent.com/modelcontextprotocol/java-sdk/v2.2.1/LICENSE",
+      "sha256": "077f5c1f533a15ec6c67d61b0c09b5df60bb57a1839a7d1fb27faaf7b746195f"
+    },
+    "qdrant-1.21.0-license": {
+      "file": "upstream/qdrant-1.21.0-license.txt",
+      "source": "https://raw.githubusercontent.com/qdrant/java-client/v1.21.0/LICENSE",
+      "sha256": "210b508429e913d9de5301f90508bc2cbf5b2281de5b45e607c04d58f0f3bd8f"
+    },
+    "sentry-8.69.1": {
+      "file": "upstream/sentry-8.59.0.txt",
+      "source": "https://raw.githubusercontent.com/getsentry/sentry-java/8.69.1/LICENSE",
+      "sha256": "c90147c075a17f4aecfea27a56510ddf7c76508c8488df533623402008b9d052"
+    },
+    "sentry-8.69.1-notices": {
+      "file": "upstream/sentry-8.69.1-notices.txt",
+      "source": "https://raw.githubusercontent.com/getsentry/sentry-java/8.69.1/THIRD_PARTY_NOTICES.md",
+      "sha256": "e7c84f0119077998edafbd5020b983cba063a92a53b23ae23645fc375d56c907"
+    },
+    "spring-ai-2.1.1-license": {
+      "file": "upstream/spring-ai-2.0.3-license.txt",
+      "source": "https://raw.githubusercontent.com/spring-projects/spring-ai/v2.1.1/LICENSE.txt",
+      "sha256": "aac73b3148f6d1d7111dbca32099f68d26c644c6813ae1e4f05f6579aa2663fe"
     }
   },
   "packages": {
@@ -1002,6 +1047,140 @@
       "jarSha256": "2d5d29e5569efe0b434248df48b8a61b15a9a37d96fb5562cc0651291b7231c1",
       "documents": [
         "apache-2.0"
+      ]
+    },
+    "com.google.zxing:core:3.6.0": {
+      "jarSha256": "79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392",
+      "documents": [
+        "zxing-3.6.0-license",
+        "zxing-3.6.0-notice"
+      ]
+    },
+    "com.nimbusds:nimbus-jose-jwt:10.11.1": {
+      "jarSha256": "ffd6a3d4652ef4bc0bc3b688d63124e97a5e67f9ddd24a64f236e3c98f64d7c4",
+      "documents": [
+        "nimbus-jwt-10.11.1"
+      ]
+    },
+    "com.twelvemonkeys.common:common-image:3.15.3": {
+      "jarSha256": "702f6edcbc91046c8a41c15d3a35e19aa3196536507169654370e3467e48c481",
+      "documents": [
+        "twelvemonkeys-3.15.3"
+      ]
+    },
+    "com.twelvemonkeys.common:common-io:3.15.3": {
+      "jarSha256": "f5a164b4868ccef6baee5139d99b1b299fcc8f809dec882435b9a8fd61d473d3",
+      "documents": [
+        "twelvemonkeys-3.15.3"
+      ]
+    },
+    "com.twelvemonkeys.common:common-lang:3.15.3": {
+      "jarSha256": "24454ab8b23d8aaf54bb3a54e2187fdb5d96561905157852bdf75dddb730f426",
+      "documents": [
+        "twelvemonkeys-3.15.3"
+      ]
+    },
+    "com.twelvemonkeys.imageio:imageio-core:3.15.3": {
+      "jarSha256": "14d96b09384c48484b376127a0338f66875e94a67c99a3e94440a724bf1e0f09",
+      "documents": [
+        "twelvemonkeys-3.15.3"
+      ]
+    },
+    "com.twelvemonkeys.imageio:imageio-metadata:3.15.3": {
+      "jarSha256": "24cdb4d24b3711026a220fc1c20557c82933662967803faada7c021d7caf6ff5",
+      "documents": [
+        "twelvemonkeys-3.15.3"
+      ]
+    },
+    "com.twelvemonkeys.imageio:imageio-webp:3.15.3": {
+      "jarSha256": "70d8fe5daddcdebfc3f548014bc8bb00dfee10d082c303e77c0fd5b177cf50b2",
+      "documents": [
+        "twelvemonkeys-3.15.3"
+      ]
+    },
+    "io.modelcontextprotocol.sdk:mcp-core:2.2.1": {
+      "jarSha256": "57c2a2e55c570e79e2c38d4547bd2e6c82d8b3e9d9cc8b21849d48ed42ceeadd",
+      "documents": [
+        "mcp-java-2.2.1"
+      ]
+    },
+    "io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.1": {
+      "jarSha256": "74c26be6849522a9c928c87d10528f9660c8e3e2733d07e68934f480012b1e0d",
+      "documents": [
+        "mcp-java-2.2.1"
+      ]
+    },
+    "io.qdrant:client:1.21.0": {
+      "jarSha256": "e7d8d2872f593440a664297d5b2ea61d02256e0d83e6cf7c15cc21ed23eb8ad4",
+      "documents": [
+        "qdrant-1.21.0-license"
+      ]
+    },
+    "io.sentry:sentry-reactor:8.69.1": {
+      "jarSha256": "a0fc3b5944889479ed20eef57dabb4ed630cde6ffb21db2dcc737702e34549e3",
+      "documents": [
+        "sentry-8.69.1"
+      ]
+    },
+    "io.sentry:sentry-spring-7:8.69.1": {
+      "jarSha256": "26805843aa59ea59b8690b402fb6962a2793db7ec244fb24cdd902f249a36344",
+      "documents": [
+        "sentry-8.69.1"
+      ]
+    },
+    "io.sentry:sentry-spring-boot-4-starter:8.69.1": {
+      "jarSha256": "be1bdfff176e8aca3ecfdef6e9e6abe7bfbb0377bda6604fd43fd9b8bc4c0822",
+      "documents": [
+        "sentry-8.69.1"
+      ]
+    },
+    "io.sentry:sentry-spring-boot-4:8.69.1": {
+      "jarSha256": "3d4addd01a31820abcbf583c44f79e477443542c2dfc7cc8823cc491ba63f6c2",
+      "documents": [
+        "sentry-8.69.1"
+      ]
+    },
+    "io.sentry:sentry:8.69.1": {
+      "jarSha256": "6b50f82a8c13aa36ccae5f515a5f84d3c3254b3b83ca2796069dfc337ec561fa",
+      "documents": [
+        "sentry-8.69.1",
+        "sentry-8.69.1-notices"
+      ]
+    },
+    "org.springframework.ai:spring-ai-commons:2.1.1": {
+      "jarSha256": "fc10032aaed02dfbb55114210acef1c57495b7ce02888ab2513e311d4017777d",
+      "documents": [
+        "spring-ai-2.1.1-license"
+      ]
+    },
+    "org.springframework.ai:spring-ai-model:2.1.1": {
+      "jarSha256": "ba4fc7ef73468ee1fb707c4e98d2ced1b73c8062f3edd7bed85b0d8438dc0744",
+      "documents": [
+        "spring-ai-2.1.1-license"
+      ]
+    },
+    "org.springframework.ai:spring-ai-openai:2.1.1": {
+      "jarSha256": "af8dc0ed6aa5742676cb0f07368673e4f3ed9b5c09a85ba3a483e7387f09df48",
+      "documents": [
+        "spring-ai-2.1.1-license"
+      ]
+    },
+    "org.springframework.ai:spring-ai-qdrant-store:2.1.1": {
+      "jarSha256": "739f47a4e736c76f194ca5e9bd5c20a392bfdb04a7b3294150be6defa8c78ad6",
+      "documents": [
+        "spring-ai-2.1.1-license"
+      ]
+    },
+    "org.springframework.ai:spring-ai-template-st:2.1.1": {
+      "jarSha256": "2370eb44071f6dec1f6a74fefc6ff3d56143bb0d4011378b0ded9c35680874ba",
+      "documents": [
+        "spring-ai-2.1.1-license"
+      ]
+    },
+    "org.springframework.ai:spring-ai-vector-store:2.1.1": {
+      "jarSha256": "36adba7e2581f6af5985ae248711eb606c685274cd3431577cea05aa1654dce8",
+      "documents": [
+        "spring-ai-2.1.1-license"
       ]
     }
   }

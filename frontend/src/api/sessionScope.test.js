@@ -16,6 +16,40 @@ const response = (config, data) => ({ status: 200, statusText: 'OK', headers: {}
 describe('HTTP session boundary', () => {
     beforeEach(() => advanceSession());
 
+    it('같은 출처에서 쿠키 부재를 확인한 요청만 동기 조회를 건너뛰고 다음 요청은 다시 확인해요', async () => {
+        const get = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ name: 'XSRF-TOKEN' })
+            .mockRejectedValueOnce(new Error('unavailable'));
+        vi.stubGlobal('cookieStore', { get });
+        const adapter = vi.fn(async config => response(config, null));
+        const config = { adapter, baseURL: location.origin };
+        try {
+            await api.get('/api/check', config);
+            const first = adapter.mock.calls[0][0];
+            expect(first.withXSRFToken(first)).toBe(false);
+            expect(first.withCredentials).toBe(true);
+            await api.request(first);
+            expect(adapter.mock.calls[1][0].withXSRFToken).toBeUndefined();
+            await api.post('/api/check', {}, config);
+            expect(adapter.mock.calls[2][0].withXSRFToken).toBeUndefined();
+            await api.get('/api/check', { ...config, withXSRFToken: true });
+            expect(adapter.mock.calls[3][0].withXSRFToken).toBe(true);
+            await api.get('/api/check', { ...config, baseURL: 'https://other.example.invalid' });
+            expect(adapter.mock.calls[4][0].withXSRFToken).toBeUndefined();
+            expect(get).toHaveBeenCalledTimes(3);
+        } finally { vi.unstubAllGlobals(); }
+    });
+
+    it('비동기 쿠키 조회가 끝나지 않아도 기본 처리를 유지하고 요청을 진행해요', async () => {
+        const get = vi.fn(() => new Promise(() => {}));
+        vi.stubGlobal('cookieStore', { get });
+        const adapter = vi.fn(async config => response(config, null));
+        try {
+            await api.get('/api/check', { adapter, baseURL: location.origin });
+            expect(get).toHaveBeenCalledOnce();
+            expect(adapter.mock.calls[0][0].withXSRFToken).toBeUndefined();
+        } finally { vi.unstubAllGlobals(); }
+    });
+
     it('captures the identity before an async interceptor even starts', async () => {
         const adapter = vi.fn();
         api.defaults.adapter = adapter;

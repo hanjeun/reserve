@@ -239,8 +239,8 @@ it('opens, replies to and trashes a received inquiry independently of sent mail'
     expect(screen.getByText('답변 대기', { exact: true }).closest('.ant-badge')).toBeNull();
     expect(await screen.findByRole('button', { name: '첨부 사진 크게 보기' })).toBeInTheDocument();
     const reply = screen.getByRole('button', { name: '답변하기' });
-    expect(reply).toHaveClass('reserve-btn--ghost-sm-primary');
-    expect(reply.querySelector('svg')).toBeInTheDocument();
+    expect(reply).toHaveClass('reserve-icon-tool');
+    expect(reply.querySelector('.anticon-rollback svg')).toBeInTheDocument();
     await user.click(reply);
     const dialog = await screen.findByRole('dialog');
     const answer = within(dialog).getByRole('textbox', { name: '답변' });

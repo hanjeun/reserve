@@ -25,6 +25,20 @@ const choice = name => screen.getByRole('radio', { name });
 const action = name => screen.getByRole('button', { name });
 
 describe('목록 필터', () => {
+    it('긴 가게 이름도 내용 폭에 맞게 배치하고 적용할 때만 변경해요', () => {
+        const onChange = vi.fn();
+        const options = [{ value: 0, label: '모던 필라테스 스튜디오' }, { value: 1, label: '청담 헤어살롱' }];
+        render(<ListFilter selects={[{ ...store, fitContent: true, options, onChange }]} />);
+        fireEvent.click(trigger());
+        const group = screen.getByRole('radiogroup', { name: '가게' });
+        expect(group).toHaveStyle({ display: 'flex', flexWrap: 'wrap' });
+        expect(group).toHaveClass('reserve-list-filter-fit');
+        fireEvent.click(choice('청담 헤어살롱'));
+        expect(onChange).not.toHaveBeenCalled();
+        fireEvent.click(action('적용'));
+        expect(onChange).toHaveBeenCalledWith(1);
+    });
+
     afterEach(() => vi.restoreAllMocks());
 
     it.each([true, false])('화면에 맞는 모션을 끝까지 유지하고 원래 도구로 돌아와요 (휴대폰 %s)', async mobile => {

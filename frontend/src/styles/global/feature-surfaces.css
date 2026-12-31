@@ -1566,6 +1566,13 @@ form.reserve-messenger-ai-booking .reserve-field-error {
     font-size: 13px;
     text-align: start;
 }
+.reserve-chat-draft-file .reserve-chat-draft-file-copy {
+    grid-template-rows: 1fr auto 1fr;
+    gap: 0;
+    line-height: 1.35;
+}
+.reserve-chat-draft-file .reserve-chat-draft-file-copy > span { grid-row: 2; }
+.reserve-chat-draft-file .reserve-chat-draft-file-copy > small { grid-row: 3; }
 .reserve-chat-draft-file-copy > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reserve-chat-draft-file-copy > small { color: var(--c-text-secondary); }
 .reserve-chat-file-download {

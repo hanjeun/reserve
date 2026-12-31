@@ -401,6 +401,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
     }, [messages, showThread, focusedMessageId, threadKey]);
 
     const currentHistory = history.key === selectionKey ? history : EMPTY_HISTORY;
+    const hasClearableHistory = currentHistory.hasMore || messages.some(item => !item.hidden && !item.pending);
     const loadOlderMessages = async () => {
         if (!thread?.roomId || !currentHistory.nextBeforeId || currentHistory.loading) return;
         const scope = historyScopeRef.current;
@@ -508,6 +509,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
         if (identity !== sessionIdentity || !row.roomId || !['MEMBER', 'OWNER'].includes(row.viewerRole)) return;
         const scope = readScopeRef.current;
         const active = scope?.roomId === row.roomId && scope.viewerRole === row.viewerRole;
+        if (!leave && (!active || scope.loading || !hasClearableHistory)) return;
         if (leave) await chatService.leave(row.roomId, row.viewerRole);
         else await chatService.clearMessages(row.roomId, row.viewerRole);
         if (identity !== messengerIdentityOf(useAuthStore.getState())) return;
@@ -822,6 +824,7 @@ const MessengerContentBody = ({ surface = 'page', initialStoreId = null, initial
                         onChanged: handleModerationChanged,
                         onHidden: handleVisibilityChanged,
                         onClear: row => removeHistory(row, false),
+                        clearDisabled: !hasClearableHistory,
                         onLeave: leaveRow,
                         hidden: showHidden && Boolean(selectedRow?.roomId),
                         pending: selection.kind !== 'admin' && (loading || !thread),

@@ -406,7 +406,7 @@ export default function MfaFlow({
             <Checkbox checked={rememberBrowser} disabled={busy} onChange={event => setRememberBrowser(event.target.checked)}>이 브라우저를 30일 동안 기억해요.</Checkbox>
             <br /><Typography.Text type="secondary">공용 기기에서는 선택하지 마세요.</Typography.Text>
         </Typography.Paragraph>}
-        {restart ? <Flex justify={page ? 'center' : 'end'}>
+        {restart ? <Flex className={page ? 'reserve-login-actions' : undefined} justify={page ? 'center' : 'end'}>
             <Button size={page ? 'lg' : 'sm'} block={page} onClick={cancel}>{page ? '로그인 다시 시작' : '본인 확인 다시 시작'}</Button>
         </Flex> : loadFailure ? <Flex justify={page ? 'center' : 'end'}>
             <IconTool label="인증 정보 다시 불러오기" icon={<ReloadOutlined aria-hidden="true" />} disabled={busy}
@@ -478,9 +478,16 @@ export default function MfaFlow({
                 {!passkeyOnly && !view.emailAvailable && recoveryCodeAvailable && <Button size={verificationButtonSize} variant="secondary" disabled={busy}
                     aria-label="복구코드로 확인" onClick={() => setMethod('BACKUP')}>복구코드</Button>}
             </div> : selected === 'EMAIL' ? <Form form={emailForm} layout="vertical" requiredMark={false} preserve={false}
+                onSubmitCapture={event => {
+                    // 발송 중 들어온 제출이 비동기 폼 검증을 거쳐 다음 코드에 적용되지 않게 해요.
+                    if (emailSent && !busy && !active.current) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                }}
                 onFinish={({ code }) => {
+                    if (!emailSent || busy || code !== emailForm.getFieldValue('code')) return;
                     if (emailDeadline != null && Date.now() >= emailDeadline) { setLoadFailure({ restart: true }); return; }
-                    if (emailSent && !busy) verify('EMAIL', code);
+                    verify('EMAIL', code);
                 }}>
                 <Typography.Paragraph type="secondary">{emailSent ? '인증 코드를 보냈어요. 계정 이메일에서 확인해주세요.' : '코드발송을 누르면 계정 이메일로 인증 코드를 보내요.'}</Typography.Paragraph>
                 <Form.Item name="code" label="이메일 인증 코드" rules={[{ pattern: /^[0-9]{6}$/, required: true, message: '6자리 코드를 입력해주세요.' }]}

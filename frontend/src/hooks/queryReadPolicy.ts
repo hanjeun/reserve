@@ -1,5 +1,6 @@
 import type { Query, QueryKey } from '@tanstack/react-query';
 import { apiErrorInfo } from '../utils/errorHandler';
+import { isNetworkDisconnect } from '../utils/listErrorMessage';
 
 export const matchesKey = (value: unknown, choices: readonly string[]) =>
     typeof value === 'string' && choices.includes(value);
@@ -26,6 +27,17 @@ export const queryErrorStatus = (error: unknown) => {
     return Number(failure?.status ?? failure?.response?.status);
 };
 export const isReadAccessDenied = (error: unknown) => [401, 403, 404, 410].includes(queryErrorStatus(error));
+
+// 응답을 받지 못한 조회만 기본 재시도 뒤에 한 번 더 기다려요.
+export function retryDirectoryRead(count: number, error: unknown) {
+    const failure = apiErrorInfo(error);
+    const status = queryErrorStatus(error);
+    if (failure?.name === 'AbortError' || failure?.name === 'CanceledError' || failure?.code === 'ERR_CANCELED') return false;
+    if ((status >= 400 && status < 500 && status !== 408) || failure?.retryAfterSeconds != null
+        || failure?.isOverloadRateLimited || failure?.isReadRateLimited
+        || failure?.isSessionExpired || failure?.isStaleSession || failure?.isServiceAdmissionRequired) return false;
+    return count === 0 || (count === 1 && !status && isNetworkDisconnect(error));
+}
 
 export function clearDeniedQueryData(error: unknown, query: Pick<Query, 'queryKey' | 'setState'>) {
     const status = queryErrorStatus(error);

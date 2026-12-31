@@ -236,6 +236,12 @@ describe('MessengerContent', () => {
             const first = (await screen.findByText('답장할 대화 선택')).closest('[role="menuitem"]');
             expect(first).not.toHaveClass('ant-dropdown-menu-item-active');
             expect(first).not.toHaveFocus();
+            if (submit === '나가기') {
+                const emptyClear = screen.getByText('대화 내용 삭제').closest('[role="menuitem"]');
+                expect(emptyClear).toHaveAttribute('aria-disabled', 'true');
+                fireEvent.click(emptyClear);
+                expect(screen.queryByRole('dialog')).toBeNull();
+            }
             fireEvent.click(screen.getByText(action));
             const dialog = await screen.findByRole('dialog');
             expect(dialog).toHaveTextContent('이 브라우저에서');
@@ -297,10 +303,23 @@ describe('MessengerContent', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'AI 도우미' }));
         const row = await screen.findByRole('button', { name: /저장된 질문/ });
         expect(row).toHaveAttribute('data-ai-thread', 'selected');
+        const remove = vi.spyOn(aiHistory, 'deleteAiHistory').mockResolvedValue(undefined);
+        fireEvent.keyDown(row, { key: 'ArrowLeft' });
+        fireEvent.click(screen.getByRole('button', { name: /AI 도우미 1 내용 삭제/ }));
+        const dialog = await screen.findByRole('dialog');
         read.mockResolvedValue([entry]);
         act(() => channel.onmessage({ data: 'cleared' }));
         await screen.findByText('대화 내용이 없어요.');
+        await finishConfirmation(dialog);
+        fireEvent.keyDown(row, { key: 'ArrowLeft' });
+        expect(row.closest('.reserve-messenger-row-actions')).not.toHaveAttribute('data-reveal');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(remove).not.toHaveBeenCalled();
         expect(screen.queryByText('저장된 질문')).toBeNull();
+        read.mockResolvedValue([{ ...entry, createdAt: 200, question: '새로운 질문' }]);
+        act(() => channel.onmessage({ data: 'cleared' }));
+        fireEvent.keyDown(await screen.findByRole('button', { name: /새로운 질문/ }), { key: 'ArrowLeft' });
+        expect(screen.getByRole('button', { name: /AI 도우미 1 내용 삭제/ })).toBeEnabled();
         read.mockResolvedValue([]);
         act(() => channel.onmessage({ data: 'cleared' }));
         await screen.findByText('이 기기에 저장된 AI 대화가 없어요.');
@@ -2620,8 +2639,55 @@ describe('MessengerContent', () => {
         expect(useMessengerStore.getState().activeThread).toBe(!leave);
         expect(useMessengerStore.getState().drafts['store:42'] ?? '').toBe(leave ? '' : '초안');
         expect(useMessengerStore.getState().drafts['store:56']).toBe('다른 방');
-        if (!leave) expect(await screen.findByRole('textbox', { name: '메시지 입력' })).toBeEnabled();
+        if (!leave) {
+            await finishConfirmation(second);
+            expect(await screen.findByRole('textbox', { name: '메시지 입력' })).toBeEnabled();
+            fireEvent.click(screen.getByRole('button', { name: '대화 관리' }));
+            const clear = (await screen.findByText('대화 내용 삭제')).closest('[role="menuitem"]');
+            expect(clear).toHaveAttribute('aria-disabled', 'true');
+            fireEvent.click(clear);
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(apiMethod).toHaveBeenCalledOnce();
+            expect(screen.getByText('내 목록에서 숨기기').closest('[role="menuitem"]')).not.toHaveAttribute('aria-disabled', 'true');
+            expect(screen.getByText('채팅방 나가기').closest('[role="menuitem"]')).not.toHaveAttribute('aria-disabled', 'true');
+        }
         expect(leave ? chatService.clearMessages : chatService.leave).not.toHaveBeenCalled();
+    });
+
+    it('allows clearing a hidden-only support thread once a new message arrives, without duplicate requests', async () => {
+        const createdAt = new Date().toISOString();
+        const room = { roomId: 1, type: 'SUPPORT', viewerRole: 'MEMBER', canSend: true };
+        chatService.getSupport.mockResolvedValueOnce({ ...room, messages: [
+            { id: 1, hidden: true, senderRole: 'ADMIN', content: null, createdAt },
+        ] });
+        chatService.sendSupport.mockResolvedValueOnce({ id: 2, senderRole: 'MEMBER', content: '새 대화', createdAt });
+        let complete;
+        chatService.clearMessages.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+        const user = userEvent.setup();
+        renderMessenger();
+        const menu = () => screen.getByRole('button', { name: '대화 관리' });
+        await waitFor(() => expect(menu()).toBeEnabled());
+        await user.click(menu());
+        expect((await screen.findByText('대화 내용 삭제')).closest('[role="menuitem"]')).toHaveAttribute('aria-disabled', 'true');
+        const input = screen.getByRole('textbox', { name: '메시지 입력' });
+        await user.click(input);
+        fireEvent.change(input, { target: { value: '새 대화' } });
+        fireEvent.click(screen.getByRole('button', { name: '보내기' }));
+        await waitFor(() => expect(input).toHaveValue(''));
+        await waitFor(() => expect(menu()).toBeEnabled());
+        await user.click(menu());
+        const clear = (await screen.findByText('대화 내용 삭제')).closest('[role="menuitem"]');
+        await waitFor(() => expect(clear).not.toHaveAttribute('aria-disabled', 'true'));
+        fireEvent.click(clear);
+        const dialog = await screen.findByRole('dialog');
+        const submit = within(dialog).getByRole('button', { name: '삭제' });
+        fireEvent.click(submit);
+        fireEvent.click(submit);
+        expect(chatService.clearMessages).toHaveBeenCalledExactlyOnceWith(1, 'MEMBER');
+        await act(async () => complete());
+        await finishConfirmation(dialog);
+        expect(screen.queryByText('새 대화')).toBeNull();
+        expect(chatService.clearMessages).toHaveBeenCalledOnce();
     });
 
     it('keeps a failed leave visible for another decision without deleting the draft or requesting twice', async () => {

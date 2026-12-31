@@ -166,6 +166,32 @@ it.each(['pointercancel', 'lostpointercapture', 'second pointer'])('cancels a re
     expect(onVisibilityChange).not.toHaveBeenCalled();
 });
 
+it('keeps an empty AI row closed on a left swipe or shortcut but still allows leaving', async () => {
+    const onClear = vi.fn(), onLeave = vi.fn();
+    const { row, root, onSelect, onVisibilityChange } = setup({ onClear, onLeave, clearDisabled: true });
+    expect(root).toHaveAccessibleDescription(/오른쪽 방향키로 나가기/);
+    expect(root).not.toHaveAccessibleDescription(/내용 삭제/);
+    fireEvent.keyDown(row, { key: 'ArrowLeft' });
+    expect(root).not.toHaveAttribute('data-reveal');
+    for (const end of [205, 5]) {
+        pointer(row, 'pointerdown', 275, 100);
+        pointer(row, 'pointermove', end, 100);
+        expect(root.style.getPropertyValue('--reserve-messenger-row-drag-offset')).toBe('0px');
+        pointer(root, 'pointerup', end, 100);
+        fireEvent.click(row, { detail: 1 });
+        expect(root).not.toHaveAttribute('data-reveal');
+    }
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onClear).not.toHaveBeenCalled();
+    expect(onVisibilityChange).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(row, { key: 'ArrowRight' });
+    fireEvent.click(screen.getByRole('button', { name: '가게 문의 채팅방 나가기' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('이 브라우저에서');
+    fireEvent.click(screen.getByRole('button', { name: '나가기' }));
+    await waitFor(() => expect(onLeave).toHaveBeenCalledOnce());
+});
+
 it('returns focus to a closed AI row when cancelling the keyboard action', async () => {
     const user = userEvent.setup();
     const onClear = vi.fn();

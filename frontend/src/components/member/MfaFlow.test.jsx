@@ -267,7 +267,9 @@ describe('추가 인증', () => {
         render(<MfaFlow page onCancel={restart} />);
         const next = await screen.findByRole('button', { name: '로그인 다시 시작' });
         expect(next.closest('.ant-flex-justify-center')).not.toBeNull();
-        expect(next).toHaveStyle({ width: '100%' });
+        expect(next.parentElement).toHaveClass('reserve-login-actions');
+        expect(next).toHaveClass('reserve-btn--primary');
+        expect(next).toHaveStyle({ width: '100%', justifyContent: 'center' });
         expect(screen.queryByRole('button', { name: '인증 정보 다시 불러오기' })).toBeNull();
         fireEvent.click(next);
         expect(restart).toHaveBeenCalledTimes(1);
@@ -355,13 +357,13 @@ describe('추가 인증', () => {
         expect(await screen.findByRole('button', { name: '이메일 코드로 확인' })).toBeEnabled();
     });
 
-    it('비밀번호 로그인 뒤 재발송과 확인을 번갈아 눌러도 실행한 버튼에만 스피너가 보여요', async () => {
-        let resent, rejectCode;
+    it('비밀번호 로그인 뒤 첫 발송과 재발송, 확인 중 실행한 버튼에만 스피너가 보여요', async () => {
+        let sent, resent, rejectCode;
         const now = Date.now();
         fixture.get.mockResolvedValue({});
         fixture.post.mockResolvedValueOnce({ mfaRequired: true, purpose: 'RISK_LOGIN', emailAvailable: true,
             expiresAt: new Date(now + 180_000).toISOString() })
-            .mockResolvedValueOnce(null)
+            .mockReturnValueOnce(new Promise(resolve => { sent = resolve; }))
             .mockReturnValueOnce(new Promise(resolve => { resent = resolve; }))
             .mockReturnValueOnce(new Promise((_, reject) => { rejectCode = reject; }));
         render(<QueryClientProvider client={new QueryClient()}>
@@ -371,11 +373,30 @@ describe('추가 인증', () => {
         fireEvent.change(screen.getByPlaceholderText('비밀번호'), { target: { value: 'fixture-password' } });
         fireEvent.click(screen.getByRole('button', { name: '로그인', exact: true }));
         fireEvent.click(await screen.findByRole('button', { name: '이메일 코드로 확인' }));
-        fireEvent.click(screen.getByRole('button', { name: '코드발송' }));
-        const resend = await screen.findByRole('button', { name: '재발송' });
+        const send = screen.getByRole('button', { name: '코드발송' });
+        const back = screen.getByRole('button', { name: '이전' });
         const confirm = screen.getByRole('button', { name: '확인' });
         const code = screen.getByLabelText('이메일 인증 코드');
         const spinner = '.reserve-btn__center-spinner';
+        fireEvent.change(code, { target: { value: '123456' } });
+        fireEvent.click(send);
+        expect(screen.getByText('코드발송을 누르면 계정 이메일로 인증 코드를 보내요.')).toBeVisible();
+        expect(send.querySelector(spinner)).toBeInTheDocument();
+        expect(send).toHaveAttribute('aria-busy', 'true');
+        for (const action of [back, confirm]) {
+            expect(action).toBeDisabled();
+            expect(action).not.toHaveAttribute('aria-busy');
+            expect(action.querySelector(spinner)).toBeNull();
+        }
+        // 자동 입력으로 제출한 이전 코드가 발송 응답 직후에 검증되지 않아야 해요.
+        await act(async () => {
+            fireEvent.submit(code.form);
+            sent(null);
+        });
+        const resend = await screen.findByRole('button', { name: '재발송' });
+        expect(code).toHaveValue('');
+        expect(confirm).toBeEnabled();
+        expect(fixture.post).toHaveBeenCalledTimes(2);
         const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 65_000);
         try {
             fireEvent(document, new Event('visibilitychange'));
@@ -388,7 +409,11 @@ describe('추가 인증', () => {
             expect(confirm).toBeDisabled();
             expect(fixture.post).toHaveBeenCalledTimes(3);
             expect(fixture.post).toHaveBeenLastCalledWith('/api/auth/mfa/email/send', undefined, expect.anything());
-            await act(async () => resent(null));
+            await act(async () => {
+                fireEvent.submit(code.form);
+                resent(null);
+            });
+            expect(fixture.post).toHaveBeenCalledTimes(3);
             expect(code).toHaveValue('');
             expect(confirm).toBeEnabled();
             fireEvent.change(code, { target: { value: '654321' } });

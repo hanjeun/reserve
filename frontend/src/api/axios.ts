@@ -51,6 +51,30 @@ const instance = axios.create({
     timeout: 30000,         // 30초 (이미지 업로드 등 대용량 요청 대비)
 });
 
+const cookieAbsent = () => false;
+
+// 같은 출처의 기본 요청에서 쿠키가 없을 때만 Axios의 동기식 재조회를 생략해요.
+// 재인증 뒤에는 쿠키가 달라질 수 있으므로 이전 요청의 판단을 재사용하지 않아요.
+async function checkRequestCookie(config: InternalAxiosRequestConfig) {
+    if (config.withXSRFToken === cookieAbsent) delete config.withXSRFToken;
+    if (config.withXSRFToken != null || !config.xsrfCookieName || !config.xsrfHeaderName
+        || !config.url?.startsWith('/api/')) return;
+    let timer: number | undefined;
+    try {
+        if (!window.cookieStore || new URL(config.baseURL || '/', location.href).origin !== location.origin) return;
+        // 브라우저 저장소가 지연돼도 네트워크 요청을 계속 대기시키지 않아요.
+        const cookie = await Promise.race([
+            window.cookieStore.get(config.xsrfCookieName),
+            new Promise<void>(resolve => { timer = window.setTimeout(resolve, 50); }),
+        ]);
+        if (cookie === null) config.withXSRFToken = cookieAbsent;
+    } catch {
+        // 브라우저가 비동기 조회를 지원하지 않거나 거절하면 Axios의 기본 처리를 유지해요.
+    } finally {
+        if (timer !== undefined) window.clearTimeout(timer);
+    }
+}
+
 // 세션 만료 전용 에러 클래스
 class SessionExpiredError extends Error {
     readonly status = 401;
@@ -139,6 +163,7 @@ instance.interceptors.request.use(
         config.url = versionedApiUrl(config.url);
         startRequestDelay(config);
         await skeletonDelayInterceptor(config);
+        await checkRequestCookie(config);
         assertCurrentSession(config._sessionEpoch);
         if (!(config.data instanceof FormData)) {
             config.headers['Content-Type'] = 'application/json';

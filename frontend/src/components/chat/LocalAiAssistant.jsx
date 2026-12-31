@@ -12,7 +12,7 @@ import { benefitPath, publicPath } from '../../utils/publicAddress';
 import { readAiReservationReply } from '../../utils/aiBookingDraft';
 import useMessage from '../../hooks/useMessage';
 import useDropdownFocus from '../../hooks/useDropdownFocus';
-import { conversationConfirmation } from './conversationConfirmation';
+import { conversationConfirmation, useConversationConfirmation } from './conversationConfirmation';
 import useTheme from '../../hooks/useTheme';
 import { useChatBackground, useChatFlag, useChatFont } from '../../hooks/useChatPreferences';
 import { replyMode } from './aiReplyOptions';
@@ -317,7 +317,6 @@ export default function LocalAiAssistant({ headingLevel, memberId, threadId, can
     const followLatest = useRef(true);
     const lastScrollTop = useRef(0);
     const olderAnchor = useRef(null);
-    const confirmation = useRef(null);
     const menuButton = useRef(null);
     const [menuOpen, setMenuOpen] = useState(false);
     const menuFocus = useDropdownFocus();
@@ -341,6 +340,7 @@ export default function LocalAiAssistant({ headingLevel, memberId, threadId, can
     const localUnavailable = localOnly && !ready;
     const { pathname } = useLocation();
     const { confirm, message } = useMessage();
+    const confirmation = useConversationConfirmation(confirm, !turns.length);
     const lastTurn = turns.at(-1);
     const actionKind = lastTurn?.answer?.bookingDraft ? 'CREATE' : lastTurn?.answer?.reservationAction?.kind;
     const activeAction = canSend && !clearing && !pendingId && actionKind ? lastTurn.id : null;
@@ -356,7 +356,6 @@ export default function LocalAiAssistant({ headingLevel, memberId, threadId, can
     useLayoutEffect(() => {
         conversation.open();
         backButton.current?.focus({ preventScroll: true });
-        return () => confirmation.current?.destroy();
     }, [conversation]);
     useLayoutEffect(() => {
         const feed = feedRef.current;
@@ -420,9 +419,9 @@ export default function LocalAiAssistant({ headingLevel, memberId, threadId, can
         if (key === 'revoke') { conversation.revokeAppearanceGrant(); return; }
         if (key === 'reply') { if (canSend && !pendingId && !clearing && !reservationBusy) onPrepareReply?.(); return; }
         const leave = key === 'leave';
-        if ((!leave && key !== 'clear') || confirmation.current || clearing || reservationBusy) return;
+        if ((!leave && key !== 'clear') || clearing || reservationBusy) return;
         let left = false;
-        confirmation.current = confirm({
+        await confirmation.open(key, {
             ...conversationConfirmation(leave, true),
             onOk: async () => {
                 if (useAuthStore.getState().sessionRevision !== sessionRevision) return;
@@ -435,13 +434,11 @@ export default function LocalAiAssistant({ headingLevel, memberId, threadId, can
                 catch (failure) { message.error('대화를 지우지 못했어요. 다시 시도해주세요.'); throw failure; }
             },
             afterClose: () => {
-                confirmation.current = null;
                 if (!menuButton.current?.isConnected || useAuthStore.getState().sessionRevision !== sessionRevision) return;
                 if (left) onBack();
                 else menuButton.current.focus({ preventScroll: true });
             },
         });
-        await confirmation.current;
     };
 
     const closeForLink = (event, store) => {

@@ -137,15 +137,18 @@ test('three chat photos keep tools clear, animate after load and retry only the 
     await tools.press('Escape');
     await capture(page, 'chat-three-photos', testInfo);
     const remove = async name => {
+        // 퇴장 중인 사진은 접근성 트리에서 먼저 빠져요. 칸이 접힌 뒤 다음 터치 좌표를 재요.
+        await expect(page.locator('.reserve-chat-draft-photo[inert]')).toHaveCount(0);
         const button = page.getByRole('button', { name: `첨부 사진 제거: ${name}` });
         const tile = page.locator('.reserve-chat-draft-photo').filter({ has: button });
         if (!testInfo.project.use.hasTouch) {
             await tile.hover();
             await button.click();
-            return;
+        } else {
+            const preview = tile.getByRole('button', { name: '첨부 사진 크게 보기' });
+            await dragPhotoToTrash(page, preview, button);
         }
-        const preview = tile.getByRole('button', { name: '첨부 사진 크게 보기' });
-        await dragPhotoToTrash(page, preview, button);
+        await expect(button).toHaveCount(0);
     };
     await remove('second.webp');
     await expect(page.getByRole('button', { name: '첨부 사진 크게 보기' })).toHaveCount(2);

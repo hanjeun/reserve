@@ -146,6 +146,10 @@ test('첨부 문서의 긴 이름은 두 아이콘과 정렬하고 크기는 바
     const { open, press } = inbox;
     await open();
     await press(support(page));
+    const composer = page.locator('.reserve-chat-composer--compact');
+    const composerHeight = () => composer.evaluate(element => element.offsetHeight);
+    await expect(composer).toBeVisible();
+    const initialHeight = await composerHeight();
     const name = '긴 이름이 있는 예약 안내 문서와 가게 이용 시 유의 사항.pdf';
     await page.locator('input[type=file][accept*=".pdf"]').setInputFiles({
         name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF'),
@@ -170,8 +174,10 @@ test('첨부 문서의 긴 이름은 두 아이콘과 정렬하고 크기는 바
     expect(Math.max(...positions.offsets)).toBeLessThanOrEqual(2);
     expect(Math.abs(positions.gap)).toBeLessThanOrEqual(1);
     expect(positions.truncated && positions.contained).toBe(true);
+    await expect.poll(composerHeight).toBeGreaterThan(initialHeight);
     await press(card.getByRole('button', { name: '첨부 파일 제거: ' + name }));
     await expect(card).toHaveCount(0);
+    await expect.poll(composerHeight).toBe(initialHeight);
 });
 
 test('support history is cleared only after a confirmed retry and the room remains', async ({ page, inbox }) => {

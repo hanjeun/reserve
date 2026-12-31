@@ -55,9 +55,20 @@ function ComposerSurface({ value, above, attachment, editor, actions, onPaste })
             window.addEventListener('resize', resize);
             return () => window.removeEventListener('resize', resize);
         }
-        const observer = new ResizeObserver(resize);
+        // 첨부 영역이 닫힐 때 같은 관찰 주기에 대화 본문 높이까지 바뀌지 않게 해요.
+        let frame = null;
+        const observer = new ResizeObserver(() => {
+            if (frame !== null) return;
+            frame = requestAnimationFrame(() => {
+                frame = null;
+                resize();
+            });
+        });
         for (const node of [layout.current, left.current, right.current, probe.current]) observer.observe(node);
-        return () => observer.disconnect();
+        return () => {
+            observer.disconnect();
+            if (frame !== null) cancelAnimationFrame(frame);
+        };
     }, [resize]);
 
     return <div ref={shell} className="reserve-chat-composer reserve-messenger-composer reserve-chat-composer--compact"

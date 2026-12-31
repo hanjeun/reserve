@@ -174,6 +174,36 @@ class LocalAiPilotAccessTest {
     }
 
     @Test
+    void pausesOnlyProviderReservationsUntilOneMinuteAfterAnAccessDenial() {
+        var now = Instant.now();
+        var expiry = now.plusSeconds(600);
+        var clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(now);
+        when(clock.withZone(ZoneOffset.UTC)).thenReturn(clock);
+        when(clock.getZone()).thenReturn(ZoneOffset.UTC);
+        var redis = mock(StringRedisTemplate.class);
+        when(redis.execute(any(RedisScript.class), anyList(), any(Object[].class))).thenReturn(0L);
+        var limits = new LocalAiTurnLimits(redis, RedisNamespace.PRODUCTION, expiry, expiry.minusSeconds(60), 5, clock);
+        limits.pauseForProviderAccess();
+        assertThat(limits.configured()).isTrue();
+        assertThat(limits.providerAvailable()).isFalse();
+        assertThatThrownBy(() -> limits.reserveProvider(7, UUID.randomUUID()))
+                .isInstanceOfSatisfying(LocalAiFailure.class, failure -> {
+                    assertThat(failure.reason()).isEqualTo(LocalAiFailure.Reason.PROVIDER_PAUSED);
+                    assertThat(failure.retryAfterSeconds()).isEqualTo(60);
+                });
+        when(clock.instant()).thenReturn(now.plusMillis(59999));
+        assertThatThrownBy(() -> limits.reserveProvider(8, UUID.randomUUID()))
+                .isInstanceOfSatisfying(LocalAiFailure.class, failure -> assertThat(failure.retryAfterSeconds()).isOne());
+        verifyNoInteractions(redis);
+        limits.reserveLookup(7, UUID.randomUUID());
+        verify(redis).execute(any(RedisScript.class), anyList(), any(Object[].class));
+        when(clock.instant()).thenReturn(now.plusSeconds(60));
+        limits.reserveProvider(7, UUID.randomUUID());
+        verify(redis, times(2)).execute(any(RedisScript.class), anyList(), any(Object[].class));
+    }
+
+    @Test
     void blocksExpiredWindowsAndRedisFailuresBeforeTheModel() {
         var now = Instant.now();
         var expiry = now.plusSeconds(600);

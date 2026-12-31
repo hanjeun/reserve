@@ -192,9 +192,11 @@ class LocalAiAssistantController {
                     events.error(rejected);
                     return null;
                 } catch (BusinessException failure) {
+                    recordFailure(TurnFailure.TURN_PROCESSING, failure.getStatus().value());
                     events.event("error", "status", failure.getStatus().value());
                     return null;
                 } catch (RuntimeException unavailable) {
+                    recordFailure(TurnFailure.TURN_INTERNAL, HttpStatus.SERVICE_UNAVAILABLE.value());
                     events.event("error", "status", HttpStatus.SERVICE_UNAVAILABLE.value());
                     return null;
                 }
@@ -216,7 +218,15 @@ class LocalAiAssistantController {
     }
 
     private void recordRejection(LocalAiFailure failure) {
+        if (metrics != null) metrics.failure(failure.reason().name(), failure.getStatus().value());
         log.info("AI request rejected: reason={}, status={}", failure.reason(), failure.getStatus().value());
+    }
+
+    private enum TurnFailure { TURN_PROCESSING, TURN_INTERNAL }
+
+    private void recordFailure(TurnFailure category, int status) {
+        if (metrics != null) metrics.failure(category.name(), status);
+        log.info("AI response failed: reason={}, status={}", category.name(), status);
     }
 
     private record Request(Member member, OpenAiStoreSearch.Reasoning reasoning, String currentStore, String sessionId, boolean localModel) {}
@@ -540,6 +550,7 @@ class LocalAiAssistantController {
             }, () -> { if (events != null) events.heartbeat(); });
         } catch (LocalAiFailure rejected) {
             if (rejected.stopsProvider()) limits.stopForCredits();
+            if (rejected.reason() == LocalAiFailure.Reason.PROVIDER_MAINTENANCE) limits.pauseForProviderAccess();
             throw rejected;
         }
         var call = answer.tool();

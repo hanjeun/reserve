@@ -19,17 +19,27 @@ const MAX_PARTIAL_CHARS = 32_768;
 const MAX_RESUME_CHARS = 2_000;
 const SEARCH_CONTEXT_MS = 30 * 60_000;
 const errorCopy = {
+    400: '질문이나 대화 정보를 확인할 수 없어요. 새 대화에서 다시 보내주세요.',
+    401: '로그인 시간이 지났어요. 다시 로그인해주세요.',
+    403: 'AI 도우미를 사용할 권한을 확인할 수 없어요. 로그인한 계정을 확인해주세요.',
+    404: 'AI 도우미를 찾을 수 없어요. 페이지를 새로고침해주세요.',
     409: '같은 요청을 이미 받았어요. 새로운 질문을 입력해주세요.',
     422: '답변 길이 한도에 도달했어요. 질문을 나눠서 보내주세요.',
     429: '사용 한도에 도달했어요. 잠시 후 다시 시도해주세요.',
+    500: '서버에서 질문을 처리하지 못했어요. 잠시 후 다시 확인해주세요.',
+    502: 'AI 도우미의 응답을 받지 못했어요. 잠시 후 다시 확인해주세요.',
+    503: 'AI 도우미가 답변을 완료하지 못했어요. 잠시 후 다시 확인해주세요.',
+    504: 'AI 답변을 기다리는 시간이 길어졌어요. 잠시 후 다시 확인해주세요.',
 };
-const rejectedBeforeLookup = new Set([
+const rejectedBeforeAnswer = new Set([
     'LOCAL_BUSY', 'TURN_RATE', 'LOCAL_MINUTE', 'LOCAL_DAY', 'LOCAL_MONTH', 'PROVIDER_MINUTE', 'PROVIDER_DAY', 'PROVIDER_MONTH',
+    'PROVIDER_RATE', 'PROVIDER_CREDITS', 'PROVIDER_QUOTA', 'PROVIDER_MAINTENANCE', 'PROVIDER_PAUSED', 'PROVIDER_REQUEST',
+    'CREDIT_PAUSED', 'CREDIT_WINDOW_CLOSED', 'CREDIT_GRANT_LIMIT',
 ]);
-const limitReasons = new Set([
-    ...rejectedBeforeLookup, 'TURN_RUNNING', 'TURN_DUPLICATE', 'TURN_STOPPED',
-    'PROVIDER_RATE', 'PROVIDER_CREDITS', 'PROVIDER_QUOTA', 'CREDIT_PAUSED',
-    'CREDIT_FIVE_HOURS', 'CREDIT_WEEK', 'CREDIT_WINDOW_CLOSED', 'CREDIT_GRANT_LIMIT', 'CREDIT_GRANT_UNAVAILABLE',
+const knownReasons = new Set([
+    ...rejectedBeforeAnswer, 'TURN_RUNNING', 'TURN_DUPLICATE', 'TURN_STOPPED',
+    'CREDIT_FIVE_HOURS', 'CREDIT_WEEK', 'CREDIT_GRANT_UNAVAILABLE', 'LIMIT_UNAVAILABLE',
+    'PROVIDER_UNAVAILABLE', 'PROVIDER_CONNECTION', 'PROVIDER_RESPONSE', 'MODEL_TIMEOUT',
 ]);
 function chronological(left, right) {
     if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
@@ -521,13 +531,18 @@ function createConversation(memberId, threadId) {
             request.awaitingResponse = false;
             if (controller.signal.aborted) return;
             const status = failure.response?.status ?? failure.status;
-            retry = resumed || status === 422 ? null : {
-                id, offer, requestId: rejectedBeforeLookup.has(failure.data?.code) ? null : requestId, memoryOnly: stored === 'memory',
-            };
             const partialText = request.partialText || previous?.partialText || '';
-            const knownLimit = limitReasons.has(failure.data?.code) && typeof failure.message === 'string';
+            const reason = failure.data?.code;
+            // 사용량 기록 중 실패하거나 일부라도 답변을 받은 요청은 같은 ID로 보호해요.
+            const rejected = !partialText && !failure.isResponseUnconfirmed && rejectedBeforeAnswer.has(reason);
+            retry = resumed || status === 422 ? null : {
+                id, offer, requestId: rejected ? null : requestId, memoryOnly: stored === 'memory',
+            };
+            const knownFailure = knownReasons.has(reason) && typeof failure.message === 'string';
             const error = failure.isResponseUnconfirmed ? '연결이 끊겨 답변을 끝까지 받지 못했어요.'
-                : knownLimit ? failure.message : errorCopy[status] || '지금은 AI에 연결할 수 없어요.';
+                : failure.isServiceAdmissionRequired ? '서비스 입장을 기다리고 있어요. 입장 후 다시 보내주세요.'
+                : failure.isOverloadRateLimited ? '요청이 몰려 답변이 늦어지고 있어요. 잠시 후 다시 보내주세요.'
+                : knownFailure ? failure.message : errorCopy[status] || '지금은 AI에 연결할 수 없어요.';
             const failed = { ...request.turn, partialText, error, ...(resumed ? { stopped: true } : {}) };
             if (resumed) stoppedAttempt = { request };
             flight = null;

@@ -100,7 +100,7 @@ final class LocalAiActiveTurns {
                         return answer;
                     } catch (TimeoutException waiting) {
                         check();
-                        if (System.nanoTime() >= deadline) throw aiUnavailable();
+                        if (System.nanoTime() >= deadline) throw new LocalAiFailure(LocalAiFailure.Reason.MODEL_TIMEOUT);
                         heartbeat.run();
                     }
                 }

@@ -20,7 +20,7 @@ import { ProfileHeart } from '../../components/feed/ProfileFavorites';
 import FeedPostCard from '../../components/feed/FeedPostCard';
 import FeedCommentRow, { FeedCommentContent } from '../../components/feed/FeedCommentRow';
 import FeedModalLoading from '../../components/feed/FeedModalLoading';
-import FeedSkeleton, { FeedPageSkeleton, ProfileTabsSkeleton, ProfileStoreResultsSkeleton, ProfileStoreSkeleton } from '../../components/feed/FeedSkeleton';
+import FeedSkeleton, { FeedPageSkeleton, ProfileActivitySkeleton, ProfileTabsSkeleton, ProfileStoreResultsSkeleton, ProfileStoreSkeleton } from '../../components/feed/FeedSkeleton';
 import ReviewRows from '../../components/review/ReviewRows';
 import StoreCard from '../../components/store/StoreCard';
 import StoreListRow from '../../components/store/StoreListRow';
@@ -203,7 +203,7 @@ function PublicProfile({ own = false }) {
         if (legacyRestricted && !ownReviews) return <DataState state="empty" kind="feed" title={section.label + ' 목록을 아직 공개하지 않았어요.'} />;
         const kind = active === 'reviews' ? 'review' : 'feed';
         if (pendingStores && initialStores) return <ProfileStoreSkeleton list={storeView === 'list'} hasFilter={Boolean(storeFilter)} />;
-        if (active !== 'stores' && !list.data && list.isPending) return <FeedSkeleton />;
+        if (active !== 'stores' && !list.data && list.isPending) return <ProfileActivitySkeleton tab={active} />;
         const items = (list.data?.content ?? []).filter(item => !ownPosts && !ownReviews
             || item.mine === true && (!ownPosts || ['PUBLISHED', 'HIDDEN'].includes(item.state)));
         if (active === 'stores' && (items.length || storeFilter || pendingStores)) {
@@ -256,7 +256,7 @@ function PublicProfile({ own = false }) {
 
     if (validId && waitingForProfile) {
         return <FeedPageSkeleton kind="feed-author" ownProfile={own} enabled={config.data?.enabled !== false}
-            profileTab={own || requested === 'stores' ? requested : undefined}
+            profileTab={own || requested !== 'favorites' ? requested : undefined}
             profileList={storeView === 'list'} profileFilter={Boolean(requestedStore)} />;
     }
 

@@ -604,6 +604,40 @@ it('retries a confirmed rate limit with a fresh request while protecting an unco
     expect(chat.state.getState().turns).toHaveLength(2);
 });
 
+it.each([
+    ['PROVIDER_RATE', false, true], ['PROVIDER_MAINTENANCE', false, true], ['PROVIDER_PAUSED', false, true], ['PROVIDER_REQUEST', false, true],
+    ['PROVIDER_RATE', true, false], ['CREDIT_GRANT_UNAVAILABLE', false, false], ['PROVIDER_CONNECTION', false, false],
+    ['PROVIDER_RESPONSE', false, false], ['PROVIDER_UNAVAILABLE', false, false], ['MODEL_TIMEOUT', false, false],
+])('AI 오류 %s의 답변 수신 여부(%s)에 따라 직접 다시 보낼 때만 요청 ID를 결정해요', async (code, partial, fresh) => {
+    const chat = getLocalAiConversation(7);
+    chat.setDraft('내용을 설명해줘');
+    streamLocalAiTurn.mockImplementationOnce(async (_payload, { onDelta }) => {
+        if (partial) onDelta('첫 줄');
+        throw Object.assign(new Error('요청을 처리하지 못했어요.'), { status: 503, data: { code } });
+    }).mockResolvedValueOnce({ message: '답변이에요.' });
+    await chat.ask();
+    const first = chat.state.getState().turns[0];
+    expect(first).toMatchObject({ error: '요청을 처리하지 못했어요.', partialText: partial ? '첫 줄' : '' });
+    expect(streamLocalAiTurn).toHaveBeenCalledOnce();
+    expect(chat.state.getState().draft).toBe('내용을 설명해줘');
+    await chat.ask();
+    expect(streamLocalAiTurn.mock.calls[1][0].requestId !== first.id).toBe(fresh);
+    expect(chat.state.getState().turns).toMatchObject([{ id: first.id, answer: { message: '답변이에요.' } }]);
+});
+
+it.each([
+    [{ status: 403 }, '권한'], [{ status: 400 }, '질문이나 대화'], [{ status: 503 }, '답변을 완료'],
+    [{ status: 503, isServiceAdmissionRequired: true }, '입장'], [{ status: 429, isOverloadRateLimited: true }, '요청이 몰려'],
+])('알 수 없는 메시지를 그대로 노출하지 않고 상태에 맞춰 안내해요 (%j)', async (failure, expected) => {
+    const chat = getLocalAiConversation(7);
+    streamLocalAiTurn.mockRejectedValueOnce({ ...failure, message: 'untrusted detail', data: { code: 'UNKNOWN' } });
+    chat.setDraft('질문');
+    await chat.ask();
+    expect(chat.state.getState().turns[0].error).toContain(expected);
+    expect(chat.state.getState().turns[0].error).not.toContain('untrusted');
+    expect(streamLocalAiTurn).toHaveBeenCalledOnce();
+});
+
 it('keeps the last received text on an interrupted stream and reuses its ID for a manual retry', async () => {
     const chat = getLocalAiConversation(7);
     chat.setDraft('끊어질 질문');

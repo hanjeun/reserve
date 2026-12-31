@@ -1,13 +1,31 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, Outlet } from 'react-router-dom';
 import useAuthStore from '../store/useAuthStore';
 import useMessage from '../hooks/useMessage';
+import DataState from './common/DataState';
+import RetryButton from './common/RetryButton';
+import RouteLoadingSkeleton from './layout/RouteLoadingSkeleton';
 import { saveRedirect, pathFromLocation } from '../utils/redirect';
 import { isQrLoginId, QR_LOGIN_APPROVAL_PATH } from '../utils/qrLoginLink';
 
 import type { MemberRole } from '../services';
 
 type PrivateRouteProps = { allowedRoles?: readonly MemberRole[] };
+
+function SessionRetry({ retryAt }: { retryAt: number }) {
+    const { initializeAuth, authRestoring } = useAuthStore();
+    const [now, setNow] = useState(Date.now);
+    useEffect(() => {
+        if (retryAt <= now) return;
+        const timer = setTimeout(() => setNow(Date.now()), Math.min(1000, retryAt - Date.now()));
+        return () => clearTimeout(timer);
+    }, [now, retryAt]);
+    const seconds = Math.ceil((retryAt - now) / 1000);
+    return <RetryButton className="reserve-data-state__retry" onRetry={initializeAuth} loading={authRestoring}
+        disabled={seconds > 0} aria-live="off">
+        {seconds > 0 ? `${seconds}초 후 다시 불러오기` : '다시 불러오기'}
+    </RetryButton>;
+}
 
 /**
  * 인증 및 역할 기반 라우트 가드
@@ -16,7 +34,7 @@ type PrivateRouteProps = { allowedRoles?: readonly MemberRole[] };
  * - 역할 불일치 → / 리다이렉트 + 메시지 1회
  */
 const PrivateRoute = ({ allowedRoles }: PrivateRouteProps): React.ReactElement => {
-    const { isLoggedIn, user, isLoggingOut } = useAuthStore();
+    const { isLoggedIn, user, isLoggingOut, authRestoring, startupFailure } = useAuthStore();
     const location = useLocation();
     const { message } = useMessage();
     const notifiedRef = useRef(false);
@@ -38,6 +56,10 @@ const PrivateRoute = ({ allowedRoles }: PrivateRouteProps): React.ReactElement =
     if (isLoggingOut) return <Navigate to="/" replace state={{ reserveRouteMotion: 'from-left' }} />;
 
     if (!isLoggedIn) {
+        // 확인 실패와 비로그인을 구분해 보호 화면은 닫아 두고 원래 주소에서 다시 확인해요.
+        if (startupFailure) return <DataState state="error" title="로그인 상태를 확인하지 못했어요."
+            error={startupFailure} retrying={authRestoring} action={<SessionRetry retryAt={startupFailure.retryAt} />} />;
+        if (authRestoring) return <RouteLoadingSkeleton />;
         // 로그인 후 원래 가려던 페이지로 돌아가기 위해 경로를 저장해둔다.
         // state.from도 그대로 남기지만(이메일 로그인용), 소셜 로그인은 window.location.href로
         // 전체 페이지를 넘기므로 React Router의 state가 살아남지 못한다 — 그래서

@@ -67,6 +67,30 @@ export function ProfileTabsSkeleton({ tabs, profileTab }) {
 }
 ProfileTabsSkeleton.propTypes = { tabs: PropTypes.arrayOf(PropTypes.string), profileTab: PropTypes.string };
 
+// 댓글과 리뷰에는 게시물의 큰 사진 자리를 미리 잡지 않아요.
+export function ProfileActivitySkeleton({ tab }) {
+    if (tab !== 'comments' && tab !== 'reviews') return <FeedSkeleton />;
+    const comment = tab === 'comments';
+    const size = comment ? 32 : 36;
+    return <div className={comment ? 'reserve-feed-comments' : 'reserve-feed-list reserve-review-list'}
+        aria-label={comment ? '댓글을 불러오는 중' : '리뷰를 불러오는 중'} aria-busy="true" data-feed-loading="true">
+        {[0, 1, 2].map(key => <div key={key} className={comment ? 'reserve-feed-comment-block' : 'reserve-review-list-row'} aria-hidden="true">
+            <div className={comment ? 'reserve-feed-comment is-thread-comment' : 'reserve-feed-post'}>
+                <div className="reserve-feed-post-avatar"><Bone width={size} height={size} borderRadius="50%" /></div>
+                <div className={comment ? 'reserve-feed-comment-content' : 'reserve-feed-post-content'}>
+                    <header className="reserve-feed-post-header">
+                        <div className="reserve-feed-post-byline"><Bone width={100} height={16} /><Bone width={48} height={14} /></div>
+                        {!comment && <Bone width={88} height={15} style={{ marginBlock: 6 }} />}
+                    </header>
+                    <Bone width="70%" height={16} style={{ marginBlock: 4 }} />
+                    <div className={comment ? 'reserve-feed-comment-actions' : 'reserve-feed-interactions'}><IconToolSkeleton /><IconToolSkeleton /></div>
+                </div>
+            </div>
+        </div>)}
+    </div>;
+}
+ProfileActivitySkeleton.propTypes = { tab: PropTypes.string };
+
 export function FeedPageSkeleton({ kind = 'feed', view = 'all', enabled = true, signedIn = false, authPending = false, notificationsEnabled = false, postId, ownProfile, profileTabs, profileTab, profileList, profileFilter }) {
     const detail = kind === 'feed-detail';
     const profile = kind === 'feed-author';
@@ -81,8 +105,9 @@ export function FeedPageSkeleton({ kind = 'feed', view = 'all', enabled = true, 
         </div>}
         {enabled ? <FeedSkeleton /> : <FeedPreparationSkeleton />}
     </section>;
-    const stores = profile && profileTab === 'stores';
-    const favorites = profile && profileTab === 'favorites';
+    const activeTab = profileTabs && !profileTabs.includes(profileTab) ? profileTabs[0] : profileTab;
+    const stores = profile && activeTab === 'stores';
+    const favorites = profile && activeTab === 'favorites';
     return <PageContainer size="md" paddingTop="12px" paddingX="0px" paddingBottom="40px"
         style={{ maxWidth: 640, backgroundColor: 'transparent' }}
         className="reserve-feed-page" aria-label={profile ? '프로필을 불러오는 중' : '피드를 불러오는 중'} aria-busy="true">
@@ -94,7 +119,8 @@ export function FeedPageSkeleton({ kind = 'feed', view = 'all', enabled = true, 
             </div>}
             {profile && ownProfile && <ProfileTabsSkeleton tabs={profileTabs} profileTab={profileTab} />}
         </div>
-        {stores || favorites ? <ProfileStoreSkeleton list={profileList} favorites={favorites} hasFilter={profileFilter} /> : <FeedSkeleton detail={detail} postId={postId} />}
+        {stores || favorites ? <ProfileStoreSkeleton list={profileList} favorites={favorites} hasFilter={profileFilter} />
+            : profile ? <ProfileActivitySkeleton tab={activeTab} /> : <FeedSkeleton detail={detail} postId={postId} />}
     </PageContainer>;
 }
 FeedPageSkeleton.propTypes = { kind: PropTypes.string, ownView: PropTypes.bool, signedIn: PropTypes.bool, authPending: PropTypes.bool, view: PropTypes.string, region: PropTypes.string, enabled: PropTypes.bool, notificationsEnabled: PropTypes.bool, postId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]), ownProfile: PropTypes.bool, profileTabs: PropTypes.arrayOf(PropTypes.string), profileTab: PropTypes.string, profileList: PropTypes.bool, profileFilter: PropTypes.bool };

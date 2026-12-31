@@ -38,7 +38,7 @@ export default function ChatRetentionModal({ reportId, onClose }) {
         enabled: reportId != null,
         staleTime: 0,
     });
-    const values = draft?.reportId === reportId ? draft : {
+    const saved = {
         reportId,
         revision: query.data?.revision,
         category: query.data?.category ?? 'UNCLASSIFIED',
@@ -46,8 +46,13 @@ export default function ChatRetentionModal({ reportId, onClose }) {
         retentionBasisAt: query.data?.retentionBasisAt ?? null,
         note: query.data?.note ?? '',
     };
+    const values = draft?.reportId === reportId ? draft : saved;
     const error = validation?.reportId === reportId ? validation.message : '';
-    const update = (patch) => { setDraft({ ...values, ...patch }); setValidation(null); };
+    const update = (patch) => {
+        const next = { ...values, ...patch };
+        setDraft(Object.keys(saved).some(key => saved[key] !== next[key]) ? next : null);
+        setValidation(null);
+    };
     const save = useMutation({
         mutationFn: async ({ id, body, session }) => {
             assertCurrentSession(session); const result = await chatRetentionService.update(id, body); assertCurrentSession(session); return result;
@@ -98,7 +103,7 @@ export default function ChatRetentionModal({ reportId, onClose }) {
         <FormModal title={`신고 #${reportId ?? ''} 보존 설정`} open={reportId != null}
             navigationDirty={Boolean(draft?.reportId === reportId)}
             onClose={() => { if (!save.isPending && !reloading) { setDraft(null); setValidation(null); setConflictId(null); onClose(); } }}
-            onSubmit={submit} submitting={save.isPending || reloading} submitText="보존 설정 저장"
+            onSubmit={submit} submitting={save.isPending} actionBusy={reloading} submitText="보존 설정 저장"
             submitDisabled={query.isPending || query.isError || query.isFetching || conflict || !Number.isSafeInteger(values.revision)}>
             {query.isPending ? <ModalLoading minHeight="160px" /> : query.isError ? (
                 <DataState state="error" kind="message" subject="보존 설정" error={query.error}
@@ -106,13 +111,14 @@ export default function ChatRetentionModal({ reportId, onClose }) {
             ) : (
                 <>
                     {conflict && <DataState state="error" compact title="신고 상태나 보존 설정이 바뀌었어요. 다시 불러와 검토해주세요."
-                        onRetry={() => requestAction(reload, { discard: false })} retrying={reloading} />}
+                        onRetry={() => requestAction(reload, { intent: 'reload' })} retrying={reloading} />}
                     <FormField label="자료 분류">
                         <FormSelect value={values.category} options={CATEGORIES} onChange={(category) => update({ category })} />
                     </FormField>
                     {values.category === 'CONTRACT_PAYMENT' && <FormField label="실제 계약·결제·공급일 (한국 시간)">
                         <FormDatePicker value={basisDay(values.retentionBasisAt)}
-                            onChange={(day) => update({ retentionBasisAt: day ? `${day.format('YYYY-MM-DD')}T00:00:00+09:00` : null })}
+                            onChange={(day) => update({ retentionBasisAt: day?.isSame(basisDay(saved.retentionBasisAt), 'day')
+                                ? saved.retentionBasisAt : day ? `${day.format('YYYY-MM-DD')}T00:00:00+09:00` : null })}
                             disabledDate={(day) => day.isAfter(dayjs(), 'day')} />
                     </FormField>}
                     <FormField label="파기 보류">

@@ -15,9 +15,17 @@ import { STORE_NEWS_TYPES, timedStoreNews, toKstInput, fromKstInput, previewStor
 import { prepareFeedPhoto, reorderFeedPhotos } from '../../utils/feedPhoto';
 import { assertCurrentSession, currentSession } from '../../api/sessionScope';
 import useWorkspaceDraftGuard from '../../hooks/useWorkspaceDraftGuard';
+import useComposerChanges from '../../hooks/useComposerChanges';
 
 const previewViews = [{ value: 'list', label: '혜택 목록' }, { value: 'detail', label: '혜택 상세' }];
 const designOptions = [{ value: 'STANDARD', label: '기본' }, { value: 'PHOTO', label: '사진 강조' }, { value: 'COMPACT', label: '간결형' }];
+
+const newsFields = (news, defaultStoreId) => ({
+    storeId: news?.storeId || defaultStoreId, title: news?.title || '', content: news?.content || '',
+    newsType: news?.newsType || 'NEWS', conditions: news?.conditions || '', design: news?.design || 'STANDARD',
+    startsAt: timedStoreNews(news?.newsType) ? toKstInput(news?.startsAt) : '',
+    endsAt: timedStoreNews(news?.newsType) ? toKstInput(news?.endsAt) : '',
+});
 
 export default function StoreNewsComposer({ open, news, initialStoreId, stores, config, onClose, onSaved, guard }) {
     const [form] = Form.useForm();
@@ -33,7 +41,7 @@ export default function StoreNewsComposer({ open, news, initialStoreId, stores, 
     const initialized = useRef(false);
     const original = useRef(null);
     const nonce = useRef(null);
-    const dirty = useRef(false);
+    const { remember, hasChanges } = useComposerChanges(form, images);
     const lock = useRef(false);
     const urls = useRef(new Set());
     const maxImages = Math.min(6, config.maxImages || 6);
@@ -47,20 +55,19 @@ export default function StoreNewsComposer({ open, news, initialStoreId, stores, 
         setTarget(original.current);
         nonce.current = news ? null : crypto.randomUUID();
         urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current.clear();
-        form.setFieldsValue({ storeId: news?.storeId || initialStoreId || stores[0]?.id, title: news?.title || '',
-            content: news?.content || '', newsType: news?.newsType || 'NEWS', conditions: news?.conditions || '', design: news?.design || 'STANDARD',
-            startsAt: timedStoreNews(news?.newsType) ? toKstInput(news?.startsAt) : '',
-            endsAt: timedStoreNews(news?.newsType) ? toKstInput(news?.endsAt) : '' });
+        const fields = newsFields(news, initialStoreId || stores[0]?.id);
+        form.setFieldsValue(fields);
+        remember(fields, news?.images);
         setImages((news?.images || []).map(image => ({ ...image, uid: `saved:${image.id}` })));
-        setPreview(false); setPreviewView('list'); dirty.current = false;
-    }, [open, news, initialStoreId, stores, form]);
+        setPreview(false); setPreviewView('list');
+    }, [open, news, initialStoreId, stores, form, remember]);
     useEffect(() => () => { urls.current.forEach(url => URL.revokeObjectURL(url)); }, []);
     useEffect(() => {
         if (!open) return;
-        const warn = event => { if (dirty.current) { event.preventDefault(); event.returnValue = ''; } };
+        const warn = event => { if (hasChanges()) { event.preventDefault(); event.returnValue = ''; } };
         window.addEventListener('beforeunload', warn);
         return () => window.removeEventListener('beforeunload', warn);
-    }, [open]);
+    }, [open, hasChanges]);
 
     const assertWriting = session => {
         assertCurrentSession(session);
@@ -104,6 +111,7 @@ export default function StoreNewsComposer({ open, news, initialStoreId, stores, 
                 return;
             }
             if (!original.current && !same) {
+                remember(newsFields(saved), saved.images);
                 original.current = { id: saved.id, revision: saved.revision ?? 0, state: saved.state, createdAt: saved.createdAt };
                 setTarget(original.current); nonce.current = null;
                 await invalidateStoreNews(client);
@@ -114,7 +122,7 @@ export default function StoreNewsComposer({ open, news, initialStoreId, stores, 
             original.current = { id: saved.id, revision: saved.revision ?? 0, state: saved.state, createdAt: saved.createdAt };
             setTarget(original.current);
             nonce.current = null;
-            dirty.current = false;
+            remember(null);
             await invalidateStoreNews(client);
             assertCurrentSession(variables.session);
             if (guard && !guard.current()) return;
@@ -129,10 +137,10 @@ export default function StoreNewsComposer({ open, news, initialStoreId, stores, 
     });
     const busy = preparing || save.isPending;
     const discardAndClose = () => {
-        dirty.current = false;
+        remember(null);
         onClose();
     };
-    useWorkspaceDraftGuard({ dirty: () => open && dirty.current, busy: () => open && (busy || lock.current),
+    useWorkspaceDraftGuard({ dirty: () => open && hasChanges(), busy: () => open && (busy || lock.current),
         onDiscard: discardAndClose });
     const blocked = target && !['DRAFT', 'PUBLISHED', 'ENDED'].includes(target.state);
     const buildRequest = (fields, draft) => {
@@ -192,8 +200,8 @@ export default function StoreNewsComposer({ open, news, initialStoreId, stores, 
     };
     const close = () => {
         if (busy || lock.current) return;
-        if (!dirty.current) { onClose(); return; }
-        confirm({ title: '소식 작성을 닫을까요?', content: '임시저장하지 않은 내용은 사라져요. 계속 작성하거나 임시저장할 수 있어요.',
+        if (!hasChanges()) { onClose(); return; }
+        confirm({ title: '소식 작성을 닫을까요?', content: '저장하지 않은 변경만 사라져요.',
             okText: '저장하지 않고 닫기', cancelText: '계속 작성', onOk: discardAndClose });
     };
     const addPhotos = async files => {
@@ -208,18 +216,16 @@ export default function StoreNewsComposer({ open, news, initialStoreId, stores, 
             const prepared = []; for (const file of files) prepared.push(await prepareFeedPhoto(file, maxBytes));
             assertCurrentSession(session);
             const added = prepared.map(file => { const url = URL.createObjectURL(file); urls.current.add(url); return { uid: crypto.randomUUID(), file, url }; });
-            dirty.current = true; setImages(current => [...current, ...added]);
+            setImages(current => [...current, ...added]);
         } catch (error) { if (!error.isStaleSession) message.error(error.message); }
         finally { lock.current = false; setPreparing(false); setPhotoProgress(''); }
     };
     const removePhoto = uid => {
         if (busy || lock.current) return;
-        dirty.current = true;
         setImages(current => current.filter(image => image.uid !== uid));
     };
     const reorderPhotos = order => {
         if (busy || lock.current) return;
-        dirty.current = true;
         setImages(current => reorderFeedPhotos(current, order));
     };
     const store = stores.find(item => item.id === values.storeId) || (news && news.storeId === values.storeId ? {
@@ -238,7 +244,6 @@ export default function StoreNewsComposer({ open, news, initialStoreId, stores, 
             <Button size="sm" onClick={() => submit(false)} loading={save.isPending && !save.variables?.request.draft} disabled={busy || blocked}>혜택 신청</Button></ModalActionGroup> });
     return <>
         <div hidden={preview}><Form form={form} layout="vertical" disabled={busy} onValuesChange={changed => {
-            dirty.current = true;
             if ('newsType' in changed && !timedStoreNews(changed.newsType)) form.setFieldsValue({ startsAt: '', endsAt: '' });
         }}>
             <div className="reserve-store-news-selectors">

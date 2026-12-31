@@ -101,6 +101,28 @@ const renderDiscoveryRoutes = () => Object.entries({ '/': Home, '/stores': Store
     .map(([path, Page]) => <Route key={path} path={path} element={<Page />} />);
 const renderDiscoveryNeighbor = location => <Routes location={location}>{renderDiscoveryRoutes()}</Routes>;
 
+// 브라우저가 네트워크 대기 중에도 유휴 콜백을 실행하므로 현재 경로의 Suspense 안에서 예약해요.
+function DiscoveryNeighborPreload() {
+    const { pathname, search } = useLocation();
+    useEffect(() => {
+        if (!isDiscoveryRootPath(pathname, search) || navigator.connection?.saveData) return undefined;
+        const path = pathname.replace(/\/$/, '') || '/';
+        const index = DISCOVERY_NAV_ITEMS.findIndex(item => item.to === path);
+        const preloadNeighbors = () => {
+            for (const item of [DISCOVERY_NAV_ITEMS[index - 1], DISCOVERY_NAV_ITEMS[index + 1]]) {
+                if (item) preloadInitialPage(item.to);
+            }
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+            const idle = window.requestIdleCallback(preloadNeighbors);
+            return () => window.cancelIdleCallback(idle);
+        }
+        const timer = window.setTimeout(preloadNeighbors, 300);
+        return () => window.clearTimeout(timer);
+    }, [pathname, search]);
+    return null;
+}
+
 const isMessagesPath = pathname => /^\/messages\/?$/.test(pathname);
 const appLayoutStyle = { backgroundColor: colors.background.default, '--reserve-search-motion-duration': `${SEARCH_MOTION_DURATION_MS}ms` };
 
@@ -199,23 +221,6 @@ function AppRoutes() {
     const previousHistoryIndexRef = useRef(null);
     const accountEntriesRef = useRef(new Set());
     useRouteSeo();
-
-    useEffect(() => {
-        if (!mobileDiscovery || !isDiscoveryRootPath(pathname, search) || navigator.connection?.saveData) return undefined;
-        const path = pathname.replace(/\/$/, '') || '/';
-        const index = DISCOVERY_NAV_ITEMS.findIndex(item => item.to === path);
-        const preloadNeighbors = () => {
-            for (const item of [DISCOVERY_NAV_ITEMS[index - 1], DISCOVERY_NAV_ITEMS[index + 1]]) {
-                if (item) preloadInitialPage(item.to);
-            }
-        };
-        if (typeof window.requestIdleCallback === 'function') {
-            const idle = window.requestIdleCallback(preloadNeighbors);
-            return () => window.cancelIdleCallback(idle);
-        }
-        const timer = window.setTimeout(preloadNeighbors, 300);
-        return () => window.clearTimeout(timer);
-    }, [mobileDiscovery, pathname, search]);
 
     useLayoutEffect(() => {
         const content = routeContentRef.current;
@@ -338,6 +343,7 @@ function AppRoutes() {
                     {/* 위 어디에도 맞지 않는 주소. robots noindex 는 useRouteSeo 가 경로 기준으로 붙인다. */}
                     <Route path="*" element={<NotFound />} />
                 </Routes>
+                {mobileDiscovery && <DiscoveryNeighborPreload />}
                 </Suspense>
                 </RouteErrorBoundary>
             </Content>

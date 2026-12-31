@@ -37,6 +37,7 @@ it.each([
     render(<AssistantPreferenceControls controls={controls} resolve={resolve} />);
     expect(screen.getByText(description)).toBeVisible();
     if (setting === 'preview') expect(screen.getByText(/PC 알림 문구는 그대로/)).toBeVisible();
+    expect(screen.getByRole('button', { name: '취소' }).nextElementSibling).toBe(screen.getByRole('button', { name: '적용하기' }));
     fireEvent.click(screen.getByRole('button', { name: '취소' }));
     expect(resolve).toHaveBeenCalledWith('설정을 그대로 뒀어요.');
     fireEvent.click(screen.getByRole('button', { name: '적용하기' }));

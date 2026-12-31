@@ -234,6 +234,7 @@ describe('추가 인증', () => {
         const register = await screen.findByRole('button', { name: '등록', exact: true });
         expect(register.parentElement).toHaveClass('reserve-login-actions');
         expect(register.parentElement).toContainElement(screen.getByRole('button', { name: '괜찮아요' }));
+        expect(register.previousElementSibling).toBe(screen.getByRole('button', { name: '괜찮아요' }));
         fireEvent.click(register);
         await waitFor(() => expect(fixture.message.error).toHaveBeenCalledWith(expect.stringContaining('로그인했어요.')));
         expect(fixture.message.success).not.toHaveBeenCalled();

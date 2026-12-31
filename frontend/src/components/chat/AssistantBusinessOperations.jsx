@@ -177,9 +177,9 @@ function Review({ intent, store, submit, close, disabled }) {
         {hasReason && <FormTextArea rows={3} value={reason} maxLength={200} showCount aria-label="고객에게 전달할 사유"
             placeholder="고객에게 전달할 사유를 입력해 주세요" onChange={event => setReason(event.target.value)} />}
         <div className="reserve-messenger-ai-preference-actions">
+            <Button size="sm" variant="ghost-sm" onClick={close}>돌아가기</Button>
             <Button size="sm" variant={hasReason ? 'ghost-sm-danger' : 'primary'} disabled={disabled || hasReason && !reason.trim()}
                 onClick={() => submit({ ...intent, reason: reason.trim() })}>{decisionLabel[operation]} 확인</Button>
-            <Button size="sm" variant="ghost-sm" onClick={close}>돌아가기</Button>
         </div>
     </>;
 }

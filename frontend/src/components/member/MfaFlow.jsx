@@ -439,8 +439,8 @@ export default function MfaFlow({
             <MfaAction page={page} text label={deviceManagement ? '기기 목록 보기' : '변경 계속하기'} icon={<CheckOutlined aria-hidden="true" />} loading={finishing}
                 disabled={busy && !finishing} onClick={() => perform(() => onVerified({ ...view, rememberBrowser }), { operation: 'finish' })} />
         </div> : deviceChoice ? <div className="reserve-login-actions">
-            <Button size="lg" block loading={submitting} disabled={busy} onClick={() => chooseDevice(true)}>등록</Button>
             <Button size="lg" variant="outline" block disabled={busy} onClick={() => chooseDevice(false)}>괜찮아요</Button>
+            <Button size="lg" block loading={submitting} disabled={busy} onClick={() => chooseDevice(true)}>등록</Button>
         </div> : verifiedLogin ? <div className={!page ? 'reserve-mfa-verification-actions' : undefined}>
             <MfaAction page={page} text label="로그인 계속하기" icon={<CheckOutlined aria-hidden="true" />} loading={finishing}
                 disabled={busy && !finishing} onClick={() => perform(() => finish(), { operation: 'finish' })} />

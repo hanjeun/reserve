@@ -107,15 +107,16 @@ class AdminMailDeliveryLedgerTest {
         assertConflict(() -> request.executeWithoutResult(status -> ledger.begin(KEY, true, () -> FINGERPRINT)));
     }
 
-    @Test
-    void missingMarketingFlagChecksConsentBeforeCreatingAnyDelivery() {
+    @ParameterizedTest
+    @ValueSource(strings = {"unverified@example.test", " Unverified@EXAMPLE.test "})
+    void missingMarketingFlagChecksConsentBeforeCreatingAnyDelivery(String input) {
         var sender = mock(JavaMailSender.class);
         var limits = mock(ResourceRateLimiter.class);
         var recipients = mock(MarketingMailRecipients.class);
         var service = new AdminMailService(mock(AdminSentMailRepository.class), sender, recipients,
                 mock(AuditLogService.class), limits, mock(SupportMailPhotos.class), ledger, mock(AdminMailArchive.class));
         var draft = new ComposeMailRequest();
-        ReflectionTestUtils.setField(draft, "toEmail", "unverified@example.test");
+        ReflectionTestUtils.setField(draft, "toEmail", input);
         assertThatThrownBy(() -> service.compose(1, UUID.randomUUID(), draft, List.of()))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
@@ -155,7 +156,7 @@ class AdminMailDeliveryLedgerTest {
         ReflectionTestUtils.setField(service, "fromEmail", "support@example.test");
         ReflectionTestUtils.setField(service, "fromName", "RESERVE");
         var draft = new ComposeMailRequest();
-        ReflectionTestUtils.setField(draft, "toEmail", "recipient@example.test");
+        ReflectionTestUtils.setField(draft, "toEmail", "Recipient@EXAMPLE.test");
         ReflectionTestUtils.setField(draft, "subject", "subject");
         ReflectionTestUtils.setField(draft, "body", "body");
         ReflectionTestUtils.setField(draft, "marketing", marketing);
@@ -254,7 +255,7 @@ class AdminMailDeliveryLedgerTest {
     }
 
     @Test
-    void nonMarketingComposeDoesNotQueryAdvertisingConsent() {
+    void nonMarketingComposeDoesNotQueryAdvertisingConsent() throws Exception {
         var sender = mock(JavaMailSender.class);
         var recipients = mock(MarketingMailRecipients.class);
         var message = new MimeMessage((Session) null);
@@ -262,6 +263,7 @@ class AdminMailDeliveryLedgerTest {
         compose(sender, recipients, false).run();
         verifyNoInteractions(recipients);
         verify(sender).send(message);
+        assertThat(message.getAllRecipients()[0].toString()).isEqualTo("recipient@example.test");
         assertThat(currentState()).isEqualTo("SENT");
     }
 

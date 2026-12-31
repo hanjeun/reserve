@@ -32,6 +32,17 @@ public class FileDeletionOutboxService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void attachUpload(String key) {
+        // 연결은 사용자 변경과 같은 트랜잭션에서만 확정해요.
+        removePendingUpload(key);
+    }
+
+    // 실패한 업로드는 모든 객체의 삭제가 확인된 뒤에만 별도로 정산해요.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void forgetDeletedUpload(String key) {
+        removePendingUpload(key);
+    }
+
+    private void removePendingUpload(String key) {
         FileDeletionTask task = taskRepository.lockByTargetHash(sha256(key))
                 .orElseThrow(() -> new IllegalStateException("Missing upload reservation"));
         if (!STAGED.equals(task.getSourceType()) || !key.equals(task.getTarget())
@@ -39,7 +50,6 @@ public class FileDeletionOutboxService {
                 || task.canAttempt(LocalDateTime.now(Clock.systemDefaultZone()))) {
             throw new IllegalStateException("Upload reservation expired");
         }
-        // 사용자 변경과 같은 트랜잭션에서만 회수 예약을 취소해요.
         taskRepository.delete(task);
     }
 

@@ -401,6 +401,31 @@ class ReservationCreationLifecycleTest {
         verifyNoInteractions(fixture.reservations(), fixture.payments(), fixture.emails(), fixture.audits());
     }
 
+    @Test
+    void aNewBookingRestrictionDoesNotPreventReschedulingAnExistingBooking() {
+        Fixture fixture = fixture();
+        Store store = bookableStore();
+        LocalDate date = ServiceTime.today().plusDays(1);
+        var booking = Reservation.builder().id(20L).member(fixture.member()).store(store)
+                .reservationDate(date).reservationTime(LocalTime.of(11, 0)).guestCount(1)
+                .status(Reservation.ReservationStatus.PENDING).depositPaid(false).build();
+        when(fixture.reservations().findByIdForUpdate(20L)).thenReturn(Optional.of(booking));
+        when(fixture.stores().findByIdForUpdate(10L)).thenReturn(Optional.of(store));
+        when(fixture.reservations().save(booking)).thenReturn(booking);
+        var now = ServiceTime.now();
+        when(fixture.noShowRecords().findConfirmations(eq(1L), eq(10L), any(), any()))
+                .thenReturn(List.of(now.minusDays(1), now.minusDays(2), now.minusDays(3)));
+
+        var edit = new ReservationUpdateRequest(date.plusDays(1), LocalTime.NOON, 2, "changed", null);
+        var updated = fixture.service().updateReservation(20L, edit, fixture.member());
+
+        assertThat(updated.getReservationDate()).isEqualTo(date.plusDays(1));
+        assertThat(updated.getReservationTime()).isEqualTo(LocalTime.NOON);
+        assertThat(updated.getGuestCount()).isEqualTo(2);
+        assertThat(booking.getSpecialRequest()).isEqualTo("changed");
+        verifyNoInteractions(fixture.noShowRecords());
+    }
+
     private enum MissingStoreLookup { UPDATE, SEARCH }
 
     private static kr.it.reserve.reservation.admission.ReservationCreationGuard creationGuard() {

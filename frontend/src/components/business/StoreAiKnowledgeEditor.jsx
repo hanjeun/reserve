@@ -18,7 +18,7 @@ export default function StoreAiKnowledgeEditor({ storeId, knowledge, onSaved }) 
     const { message } = useMessage();
     const savedItems = knowledge.items;
     const items = draft?.items ?? savedItems.map((item, index) => ({ ...item, id: `saved-${index}` }));
-    const dirty = JSON.stringify(normalize(items)) !== JSON.stringify(savedItems);
+    const dirty = draft != null && JSON.stringify(normalize(items)) !== JSON.stringify(normalize(savedItems));
     const revert = () => { setDraft(null); resetErrors(); };
     const updateItems = change => setDraft(previous => ({
         revision: previous?.revision ?? knowledge.revision,

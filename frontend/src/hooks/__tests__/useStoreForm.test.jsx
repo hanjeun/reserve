@@ -121,6 +121,61 @@ describe('useStoreForm draft scheduling', () => {
         expect(saveStoreDraft).toHaveBeenCalledTimes(1);
     });
 
+    it('페이지를 숨긴 뒤 바로 나갔다가 돌아와도 같은 내용을 한 번만 저장해요', async () => {
+        const first = renderHook(() => useStoreForm({ form }), { wrapper });
+        await act(async () => { first.result.current.handleValuesChange(); });
+        act(() => window.dispatchEvent(new Event('pagehide')));
+        first.unmount();
+        const snapshot = rememberRegistrationNavigation.mock.lastCall[1];
+        await act(async () => { await Promise.resolve(); });
+        expect(saveStoreDraft).toHaveBeenCalledTimes(1);
+        readRegistrationNavigation.mockReturnValue(snapshot);
+        const back = renderHook(() => useStoreForm({ form }), { wrapper });
+        await act(async () => { await Promise.resolve(); });
+        expect(back.result.current.draftState).toMatchObject({ status: 'saved', savedAt: 1 });
+        expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+        back.unmount();
+        await act(async () => { await Promise.resolve(); });
+        expect(saveStoreDraft).toHaveBeenCalledTimes(1);
+    });
+
+    it('이탈 직후 돌아와 새로 입력한 내용은 이전 저장이 끝난 뒤 순서대로 저장해요', async () => {
+        let finish;
+        saveStoreDraft.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        let name = '나가기 전';
+        const editor = { ...form, getFieldsValue: () => ({ name }) };
+        const first = renderHook(() => useStoreForm({ form: editor }), { wrapper });
+        await act(async () => { first.result.current.handleValuesChange(); });
+        first.unmount();
+        readRegistrationNavigation.mockReturnValue(rememberRegistrationNavigation.mock.lastCall[1]);
+        const back = renderHook(() => useStoreForm({ form: editor }), { wrapper });
+        await act(async () => { await Promise.resolve(); });
+        expect(back.result.current.draftState.status).toBe('saving');
+        name = '돌아온 뒤';
+        act(() => back.result.current.handleValuesChange());
+        await act(async () => { vi.advanceTimersByTime(1000); });
+        expect(saveStoreDraft).toHaveBeenCalledTimes(1);
+        await act(async () => { finish({ savedAt: 2 }); });
+        expect(saveStoreDraft).toHaveBeenCalledTimes(2);
+        expect(saveStoreDraft.mock.calls.map(([snapshot]) => snapshot.values.name)).toEqual(['나가기 전', '돌아온 뒤']);
+        expect(back.result.current.draftState).toMatchObject({ status: 'saved', savedAt: 1 });
+    });
+
+    it('화면을 나갈 때 저장이 실패하면 돌아온 초안의 이탈 경고와 다시 저장할 기회를 유지해요', async () => {
+        saveStoreDraft.mockRejectedValueOnce(new Error('저장 실패'));
+        const first = renderHook(() => useStoreForm({ form }), { wrapper });
+        await act(async () => { first.result.current.handleValuesChange(); });
+        first.unmount();
+        readRegistrationNavigation.mockReturnValue(rememberRegistrationNavigation.mock.lastCall[1]);
+        await act(async () => { await Promise.resolve(); });
+        const back = renderHook(() => useStoreForm({ form }), { wrapper });
+        await act(async () => { await Promise.resolve(); });
+        expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+        await act(async () => { await back.result.current.saveDraftNow(); });
+        expect(saveStoreDraft).toHaveBeenCalledTimes(2);
+        expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+    });
+
     it('cancels pending automatic writes and does not flush on pagehide or unmount after disabling', async () => {
         const preference = renderHook(() => useStoreDraftPreferences(useAuthStore(state => state.user)));
         const draft = renderHook(() => useStoreForm({ form }), { wrapper });

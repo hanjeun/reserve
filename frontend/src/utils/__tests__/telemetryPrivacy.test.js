@@ -49,7 +49,11 @@ describe('telemetry URL privacy', () => {
         expect(sent).toEqual([[{}, [safe]]]);
     });
 
-    it.each(['/guide/user#reservations', '/stores?domain=FOOD', '/my?tab=reservations', '/login?redirect=%2Fmy-page'])(
+    it.each([
+        '/guide/user#reservations', '/stores?domain=FOOD', '/my?tab=reservations', '/login?redirect=%2Fmy-page',
+        '/stores?region=서울+강남구', '/waiting?region=경기도%20수원시', '/feed?region=전남+보성군',
+        '/login?redirect=%2Fstore%2F12345678-90ab-4123-8123-123456789abc',
+    ])(
         'leaves replay usable after a public route %s and discards URL details', path => {
             let page = path;
             const privacy = createTelemetryPrivacy(() => page);
@@ -60,7 +64,13 @@ describe('telemetry URL privacy', () => {
         },
     );
 
-    it.each(['/login?redirect=%2Fmy%3Ftoken%3Dprivate', '/login?redirect=//other.invalid', '/stores?domain=FOOD&keyword=x'])(
+    it.each([
+        '/login?redirect=%2Fmy%3Ftoken%3Dprivate', '/login?redirect=//other.invalid', '/stores?domain=FOOD&keyword=x',
+        '/stores?region=서울+강남구+상세', '/stores?region=서울+예시로123', '/stores?region=미등록+강남구',
+        '/stores?region=서울+강남구&token=private', '/payment?region=서울+강남구',
+        '/login?redirect=/store/private', '/login?redirect=//other.invalid/store/12345678-90ab-4123-8123-123456789abc',
+        '/login?redirect=/store/12345678-90ab-4123-8123-123456789abc%3Fcode%3Dprivate',
+    ])(
         'does not allow unsafe parameters through public routes %s', path => {
             expect(createTelemetryPrivacy(() => path).beforeSend({ type: 'replay_event' })).toBeNull();
         },

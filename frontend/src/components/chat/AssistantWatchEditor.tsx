@@ -56,11 +56,11 @@ export default function AssistantWatchEditor({ task, criteria, review }: Props) 
         </div>
         <p>예약금 0원인 경우만 확인해요. 조건을 확인해도 바로 신청되지 않아요.</p>
         <div className="reserve-messenger-ai-preference-actions">
-            <Button {...button} variant="primary" htmlType="submit" onClick={undefined}>조건 확인</Button>
             <Button {...button} variant="ghost-sm" htmlType="button" onClick={() => {
                 form.reset(draft(criteria));
                 review(criteria);
             }}>수정 취소</Button>
+            <Button {...button} variant="primary" htmlType="submit" onClick={undefined}>조건 확인</Button>
         </div>
     </form>;
 }

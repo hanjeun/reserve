@@ -7,7 +7,7 @@ export type DraftState = {
     onDiscard?: () => void;
     onSave?: () => void | Promise<void>;
 };
-export type LeaveOptions = { discard?: boolean };
+export type LeaveOptions = { intent?: 'navigate' | 'close' | 'reload' };
 type WorkspaceGuard = {
     register: (id: string, read: () => DraftState) => () => void;
     requestLeave: (action: () => void, only?: () => DraftState, options?: LeaveOptions) => Promise<boolean>;

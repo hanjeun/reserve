@@ -148,7 +148,7 @@ const SanctionModal = ({ open, presetKey, target, onCancel, onOk, loading }) => 
                 </Flex>
             }
             open={open}
-            onCancel={() => { if (open && !loading) return requestClose(onCancel, { discard: false }); }}
+            onCancel={() => { if (open && !loading) return requestClose(onCancel, { intent: 'close' }); }}
             onOk={() => { if (open && !loading) return onOk({ ...valuesRef.current }); }}
             okText={preset.okText}
             cancelText="취소"

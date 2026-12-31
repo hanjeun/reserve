@@ -162,7 +162,8 @@ export default function FeedReportsPanel({ initialReportId = null, initialCommen
         {mode !== 'comments' && activeList.isSuccess && feedTotal(activeList.data) > PAGE_SIZE && <Pagination current={page} total={feedTotal(activeList.data)} pageSize={PAGE_SIZE}
             showSizeChanger={false} onChange={setPage} disabled={activeList.isFetching} />}
         <FormModal title="피드·가게 소식 신고 검토" open={Boolean(selected)} onClose={() => { if (!busy) setSelected(null); }} width={760}
-            rootClassName="reserve-feed-modal" submitText="처리 저장" submitting={busy} submitDisabled={!report.data || report.isFetching || report.isError || !formReady || draft.conflict}
+            rootClassName="reserve-feed-modal" submitText="처리 저장" submitting={update.isPending}
+            actionBusy={validating || visibility.isPending || draft.refreshing} submitDisabled={!report.data || report.isFetching || report.isError || !formReady || draft.conflict}
             navigationDirty={draft.dirty} onSubmit={saveReview}>
             {draft.invalidVersion ? <DataState state="error" title="검토 정보를 불러오지 못했어요." onRetry={draft.reload} retrying={draft.refreshing} /> : report.isPending || !report.isError && !formReady ? <FeedSkeleton detail /> : report.isError ? <DataState state={report.error?.status === 404 ? 'empty' : 'error'}
                 title={report.error?.status === 404 ? '신고 원문을 찾을 수 없어요.' : '신고 원문을 불러오지 못했어요.'}
@@ -172,9 +173,9 @@ export default function FeedReportsPanel({ initialReportId = null, initialCommen
                 <p className="reserve-feed-note">신고 시점의 글·사진이에요. 이후 게시물 수정·삭제와 별도로 보관해요.</p>
                 {report.data.post && <FeedPostCard post={report.data.post} detail preview />}
                 {draft.conflict && <DataState state="error" compact title="다른 관리자가 신고를 변경했어요. 다시 불러와 검토해주세요."
-                    onRetry={() => requestAction(draft.reload, { discard: false })} retrying={draft.refreshing} />}
+                    onRetry={() => requestAction(draft.reload, { intent: 'reload' })} retrying={draft.refreshing} />}
                 {draft.targetConflict && !draft.conflict && <DataState state="error" compact title="게시물의 내용이나 공개 상태가 바뀌었어요. 다시 불러와 검토해주세요."
-                    onRetry={() => requestAction(draft.reload, { discard: false })} retrying={draft.refreshing} />}
+                    onRetry={() => requestAction(draft.reload, { intent: 'reload' })} retrying={draft.refreshing} />}
                 <Form form={form} layout="vertical" disabled={busy}>
                     <Form.Item name="status" label="처리 상태" rules={[{ required: true, message: '처리 상태를 선택해주세요.' }]}>
                         <FormSelect options={statuses} aria-label="피드 신고 처리 상태" /></Form.Item>

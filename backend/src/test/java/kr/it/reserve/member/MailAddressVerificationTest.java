@@ -22,6 +22,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,15 +39,17 @@ class MailAddressVerificationTest {
     @Mock private MarketingConsentHistoryRepository history;
     @InjectMocks private MemberService service;
 
-    @Test
-    void signupConsumesProofBeforePersistingTheAddressWithTheOriginalConsent() {
+    @ParameterizedTest
+    @ValueSource(strings = {ADDRESS, "Address@EXAMPLE.test", "  Address@Example.test  "})
+    void signupConsumesProofBeforePersistingTheAddressWithTheOriginalConsent(String input) {
         var recorder = mock(MarketingConsentRecorder.class);
         ReflectionTestUtils.setField(service, "consentRecorder", recorder);
-        var request = MemberSignupRequest.builder().name("가입 확인").email(ADDRESS).verificationTicket("a".repeat(43))
+        var request = MemberSignupRequest.builder().name("가입 확인").email(input).verificationTicket("a".repeat(43))
                 .password("SignupTest123!").passwordConfirm("SignupTest123!").termsAgreed(true).marketingAgreed(true).build();
         when(verification.isEmailVerified(ADDRESS)).thenReturn(true);
         when(members.save(any(Member.class))).thenAnswer(call -> {
             Member member = call.getArgument(0);
+            assertThat(member.getEmail()).isEqualTo(ADDRESS);
             assertThat(member.getMailAddressVersion()).hasSize(36);
             assertThat(member.getSecurityContactEmail()).isEqualTo(ADDRESS);
             member.setId(13L);
@@ -60,10 +63,31 @@ class MailAddressVerificationTest {
 
         assertThat(service.join(request).memberId()).isEqualTo(13L);
         var order = inOrder(verification, members, recorder);
+        order.verify(members).findByEmail(ADDRESS);
+        order.verify(verification).isEmailVerified(ADDRESS);
         order.verify(verification).consumeVerifiedEmail(ADDRESS, request.getVerificationTicket());
         order.verify(members).save(any(Member.class));
         order.verify(recorder).record(any(MarketingConsentHistory.class));
         verifyNoMoreInteractions(recorder);
+    }
+
+    @Test
+    void loginAcceptsLegacyCasingButRejectsOtherAddressesMatchedByTheDatabase() {
+        var legacy = Member.builder().email("Address@Example.test").build();
+        var different = Member.builder().email("Áddress@example.test").build();
+        when(members.findByEmailAndDeletedAtIsNull(ADDRESS)).thenReturn(Optional.of(legacy)).thenReturn(Optional.of(different));
+        assertThat(service.findByEmail("  ADDRESS@EXAMPLE.TEST ")).isSameAs(legacy);
+        assertThat(service.findByEmailOrNull(ADDRESS)).isNull();
+    }
+
+    @Test
+    void casingAloneLeavesTheOriginalSignedAddressAndProofIntact() {
+        var member = Member.builder().email("Address@Example.test").build();
+        assertThat(member.confirmMailAddress(ADDRESS)).isTrue();
+        String version = member.getMailAddressVersion();
+        member.setEmail(ADDRESS);
+        assertThat(member.getEmail()).isEqualTo("Address@Example.test");
+        assertThat(member.getMailAddressVersion()).isEqualTo(version);
     }
 
     @Test

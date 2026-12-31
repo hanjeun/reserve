@@ -26,16 +26,32 @@ html[data-reserve-modal-open="true"] { overscroll-behavior: none; }
     max-width: 100%;
     margin-left: auto;
 }
-/* 임시저장까지 있는 작성 화면은 읽는 순서대로 두 열에 놓는다. */
-.reserve-modal-actions:has(> .reserve-btn:nth-child(3)) {
+/* 보조 동작은 왼쪽에 두고 진행 버튼은 문구 길이만큼만 오른쪽에 둬요. */
+.reserve-modal-actions:has(> .reserve-btn:is(:nth-child(3), :nth-child(4)):last-child) {
+    width: 100%;
+    justify-content: flex-start;
+    align-items: center;
+}
+.reserve-modal-actions > .reserve-btn:is(:nth-child(3), :nth-child(4)):last-child {
+    margin-inline-start: auto;
+}
+.reserve-modal-actions:has(> .reserve-btn:nth-child(5)) {
     display: inline-grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.reserve-modal-actions:has(> .reserve-btn:nth-child(3)) > .reserve-btn:last-child:nth-child(odd) {
+.reserve-modal-actions:has(> .reserve-btn:nth-child(4)) > .reserve-btn:last-child:nth-child(odd) {
     grid-column: 1 / -1;
 }
 @media (max-width: 575px) {
-    .reserve-modal-actions:has(> .reserve-btn:nth-child(3)) { width: 100%; }
+    .reserve-modal-actions:has(> .reserve-btn:nth-child(4)) {
+        display: grid;
+        width: 100%;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .reserve-modal-actions > .reserve-btn:nth-child(4):last-child { margin-inline-start: 0; }
+    .reserve-modal-actions:has(> .reserve-btn:nth-child(3):last-child) > .reserve-btn {
+        padding-inline: clamp(10px, 4vw, 20px) !important;
+    }
 }
 .reserve-modal-actions > .reserve-btn {
     box-sizing: border-box;
@@ -158,6 +174,18 @@ html[data-reserve-modal-open="true"] { overscroll-behavior: none; }
 
 .reserve-confirm-root .ant-modal-confirm-btns .ant-btn + .ant-btn {
     margin-inline-start: 0;
+}
+
+.reserve-draft-confirm-root .ant-modal-confirm-btns {
+    width: 100%;
+}
+.reserve-draft-confirm-root .ant-modal-confirm-btns > .ant-btn:first-child {
+    margin-inline-end: auto;
+}
+@media (max-width: 575px) {
+    .reserve-draft-confirm-root .ant-modal-confirm-btns > .ant-btn {
+        padding-inline: clamp(8px, 9vw - 21px, 20px);
+    }
 }
 
 /* 작성·결제 모달은 제목·하단 도구를 유지하고 본문만 스크롤한다. */

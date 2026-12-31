@@ -342,7 +342,7 @@ const MailboxTab = ({ siteInquiries = false }: { siteInquiries?: boolean }) => {
                 </div>
             )}
             <MailDraftModal allowDocuments title="문의 답변" open={Boolean(reply.target)} onClose={reply.close}
-                navigationDirty={Boolean(reply.answer)} sendText="답변 보내기" validate={reply.validateAnswer}
+                navigationDirty={Boolean(reply.answer.trim())} sendText="답변 보내기" validate={reply.validateAnswer}
                 onSend={reply.submit} sending={reply.sending}
                 loadPreview={signal => previewMailDraft(API_ENDPOINTS.MAIL.PREVIEW, {
                     toEmail: reply.target?.memberEmail, subject: reply.target?.replySubject || reply.target?.title,
@@ -360,7 +360,7 @@ const MailboxTab = ({ siteInquiries = false }: { siteInquiries?: boolean }) => {
             </MailDraftModal>
 
             <MailDraftModal allowDocuments title="새 메일 작성" open={send.composing} onClose={send.resetCompose}
-                navigationDirty={send.changed} initialPhotos={send.initialPhotos}
+                navigationDirty={send.navigationDirty} draftChanged={send.changed} initialPhotos={send.initialPhotos}
                 onSaveDraft={ownerId == null ? undefined : send.saveDraft} onDraftSaved={showSavedDraft}
                 validate={send.validateCompose} onSend={send.handleComposeSend} sending={send.composeSending}
                 loadPreview={signal => previewMailDraft(API_ENDPOINTS.MAIL.PREVIEW, send.composeForm, signal)}

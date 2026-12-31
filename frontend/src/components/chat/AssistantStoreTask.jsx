@@ -142,10 +142,10 @@ function StoreDraft({ scope, store, onNavigate }) {
             <p>{store ? '수정은 가게 화면에서 저장해야 반영돼요.' : '남은 항목과 등록 조건을 확인한 뒤 직접 등록해 주세요.'}</p>
             {error && <p role="alert">{error}</p>}
             <div className="reserve-messenger-ai-preference-actions">
+                <Button variant="ghost-sm" size="sm" onClick={() => update({})}>다시 작성</Button>
                 <TextLink tone="accent" to={path} state={{ assistantStoreEntry: review.token }} onClick={transfer}>
                     {store ? '확인하고 수정 화면에 입력' : '확인하고 등록 화면에 입력'}
                 </TextLink>
-                <Button variant="ghost-sm" size="sm" onClick={() => update({})}>다시 작성</Button>
             </div>
         </> : <>
             {fields.length > 1 && <FormSelect aria-label="수정할 항목" value={input.field}

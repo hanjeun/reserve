@@ -4,6 +4,7 @@ import kr.it.reserve.global.ratelimit.ResourceRateLimiter;
 import kr.it.reserve.audit.service.AuditLogService;
 import kr.it.reserve.file.service.SupportMailPhotos;
 import kr.it.reserve.file.service.MailAttachment;
+import kr.it.reserve.global.common.EmailAddress;
 import kr.it.reserve.global.common.PageRequests;
 import kr.it.reserve.mailbox.dto.AdminSentMailResponse;
 import kr.it.reserve.mailbox.dto.AdminSentMailSummary;
@@ -72,7 +73,7 @@ public class AdminMailService {
 
     @Transactional
     public void compose(long adminId, UUID requestId, ComposeMailRequest request, List<MultipartFile> uploads) {
-        String email = request.getToEmail();
+        String email = EmailAddress.normalize(request.getToEmail());
         Consent consent = request.isMarketing() ? marketingRecipients.consent(email).orElseThrow(this::consentUnavailable) : null;
         String key = "compose:" + adminId + ":" + (requestId == null ? UUID.randomUUID() : requestId);
         sendAndSave(adminId, key, consent, email, request.getSubject(), request.getBody(),

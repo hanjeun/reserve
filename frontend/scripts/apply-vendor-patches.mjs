@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const approvedPatches = [
-    { packageName: 'html5-qrcode', version: '2.3.8', files: ['esm', 'cjs', 'es2015'].map(format => `${format}/zxing-html5-qrcode-decoder.js`) },
+    { packageName: 'html5-qrcode', version: '2.3.8', compatible: ['2.3.9'], files: ['esm', 'cjs', 'es2015'].map(format => `${format}/zxing-html5-qrcode-decoder.js`) },
     { packageName: '@rc-component/tabs', version: '1.13.0', files: ['es/TabNavList/OperationNode.js', 'lib/TabNavList/OperationNode.js'] },
     { packageName: '@rc-component/tabs', version: '2.0.0', files: ['es/TabNavList/OperationNode.js', 'lib/TabNavList/OperationNode.js'] },
     {
@@ -20,6 +20,7 @@ const approvedPatches = [
     {
         packageName: '@rc-component/image',
         version: '1.10.0',
+        compatible: ['1.10.1'],
         files: ['es', 'lib'].flatMap(format => [
             'util.js', 'getFixScaleEleTransPosition.js', 'hooks/useImageTransform.js', 'hooks/useMouseEvent.js', 'hooks/useTouchEvent.js',
         ].map(file => `${format}/${file}`)),
@@ -95,11 +96,18 @@ export function applyVendorPatches(frontendRoot) {
     for (const packageName of new Set(approvedPatches.map(entry => entry.packageName))) {
         const packageFile = installedFile(modulesRoot, `${packageName}/package.json`);
         const version = JSON.parse(fs.readFileSync(packageFile, 'utf8')).version;
-        const entry = approvedPatches.find(candidate => candidate.packageName === packageName && candidate.version === version);
+        const entry = approvedPatches.find(candidate => candidate.packageName === packageName
+            && (candidate.version === version || candidate.compatible?.includes(version)));
         if (!entry) throw new Error(`Unsupported ${packageName} version: ${version}`);
         const changes = parsePatch(fs.readFileSync(path.join(patchesRoot, patchName(entry)), 'utf8'), entry);
         targetCount += changes.length;
         for (const change of changes) {
+            // 1.10.1에서 추가된 터치 취소 조건까지 양쪽 문맥에 요구해요.
+            if (packageName === '@rc-component/image' && version === '1.10.1' && change.relativePath.endsWith('/hooks/useTouchEvent.js')) {
+                const withGuard = text => text.replace('      e.preventDefault();', '      if (e.cancelable) {\n        e.preventDefault();\n      }');
+                change.before = withGuard(change.before);
+                change.after = withGuard(change.after);
+            }
             const target = installedFile(modulesRoot, change.relativePath);
             const content = normalize(fs.readFileSync(target, 'utf8'));
             const oldCount = occurrences(content, change.before), newCount = occurrences(content, change.after);

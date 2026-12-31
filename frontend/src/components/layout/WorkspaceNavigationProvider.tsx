@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import PropTypes from 'prop-types';
+import { Button } from 'antd';
 import { useLocation } from 'react-router-dom';
 import useMessage from '../../hooks/useMessage';
 import { installWorkspacePopGuard } from '../../utils/workspacePopGuard';
@@ -7,7 +8,8 @@ import { WorkspaceNavigationContext, type DraftState, type LeaveOptions } from '
 import { zIndex } from '../../styles/tokens';
 
 type ReadDraft = () => DraftState;
-type Confirmation = { settle: (approved: boolean) => void; dialog?: { destroy: () => void } };
+type LeaveChoice = 'keep' | 'save' | 'discard';
+type Confirmation = { settle: (choice: LeaveChoice) => void; dialog?: { destroy: () => void } };
 
 const isWorkspace = (pathname: string) => /^\/(admin|business)\/?$/.test(pathname);
 
@@ -33,7 +35,7 @@ export default function WorkspaceNavigationProvider({ children }: { children?: R
         const candidates = only ? [only()] : [...drafts.current.values()].map(read => read());
         return candidates.filter(item => !discardedStates.current.has(item) && (item.dirty || item.busy));
     }, []);
-    const requestLeave = useCallback(async (action: () => void, only?: ReadDraft, { discard = true }: LeaveOptions = {}) => {
+    const requestLeave = useCallback(async (action: () => void, only?: ReadDraft, { intent = 'navigate' }: LeaveOptions = {}) => {
         if (pendingConfirmation.current) return false;
         const affected = states(only);
         if (affected.some(item => item.busy)) {
@@ -43,25 +45,40 @@ export default function WorkspaceNavigationProvider({ children }: { children?: R
         if (!affected.length) { action(); return true; }
         const canSave = affected.some(item => item.onSave);
         const hasDiscard = affected.some(item => !item.onSave);
+        const moving = intent === 'navigate';
+        const prompt = {
+            navigate: ['저장하지 않은 변경을 버리고 이동할까요?', '변경 버리고 이동'],
+            close: ['저장하지 않은 변경을 버리고 닫을까요?', '작성 취소'],
+            reload: ['저장하지 않은 변경을 버리고 최신 내용을 다시 불러올까요?', '변경 버리고 다시 불러오기'],
+        }[intent];
         let settle!: Confirmation['settle'];
-        const decision = new Promise<boolean>(resolve => { settle = resolve; });
-        const dialog = dialogs.current.confirm({
+        const decision = new Promise<LeaveChoice>(resolve => { settle = resolve; });
+        const pending: Confirmation = { settle };
+        pending.dialog = dialogs.current.confirm({
             title: '작성 중인 내용이 있어요',
-            content: canSave ? (hasDiscard ? '메일은 임시저장하고 다른 변경은 버리고 이동할까요?'
-                : '작성 중인 내용을 이 브라우저에 임시저장할까요?')
-                : '저장하지 않은 변경을 버리고 이동할까요? 계속 작성하려면 이 화면에 머물러주세요.',
-            okText: canSave ? (discard ? '임시저장하고 이동' : '임시저장') : '변경 버리고 이동',
+            content: canSave ? (hasDiscard ? '임시저장하면 메일만 저장하고 다른 변경은 버려요. 작성 취소를 누르면 저장하지 않은 변경을 모두 버려요.'
+                : '임시저장하면 이 브라우저에서 이어 쓸 수 있어요. 작성 취소를 누르면 저장하지 않은 변경만 사라져요.')
+                : prompt[0],
+            okText: canSave ? (moving ? '임시저장하고 이동' : '임시저장') : prompt[1],
             cancelText: '계속 작성',
+            rootClassName: canSave ? 'reserve-draft-confirm-root' : undefined,
+            footer: canSave ? (buttons: ReactNode) => <>
+                <Button danger onClick={() => {
+                    settle('discard');
+                    pending.dialog?.destroy();
+                }}>작성 취소</Button>
+                {buttons}
+            </> : undefined,
             zIndex: zIndex.modal + 200,
-            onOk: () => settle(true), onCancel: () => settle(false),
+            onOk: () => settle(canSave ? 'save' : 'discard'), onCancel: () => settle('keep'),
         });
-        const pending = { settle, dialog };
         pendingConfirmation.current = pending;
         try {
-            if (!await decision) return false;
+            const choice = await decision;
+            if (choice === 'keep' || pendingConfirmation.current !== pending) return false;
             const latest = states(only);
             if (latest.some(item => item.busy)) return false;
-            if (canSave) {
+            if (choice === 'save') {
                 if (!hasDiscard && latest.some(item => item.dirty && !item.onSave)) return false;
                 try { await Promise.all(latest.filter(item => item.dirty && item.onSave).map(item => item.onSave?.())); }
                 catch {
@@ -71,8 +88,8 @@ export default function WorkspaceNavigationProvider({ children }: { children?: R
                 if (pendingConfirmation.current !== pending) return false;
             }
             // 닫힘 렌더 전에 같은 폼의 이동 확인이 다시 뜨지 않게 한다.
-            if (only && !discard) latest.forEach(item => discardedStates.current.add(item));
-            if (discard) (canSave ? states(only) : affected).forEach(item => {
+            if (only && intent === 'close') latest.forEach(item => discardedStates.current.add(item));
+            if (moving) (choice === 'save' ? states(only) : latest).forEach(item => {
                 discardedStates.current.add(item);
                 item.onDiscard?.();
             });
@@ -119,7 +136,7 @@ export default function WorkspaceNavigationProvider({ children }: { children?: R
             document.removeEventListener('click', onClick, true);
             const pending = pendingConfirmation.current;
             pendingConfirmation.current = null;
-            pending?.settle(false); pending?.dialog?.destroy();
+            pending?.settle('keep'); pending?.dialog?.destroy();
         };
     }, [states, requestLeave]);
 

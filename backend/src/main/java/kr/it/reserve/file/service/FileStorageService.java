@@ -195,7 +195,7 @@ public class FileStorageService {
             log.info("S3 upload success: {}", key);
             return key;
         } catch (RuntimeException exception) {
-            if (!key.equals(originalKey)) deleteFile(key);
+            if (!key.equals(originalKey)) discardFailedCover(key, staged);
             log.error("S3 upload failed: errorType={}", exception.getClass().getSimpleName());
             throw FileException.uploadFailed();
         }
@@ -209,10 +209,22 @@ public class FileStorageService {
             putStoreCoverVariant(key, StoreCoverVariants.CARD_SIDE, variants.card());
             return key;
         } catch (RuntimeException failure) {
-            deleteFile(key);
+            discardFailedCover(key, staged);
             // 두 축소본을 모두 저장할 수 있을 때만 원본 키에 크기 표기를 붙인다.
             log.warn("Store cover variants unavailable: errorType={}", failure.getClass().getSimpleName());
             return stem + extension;
+        }
+    }
+
+    private void discardFailedCover(String key, boolean staged) {
+        try {
+            deleteFileRequired(key);
+            // 관리 경계 밖의 경로는 삭제가 생략되므로 회수 예약을 유지해요.
+            if (staged && key.equals(resolveManagedKey(key)) && FileStoragePaths.storeCompactCoverKey(key) != null) {
+                uploadRecovery.forgetDeletedUpload(key);
+            }
+        } catch (RuntimeException failure) {
+            log.warn("Store cover cleanup incomplete: errorType={}", failure.getClass().getSimpleName());
         }
     }
 

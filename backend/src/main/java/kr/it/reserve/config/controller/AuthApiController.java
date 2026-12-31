@@ -7,6 +7,7 @@ import kr.it.reserve.config.service.TokenService;
 import kr.it.reserve.config.util.CookieUtil;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.common.ApiResponse;
+import kr.it.reserve.global.common.EmailAddress;
 import kr.it.reserve.global.error.AuthException;
 import kr.it.reserve.global.error.MemberSuspendedException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
@@ -21,7 +22,6 @@ import kr.it.reserve.member.mfa.MfaProperties;
 import kr.it.reserve.member.service.MemberService;
 import jakarta.validation.Valid;
 import java.util.Map;
-import java.util.Locale;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -62,14 +62,6 @@ public class AuthApiController {
      * 문구를 나누면 그 자체가 계정 존재 여부를 알려주는 신호가 된다.
      */
     private static final String LOGIN_FAILED_MESSAGE = "이메일 또는 비밀번호가 올바르지 않아요.";
-
-    /**
-     * rate limit 키와 조회 키를 일관되게 만들기 위한 이메일 정규화.
-     * 안 하면 {@code A@x.com} 과 {@code a@x.com} 이 서로 다른 버킷이 되어 계정 단위 제한을 우회한다.
-     */
-    private static String normalizeEmail(String email) {
-        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
-    }
 
     public record SessionStatus(MemberResponse member, boolean refreshPossible) { }
     @GetMapping("/session")
@@ -132,7 +124,7 @@ public class AuthApiController {
             throw new AuthException("로그인 시도가 너무 많아요. 잠시 후 다시 시도해주세요.", HttpStatus.TOO_MANY_REQUESTS);
         }
 
-        String email = normalizeEmail(loginRequest.get("email"));
+        String email = EmailAddress.normalize(loginRequest.get("email"));
         String suppliedPassword = loginRequest.get("password");
         // JSON의 명시적 null도 누락과 같은 실패 입력으로 처리한다. BCrypt는 null에 예외를 던진다.
         String rawPassword = suppliedPassword == null ? "" : suppliedPassword;

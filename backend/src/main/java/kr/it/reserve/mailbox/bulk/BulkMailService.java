@@ -1,6 +1,7 @@
 package kr.it.reserve.mailbox.bulk;
 
 import kr.it.reserve.file.service.MailAttachment;
+import kr.it.reserve.global.common.EmailAddress;
 import kr.it.reserve.global.error.BusinessException;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.mailbox.service.AdminMailService;
@@ -10,7 +11,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Clock;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 public final class BulkMailService {
@@ -32,7 +32,7 @@ public final class BulkMailService {
     }
 
     public BulkMailReceipt submit(long admin, UUID requestId, BulkMailRequest request, List<MultipartFile> uploads) {
-        List<String> to = request.recipients().stream().map(s -> s.toLowerCase(Locale.ROOT)).toList();
+        List<String> to = request.recipients().stream().map(EmailAddress::normalize).toList();
         if (to.stream().distinct().count() != to.size()) {
             throw new BusinessException("중복된 받는 사람을 확인해주세요.", HttpStatus.BAD_REQUEST);
         }

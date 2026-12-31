@@ -18,6 +18,7 @@ import service from '../../services/feedInteractionService';
 import feedService from '../../services/feedService';
 import useAuthStore from '../../store/useAuthStore';
 import useMessage from '../../hooks/useMessage';
+import { photosChanged } from '../../hooks/useComposerChanges';
 import { feedTotal } from '../../utils/feed';
 import { prepareFeedPhoto, reorderFeedPhotos } from '../../utils/feedPhoto';
 import useExitAnimation from '../../hooks/useExitAnimation';
@@ -290,7 +291,7 @@ function FeedCommentsSession({ postId, postPublicId }) {
         const apply = () => { generation.current += 1; revokePhotos(); setTarget(next); setContent(next?.edit?.content || '');
             setImages((next?.edit?.images || []).map(image => ({ ...image, uid: `saved-${image.id}` }))); nonce.current = null; setError(''); setPhotoError(''); focusComposer(); };
         if (confirmOpen.current) return;
-        if (content.trim() || images.length) {
+        if (content.trim() !== (target?.edit?.content ?? '').trim() || photosChanged(target?.edit?.images, images)) {
             confirmOpen.current = true;
             confirm({ title: '작성 대상을 바꿀까요?', content: '아직 저장하지 않은 댓글 내용은 사라져요.',
                 onOk: () => { confirmOpen.current = false; apply(); }, onCancel: () => { confirmOpen.current = false; } });

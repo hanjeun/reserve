@@ -1,5 +1,6 @@
 import type { Breadcrumb, Event, makeFetchTransport } from '@sentry/react';
 import type { ReplayFrameEvent } from '@sentry/replay';
+import { REGION_OPTIONS } from '../constants/regions';
 
 // SDK는 같은 출처 요청에서만 경로도 검사한다. 외부 URL의 쿼리나 유사 호스트에는 추적 헤더를 붙이지 않는다.
 export const tracePropagationTargets = [
@@ -14,6 +15,18 @@ const stripUrlDetails = (value: string) => value.split(/[?#]/, 1)[0];
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const PUBLIC_PARAMS = new Set(['region', 'domain', 'page', 'size', 'tab', 'kind', 'sort', 'view', 'category', 'type', 'filter']);
 
+const PUBLIC_REGIONS = new Set([
+    ...REGION_OPTIONS.flatMap(({ value, label }) => label.endsWith('시') ? [value, label, value + '시'] : [value, label]),
+    '강원도', '전라북도', '제주도',
+]);
+const STORE_DETAIL = /^\/store\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\/?$/i;
+
+function publicDistrict(path: string, value: string) {
+    if (!['/', '/stores', '/waiting', '/feed'].includes(path)) return false;
+    const parts = value.split(' ');
+    return parts.length === 2 && PUBLIC_REGIONS.has(parts[0]) && /^[가-힣]{1,8}[시군구]$/.test(parts[1]);
+}
+
 // 화면 상태가 포함된 URL도 세부값은 지워요. 검색어·인증값·알 수 없는 형식은 녹화 자체를 막아요.
 function privateUrl(value: unknown) {
     if (typeof value !== 'string' || !/[?#]/.test(value)) return false;
@@ -21,6 +34,8 @@ function privateUrl(value: unknown) {
         const url = new URL(value, 'https://reserve.it.kr');
         if (url.hash && !/^#[a-z][a-z-]{0,39}$/.test(url.hash)) return true;
         for (const [key, param] of url.searchParams) {
+            if (key === 'region' && publicDistrict(url.pathname, param)) continue;
+            if (key === 'redirect' && url.pathname === '/login' && STORE_DETAIL.test(param)) continue;
             if (key === 'redirect' && url.pathname === '/login'
                 && /^\/(?:my(?:-page|-reservations)?|profile|stores|guide\/(?:user|common|business))?\/?$/.test(param)
                 && !param.startsWith('//')) continue;

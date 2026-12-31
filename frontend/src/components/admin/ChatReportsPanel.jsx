@@ -113,10 +113,10 @@ const ChatReportsPanel = ({ initialContextId = null }) => {
         if (!Number.isSafeInteger(record.revision) || review.isPending) return;
         review.mutate({ id: record.id, revision: record.revision, status: 'REVIEWING', session: currentSession().epoch });
     };
-    const openResolution = (record) => {
-        setSelected(record);
-        setResolutionStatus('RESOLVED');
-        setResolutionNote('');
+    const openResolution = (record, initialStatus = 'RESOLVED', initialNote = '') => {
+        setSelected({ ...record, initialStatus, initialNote });
+        setResolutionStatus(initialStatus);
+        setResolutionNote(initialNote);
         setNoteError('');
         setConflict(false);
     };
@@ -132,9 +132,7 @@ const ChatReportsPanel = ({ initialContextId = null }) => {
             const latest = (await chatService.getReportContext(id)).report;
             assertCurrentSession(session);
             if (latest?.id !== id || !Number.isSafeInteger(latest.revision)) return;
-            setSelected(latest);
-            setResolutionStatus(['RESOLVED', 'DISMISSED'].includes(latest.status) ? latest.status : 'RESOLVED');
-            setResolutionNote(latest.resolutionNote || ''); setNoteError(''); setConflict(false);
+            openResolution(latest, latest.status === 'DISMISSED' ? 'DISMISSED' : 'RESOLVED', latest.resolutionNote || '');
         } catch (failure) { if (isCurrentSession(session) && !failure.isStaleSession) message.error(failure.message || '신고를 다시 불러오지 못했어요.'); }
         finally { if (isCurrentSession(session)) setReloading(false); }
     };
@@ -284,14 +282,14 @@ const ChatReportsPanel = ({ initialContextId = null }) => {
                 open={active && Boolean(selected)}
                 onClose={closeResolution}
                 onSubmit={submitResolution}
-                submitting={review.isPending || reloading}
+                submitting={review.isPending} actionBusy={reloading}
                 submitDisabled={conflict || !Number.isSafeInteger(selected?.revision)}
-                navigationDirty={Boolean(resolutionNote || resolutionStatus !== 'RESOLVED')}
+                navigationDirty={Boolean(selected && (resolutionNote !== selected.initialNote || resolutionStatus !== selected.initialStatus))}
                 submitText="처리 저장"
                 mobileSheet={false}
             >
                 {conflict && <DataState state="error" compact title="다른 관리자가 신고를 변경했어요. 다시 불러와 검토해주세요."
-                    onRetry={() => requestAction(reloadResolution, { discard: false })} retrying={reloading} />}
+                    onRetry={() => requestAction(reloadResolution, { intent: 'reload' })} retrying={reloading} />}
                 <FormField label="처리 결과">
                     <FormSelect aria-label="처리 결과" value={resolutionStatus} onChange={setResolutionStatus}
                         options={RESOLUTION_OPTIONS} />

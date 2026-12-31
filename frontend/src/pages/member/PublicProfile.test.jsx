@@ -190,6 +190,33 @@ it('가게 필터 조회 권한이 사라지면 이전 가게와 필터를 함�
     } finally { unmount(); client.clear(); }
 });
 
+it.each([
+    ['comments', 'authorComments', '.reserve-feed-comment-block', '공개한 댓글이 없어요.'],
+    ['reviews', 'authorReviews', '.reserve-review-list-row', '공개한 리뷰가 없어요.'],
+])('프로필과 %s 목록이 차례로 도착해도 같은 골격을 유지하고 응답 후 해제해요', async (tab, read, row, empty) => {
+    const owner = '00000000-0000-4000-8000-000000000001';
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    feedService.config.mockResolvedValue({ enabled: true });
+    feedService.author.mockResolvedValue({ nickname: '예시 계정', mine: false, activityAccess: { [tab]: true } });
+    feedService[read].mockReturnValueOnce(pending);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container, unmount } = render(<QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/profile/${owner}?tab=${tab}`]}>
+            <Routes><Route path="/profile/:publicId" element={<PublicProfile />} /></Routes>
+        </MemoryRouter>
+    </QueryClientProvider>);
+    try {
+        expect(screen.getByLabelText('프로필을 불러오는 중').querySelectorAll(row)).toHaveLength(3);
+        await screen.findByRole('heading', { name: '예시 계정' });
+        await waitFor(() => expect(container.querySelectorAll(`[data-feed-loading] ${row}`)).toHaveLength(3));
+        expect(container.querySelector('.reserve-feed-gallery')).toBeNull();
+        await act(async () => finish({ content: [], totalElements: 0 }));
+        expect(await screen.findByText(empty)).toBeVisible();
+        expect(container.querySelector('[data-feed-loading]')).toBeNull();
+    } finally { unmount(); client.clear(); }
+});
+
 it('renders profile reviews with the original review controls and exact store review link', async () => {
     const owner = '00000000-0000-4000-8000-000000000001';
     const storePublicId = '00000000-0000-4000-8000-000000000002';

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import useAuthStore from './useAuthStore';
 import api from '../api/axios';
 import { currentSession } from '../api/sessionScope';
+import { refreshSessionOnce, writeSessionCookies } from '../api/sessionRefresh';
 import * as attachmentDisk from '../utils/chatAttachmentDiskCache';
 vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 
@@ -258,6 +259,182 @@ describe('auth identity transitions', () => {
         expect(useAuthStore.getState().user).toEqual(a);
     });
 
+    it.each([
+        [8000, [8000]],
+        [5100, [8000, 2500]],
+        [20, [8000, 7580, 6360]],
+    ])('첫 세션 조회와 재시도가 8초를 나눠 써요 (첫 실패 %dms)', async (elapsed, timeouts) => {
+        vi.useFakeTimers();
+        const started = Date.now();
+        api.get.mockImplementation((_url, { timeout }) => new Promise((_, reject) => {
+            const delay = api.get.mock.calls.length < timeouts.length ? elapsed : timeout;
+            setTimeout(() => reject({ status: 503 }), delay);
+        }));
+        const initial = useAuthStore.getState().initializeAuth().then(() => Date.now() - started);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(await initial).toBe(8000);
+        expect(api.get.mock.calls.map(([, config]) => config.timeout)).toEqual(timeouts);
+        expect(api.post).not.toHaveBeenCalled();
+    });
+    it.each(['first', 'retry', 'confirm'])('취소를 무시하는 %s 조회도 첫 진입 8초에 종료하고 늦은 응답은 버려요', async phase => {
+        vi.useFakeTimers();
+        const stalled = deferred(), refresh = deferred(), next = deferred();
+        if (phase === 'retry') api.get.mockRejectedValueOnce({ status: 503 });
+        if (phase === 'confirm') {
+            api.get.mockResolvedValueOnce({ member: null, refreshPossible: true });
+            api.post.mockReturnValueOnce(refresh.promise);
+        }
+        api.get.mockReturnValueOnce(stalled.promise).mockReturnValueOnce(next.promise);
+        const initial = useAuthStore.getState().initializeAuth();
+        await vi.advanceTimersByTimeAsync(6000);
+        if (phase === 'confirm') refresh.resolve(null);
+        await vi.advanceTimersByTimeAsync(1999);
+        const { signal, timeout } = api.get.mock.calls.at(-1)[1];
+        expect(timeout).toBe({ first: 8000, retry: 7600, confirm: 2000 }[phase]);
+        expect(signal.aborted).toBe(false);
+        expect(useAuthStore.getState().authRestoring).toBe(true);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(signal.aborted).toBe(true);
+        expect(useAuthStore.getState()).toMatchObject({ authRestoring: false, startupFailure: { retryAt: 0 } });
+        await expect(initial).resolves.toBeNull();
+
+        const recovery = useAuthStore.getState().initializeAuth();
+        stalled.resolve({ member: a });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(useAuthStore.getState()).toMatchObject({ user: null, authRestoring: true });
+        next.resolve({ member: b });
+        await expect(recovery).resolves.toEqual(b);
+        expect(useAuthStore.getState()).toMatchObject({ user: b, startupFailure: null, authRestoring: false });
+        expect(api.post).toHaveBeenCalledTimes(phase === 'confirm' ? 1 : 0);
+        expect(api.get).toHaveBeenCalledTimes(phase === 'first' ? 2 : 3);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it('일반 세션 조회에는 첫 진입 시한이나 취소 신호를 추가하지 않아요', async () => {
+        vi.useFakeTimers();
+        const read = deferred();
+        api.get.mockReturnValueOnce(read.promise);
+        const pending = useAuthStore.getState().checkAuth(true, { timeout: 8000 });
+        expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/auth/session', { skipAuthRefresh: true, timeout: 8000 });
+        expect(vi.getTimerCount()).toBe(0);
+        read.resolve({ member: a });
+        await expect(pending).resolves.toEqual(a);
+    });
+    it.each([{ status: 429 }, { status: 503, retryAfterSeconds: 30 }, { name: 'AbortError' }])(
+        '제한·취소된 세션 확인을 반복하거나 로그인된 계정을 지우지 않아요 (%j)', async failure => {
+            vi.useFakeTimers();
+            useAuthStore.getState().login(a);
+            api.get.mockRejectedValue(failure);
+            const initial = useAuthStore.getState().initializeAuth();
+            await vi.advanceTimersByTimeAsync(2000);
+            await expect(initial).resolves.toBeNull();
+            expect(api.get).toHaveBeenCalledTimes(1);
+            expect(useAuthStore.getState()).toMatchObject({ user: a, isLoggedIn: true, authRestoring: false });
+        });
+    it.each(['refresh', 'confirm'])('재발급 이후 %s 실패로 쿠키 쓰기를 반복하지 않아요', async phase => {
+        vi.useFakeTimers();
+        api.get.mockResolvedValue({ member: null, refreshPossible: true });
+        if (phase === 'refresh') api.post.mockRejectedValue({ status: 503 });
+        else api.get.mockResolvedValueOnce({ member: null, refreshPossible: true }).mockRejectedValue({ status: 503 });
+        const initial = useAuthStore.getState().initializeAuth();
+        await vi.advanceTimersByTimeAsync(5000);
+        await expect(initial).resolves.toBeNull();
+        expect(api.post).toHaveBeenCalledTimes(1);
+        expect(api.get).toHaveBeenCalledTimes(phase === 'refresh' ? 1 : 2);
+    });
+
+    it.each([true, false])('잠금 대기 시간만 제한하고 시작한 재발급은 끝까지 기다려요 (잠금 획득 %s)', async granted => {
+        vi.useFakeTimers();
+        const refresh = deferred();
+        const request = vi.fn((_name, { signal }, write) => granted ? write() : new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }));
+        vi.stubGlobal('navigator', { locks: { request } });
+        try {
+            const first = deferred();
+            api.get.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ member: a });
+            api.post.mockReturnValueOnce(refresh.promise);
+            const initial = useAuthStore.getState().initializeAuth();
+            await vi.advanceTimersByTimeAsync(6000);
+            first.resolve({ member: null, refreshPossible: true });
+            await vi.advanceTimersByTimeAsync(1999);
+            expect(useAuthStore.getState().authRestoring).toBe(true);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(request).toHaveBeenCalledTimes(1);
+            expect(api.post).toHaveBeenCalledTimes(granted ? 1 : 0);
+            expect(useAuthStore.getState().authRestoring).toBe(granted);
+            refresh.resolve(null);
+            await expect(initial).resolves.toBeNull();
+            expect(api.get).toHaveBeenCalledTimes(1);
+            expect(useAuthStore.getState().startupFailure).toBeTruthy();
+            await expect(useAuthStore.getState().initializeAuth()).resolves.toEqual(a);
+            expect(api.post).toHaveBeenCalledTimes(granted ? 1 : 0);
+        } finally { vi.unstubAllGlobals(); }
+    });
+
+    it.each(['read', 'lock'])('타이머보다 먼저 %s 대기 시한이 지나도 재발급을 시작하지 않아요', async phase => {
+        vi.useFakeTimers();
+        const expire = () => vi.setSystemTime(Date.now() + 8000);
+        const request = vi.fn((_name, _options, write) => { expire(); return write(); });
+        vi.stubGlobal('navigator', { locks: { request } });
+        try {
+            const first = deferred();
+            api.get.mockReturnValueOnce(first.promise);
+            const initial = useAuthStore.getState().initializeAuth();
+            if (phase === 'read') expire();
+            first.resolve({ member: null, refreshPossible: true });
+            await expect(initial).resolves.toBeNull();
+            expect(request).toHaveBeenCalledTimes(phase === 'lock' ? 1 : 0);
+            expect(api.post).not.toHaveBeenCalled();
+            expect(useAuthStore.getState().startupFailure).toBeTruthy();
+        } finally { vi.unstubAllGlobals(); }
+    });
+
+    it.each([writeSessionCookies, refreshSessionOnce])('앞선 %s 대기를 끝내도 진행 중인 쓰기를 취소하거나 뒤늦게 재발급하지 않아요', async write => {
+        vi.useFakeTimers();
+        const other = deferred();
+        const pending = write(currentSession().epoch, () => other.promise);
+        api.get.mockResolvedValueOnce({ member: null, refreshPossible: true });
+        const initial = useAuthStore.getState().initializeAuth();
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(useAuthStore.getState()).toMatchObject({ authRestoring: false, startupFailure: { retryAt: 0 } });
+        await expect(initial).resolves.toBeNull();
+        other.resolve('ok');
+        await expect(pending).resolves.toBe('ok');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.post).not.toHaveBeenCalled();
+        expect(api.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('재발급은 8초를 보장하고 확인 조회는 남은 시간만 사용해요', async () => {
+        vi.useFakeTimers();
+        const first = deferred(), refresh = deferred();
+        api.get.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ member: a });
+        api.post.mockReturnValueOnce(refresh.promise);
+        const initial = useAuthStore.getState().initializeAuth();
+        await vi.advanceTimersByTimeAsync(6000);
+        first.resolve({ member: null, refreshPossible: true });
+        await vi.advanceTimersByTimeAsync(1200);
+        expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/auth/refresh', undefined, { skipAuthRefresh: true, timeout: 8000 });
+        refresh.resolve(null);
+        await expect(initial).resolves.toEqual(a);
+        expect(api.get).toHaveBeenLastCalledWith('/api/auth/session', {
+            skipAuthRefresh: true, timeout: 800, signal: expect.any(AbortSignal),
+        });
+    });
+
+    it('서버 제한 중 복귀·재시도에는 계정 표지를 유지하고 다시 로그인하면 제한을 지워요', async () => {
+        vi.useFakeTimers();
+        useAuthStore.setState({ storedAccount: { id: a.id, role: a.role } });
+        api.get.mockRejectedValueOnce({ status: 503, retryAfterSeconds: 30 });
+        await useAuthStore.getState().initializeAuth();
+        window.dispatchEvent(new Event('online'));
+        await useAuthStore.getState().initializeAuth();
+        expect(api.get).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(localStorage.getItem('auth-storage')).state.user.id).toBe(a.id);
+        useAuthStore.getState().login(b);
+        expect(useAuthStore.getState()).toMatchObject({ startupFailure: null, user: b, isLoggedIn: true });
+    });
+
     it.each(['logout', 'switch'])('중간에 세션이 바뀌면 초기 인증 재시도를 취소해요 (%s)', async step => {
         vi.useFakeTimers();
         api.get.mockRejectedValueOnce({ status: 503 }).mockResolvedValueOnce({ member: a });
@@ -277,7 +454,9 @@ describe('auth identity transitions', () => {
     it('anonymous startup uses a neutral session read without probing protected or refresh routes', async () => {
         api.get.mockResolvedValueOnce({ member: null, refreshPossible: false });
         await expect(useAuthStore.getState().initializeAuth()).resolves.toBeNull();
-        expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/auth/session', { skipAuthRefresh: true, timeout: 8000 });
+        expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/auth/session', {
+            skipAuthRefresh: true, timeout: 8000, signal: expect.any(AbortSignal),
+        });
         expect(api.post).not.toHaveBeenCalled();
     });
     it('coalesces startup restoration and refreshes only when the server offers that possibility', async () => {

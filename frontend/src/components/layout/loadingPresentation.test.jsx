@@ -88,6 +88,22 @@ describe('one loading presentation per navigation', () => {
         expect(screen.getByTestId('content')).not.toHaveAttribute('data-skeleton-shown');
     });
 
+    it('화면마다 첫 번째 보이는 골격까지만 레이아웃을 확인해요', () => {
+        const tree = (navigationKey, count) => <StrictMode><Navigation navigationKey={navigationKey}>
+            <Bone pageLoading={false} />
+            <div hidden><Bone /></div>
+            {Array.from({ length: count }, (_, i) => <Bone key={i} />)}
+        </Navigation></StrictMode>;
+        const { rerender } = render(tree('home', 100));
+        const measure = HTMLElement.prototype.getClientRects;
+        expect(screen.getByTestId('content')).toHaveAttribute('data-skeleton-shown', 'true');
+        expect(measure).toHaveBeenCalledTimes(2);
+        rerender(tree('home', 120));
+        expect(measure).toHaveBeenCalledTimes(2);
+        rerender(tree('stores', 120));
+        expect(measure).toHaveBeenCalledTimes(4);
+    });
+
     it('retains the chunk fallback observation through Suspense replacement', async () => {
         let resolve;
         const Page = lazy(() => new Promise(yes => { resolve = yes; }));

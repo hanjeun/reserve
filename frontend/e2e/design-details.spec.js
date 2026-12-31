@@ -211,11 +211,17 @@ test('comment attachments expand above the field and keep its tools usable', asy
         return Math.abs(width / height - image.naturalWidth / image.naturalHeight);
     })).toBeLessThan(0.02);
     await expect.poll(async () => (await composer.boundingBox()).height).toBeGreaterThan(before.height);
-    const field = await composer.locator('.reserve-chat-compose-layout').boundingBox();
-    const text = await composer.locator('textarea').boundingBox();
-    const photos = await composer.locator('.reserve-chat-composer-attachments').boundingBox();
     const openTools = composer.getByRole('button', { name: '채팅 입력 도구' });
-    const tools = await openTools.boundingBox();
+    // 첨부 영역이 펼쳐지는 동안 서로 다른 프레임의 좌표를 비교하지 않아요.
+    const [field, text, photos, tools] = await openTools.evaluate(tool => {
+        const form = tool.closest('.reserve-chat-composer');
+        return [
+            form.querySelector('.reserve-chat-compose-layout'),
+            form.querySelector('textarea'),
+            form.querySelector('.reserve-chat-composer-attachments'),
+            tool,
+        ].map(element => element.getBoundingClientRect().toJSON());
+    });
     expect(photos.y).toBeGreaterThanOrEqual(field.y);
     expect(photos.y + photos.height).toBeLessThanOrEqual(text.y);
     expect(text.y + text.height).toBeLessThanOrEqual(tools.y);

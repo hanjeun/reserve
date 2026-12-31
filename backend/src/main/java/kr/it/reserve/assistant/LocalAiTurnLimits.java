@@ -88,6 +88,7 @@ final class LocalAiTurnLimits {
     private final int grantLimit;
     private final LocalAiCredits credits;
     private final AtomicBoolean creditStopped = new AtomicBoolean();
+    private volatile Instant providerRetryAt = Instant.MIN;
 
     LocalAiTurnLimits(StringRedisTemplate redis, Instant creditUntil) {
         this(redis, RedisNamespace.LOCAL, creditUntil, creditUntil, 0, Clock.systemUTC());
@@ -128,7 +129,7 @@ final class LocalAiTurnLimits {
     }
 
     boolean providerAvailable() {
-        if (offline || !configured() || creditStopped.get()) return false;
+        if (offline || !configured() || creditStopped.get() || clock.instant().isBefore(providerRetryAt)) return false;
         try {
             if (redis.opsForValue().get(creditKey()) != null) return false;
             if (!pilot) return true;
@@ -165,7 +166,17 @@ final class LocalAiTurnLimits {
     void reserveProvider(long memberId, UUID id) {
         if (offline) throw aiUnavailable();
         if (creditStopped.get()) throw new LocalAiFailure(CREDIT_PAUSED);
+        Instant now = clock.instant();
+        Instant retryAt = providerRetryAt;
+        if (now.isBefore(retryAt)) {
+            throw new LocalAiFailure(PROVIDER_PAUSED, Math.ceilDiv(Duration.between(now, retryAt).toNanos(), 1_000_000_000L));
+        }
         reserve(memberId, id, true);
+    }
+
+    // 인증 거절 직후 같은 설정으로 예산을 반복 예약하지 않아요. 새 인스턴스와 무료 조회에는 적용하지 않아요.
+    void pauseForProviderAccess() {
+        providerRetryAt = clock.instant().plusSeconds(60);
     }
 
     private void reserve(long memberId, UUID id, boolean provider) {
@@ -188,15 +199,15 @@ final class LocalAiTurnLimits {
             return redis.execute(script, keys, (Object[]) arguments);
         } catch (RuntimeException failure) {
             backoff.failed(failure);
-            throw aiUnavailable();
+            throw new LocalAiFailure(LIMIT_UNAVAILABLE);
         }
     }
 
     private void check(Long result, boolean provider) {
-        if (result == null) throw aiUnavailable();
+        if (result == null) throw new LocalAiFailure(LIMIT_UNAVAILABLE);
         long seconds = result < 0 ? -result % 10_000_000 : 0;
         long code = result < 0 ? -result / 10_000_000 : result;
-        if (code < 0 || code > 10 || result < 0 && seconds == 0) throw aiUnavailable();
+        if (code < 0 || code > 10 || result < 0 && seconds == 0) throw new LocalAiFailure(LIMIT_UNAVAILABLE);
         if (offline && (code == 4 || code == 5 || code == 10)) {
             var reason = code == 10 ? TURN_RATE : code == 4 ? LOCAL_MINUTE : LOCAL_DAY;
             throw new LocalAiFailure(reason, seconds, "무료 모드의 질문 한도는 1분에 %d건, 24시간에 %d건이에요."

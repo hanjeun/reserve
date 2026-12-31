@@ -63,6 +63,11 @@ final class LocalAiMetrics {
         registry.counter("reserve.ai.public_faq", "route", route, "result", answered ? "answered" : "abstained").increment();
     }
 
+    void failure(String reason, int status) {
+        // 스트림이 열리면 HTTP 상태는 200으로 고정돼요. 서버가 정한 분류와 실제 오류 상태만 집계해요.
+        registry.counter("reserve.ai.failures", "reason", reason, "status", Integer.toString(status)).increment();
+    }
+
     private long total(String name, String tag, String value) {
         var counter = registry.find(name).tag(tag, value).counter();
         return counter == null ? 0 : (long) counter.count();

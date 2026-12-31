@@ -2,6 +2,9 @@ package kr.it.reserve.assistant;
 
 import kr.it.reserve.favorite.service.FavoriteService;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -16,7 +19,9 @@ import kr.it.reserve.store.service.StoreService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -46,6 +51,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -389,6 +396,7 @@ class LocalAiStreamTest {
                 .content(mapper.writeValueAsString(turn("얼음이 뜨는 원리는?")))).andReturn().getResponse();
         assertThat(result.getStatus()).isEqualTo(429);
         assertThat(mapper.readTree(result.getContentAsString(StandardCharsets.UTF_8)).at("/data/code").asText()).isEqualTo("LOCAL_MINUTE");
+        assertSingleFailure("LOCAL_MINUTE", 429);
         verify(qwen, never()).chat(any(), any());
         verify(limits, never()).reserveProvider(anyLong(), any());
         upstream.verify();
@@ -407,6 +415,73 @@ class LocalAiStreamTest {
         verify(limits, never()).stopForCredits();
         verifyNoInteractions(release, stores, reservations);
         upstream.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"400,PROVIDER_REQUEST", "401,PROVIDER_MAINTENANCE", "403,PROVIDER_MAINTENANCE", "500,PROVIDER_UNAVAILABLE",
+            "503,PROVIDER_UNAVAILABLE", "0,PROVIDER_CONNECTION"})
+    void countsUpstreamErrorsInsideTheSuccessfulHttpStreamWithoutForwardingDetails(int status, String reason) throws Exception {
+        admit();
+        upstream.expect(requestTo(API)).andRespond(status == 0
+                ? withException(new IOException("untrusted detail"))
+                : withStatus(HttpStatus.valueOf(status)).body("untrusted detail"));
+
+        var logger = (Logger) LoggerFactory.getLogger(OpenAiStoreSearch.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            controller.stream(turn("내용을 설명해줘"), response);
+            if (status != 0) {
+                assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
+                        .containsExactly("AI provider request rejected: status=" + status + ", reason=" + reason);
+            }
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(types(events())).containsExactly("error");
+        var event = events().getFirst();
+        assertThat(event.path("code").asText()).isEqualTo(reason);
+        assertThat(event.path("message").asText()).isNotBlank();
+        assertThat(event.path("status").asInt()).isEqualTo(503);
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).doesNotContain("untrusted", "내용을 설명해줘");
+        assertSingleFailure(reason, 503);
+        verify(limits).reserveProvider(7, id);
+        boolean denied = status == 401 || status == 403;
+        if (denied) assertThat(event.path("message").asText()).isEqualTo("AI 답변 기능을 점검하고 있어요. 잠시 후 다시 시도해주세요.");
+        verify(limits, times(denied ? 1 : 0)).pauseForProviderAccess();
+        verify(limits, never()).stopForCredits();
+        verify(release).run();
+        upstream.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"TURN_INTERNAL,503", "TURN_PROCESSING,403", "LIMIT_UNAVAILABLE,503"})
+    void countsLocalFailuresWithoutCallingProviderOrLeakingTheException(String reason, int status) throws Exception {
+        admit();
+        RuntimeException cause = switch (reason) {
+            case "TURN_PROCESSING" -> new BusinessException("untrusted detail", HttpStatus.FORBIDDEN);
+            case "LIMIT_UNAVAILABLE" -> new LocalAiFailure(LocalAiFailure.Reason.LIMIT_UNAVAILABLE);
+            default -> new IllegalStateException("untrusted detail");
+        };
+        doThrow(cause).when(limits).reserveLookup(7, id);
+        controller.stream(turn("무슨 모델이야?"), response);
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(types(events())).containsExactly("error");
+        assertThat(events().getFirst().path("status").asInt()).isEqualTo(status);
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).doesNotContain("untrusted", "무슨 모델이야");
+        assertSingleFailure(reason, status);
+        verify(limits, never()).reserveProvider(anyLong(), any());
+        verify(limits, never()).pauseForProviderAccess();
+        verify(release).run();
+        upstream.verify();
+    }
+
+    private void assertSingleFailure(String reason, int status) {
+        assertThat(metrics.get("reserve.ai.failures").counters()).hasSize(1);
+        assertThat(metrics.get("reserve.ai.failures").tags("reason", reason, "status", Integer.toString(status)).counter().count()).isOne();
     }
 
     @ParameterizedTest
@@ -433,9 +508,12 @@ class LocalAiStreamTest {
             case "credit" -> "PROVIDER_CREDITS";
             case "quota" -> "PROVIDER_QUOTA";
             case "rate" -> "PROVIDER_RATE";
-            default -> "";
+            case "incomplete" -> "";
+            case "failed" -> "PROVIDER_UNAVAILABLE";
+            default -> "PROVIDER_RESPONSE";
         };
         assertThat(events().getFirst().path("code").asText()).isEqualTo(reason);
+        assertSingleFailure(reason.isEmpty() ? "TURN_PROCESSING" : reason, failure.equals("incomplete") ? 422 : 503);
         verify(limits, times(failure.equals("credit") || failure.equals("quota") ? 1 : 0)).stopForCredits();
         if (failure.equals("incomplete")) {
             assertThat(metrics.get("reserve.ai.cache.responses").tag("result", "hit").counter().count()).isOne();

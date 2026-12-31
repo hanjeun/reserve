@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { advanceSession, currentSession, isCurrentSession, sessionFailure } from '../api/sessionScope';
 import { needsSessionCheck, readSession, requireSessionCheck } from '../api/sessionProbe';
 import { readStoredAuth, storedAuth } from './authStorage';
+import { apiErrorInfo } from '../utils/errorHandler';
 import useLocationStore from './useLocationStore';
 import { clearMemberChatAttachments, resumeChatAttachmentCleanup, waitForChatAttachmentCleanup } from '../utils/chatAttachmentDiskCache';
 
@@ -19,6 +20,7 @@ type AuthState = {
     isLoggedIn: boolean;
     isLoggingOut: boolean;
     authRestoring: boolean;
+    startupFailure: { status?: number; retryAt: number } | null;
     browserRegistrationReference: string | null;
     setLoggingOut: (value: boolean) => void;
     withAuthTransition: <T>(action: () => Promise<T>) => Promise<T>;
@@ -27,7 +29,7 @@ type AuthState = {
     clearBrowserRegistration: () => void;
     updateUser: (user: Member) => void;
     logout: () => void;
-    checkAuth: (force?: boolean, options?: { rethrowTransient?: boolean; timeout?: number }) => Promise<Member | null>;
+    checkAuth: (force?: boolean, options?: { rethrowTransient?: boolean; timeout?: number; startup?: boolean }) => Promise<Member | null>;
     initializeAuth: () => Promise<Member | null>;
 };
 type SetAuth = StoreApi<AuthState>['setState'];
@@ -46,7 +48,6 @@ const mergeProfile = (received: Member, before?: ProfileVersions, current?: Memb
     return { ...received, ...Object.fromEntries(fields.map(field => [field, current[field]])) };
 };
 
-const STARTUP_AUTH_RETRY_DELAYS_MS = [400, 1200];
 let authRestoreRuns = 0;
 const restoringDuring = async <T>(set: SetAuth, get: () => AuthState, action: () => Promise<T>) => {
     authRestoreRuns += 1;
@@ -56,12 +57,6 @@ const restoringDuring = async <T>(set: SetAuth, get: () => AuthState, action: ()
         authRestoreRuns -= 1;
         if (authRestoreRuns === 0 && get().authRestoring) set({ authRestoring: false });
     }
-};
-const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-const isTransientAuthError = (failure: unknown) => {
-    const error = sessionFailure(failure);
-    if (error?.isSessionExpired || error?.isStaleSession) return false;
-    return error?.status == null || error.status === 408 || error.status === 429 || error.status >= 500;
 };
 
 const identity = (user: Member | Account) => user ? `${user.id ?? ('email' in user ? user.email : undefined)}:${user.role}` : 'anonymous';
@@ -76,7 +71,7 @@ const applyUser = (set: SetAuth, get: () => AuthState, user: Member | null, forc
         void clearMemberChatAttachments(previous?.id);
         useLocationStore.getState().setLiveLocation(null);
     }
-    set({ user, storedAccount: null, isLoggedIn: Boolean(user), isLoggingOut: false, sessionRevision,
+    set({ user, storedAccount: null, isLoggedIn: Boolean(user), isLoggingOut: false, startupFailure: null, sessionRevision,
         ...(changed ? { browserRegistrationReference } : {}) });
 };
 
@@ -89,6 +84,7 @@ const useAuthStore = create<AuthState>()(
             isLoggedIn: false,
             isLoggingOut: false,
             authRestoring: false,
+            startupFailure: null,
             browserRegistrationReference: null,
 
             setLoggingOut: (val) => set({ isLoggingOut: val }),
@@ -126,10 +122,10 @@ const useAuthStore = create<AuthState>()(
              */
             checkAuth: async (force = false, options = {}) => {
                 if (get().isLoggingOut || (!get().isLoggedIn && !force)) return null;
-                const { rethrowTransient = false, timeout } = options;
+                const { rethrowTransient = false, timeout, startup } = options;
                 const started = currentSession().epoch;
                 try {
-                    const probe = readSession(started, timeout);
+                    const probe = readSession(started, timeout, startup);
                     if (!probeStart.has(probe)) probeStart.set(probe, { ...profileVersions });
                     const userData = await probe;
                     // 로그아웃 요청 중에는 앞서 출발한 세션 확인이 화면을 다시 열지 않게 해요.
@@ -149,6 +145,10 @@ const useAuthStore = create<AuthState>()(
                     // 네트워크 오류 등 일시적인 문제로는 기존 로그인 상태를 유지
                     if (err?.status === 401 || err?.status === 403 || err?.isSessionExpired) {
                         applyUser(set, get, null);
+                    } else if (startup && !get().isLoggedIn) {
+                        const seconds = apiErrorInfo(failure)?.retryAfterSeconds;
+                        const retryAt = seconds && seconds > 0 ? Date.now() + seconds * 1000 : 0;
+                        set({ startupFailure: { status: err.status, retryAt } });
                     } else if (rethrowTransient) {
                         throw failure;
                     }
@@ -159,23 +159,8 @@ const useAuthStore = create<AuthState>()(
             /**
              * 앱 초기화 시 인증 상태 복구
              */
-            initializeAuth: () => restoringDuring(set, get, async () => {
-                const started = currentSession().epoch;
-                for (let attempt = 0; attempt <= STARTUP_AUTH_RETRY_DELAYS_MS.length; attempt += 1) {
-                    if (attempt > 0) {
-                        await wait(STARTUP_AUTH_RETRY_DELAYS_MS[attempt - 1]);
-                        if (!isCurrentSession(started)) return null;
-                    }
-                    try {
-                        return await get().checkAuth(true, { rethrowTransient: true, timeout: 8000 });
-                    } catch (error) {
-                        if (!isTransientAuthError(error) || attempt === STARTUP_AUTH_RETRY_DELAYS_MS.length) {
-                            return null;
-                        }
-                    }
-                }
-                return null;
-            }),
+            initializeAuth: () => (get().startupFailure?.retryAt ?? 0) > Date.now() ? Promise.resolve(null)
+                : restoringDuring(set, get, () => get().checkAuth(true, { startup: true, timeout: 8000 })),
         }),
         {
             name: 'auth-storage',

@@ -83,6 +83,23 @@ test('clean install applies the approved ES/CJS fixes and repeated installation 
     assert.equal(fs.readFileSync(unrelated, 'utf8'), 'keep this file');
 }));
 
+test('QR 2.3.9 and image 1.10.1 keep the decoder fixes and cancelable touch guard', () => fixture(({ root, write, files, read }) => {
+    write('node_modules/html5-qrcode/package.json', '{"version":"2.3.9"}');
+    write('node_modules/@rc-component/image/package.json', '{"version":"1.10.1"}');
+    const original = read();
+    assert.throws(() => applyVendorPatches(root), /source mismatch.*useTouchEvent/);
+    assert.deepEqual(read(), original);
+    const touches = files.filter(file => file.endsWith('useTouchEvent.js'));
+    assert.equal(touches.length, 2);
+    for (const file of touches) {
+        const source = fs.readFileSync(file, 'utf8');
+        fs.writeFileSync(file, source.replace('      e.preventDefault();', '      if (e.cancelable) {\n        e.preventDefault();\n      }'));
+    }
+    assert.deepEqual(applyVendorPatches(root), { applied: 27, alreadyApplied: 0 });
+    assert.deepEqual(applyVendorPatches(root), { applied: 0, alreadyApplied: 27 });
+    for (const file of touches) assert.match(fs.readFileSync(file, 'utf8'), /if \(e.cancelable\)/);
+}));
+
 test('changed package version fails before any file is patched', () => fixture(({ root, write, read }) => {
     const original = read();
     write('node_modules/@rc-component/util/package.json', '{"version":"1.14.0"}');

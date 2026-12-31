@@ -20,7 +20,7 @@ function Draft({ busy = false, allowUnload = false, onSave }) {
     const location = useLocation();
     return <><input aria-label="작업 초안" value={text} onChange={event => setText(event.target.value)} />
         <button onClick={() => navigate('/business?tab=analytics&statisticsRange=90d#work')}>통계로</button>
-        <button onClick={() => requestClose(close, { discard: false })}>작성 닫기</button>
+        <button onClick={() => requestClose(close, { intent: 'close' })}>작성 닫기</button>
         <button onClick={() => navigate(-1)}>뒤로</button>
         <Link to="/admin?tab=feed-reports&reportMode=comments#review" state={{ source: 'saved-work' }}>신고로</Link>
         <output data-testid="location">{location.pathname}{location.search}{location.hash}</output>
@@ -77,6 +77,23 @@ describe('workspace user navigation and draft boundary', () => {
         expect(messages.confirm).toHaveBeenCalledTimes(1);
         expect(screen.getByTestId('location')).toHaveTextContent('/business?tab=analytics&statisticsRange=90d#work');
         expect(screen.getByRole('textbox')).toHaveValue('');
+    });
+
+    it.each(['작성 닫기', '통계로'])('작성 취소는 %s 동작을 한 번만 실행하고 초안을 덮어쓰지 않아요', async actionName => {
+        const save = vi.fn();
+        const destroy = vi.fn();
+        messages.confirm.mockReturnValueOnce({ destroy });
+        setup(false, false, save);
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '새로 입력한 내용' } });
+        fireEvent.click(screen.getByRole('button', { name: actionName }));
+        const confirmation = lastConfirmation();
+        const footer = render(confirmation.footer(<span>기본 선택</span>));
+        await userEvent.click(footer.getByRole('button', { name: '작성 취소' }));
+        await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
+        expect(save).not.toHaveBeenCalled();
+        expect(destroy).toHaveBeenCalledOnce();
+        expect(messages.confirm).toHaveBeenCalledOnce();
+        expect(window.location.search).toContain(actionName === '통계로' ? 'tab=analytics' : 'tab=chat-intro');
     });
 
     it('waits for the saved draft before replaying navigation and keeps the draft on a write failure', async () => {

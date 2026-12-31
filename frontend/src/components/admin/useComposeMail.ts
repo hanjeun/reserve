@@ -109,8 +109,11 @@ export default function useComposeMail({ message, ownerId, draftKey, onSendError
             draftId: draft?.id, draftSavedAt: draft?.savedAt, epoch: currentSession().epoch, editor: readCounter.current });
     };
     const changed = (Object.keys(EMPTY_FORM) as (keyof MailDraftForm)[]).some(field => composeForm[field] !== (draft?.form || EMPTY_FORM)[field]);
+    // 새 메일에서 유형만 고른 경우 직접 저장은 허용하고 닫을 때는 묻지 않아요.
+    const navigationDirty = changed && (draft !== null || [composeForm.toEmail, composeForm.subject, composeForm.body]
+        .some(value => value.trim().length > 0));
 
     return { composing, startCompose, composeForm, setComposeForm, composeSending: sendMutation.isPending,
-        resetCompose, validateCompose, handleComposeSend, errors, clearError, changed, initialPhotos: draft?.photos,
+        resetCompose, validateCompose, handleComposeSend, errors, clearError, changed, navigationDirty, initialPhotos: draft?.photos,
         openDraft, saveDraft };
 }

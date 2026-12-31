@@ -29,13 +29,21 @@ async function expectEditorActions(editor) {
     const controls = editor.locator('.reserve-modal-actions > button');
     await expect(controls).toHaveCount(4);
     const boxes = await controls.evaluateAll(nodes => nodes.map(button => ({
-        top: button.offsetTop, left: button.offsetLeft, fits: button.scrollWidth <= button.clientWidth + 1,
+        top: button.offsetTop, left: button.offsetLeft, right: button.offsetLeft + button.offsetWidth,
+        fits: button.scrollWidth <= button.clientWidth + 1,
     })));
     expect(boxes[0].top).toBe(boxes[1].top);
     expect(boxes[2].top).toBe(boxes[3].top);
-    expect(boxes[2].top).toBeGreaterThan(boxes[0].top);
-    expect(boxes[0].left).toBe(boxes[2].left);
-    expect(boxes[1].left).toBe(boxes[3].left);
+    if (await editor.evaluate(() => window.matchMedia('(max-width: 575px)').matches)) {
+        expect(boxes[2].top).toBeGreaterThan(boxes[0].top);
+        expect(boxes[0].left).toBe(boxes[2].left);
+        expect(boxes[1].left).toBe(boxes[3].left);
+        expect(boxes[1].right).toBe(boxes[3].right);
+    } else {
+        expect(boxes[2].top).toBe(boxes[0].top);
+        expect(boxes[2].left).toBeGreaterThan(boxes[1].right);
+        expect(boxes[3].left - boxes[2].right).toBeGreaterThan(boxes[1].left - boxes[0].right);
+    }
     expect(boxes[1].left).toBeGreaterThan(boxes[0].left);
     expect(boxes.every(button => button.fits)).toBe(true);
 }

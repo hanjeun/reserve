@@ -2,6 +2,7 @@ package kr.it.reserve.email.controller;
 
 import kr.it.reserve.email.service.EmailVerificationService;
 import kr.it.reserve.global.common.ApiResponse;
+import kr.it.reserve.global.common.EmailAddress;
 import kr.it.reserve.global.error.EmailException;
 import kr.it.reserve.global.ratelimit.IpExtractor;
 import kr.it.reserve.global.ratelimit.RateLimiter;
@@ -16,7 +17,6 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Locale;
 import java.util.Map;
 
 @Slf4j
@@ -50,9 +50,9 @@ public class EmailApiController {
             throw ResourceLimitException.exceeded("이메일 발송", ipPolicy.refillDuration().toMillis());
         }
 
-        String email = request.get("email");
+        String email = EmailAddress.normalize(request.get("email"));
 
-        if (email == null || email.isBlank()) {
+        if (email.isBlank()) {
             throw new EmailException("이메일을 입력해주세요.", HttpStatus.BAD_REQUEST);
         }
 
@@ -74,10 +74,10 @@ public class EmailApiController {
     @PostMapping("/verify-code")
     public ResponseEntity<ApiResponse<EmailVerificationService.VerificationResult>> verifyCode(@RequestBody Map<String, String> request,
                                                           HttpServletRequest httpRequest) {
-        String email = request.get("email");
+        String email = EmailAddress.normalize(request.get("email"));
         String code = request.get("code");
 
-        if (email == null || email.isBlank() || code == null || code.isBlank()) {
+        if (email.isBlank() || code == null || code.isBlank()) {
             throw new EmailException("이메일과 인증 코드를 모두 입력해주세요.", HttpStatus.BAD_REQUEST);
         }
 
@@ -85,7 +85,7 @@ public class EmailApiController {
         String ip = IpExtractor.extract(httpRequest);
         boolean ipQuotaLeft = rateLimiter.tryConsume(ip, RateLimiter.Policy.CODE_VERIFY);
         boolean accountQuotaLeft = ipQuotaLeft && rateLimiter.tryConsume(
-                email.trim().toLowerCase(Locale.ROOT), RateLimiter.Policy.CODE_VERIFY_ACCOUNT);
+                email, RateLimiter.Policy.CODE_VERIFY_ACCOUNT);
         if (!ipQuotaLeft || !accountQuotaLeft) {
             log.warn("Email verification attempt throttled: ipQuotaLeft={}, accountQuotaLeft={}",
                     ipQuotaLeft, accountQuotaLeft);

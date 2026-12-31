@@ -40,6 +40,16 @@ class EmailResponseContractTest {
         assertThat(response.getHeaders().getCacheControl()).contains("no-store");
     }
 
+    @Test void signupCodeAndTicketUseTheSameAddressDespiteCaseAndSurroundingSpaces() {
+        var proof = new EmailVerificationService.VerificationResult("a".repeat(43), expiresAt);
+        when(verification.sendVerificationCode("member@example.com")).thenReturn(expiresAt);
+        when(verification.verifyCodeAndIssueTicket("member@example.com", "123456")).thenReturn(proof);
+        controller.sendVerificationCode(Map.of("email", " Member@EXAMPLE.com "), request);
+        var response = controller.verifyCode(Map.of("email", "MEMBER@example.com", "code", "123456"), request);
+        verify(verification).sendVerificationCode("member@example.com");
+        assertThat(response.getBody().getData()).isEqualTo(proof);
+    }
+
     @Test void verifyReturnsTheMemoryOnlySignupProofInsideTheSharedDataEnvelope() {
         var proof = new EmailVerificationService.VerificationResult("a".repeat(43), expiresAt);
         when(verification.verifyCodeAndIssueTicket("member@example.com", "123456")).thenReturn(proof);

@@ -5,7 +5,6 @@ import { Checkbox, Form} from 'antd';
 import Pagination from '../common/Pagination';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, DataState, FormModal, FormSelect, FormTextArea } from '../common';
-import { ModalActionGroup } from '../common/ModalActions';
 import AnimatedContent from '../common/AnimatedContent';
 import { FeedReportListSkeleton } from '../feed/FeedSkeleton';
 import FeedMediaStrip from '../feed/FeedMediaStrip';
@@ -90,9 +89,9 @@ export default function CommentReportsPanel({ status, page, onPageChange, enable
         </AnimatedContent>
         {list.isSuccess && total > 20 && <Pagination current={page} total={total} pageSize={20} showSizeChanger={false} onChange={onPageChange} disabled={list.isFetching} />}
         <FormModal title="댓글 신고 검토" open={Boolean(selected)} onClose={close} width={680} rootClassName="reserve-feed-modal"
-            submitting={busy} navigationDirty={draft.dirty}
-            footer={<ModalActionGroup><Button variant="outline" size="sm" onClick={() => requestAction(close)} disabled={busy}>닫기</Button>
-                <Button size="sm" loading={review.isPending} disabled={busy || report.isFetching || report.isError || !formReady || draft.conflict} onClick={saveReview}>처리 저장</Button></ModalActionGroup>}>
+            submitting={review.isPending} actionBusy={validating || visibility.isPending || draft.refreshing}
+            navigationDirty={draft.dirty} cancelText="닫기" submitText="처리 저장" onSubmit={saveReview}
+            submitDisabled={report.isFetching || report.isError || !formReady || draft.conflict}>
             {draft.invalidVersion ? <DataState state="error" title="검토 정보를 불러오지 못했어요." onRetry={draft.reload} retrying={draft.refreshing} /> : report.isPending || !report.isError && !formReady ? <FeedReportListSkeleton /> : report.isError ? <DataState state="error" compact title="댓글 신고 원문을 불러오지 못했어요." error={report.error} onRetry={report.refetch} retrying={report.isFetching} /> : report.data && <>
                 <p><strong>{reasonLabel(report.data.reason)}</strong> · {feedDate(report.data.createdAt)}</p>
                 <p className="reserve-feed-post-text">{report.data.detail}</p>
@@ -105,9 +104,9 @@ export default function CommentReportsPanel({ status, page, onPageChange, enable
                     <FeedMediaStrip label="현재 댓글" images={(current.data.images || []).map(image => ({ ...image, src: feedMediaUrl(image.url) })).filter(image => image.src)} />
                 </>}
                 {draft.conflict && <DataState state="error" compact title="다른 관리자가 신고를 변경했어요. 다시 불러와 검토해주세요."
-                    onRetry={() => requestAction(draft.reload, { discard: false })} retrying={draft.refreshing} />}
+                    onRetry={() => requestAction(draft.reload, { intent: 'reload' })} retrying={draft.refreshing} />}
                 {draft.targetConflict && !draft.conflict && <DataState state="error" compact title="댓글의 내용이나 공개 상태가 바뀌었어요. 다시 불러와 검토해주세요."
-                    onRetry={() => requestAction(draft.reload, { discard: false })} retrying={draft.refreshing} />}
+                    onRetry={() => requestAction(draft.reload, { intent: 'reload' })} retrying={draft.refreshing} />}
                 <Form form={form} layout="vertical" disabled={busy}>
                     <Form.Item name="status" label="처리 상태" rules={[{ required: true, message: '처리 상태를 선택해주세요.' }]}><FormSelect options={statuses} aria-label="댓글 신고 처리 상태" /></Form.Item>
                     <Form.Item name="hold" valuePropName="checked"><Checkbox>분쟁 등으로 자료 파기를 보류해요.</Checkbox></Form.Item>

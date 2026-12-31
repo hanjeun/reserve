@@ -89,13 +89,13 @@ function Approval({ store, scope, refreshing }) {
             <p>{store.label} · {approvalLabel(choice.from)} → {approvalLabel(!choice.from)}</p>
             <p>{choice.from ? '새 예약은 직접 확인하고 승인해야 해요.' : '새 예약을 자동으로 승인해요.'}</p>
             <div className="reserve-messenger-ai-preference-actions">
+                <Button size="sm" variant="ghost-sm" onClick={() => setChoice(null)}>취소</Button>
                 <Button size="sm" variant="primary" disabled={refreshing} onClick={() => {
                     if (request.current || !valid(scope)) return;
                     request.current = choice;
                     setChoice(null);
                     update.mutate(choice);
                 }}>변경하기</Button>
-                <Button size="sm" variant="ghost-sm" onClick={() => setChoice(null)}>취소</Button>
             </div>
         </> : <Button size="sm" variant="secondary" disabled={refreshing} onClick={() => {
             if (!valid(scope)) return;

@@ -72,8 +72,8 @@ export default function AssistantPreferenceControls({ controls, prompt, resolve,
         <p>{label} · {labels[setting][current]} → {target}</p>
         {setting === 'preview' && <p>대화 목록에서만 최근 메시지를 표시하거나 숨겨요. PC 알림 문구는 그대로예요.</p>}
         <div className="reserve-messenger-ai-preference-actions">
-            <Button size="sm" variant="primary" onClick={() => resolve(`설정을 변경했어요. ${label} · ${target}`, () => apply(value))}>적용하기</Button>
             <Button size="sm" variant="ghost-sm" onClick={() => resolve('설정을 그대로 뒀어요.')}>취소</Button>
+            <Button size="sm" variant="primary" onClick={() => resolve(`설정을 변경했어요. ${label} · ${target}`, () => apply(value))}>적용하기</Button>
         </div>
         {allowNext && setting !== 'preview' && <Button size="sm" variant="ghost-sm"
             onClick={() => resolve(`${label} · ${target} 설정을 적용했어요. 10분 안에 같은 항목을 한 번 더 바꿀 수 있어요.`,

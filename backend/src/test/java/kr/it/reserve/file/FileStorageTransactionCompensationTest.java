@@ -1,6 +1,7 @@
 package kr.it.reserve.file;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import kr.it.reserve.file.service.FileDeletionOutboxService;
 import kr.it.reserve.file.service.FileStorageService;
 import kr.it.reserve.file.util.FileStoragePaths;
 import kr.it.reserve.global.error.FileException;
@@ -35,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -140,6 +142,44 @@ class FileStorageTransactionCompensationTest {
         assertThat(deleted.getAllValues()).extracting(DeleteObjectRequest::key).containsExactly(key + ".512", key + ".768", key);
         complete(TransactionSynchronization.STATUS_COMMITTED);
         verify(s3Client, never()).deleteObject(argThat((DeleteObjectRequest request) -> original.equals(request.key())));
+    }
+
+    @Test
+    void stagedFallbackCancelsOnlyTheFullyDeletedVariantReservation() throws Exception {
+        var recovery = prepareStagedFallback();
+        String original = fileStorageService.stageStoreImage(largeCover(), FileStoragePaths.storeThumbnail(1L, 12L));
+        assertThat(original).doesNotContain(".cover-v");
+        String key = original.replace(".png", ".cover-v2.png");
+        var order = inOrder(recovery, s3Client);
+        order.verify(recovery).reserveUpload(key);
+        order.verify(s3Client, times(3)).deleteObject(any(DeleteObjectRequest.class));
+        order.verify(recovery).forgetDeletedUpload(key);
+        order.verify(recovery).reserveUpload(original);
+        order.verify(s3Client).putObject(argThat((PutObjectRequest request) -> original.equals(request.key())), any(RequestBody.class));
+        verify(recovery, never()).forgetDeletedUpload(original);
+    }
+
+    @Test
+    void stagedFallbackRetainsBothReservationsIfAnObjectCouldNotBeDeleted() throws Exception {
+        var recovery = prepareStagedFallback();
+        when(s3Client.deleteObject(any(DeleteObjectRequest.class)))
+                .thenReturn(software.amazon.awssdk.services.s3.model.DeleteObjectResponse.builder().build())
+                .thenThrow(new IllegalStateException("synthetic delete failure"));
+        String original = fileStorageService.stageStoreImage(largeCover(), FileStoragePaths.storeThumbnail(1L, 12L));
+        assertThat(original).doesNotContain(".cover-v");
+        verify(recovery).reserveUpload(original.replace(".png", ".cover-v2.png"));
+        verify(recovery).reserveUpload(original);
+        verify(recovery, never()).forgetDeletedUpload(any());
+    }
+
+    private FileDeletionOutboxService prepareStagedFallback() {
+        var recovery = mock(FileDeletionOutboxService.class);
+        ReflectionTestUtils.setField(fileStorageService, "uploadRecovery", recovery);
+        ReflectionTestUtils.setField(fileStorageService, "storeCoverVariantsEnabled", true);
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+                .thenReturn(PutObjectResponse.builder().build()).thenThrow(new IllegalStateException("synthetic second put failure"))
+                .thenReturn(PutObjectResponse.builder().build());
+        return recovery;
     }
 
     @Test

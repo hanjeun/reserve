@@ -146,6 +146,20 @@ class StagedUploadIntegrationTest {
         assertThat(tasks.findAll()).anyMatch(t -> key.equals(t.getTarget()));
     }
 
+    @Test void settlingDeletedVariantsDoesNotRemoveTheFallbackOriginalOrAnotherDeletion() {
+        String stem = "users/" + member.getId() + "/stores/12/thumbnails/" + UUID.randomUUID();
+        String key = stem + ".cover-v2.png";
+        String fallback = stem + ".png";
+        outbox.reserveUpload(key);
+        outbox.reserveUpload(fallback);
+        outbox.forgetDeletedUpload(key);
+        assertThat(tasks.findAll()).noneMatch(t -> key.equals(t.getTarget()))
+                .anyMatch(t -> fallback.equals(t.getTarget()) && "UNATTACHED_UPLOAD".equals(t.getSourceType()));
+        assertThatThrownBy(() -> uploads.write(() -> { uploads.attach(key); return 1; }))
+                .isInstanceOf(IllegalStateException.class);
+        uploads.write(() -> { uploads.attach(fallback); return 1; });
+    }
+
     @Test void createsStorePhotosBeforeTheStoreAndReclaimsOnlyTheOldCoverOnEdit() throws Exception {
         member.setRole(Role.BUSINESS);
         members.saveAndFlush(member);

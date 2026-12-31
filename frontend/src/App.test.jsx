@@ -9,7 +9,7 @@ import App from './App';
 const { authState, pageState } = vi.hoisted(() => ({
     authState: { user: null, isLoggedIn: false, sessionRevision: 0, initializeAuth: async () => {},
         browserRegistrationReference: null, clearBrowserRegistration: vi.fn() },
-    pageState: { termsThrows: false },
+    pageState: { termsThrows: false, pendingHome: null },
 }));
 vi.mock('./store/useAuthStore', () => ({
     default: Object.assign((selector) => (selector ? selector(authState) : authState), {
@@ -24,6 +24,13 @@ vi.mock('./components/layout/Header', () => ({
 vi.mock('./components/layout/Footer', () => ({ default: () => <footer>푸터</footer> }));
 vi.mock('./components/layout/OfflineBanner', () => ({ default: () => null }));
 vi.mock('./components/chat/MessengerShell', () => ({ default: () => null }));
+vi.mock('./components/layout/DiscoverySwipe', () => ({ default: () => null }));
+vi.mock('./pages/Home', () => ({
+    default: () => {
+        if (pageState.pendingHome) throw pageState.pendingHome;
+        return <h1>홈 본문</h1>;
+    },
+}));
 vi.mock('./pages/member/MessagesPage', () => ({ default: () => <h1>메시지 화면</h1> }));
 vi.mock('./pages/auth/Login', () => ({ default: () => <h1>로그인 화면</h1> }));
 vi.mock('./pages/legal/Terms', () => ({
@@ -61,6 +68,30 @@ describe('app route table fallbacks', () => {
         vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     });
     afterEach(() => { vi.restoreAllMocks(); });
+
+    it('모바일 홈의 코드가 도착한 뒤에만 옆 탭 미리 읽기를 예약해요', async () => {
+        const idle = vi.fn(() => 13);
+        const cancel = vi.fn();
+        vi.stubGlobal('innerWidth', 402);
+        vi.stubGlobal('requestIdleCallback', idle);
+        vi.stubGlobal('cancelIdleCallback', cancel);
+        let finishHome;
+        pageState.pendingHome = new Promise(resolve => { finishHome = resolve; });
+        try {
+            window.history.replaceState(null, '', '/');
+            const { unmount } = render(<App />);
+            await screen.findByText('푸터');
+            expect(idle).not.toHaveBeenCalled();
+            await act(async () => { pageState.pendingHome = null; finishHome(); });
+            await screen.findByRole('heading', { name: '홈 본문' });
+            expect(idle).toHaveBeenCalledOnce();
+            unmount();
+            expect(cancel).toHaveBeenCalledWith(13);
+        } finally {
+            pageState.pendingHome = null;
+            vi.unstubAllGlobals();
+        }
+    });
 
     it.each(['/', '/stores', '/waiting', '/benefits', '/feed'])('keeps discovery tabs in the boot shell for filtered %s', path => {
         authState.initializeAuth = () => new Promise(() => {});

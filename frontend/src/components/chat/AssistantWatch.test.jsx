@@ -133,6 +133,7 @@ it('수정을 취소하면 기존 조건이 남고 뒤로 가기 캐시에서 �
     await waitFor(() => expect(original).toBeEnabled());
     await edit();
     change('시작 시각', '18:00');
+    expect(screen.getByRole('button', { name: '수정 취소' }).nextElementSibling).toBe(screen.getByRole('button', { name: '조건 확인' }));
     press('수정 취소');
     await waitFor(() => expect(screen.getByRole('button', { name: /한 번 자동 신청/ })).toBeEnabled());
     const start = await edit();

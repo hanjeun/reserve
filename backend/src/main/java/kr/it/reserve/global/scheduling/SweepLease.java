@@ -11,6 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -39,6 +40,10 @@ final class SweepLease implements AutoCloseable {
     }
 
     void execute(String job, long delayMs, Work work) throws Throwable {
+        execute(job, () -> delayMs, work);
+    }
+
+    void execute(String job, LongSupplier delayMs, Work work) throws Throwable {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("A scheduler lease must precede the job transaction");
         }
@@ -54,7 +59,7 @@ final class SweepLease implements AutoCloseable {
             if (heartbeat != null) heartbeat.cancel(false);
             try {
                 // 실패를 정상 완료로 기록하면 다음 작업자도 한 주기 동안 재시도할 수 없어요.
-                release(job, token, completed ? delayMs : 0);
+                release(job, token, completed ? delayMs.getAsLong() : 0);
             } catch (RuntimeException error) {
                 log.error("Scheduler lease release failed: job={}, type={}", job, error.getClass().getSimpleName());
             }

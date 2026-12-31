@@ -83,6 +83,7 @@ it('가게를 선택한 뒤 취소할 수 있고 최종 확인 한 번에만 기
     expect(storeService.getStoreForEdit).not.toHaveBeenCalled();
     click('자동 승인 켜기');
     const apply = screen.getByRole('button', { name: '변경하기' });
+    expect(apply.previousElementSibling).toBe(screen.getByRole('button', { name: '취소' }));
     fireEvent.click(apply);
     fireEvent.click(apply);
     expect(await screen.findByText('예약을 자동 승인으로 변경했어요.')).toBeVisible();
@@ -340,6 +341,7 @@ it('예약 관리에서 지난 내역을 조회하고 처리 검토를 닫으면
     fireEvent.change(select, { target: { value: 'UNCONFIRMED' } });
     fireEvent.click(await screen.findByRole('button', { name: '다음' }));
     fireEvent.click(await screen.findByRole('button', { name: /방문 완료 검토/ }));
+    expect(screen.getByRole('button', { name: '돌아가기' }).nextElementSibling).toHaveTextContent('방문 완료 확인');
     click('돌아가기');
     expect(await screen.findByRole('button', { name: '이전' })).toBeVisible();
     expect(screen.getByRole('combobox', { name: '예약 상태' })).toHaveValue('UNCONFIRMED');

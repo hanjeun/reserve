@@ -9,7 +9,7 @@ import { interactionKeys } from '../../hooks/feedInteractionQueries';
 import useAuthStore from '../../store/useAuthStore';
 
 const fixture = vi.hoisted(() => ({ config: vi.fn(), comments: vi.fn(), comment: vi.fn(), replies: vi.fn(), create: vi.fn(), reduced: false, profile: null,
-    message: { error: vi.fn(), warning: vi.fn(), success: vi.fn() } }));
+    confirm: vi.fn(), message: { error: vi.fn(), warning: vi.fn(), success: vi.fn() } }));
 vi.mock('../../services/feedInteractionService', () => ({ default: {
     config: (...args) => fixture.config(...args), status: async () => ({ commentCount: 1 }),
     comments: (...args) => fixture.comments(...args),
@@ -18,7 +18,7 @@ vi.mock('../../services/feedInteractionService', () => ({ default: {
     createComment: (...args) => fixture.create(...args),
 } }));
 vi.mock('../../hooks/feedQueries', () => ({ useFeedProfile: () => ({ data: fixture.profile, isSuccess: true }) }));
-vi.mock('../../hooks/useMessage', () => ({ default: () => ({ message: fixture.message, confirm: vi.fn() }) }));
+vi.mock('../../hooks/useMessage', () => ({ default: () => ({ message: fixture.message, confirm: fixture.confirm }) }));
 vi.mock('../../hooks/useReducedMotion', () => ({ default: () => fixture.reduced }));
 vi.mock('../chat/ChatComposer', () => ({ default: ({ value, onChange, onSend, inputLabel, sendText, disabled, sending }) => <>
     <textarea aria-label={inputLabel} value={value} onChange={event => onChange(event.target.value)} />
@@ -30,6 +30,7 @@ const clients = [];
 let scroll;
 beforeEach(() => {
     fixture.reduced = false;
+    fixture.confirm.mockClear();
     fixture.profile = null; fixture.create.mockReset(); Object.values(fixture.message).forEach(mock => mock.mockClear());
     fixture.comments.mockReset().mockResolvedValue(empty);
     fixture.comment.mockReset();
@@ -188,6 +189,25 @@ const mention = { ...thread, id: 11, parentId: 10, content: '프로필 연결 �
     replyMention: { nickname: '대상', profilePublicId: author.publicId } };
 const pageOf = (row, totalElements = 1) => ({ content: [row], page: { totalElements } });
 const back = () => fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+
+it('댓글을 지우면 취소를 확인하고 원문으로 되돌리면 바로 닫아요', async () => {
+    useAuthStore.setState({ user: { id: 8 }, isLoggedIn: true });
+    fixture.profile = author;
+    fixture.comments.mockResolvedValue(pageOf({ ...thread, mine: true, replyCount: 0 }));
+    view(postRoute);
+    fireEvent.click(await screen.findByRole('button', { name: '댓글 메뉴' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '댓글 수정' }));
+    const input = await screen.findByLabelText('댓글 수정 내용');
+    const cancel = screen.getByRole('button', { name: '댓글 수정 취소' });
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(cancel);
+    expect(fixture.confirm).toHaveBeenCalledTimes(1);
+    act(() => fixture.confirm.mock.lastCall[0].onCancel());
+    fireEvent.change(input, { target: { value: thread.content } });
+    fireEvent.click(cancel);
+    expect(fixture.confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('댓글 내용')).toHaveValue('');
+});
 
 async function openMention() {
     fireEvent.click(await screen.findByRole('link', { name: '@대상' }));

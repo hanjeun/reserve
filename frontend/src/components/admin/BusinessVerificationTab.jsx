@@ -123,7 +123,7 @@ const RejectModal = ({ open, target, onCancel, onOk, loading }) => {
                 </Flex>
             }
             open={open}
-            onCancel={() => requestClose(handleCancel, { discard: false })}
+            onCancel={() => requestClose(handleCancel, { intent: 'close' })}
             onOk={handleOk}
             /*
              * 거절 사유 입력이 바깥 클릭으로 유실되지 않게 한다.

@@ -30,6 +30,8 @@ import { invalidateStoreData } from './invalidateAfterWrite';
 
 const AUTO_SAVE_IDLE_MS = 1000;
 const AUTO_SAVE_MAX_WAIT_MS = 5000;
+// 탭 안에서 같은 작성 화면으로 복귀할 때만 이전 저장을 이어받는다.
+const pendingNavigationSaves = new WeakMap();
 const parseTime = value => (value ? dayjs(`2000-01-01T${value}:00`) : null);
 
 const initialValuesFromStore = initialData => {
@@ -165,6 +167,7 @@ export const useStoreForm = ({
     const autoSaveTimerRef = useRef(null);
     const autoSaveMaxTimerRef = useRef(null);
     const autoSaveActiveRef = useRef(false);
+    const pendingSaveRef = useRef(null);
     const saveQueueRef = useRef(Promise.resolve());
     const saveSequenceRef = useRef(0);
     const restoredKeyRef = useRef(/** @type {string | null} */ (null));
@@ -185,25 +188,6 @@ export const useStoreForm = ({
             && auth.user?.role === started.role
             && auth.sessionRevision === started.sessionRevision;
     }, []);
-
-    useEffect(() => () => {
-        if (mode !== 'create' || !form || !draftKey || navigationCompletedRef.current || !isCurrentDraftSession()) return;
-        const values = form.getFieldsValue(true);
-        // 무료 공간의 업종과 예약 방식은 초기값이다. 빈 첫 단계가 사용자가 선택한 저장 초안을 가리지 않게 한다.
-        if (personalDraft && !hasChangesRef.current && !draftStateRef.current.savedAt
-            && values._onboardingStep === 'booking' && !values.name && !mainImageRef.current.length && !detailImagesRef.current.length) return;
-        const hasProgress = values.serviceDomain || values.category || values.name
-            || (values._onboardingStep && values._onboardingStep !== 'industry')
-            || mainImageRef.current.length || detailImagesRef.current.length;
-        if (!hasProgress) return;
-        rememberRegistrationNavigation(navigationKey, {
-            values: serializeStoreFormValues(values),
-            mainImage: serializeDraftImages(mainImageRef.current),
-            detailImages: serializeDraftImages(detailImagesRef.current),
-            state: draftStateRef.current,
-            changed: hasChangesRef.current,
-        });
-    }, [draftKey, form, isCurrentDraftSession, mode, navigationKey, personalDraft]);
 
     const cancelAutoSave = useCallback(() => {
         if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
@@ -259,6 +243,38 @@ export const useStoreForm = ({
         });
     }, [form, formReady, mode]);
 
+    const trackSave = useCallback((queued, automatic, announce = false) => {
+        const sequence = ++saveSequenceRef.current;
+        autoSaveActiveRef.current = automatic;
+        saveQueueRef.current = queued;
+        const pending = { sequence, queued, automatic };
+        pendingSaveRef.current = pending;
+        if (mountedRef.current) setDraftState(current => ({ ...current, status: 'saving', error: null }));
+
+        return queued.then(record => {
+            if (!isCurrentDraftSession()) return undefined;
+            if (mountedRef.current && saveSequenceRef.current === sequence) {
+                if (record) {
+                    setDraftState({ status: 'saved', savedAt: record.savedAt, error: null });
+                    hasChangesRef.current = false;
+                } else {
+                    setDraftState(current => ({ ...current, status: 'idle' }));
+                }
+            }
+            if (announce && record) message.success('임시저장했어요.');
+            return record;
+        }).catch(error => {
+            const errorMessage = draftFailureMessage(error);
+            if (mountedRef.current && isCurrentDraftSession() && saveSequenceRef.current === sequence) {
+                setDraftState(current => ({ ...current, status: 'error', error: errorMessage }));
+            }
+            if (announce && isCurrentDraftSession()) message.error(errorMessage);
+            throw error;
+        }).finally(() => {
+            if (pendingSaveRef.current === pending) pendingSaveRef.current = null;
+        });
+    }, [isCurrentDraftSession, message]);
+
     const applyDraft = useCallback((draft, navigation = false) => {
         const restoredMain = hydrateDraftImages(draft.mainImage);
         const restoredDetail = hydrateDraftImages(draft.detailImages);
@@ -283,8 +299,10 @@ export const useStoreForm = ({
             ? { ...draft.state, status: draft.state?.savedAt ? 'saved' : 'idle', error: null }
             : { status: 'saved', savedAt: draft.savedAt, error: null });
         hasChangesRef.current = navigation ? draft.changed : false;
+        const pending = navigation && pendingNavigationSaves.get(draft);
+        if (pending) void trackSave(pending.queued, pending.automatic).catch(() => undefined);
         if (!navigation) message.info('임시저장한 내용을 불러왔어요.');
-    }, [form, message, mode, revokeRestoredUrls]);
+    }, [form, message, mode, revokeRestoredUrls, trackSave]);
 
     const [assistantEntry, setAssistantEntry] = useState();
     useEffect(() => {
@@ -389,9 +407,9 @@ export const useStoreForm = ({
 
         cancelAutoSave();
 
-        const sequence = saveSequenceRef.current + 1;
-        saveSequenceRef.current = sequence;
-        autoSaveActiveRef.current = automatic;
+        // pagehide에 이어 바로 언마운트돼도 같은 변경을 다시 쓰지 않는다.
+        const pending = pendingSaveRef.current;
+        if (automatic && pending?.sequence === saveSequenceRef.current) return pending.queued;
         const snapshot = {
             key: draftKey,
             values: form.getFieldsValue(true),
@@ -399,10 +417,6 @@ export const useStoreForm = ({
             detailImages: detailImagesRef.current,
             baseFingerprint: baseFingerprintRef.current,
         };
-        if (mountedRef.current) {
-            setDraftState(current => ({ ...current, status: 'saving', error: null }));
-        }
-
         const queued = saveQueueRef.current
             .catch(() => undefined)
             .then(() => {
@@ -411,25 +425,8 @@ export const useStoreForm = ({
                 }
                 return saveStoreDraft(snapshot);
             });
-        saveQueueRef.current = queued;
-
-        return queued.then(record => {
-            if (!record || !isCurrentDraftSession()) return undefined;
-            if (mountedRef.current && saveSequenceRef.current === sequence) {
-                setDraftState({ status: 'saved', savedAt: record.savedAt, error: null });
-                hasChangesRef.current = false;
-            }
-            if (announce) message.success('임시저장했어요.');
-            return record;
-        }).catch(error => {
-            const errorMessage = draftFailureMessage(error);
-            if (mountedRef.current && isCurrentDraftSession() && saveSequenceRef.current === sequence) {
-                setDraftState(current => ({ ...current, status: 'error', error: errorMessage }));
-            }
-            if (announce && isCurrentDraftSession()) message.error(errorMessage);
-            throw error;
-        });
-    }, [cancelAutoSave, draftKey, form, isCurrentDraftSession, message]);
+        return trackSave(queued, automatic, announce);
+    }, [cancelAutoSave, draftKey, form, isCurrentDraftSession, message, trackSave]);
 
     const scheduleDraftSave = useCallback(() => {
         if (!isCurrentDraftSession()) return;
@@ -507,11 +504,34 @@ export const useStoreForm = ({
         }
     }, [autoSaveEnabled, cancelAutoSave, isCurrentDraftSession, scheduleDraftSave, sessionRevision, userId, user?.role]);
 
-    // BrowserRouter는 data-router blocker를 제공하지 않는다. 내부 링크로 즉시 이동해도 마지막
-    // 자동저장 대기 중인 마지막 변경이 사라지지 않도록 언마운트 시 IndexedDB 쓰기를 시작한다.
     useEffect(() => () => {
         if (hasChangesRef.current) void persistDraft({ automatic: true }).catch(() => undefined);
-    }, [persistDraft]);
+        if (mode !== 'create' || !form || !draftKey || navigationCompletedRef.current || !isCurrentDraftSession()) return;
+        const values = form.getFieldsValue(true);
+        // 무료 공간의 업종과 예약 방식은 초기값이다. 빈 첫 단계가 사용자가 선택한 저장 초안을 가리지 않게 한다.
+        if (personalDraft && !hasChangesRef.current && !draftStateRef.current.savedAt
+            && values._onboardingStep === 'booking' && !values.name && !mainImageRef.current.length && !detailImagesRef.current.length) return;
+        const hasProgress = values.serviceDomain || values.category || values.name
+            || (values._onboardingStep && values._onboardingStep !== 'industry')
+            || mainImageRef.current.length || detailImagesRef.current.length;
+        if (!hasProgress) return;
+        const snapshot = {
+            values: serializeStoreFormValues(values),
+            mainImage: serializeDraftImages(mainImageRef.current),
+            detailImages: serializeDraftImages(detailImagesRef.current),
+            state: draftStateRef.current,
+            changed: hasChangesRef.current,
+        };
+        rememberRegistrationNavigation(navigationKey, snapshot);
+        const pending = pendingSaveRef.current;
+        if (!snapshot.changed || pending?.sequence !== saveSequenceRef.current) return;
+        pendingNavigationSaves.set(snapshot, pending);
+        void pending.queued.then(record => {
+            if (!record || !isCurrentDraftSession()) return;
+            snapshot.changed = false;
+            snapshot.state = { status: 'saved', savedAt: record.savedAt, error: null };
+        }, () => undefined).finally(() => pendingNavigationSaves.delete(snapshot));
+    }, [draftKey, form, isCurrentDraftSession, mode, navigationKey, personalDraft, persistDraft]);
 
     useEffect(() => {
         const warnBeforeUnload = event => {

@@ -407,8 +407,24 @@ test('the shared inquiry form keeps common action height and padding and release
     const dialog = page.getByRole('dialog', { name: '문의하기', exact: true });
     await equalActions(dialog, '미리보기');
     await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe('fixed');
-    await dialog.getByPlaceholder('문의 제목을 입력하세요').fill('로컬 스크롤 확인');
-    await dialog.getByRole('button', { name: '취소', exact: true }).click();
+    const close = dialog.getByRole('button', { name: '취소', exact: true });
+    const confirm = page.locator('.ant-modal-confirm').filter({ hasText: '작성 중인 내용이 있어요' });
+    await close.click();
+    await expect(dialog).toBeHidden();
+    await expect(confirm).toBeHidden();
+    await expect.poll(() => page.evaluate(() => document.body.style.position)).not.toBe('fixed');
+
+    await trigger.click();
+    const title = dialog.getByPlaceholder('문의 제목을 입력하세요');
+    await title.fill('로컬 스크롤 확인');
+    await close.click();
+    await confirm.getByRole('button', { name: '계속 작성', exact: true }).click();
+    await expect(confirm).toBeHidden();
+    await expect(title).toHaveValue('로컬 스크롤 확인');
+    await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe('fixed');
+    await close.click();
+    await confirm.getByRole('button', { name: '작성 취소', exact: true }).click();
+    await expect(confirm).toBeHidden();
     await expect(dialog).toBeHidden();
     await expect.poll(() => page.evaluate(() => document.body.style.position)).not.toBe('fixed');
 });

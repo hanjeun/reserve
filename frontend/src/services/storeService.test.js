@@ -12,6 +12,8 @@ it('keeps existing search parameters and forwards an optional cancellation signa
     const controller = new AbortController();
     await storeService.getStores(params, controller.signal);
     expect(api.get).toHaveBeenLastCalledWith('/api/stores', { params, signal: controller.signal });
+    await storeService.getMyStores(controller.signal);
+    expect(api.get).toHaveBeenLastCalledWith('/api/stores/my', { signal: controller.signal });
 });
 
 it('가게 통계 비교에 선택한 기간과 요청 취소 신호를 전달해요', async () => {

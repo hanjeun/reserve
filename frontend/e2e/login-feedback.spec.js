@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
+import { canonicalApiPath } from '../src/api/apiVersion.js';
 
 const user = { id: 901, name: '확인 사용자', email: 'ui@example.test', role: 'USER', termsAgreed: true };
 const greeting = '확인 사용자님, 로그인됐어요!';
@@ -10,7 +11,7 @@ async function mockAuth(page, initialUser = null) {
     let current = initialUser;
     await page.route('**/api/**', async route => {
         const request = route.request();
-        const endpoint = new URL(request.url()).pathname;
+        const endpoint = canonicalApiPath(new URL(request.url()).pathname);
         if (!endpoint.startsWith('/api/')) return route.continue();
         if (endpoint === '/api/auth/login') {
             if (request.postDataJSON()?.password === 'wrong-password') {
@@ -52,14 +53,15 @@ async function capture(page, info, label) {
 test('keeps the QR login window in place while loading, retrying and changing QR contrast', async ({ page }) => {
     await mockAuth(page);
     await page.addInitScript(() => localStorage.setItem('reserve:theme', 'dark'));
-    await page.route('**/api/auth/login-policy', route => route.fulfill({
+    const authPath = name => url => canonicalApiPath(url.pathname) === '/api/auth/' + name;
+    await page.route(authPath('login-policy'), route => route.fulfill({
         json: { success: true, data: { qrLoginEnabled: true } },
     }));
-    await page.route('**/api/auth/qr-login/exchange', route => route.fulfill({ json: { success: true, data: { state: 'PENDING' } } }));
+    await page.route(authPath('qr-login/exchange'), route => route.fulfill({ json: { success: true, data: { state: 'PENDING' } } }));
     const firstResponse = Promise.withResolvers();
     const retryResponse = Promise.withResolvers();
     let attempts = 0;
-    await page.route('**/api/auth/qr-login/requests', async route => {
+    await page.route(authPath('qr-login/requests'), async route => {
         if (++attempts === 1) {
             await firstResponse.promise;
             return route.fulfill({ status: 400, json: { success: false, message: 'QR을 불러오지 못했어요.' } });

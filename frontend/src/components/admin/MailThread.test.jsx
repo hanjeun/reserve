@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { App, ConfigProvider } from 'antd';
@@ -10,14 +11,14 @@ import MailThread from './MailThread';
 vi.mock('../../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 afterEach(() => vi.resetAllMocks());
 
-function openThread({ received = true, id = 12, selectedName, onTrash, back } = {}) {
+function openThread({ received = true, id = 12, selectedName, onTrash, trashing, back } = {}) {
     const onReply = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<MemoryRouter>
         <ConfigProvider theme={{ token: { motion: false } }}>
             <App><QueryClientProvider client={client}>
                 <MailThread mailId={id} received={received} selectedName={selectedName} back={back}
-                    formatDate={value => value} onReply={onReply} onTrash={onTrash} ownerId={5}>
+                    formatDate={value => value} onReply={onReply} onTrash={onTrash} trashing={trashing} ownerId={5}>
                     기존 문의
                 </MailThread>
             </QueryClientProvider></App>
@@ -176,12 +177,42 @@ it('keeps identical sent and received messages distinct and only acts on the mat
     expect(second.getByText('종류').closest('.reserve-detail-info-rows')).toContainElement(second.getByText('문의 번호'));
     const answer = second.getByRole('button', { name: '답변하기' });
     const remove = second.getByRole('button', { name: '휴지통' });
-    expect(answer.nextElementSibling).toBe(remove);
+    expect(answer.closest('.reserve-icon-tool-wrapper').nextElementSibling).toBe(remove.closest('.reserve-icon-tool-wrapper'));
     fireEvent.click(answer);
     expect(reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 12, memberEmail: sender }));
     fireEvent.click(remove);
     fireEvent.click(first.getByRole('button', { name: '휴지통' }));
     expect(trash.mock.calls).toEqual([[received], [sent]]);
+});
+
+it('explains reply on hover and trash on keyboard focus without executing either action', async () => {
+    const user = userEvent.setup();
+    const onTrash = vi.fn();
+    api.get.mockResolvedValueOnce({ messages: [message(12, true, '문의', { status: 'PENDING' })] });
+    const reply = openThread({ onTrash });
+    const answer = await screen.findByRole('button', { name: '답변하기' });
+    const trash = screen.getByRole('button', { name: '휴지통' });
+    await user.hover(answer);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('답변하기');
+    await user.unhover(answer);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    act(() => answer.focus());
+    await user.tab();
+    expect(trash).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('휴지통');
+    expect(reply).not.toHaveBeenCalled();
+    expect(onTrash).not.toHaveBeenCalled();
+});
+
+it('keeps a pending trash action disabled even when the message has no body', async () => {
+    const onTrash = vi.fn();
+    api.get.mockResolvedValueOnce({ messages: [message(12, false, '', { html: null })] });
+    openThread({ received: false, onTrash, trashing: true });
+    const trash = await screen.findByRole('button', { name: '휴지통' });
+    expect(screen.queryByRole('group', { name: '본문 도구' })).toBeNull();
+    expect(trash).toBeDisabled();
+    fireEvent.click(trash);
+    expect(onTrash).not.toHaveBeenCalled();
 });
 
 it.each([true, false])('shows each actual subject once and marks only the requested mail (reply selected %s)', async selectedReply => {
@@ -482,12 +513,22 @@ it.each([true, false])('places attachments after time and groups all three body 
         .toHaveAttribute('src', 'data:image/png;base64,cG5n'));
     const actions = within(screen.getByRole('group', { name: '선택한 메일 작업' })).getAllByRole('button');
     expect(actions).toHaveLength(received ? 5 : 4);
+    for (const button of actions) {
+        expect(button).toHaveClass('reserve-icon-tool');
+        expect(button).toHaveAttribute('data-icon-kind', 'tool');
+        expect(button).toHaveTextContent(/^$/);
+        expect(button.closest('.reserve-icon-tool-wrapper')).toHaveAttribute('data-reserve-tooltip-trigger');
+    }
     for (const [index, label] of ['본문 텍스트 복사', '글자로만 보기', 'HTML 태그 보기'].entries()) {
         expect(actions[index]).toHaveAccessibleName(label);
         expect(actions[index].querySelector('svg')).toBeInTheDocument();
     }
-    if (received) expect(actions.at(-2)).toHaveAccessibleName('답변하기');
+    if (received) {
+        expect(actions.at(-2)).toHaveAccessibleName('답변하기');
+        expect(actions.at(-2).querySelector('.anticon-rollback[aria-hidden="true"] svg')).toBeInTheDocument();
+    }
     expect(actions.at(-1)).toHaveAccessibleName('휴지통');
+    expect(actions.at(-1).querySelector('.anticon-delete[aria-hidden="true"] svg')).toBeInTheDocument();
     fireEvent.click(actions.at(-1));
     expect(onTrash).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 12, received }));
     expect(api.get.mock.calls.map(([url]) => url)).toEqual([

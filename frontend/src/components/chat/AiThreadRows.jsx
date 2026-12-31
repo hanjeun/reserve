@@ -23,12 +23,13 @@ export default function AiThreadRows({ access, onOpen, exclusive = false }) {
         void client.invalidateQueries({ queryKey: ['local-ai-threads', memberId, sessionRevision] });
         void client.invalidateQueries({ queryKey: ['local-ai-history-exists', memberId, sessionRevision] });
     }), [client, memberId, sessionRevision]);
-    const remove = async (threadId, createdAt, leave) => {
+    const remove = async (row, leave) => {
+        const { threadId, createdAt } = row;
         const current = () => {
             const auth = useAuthStore.getState();
             return auth.user?.id === memberId && auth.sessionRevision === sessionRevision && !auth.isLoggingOut;
         };
-        if (!current() || !await clearAiThread(memberId, threadId, leave, createdAt) || !current()) return;
+        if (!current() || !await clearAiThread(memberId, row, leave) || !current()) return;
         await client.cancelQueries({ queryKey, exact: true });
         if (!current()) return;
         client.setQueryData(queryKey, (previous = []) => {
@@ -51,10 +52,11 @@ export default function AiThreadRows({ access, onOpen, exclusive = false }) {
     }
     const sorted = [...rows.values()].sort((a, b) => b.createdAt - a.createdAt);
     return <section aria-label="AI 대화" className="reserve-messenger-support-section sentry-block">
-        {sorted.map(({ threadId, question, createdAt }, index) => {
+        {sorted.map((row, index) => {
+            const { threadId, question, createdAt } = row;
             const time = new Date(createdAt);
-            return <ConversationRowActions key={threadId} title={`AI 도우미 ${index + 1}`}
-                onClear={() => remove(threadId, createdAt, false)} onLeave={() => remove(threadId, createdAt, true)}>
+            return <ConversationRowActions key={threadId} title={`AI 도우미 ${index + 1}`} clearDisabled={question == null}
+                onClear={() => remove(row, false)} onLeave={() => remove(row, true)}>
                 <button type="button" className="reserve-messenger-row" data-ai-thread={threadId} onClick={() => onOpen(threadId)}>
                     <AiAvatar />
                     <span className="reserve-messenger-row-copy">

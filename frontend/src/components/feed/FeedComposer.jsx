@@ -12,6 +12,7 @@ import useAuthStore from '../../store/useAuthStore';
 import useMessage from '../../hooks/useMessage';
 import { invalidateFeed } from '../../hooks/feedQueries';
 import { storeKeys } from '../../hooks/queryKeys';
+import { retryDirectoryRead } from '../../hooks/queryReadPolicy';
 import storeService from '../../services/storeService';
 import feedService from '../../services/feedService';
 import { FEED_CONTENT_LIMIT } from '../../utils/feed';
@@ -39,7 +40,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
     const maxImages = config.maxImages || 6;
     const maxBytes = config.maxImageBytes || 7 * 1024 * 1024;
     const values = Form.useWatch([], form) || {};
-    const stores = useQuery({ queryKey: storeKeys.my(), queryFn: storeService.getMyStores,
+    const stores = useQuery({ queryKey: storeKeys.my(), queryFn: ({ signal }) => storeService.getMyStores(signal), retry: retryDirectoryRead,
         enabled: open && user?.role === 'BUSINESS' });
     const owned = (Array.isArray(stores.data) ? stores.data : stores.data?.content || []).filter(store => !store.personalRegistration && !store.deletedAt && !store.closed);
     useLayoutEffect(() => {

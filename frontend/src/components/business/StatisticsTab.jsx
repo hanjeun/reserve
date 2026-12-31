@@ -422,6 +422,7 @@ const StatisticsTab = ({ showCsvActions = true }) => {
             selects={[{
                 key: 'store',
                 ariaLabel: '통계 가게 필터',
+                fitContent: true,
                 value: comparing ? STORE_COMPARISON : storeId,
                 onChange: value => {
                     setCompare(value === STORE_COMPARISON);

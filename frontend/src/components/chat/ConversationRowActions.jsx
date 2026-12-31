@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { DeleteOutlined, EyeInvisibleOutlined, EyeOutlined, LogoutOutlined } from '../common/icons';
-import { conversationConfirmation } from './conversationConfirmation';
+import { conversationConfirmation, useConversationConfirmation } from './conversationConfirmation';
 import Button from '../common/Button';
 import { useMessage } from '../../hooks';
 
@@ -10,7 +10,7 @@ const REVEAL_DISTANCE = 32;
 const ROW_EDGE_INSET = 12;
 const DRAG_OFFSET = '--reserve-messenger-row-drag-offset';
 
-export default function ConversationRowActions({ children, title, hidden = false, onVisibilityChange, onLeave, onClear }) {
+export default function ConversationRowActions({ children, title, hidden = false, onVisibilityChange, onLeave, onClear, clearDisabled = false }) {
     const [side, setSide] = useState(0);
     const [dragging, setDragging] = useState(false);
     const [pending, setPending] = useState(null);
@@ -18,11 +18,12 @@ export default function ConversationRowActions({ children, title, hidden = false
     const gesture = useRef(null);
     const suppressClick = useRef(false);
     const busy = useRef(false);
-    const confirmation = useRef(null);
     const mounted = useRef(true);
     const instructionsId = useId();
     const { confirm, message } = useMessage();
+    const confirmation = useConversationConfirmation(confirm, clearDisabled);
     const leftAction = onClear ? 'clear' : 'visibility';
+    const leftEnabled = !onClear || !clearDisabled;
     const visibilityLabel = onClear ? '내용 삭제' : hidden ? '복원' : '숨기기';
     const visibilityIcon = onClear ? <DeleteOutlined aria-hidden="true" />
         : hidden ? <EyeOutlined aria-hidden="true" /> : <EyeInvisibleOutlined aria-hidden="true" />;
@@ -30,9 +31,9 @@ export default function ConversationRowActions({ children, title, hidden = false
         mounted.current = true;
         return () => {
             mounted.current = false;
-            confirmation.current?.destroy();
         };
     }, []);
+    if (!leftEnabled && side < 0) setSide(0);
     useEffect(() => {
         if (!side) return undefined;
         const closeOutside = event => {
@@ -43,7 +44,8 @@ export default function ConversationRowActions({ children, title, hidden = false
     }, [side]);
 
     const offsetAt = (start, dx) => {
-        const limit = start.direction > 0 && !onLeave ? 0 : start.limit;
+        const enabled = start.direction > 0 ? onLeave : leftEnabled;
+        const limit = enabled ? start.limit : 0;
         return start.direction * Math.min(limit, Math.max(0, (start.origin + dx) * start.direction));
     };
     const endGesture = (cancelled, releaseX) => {
@@ -74,7 +76,7 @@ export default function ConversationRowActions({ children, title, hidden = false
     };
     const pointerDown = event => {
         if (event.isPrimary !== false && !gesture.current) suppressClick.current = false;
-        if (busy.current || confirmation.current || event.button > 0) return;
+        if (busy.current || confirmation.isOpen() || event.button > 0) return;
         if (event.isPrimary === false || gesture.current) {
             endGesture(true);
             setSide(0);
@@ -116,7 +118,7 @@ export default function ConversationRowActions({ children, title, hidden = false
         if (gesture.current?.id === event.pointerId) endGesture(true);
     };
     const runAction = async action => {
-        if (busy.current || !mounted.current) return;
+        if (busy.current || !mounted.current || (action === 'clear' && clearDisabled)) return;
         busy.current = true;
         setPending(action);
         const returnFocus = root.current?.closest('.reserve-messenger')?.querySelector('.reserve-messenger-list-heading [aria-pressed]');
@@ -136,7 +138,7 @@ export default function ConversationRowActions({ children, title, hidden = false
         }
     };
     const confirmAction = action => {
-        if (confirmation.current || busy.current) return;
+        if (confirmation.isOpen() || busy.current || (action === 'clear' && clearDisabled)) return;
         const leaving = action === 'leave';
         const row = root.current?.querySelector('.reserve-messenger-row');
         const fallback = root.current?.nextElementSibling?.querySelector('.reserve-messenger-row')
@@ -144,7 +146,7 @@ export default function ConversationRowActions({ children, title, hidden = false
             ?? root.current?.closest('.reserve-messenger')?.querySelector('.reserve-messenger-mobile-back, .reserve-messenger-list-heading [aria-pressed]');
         row?.focus({ preventScroll: true });
         setSide(0);
-        confirmation.current = confirm({
+        confirmation.open(action, {
             ...(leaving || onClear ? conversationConfirmation(leaving, Boolean(onClear)) : {
                 title: hidden ? '대화를 목록에 복원할까요?' : '대화를 목록에서 숨길까요?',
                 content: hidden ? '대화 목록에서 다시 볼 수 있어요.' : '숨긴 대화에서 다시 볼 수 있어요.',
@@ -152,7 +154,6 @@ export default function ConversationRowActions({ children, title, hidden = false
             }),
             onOk: () => runAction(action),
             afterClose: () => {
-                confirmation.current = null;
                 const target = row?.isConnected ? row : fallback;
                 if (target?.isConnected && (document.activeElement === document.body || root.current?.contains(document.activeElement))) {
                     target.focus({ preventScroll: true });
@@ -171,8 +172,8 @@ export default function ConversationRowActions({ children, title, hidden = false
             root.current?.querySelector('.reserve-messenger-row')?.focus();
             return;
         }
-        if (!event.target.matches('.reserve-messenger-row') || gesture.current || busy.current || confirmation.current) return;
-        if (event.key === 'ArrowLeft') setSide(-1);
+        if (!event.target.matches('.reserve-messenger-row') || gesture.current || busy.current || confirmation.isOpen()) return;
+        if (event.key === 'ArrowLeft' && leftEnabled) setSide(-1);
         else if (event.key === 'ArrowRight' && onLeave) setSide(1);
         else return;
         event.preventDefault();
@@ -206,12 +207,12 @@ export default function ConversationRowActions({ children, title, hidden = false
             if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setSide(0);
         }}>
         <span id={instructionsId} className="reserve-messenger-sr-only">
-            왼쪽 방향키로 {visibilityLabel}{onLeave ? ', 오른쪽 방향키로 나가기' : ''} 버튼을 열고 Tab 키로 이동할 수 있어요.
+            {[leftEnabled && `왼쪽 방향키로 ${visibilityLabel}`, onLeave && '오른쪽 방향키로 나가기'].filter(Boolean).join(', ')} 버튼을 열고 Tab 키로 이동할 수 있어요.
         </span>
         <div className="reserve-messenger-row-front">{children}</div>
         <div className="reserve-messenger-row-swipe-action reserve-messenger-row-visibility"
             inert={!visibilityVisible || undefined} aria-hidden={!visibilityVisible}>
-            <Button variant={onClear ? 'ghost-sm-danger' : 'ghost-sm'} size="sm" loading={pending === leftAction} disabled={pending !== null} tabIndex={visibilityVisible ? undefined : -1}
+            <Button variant={onClear ? 'ghost-sm-danger' : 'ghost-sm'} size="sm" loading={pending === leftAction} disabled={!leftEnabled || pending !== null} tabIndex={visibilityVisible ? undefined : -1}
                 onClick={() => onClear ? confirmAction('clear') : runAction('visibility')}
                 aria-label={`${title} ${visibilityLabel}`}>
                 {visibilityIcon}{visibilityLabel}
@@ -230,5 +231,5 @@ export default function ConversationRowActions({ children, title, hidden = false
 
 ConversationRowActions.propTypes = {
     children: PropTypes.node.isRequired, title: PropTypes.string.isRequired,
-    hidden: PropTypes.bool, onVisibilityChange: PropTypes.func, onLeave: PropTypes.func, onClear: PropTypes.func,
+    hidden: PropTypes.bool, onVisibilityChange: PropTypes.func, onLeave: PropTypes.func, onClear: PropTypes.func, clearDisabled: PropTypes.bool,
 };

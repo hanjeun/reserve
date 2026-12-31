@@ -2,13 +2,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import api from '../api/axios';
 import { streamLocalAiTurn } from '../api/localAiStream';
 import * as history from '../utils/localAiHistory';
-import { getLocalAiConversation } from './localAiConversation';
+import { clearAiThread, getLocalAiConversation } from './localAiConversation';
 import useAuthStore from './useAuthStore';
 
 vi.mock('../api/localAiStream', () => ({ streamLocalAiTurn: vi.fn() }));
 vi.mock('../api/axios', () => ({ default: { post: vi.fn() } }));
 vi.mock('../utils/localAiHistory', () => ({
     readAiHistory: vi.fn(), writeAiTurn: vi.fn(), writeAiSearchContext: vi.fn(), deleteAiHistory: vi.fn(),
+    threadKey: (memberId, threadId) => [memberId, threadId],
 }));
 
 const shopA = { name: '첫 가게', publicId: '73cb608b-1616-4be7-b407-5e73fde20b96' };
@@ -534,6 +535,50 @@ it.each(['failed', 'edited', 'leave'])('clears restored questions and preserves 
     expect(history.deleteAiHistory).toHaveBeenCalledWith(7, mode === 'leave' ? undefined : expect.any(Number));
     expect(chat.state.getState()).toMatchObject({ draft: mode === 'edited' ? '작성 중' : '', turns: [] });
     expect(rows.size).toBe(0);
+});
+
+it('저장된 AI 목록의 빈 대화와 중복 요청을 거르고 실패한 삭제는 재시도할 수 있어요', async () => {
+    const empty = { threadId: 'saved', createdAt: 300 };
+    const saved = { ...empty, question: '이전 질문' };
+    expect(await clearAiThread(7, empty, false)).toBe(false);
+    expect(history.deleteAiHistory).not.toHaveBeenCalled();
+    let fail;
+    history.deleteAiHistory.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    const pending = clearAiThread(7, saved, false);
+    expect(await clearAiThread(7, saved, false)).toBe(false);
+    expect(history.deleteAiHistory).toHaveBeenCalledExactlyOnceWith([7, 'saved'], 300);
+    fail(new Error('offline'));
+    await expect(pending).rejects.toThrow('offline');
+    expect(await clearAiThread(7, saved, false)).toBe(true);
+    expect(await clearAiThread(7, empty, true)).toBe(true);
+    expect(history.deleteAiHistory).toHaveBeenCalledTimes(3);
+    expect(history.deleteAiHistory).toHaveBeenLastCalledWith([7, 'saved'], undefined);
+});
+
+it('빈 AI 대화와 삭제 중인 대화에서 삭제를 반복하지 않고 새 문답과 나가기는 허용해요', async () => {
+    const chat = getLocalAiConversation(7);
+    expect(await chat.clear()).toBe(false);
+    expect(history.deleteAiHistory).not.toHaveBeenCalled();
+    chat.setDraft('질문');
+    streamLocalAiTurn.mockResolvedValueOnce({ message: '첫 답변' });
+    await chat.ask();
+    let complete;
+    history.deleteAiHistory.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const pending = chat.clear();
+    expect(await chat.clear()).toBe(false);
+    expect(history.deleteAiHistory).toHaveBeenCalledOnce();
+    rows.clear();
+    complete();
+    expect(await pending).toBe(true);
+    expect(await chat.clear()).toBe(false);
+    expect(history.deleteAiHistory).toHaveBeenCalledOnce();
+    chat.setDraft('새 질문');
+    streamLocalAiTurn.mockResolvedValueOnce({ message: '새 답변' });
+    await chat.ask();
+    expect(await chat.clear()).toBe(true);
+    expect(await chat.clear({ leave: true })).toBe(true);
+    expect(history.deleteAiHistory).toHaveBeenCalledTimes(3);
+    expect(history.deleteAiHistory).toHaveBeenLastCalledWith(7, undefined);
 });
 
 it('retries a confirmed rate limit with a fresh request while protecting an unconfirmed retry', async () => {

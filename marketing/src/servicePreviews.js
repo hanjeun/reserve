@@ -11,13 +11,31 @@ export function installServicePreviews(document, setEditing) {
     let scrollTimer, touching = false;
     let prefetched, cancelPaint;
     const screens = frames.map(frame => frame.closest('.marketing-phone-screen')).filter(Boolean);
+    const sizes = new Map();
+    const reduced = view.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const resizeScreen = (screen, width, height) => {
+        const scale = Math.min(width / 402, height / 874);
+        const previous = sizes.get(screen);
+        if (!(scale > 0) || (scale === previous?.scale && previous.width === view.innerWidth)) return;
+        previous?.animation?.cancel();
+        const next = { scale, width: view.innerWidth };
+        sizes.set(screen, next);
+        screen.style.setProperty('--phone-scale', String(scale));
+        if (!previous) screen.dataset.sizeReady = 'true';
+
+        // 바 높이가 한 번에 바뀔 때만 겉 프레임과 시연을 함께 보간해요. 스냅 위치는 건드리지 않아요.
+        if (!previous || previous.width !== next.width || next.width > 768 || reduced?.matches
+            || Math.abs(previous.scale - scale) * 402 < 6 || document.hidden
+            || document.documentElement.hasAttribute('data-marketing-preview-editing')
+            || Math.abs((view.visualViewport?.scale ?? 1) - 1) > 0.01 || screen.closest('[data-hero-handoff]')
+            || !visible.get(screen.querySelector('iframe[data-service-preview]'))) return;
+        const phone = screen.closest('.marketing-phone');
+        next.animation = phone?.animate?.([{ scale: String(previous.scale / scale) }, { scale: '1' }],
+            { duration: 160, easing: 'ease-out' });
+    };
     const measure = () => {
-        for (const screen of screens) {
-            const scale = Math.min(screen.clientWidth / 402, screen.clientHeight / 874);
-            if (!(scale > 0)) continue;
-            screen.style.setProperty('--phone-scale', String(scale));
-            screen.dataset.sizeReady = 'true';
-        }
+        const rects = screens.map(screen => [screen, screen.clientWidth, screen.clientHeight]);
+        for (const [screen, width, height] of rects) resizeScreen(screen, width, height);
     };
     const available = frame => {
         const handoff = frame.closest('[data-hero-handoff]');
@@ -168,7 +186,7 @@ export function installServicePreviews(document, setEditing) {
         }
     };
     const resize = () => {
-        measure();
+        if (!sizeObserver) measure();
         if (!observer) checkVisibility();
     };
     const startVisible = () => {
@@ -194,7 +212,9 @@ export function installServicePreviews(document, setEditing) {
         scrollTimer = view.setTimeout(settle, SCROLL_SETTLE_MS);
         if (!observer) checkVisibility();
     };
-    const sizeObserver = typeof view.ResizeObserver === 'function' ? new view.ResizeObserver(measure) : null;
+    const sizeObserver = typeof view.ResizeObserver === 'function' ? new view.ResizeObserver(entries => {
+        for (const { target, contentRect } of entries) resizeScreen(target, contentRect.width, contentRect.height);
+    }) : null;
     document.addEventListener('visibilitychange', visibility);
     document.addEventListener('click', retry);
     view.addEventListener('message', ready);
@@ -208,6 +228,8 @@ export function installServicePreviews(document, setEditing) {
         observer?.observe(frame);
     }
     screens.forEach(screen => sizeObserver?.observe(screen));
+    // 첫 관찰 콜백 전에도 보이는 미리보기의 배율을 맞춰요.
+    if (sizeObserver) measure();
     resize();
     if (document.readyState === 'complete') scheduleExplore();
     else view.addEventListener('load', scheduleExplore, { once: true });
@@ -228,6 +250,8 @@ export function installServicePreviews(document, setEditing) {
             prefetched = undefined;
             observer?.disconnect();
             sizeObserver?.disconnect();
+            for (const size of sizes.values()) size.animation?.cancel();
+            sizes.clear();
             document.removeEventListener('visibilitychange', visibility);
             document.removeEventListener('click', retry);
             view.removeEventListener('message', ready);

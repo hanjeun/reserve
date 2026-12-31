@@ -36,6 +36,7 @@ export function installMarketingViewport(document) {
     const footer = document.querySelector('footer');
     const layoutHeight = () => root.clientHeight || view.innerHeight;
     let lastWidth = view.innerWidth, lastHeight = layoutHeight();
+    let lastVisible;
     let insetTop = 0, insetBottom = 0;
     let stableHeight = visibleHeight(view);
     let editing, frame, blurTimer;
@@ -56,6 +57,9 @@ export function installMarketingViewport(document) {
         const covered = keyboardResized(layout, height) ? 0 : Math.max(0, Math.round(layout - height));
         const top = Math.min(covered, Math.max(0, Math.round(viewport?.offsetTop ?? 0)));
         const bottom = covered - top;
+        if (height === lastVisible && layout === lastHeight && view.innerWidth === lastWidth
+            && top === insetTop && bottom === insetBottom) return;
+        lastVisible = height;
         const atEnd = footer && view.innerWidth === lastWidth && height < stableHeight
             && !keyboardResized(stableHeight, height) && Math.abs(root.scrollHeight - lastHeight - view.scrollY) <= 1;
         // 바가 접히면 가용 화면이 100svh보다 커져요. 장면과 시연을 같은 높이로 맞춰요.

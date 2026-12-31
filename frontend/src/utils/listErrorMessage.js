@@ -5,7 +5,7 @@ export const httpStatusOf = error => {
 
 const errorMessage = error => typeof error === 'string' ? error : typeof error?.message === 'string' ? error.message : '';
 const timedOut = error => ['ECONNABORTED', 'ETIMEDOUT'].includes(error?.code) || errorMessage(error).includes('응답이 너무 늦');
-const disconnected = error => error?.code === 'ERR_NETWORK'
+export const isNetworkDisconnect = error => error?.code === 'ERR_NETWORK'
     || ['Network Error', 'Failed to fetch', 'fetch failed'].includes(errorMessage(error))
     || errorMessage(error).includes('서버에 연결할 수 없');
 
@@ -20,7 +20,7 @@ export const listRequestErrorKind = error => {
     if (status === 409) return 'retry';
     if (status >= 500) return 'unavailable';
     if (!status && globalThis.navigator?.onLine === false) return 'offline';
-    if (timedOut(error) || disconnected(error)) return 'unavailable';
+    if (timedOut(error) || isNetworkDisconnect(error)) return 'unavailable';
     return 'unknown';
 };
 
@@ -52,7 +52,7 @@ export const listRequestErrorMessage = (error, subject = '목록', requestType =
     if (status >= 500) return `서버에서 ${object} 처리하지 못했어요. 잠시 후 다시 시도해주세요.`;
     if (globalThis.navigator?.onLine === false) return `인터넷 연결이 끊겨 ${object} 불러오지 못했어요.`;
     if (timedOut(error)) return `${subject} 응답이 늦어지고 있어요. 잠시 후 다시 시도해주세요.`;
-    if (disconnected(error)) return `서버에 연결할 수 없어 ${object} 불러오지 못했어요.`;
+    if (isNetworkDisconnect(error)) return `서버에 연결할 수 없어 ${object} 불러오지 못했어요.`;
     return `${object} 불러오지 못했어요. 잠시 후 다시 시도해주세요.`;
 };
 
@@ -69,6 +69,6 @@ export const listRequestErrorDescription = (error, requestType = 'list') => {
     if (status === 429) return '요청이 잠시 제한됐어요. 잠시 후 다시 시도해주세요.';
     if (status >= 500) return '서버에서 요청을 처리하지 못했어요. 잠시 후 다시 시도해주세요.';
     if (!status && globalThis.navigator?.onLine === false) return '인터넷 연결이 끊겼어요. 연결 상태를 확인해주세요.';
-    if (!status && disconnected(error)) return '서버에 연결할 수 없어요. 연결 상태를 확인한 뒤 다시 시도해주세요.';
+    if (!status && isNetworkDisconnect(error)) return '서버에 연결할 수 없어요. 연결 상태를 확인한 뒤 다시 시도해주세요.';
     return undefined;
 };

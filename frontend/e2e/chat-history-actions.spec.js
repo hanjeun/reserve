@@ -1,6 +1,7 @@
 import { expect, test as base } from './fixtures/releaseTest.js';
 import { collectBrowserDiagnostics } from './fixtures/browser-diagnostics.js';
 import { canonicalApiPath } from '../src/api/apiVersion.js';
+import { Buffer } from 'node:buffer';
 
 const memberId = 73;
 const room = { roomId: 46, type: 'SUPPORT', viewerRole: 'MEMBER' };
@@ -48,6 +49,7 @@ const test = base.extend({
             if (path === '/api/auth/session') return ok({ member: user, refreshPossible: false });
             if (path === '/api/member/me') return ok(user);
             if (path === '/api/ai/status') return ok({ available: true, pilot: true });
+            if (path === '/api/chat/images/config') return ok({ enabled: true, documentsEnabled: true });
             if (path === '/api/chat/unread') return ok(url.searchParams.has('split') ? { messages: 0, notifications: 0 } : 0);
             if (path === '/api/chat/conversations') return ok(pageOf(state.left || state.ai ? [] : [{
                 ...room, lastMessagePreview: state.cleared ? '메시지를 나에게만 삭제했어요.' : previous,
@@ -139,6 +141,44 @@ async function openManagement(page, press, ai) {
 
 const support = page => page.getByRole('complementary', { name: '대화 목록' })
     .locator('.reserve-messenger-row').filter({ hasText: 'RESERVE 고객지원' });
+
+test('첨부 문서의 긴 이름은 두 아이콘과 정렬하고 크기는 바로 아래에 표시해요', async ({ page, inbox }) => {
+    const { open, press } = inbox;
+    await open();
+    await press(support(page));
+    const composer = page.locator('.reserve-chat-composer--compact');
+    const composerHeight = () => composer.evaluate(element => element.offsetHeight);
+    await expect(composer).toBeVisible();
+    const initialHeight = await composerHeight();
+    const name = '긴 이름이 있는 예약 안내 문서와 가게 이용 시 유의 사항.pdf';
+    await page.locator('input[type=file][accept*=".pdf"]').setInputFiles({
+        name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF'),
+    });
+    const card = page.locator('.reserve-chat-draft-file');
+    await expect(card.getByTitle(name)).toBeVisible();
+    await expect(card.locator('small')).toBeVisible();
+    const positions = await card.evaluate(element => {
+        const title = element.querySelector('[title]');
+        const center = target => {
+            const rect = target.getBoundingClientRect();
+            return rect.top + rect.height / 2;
+        };
+        return {
+            offsets: [...element.querySelectorAll('svg')].map(icon => Math.abs(center(title) - center(icon))),
+            gap: element.querySelector('small').getBoundingClientRect().top - title.getBoundingClientRect().bottom,
+            truncated: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
+            contained: element.scrollWidth <= element.clientWidth + 1,
+        };
+    });
+    expect(positions.offsets).toHaveLength(2);
+    expect(Math.max(...positions.offsets)).toBeLessThanOrEqual(2);
+    expect(Math.abs(positions.gap)).toBeLessThanOrEqual(1);
+    expect(positions.truncated && positions.contained).toBe(true);
+    await expect.poll(composerHeight).toBeGreaterThan(initialHeight);
+    await press(card.getByRole('button', { name: '첨부 파일 제거: ' + name }));
+    await expect(card).toHaveCount(0);
+    await expect.poll(composerHeight).toBe(initialHeight);
+});
 
 test('support history is cleared only after a confirmed retry and the room remains', async ({ page, inbox }) => {
     const { state, open, press } = inbox;

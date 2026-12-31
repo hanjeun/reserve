@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import { Dropdown } from 'antd';
 import { DeleteOutlined, EyeInvisibleOutlined, EyeOutlined, FlagOutlined, LogoutOutlined, MoreOutlined, StopOutlined, UnlockOutlined } from '../common/icons';
 import useDropdownFocus from '../../hooks/useDropdownFocus';
-import { conversationConfirmation } from './conversationConfirmation';
+import { conversationConfirmation, useConversationConfirmation } from './conversationConfirmation';
 import { useMessage } from '../../hooks';
 import { chatService } from '../../services';
 import useAuthStore from '../../store/useAuthStore';
@@ -11,8 +11,9 @@ import ChatReportDialog from './ChatReportDialog';
 import Tooltip from '../common/Tooltip';
 
 /** 목록 표시, 차단과 신고는 대화 종류에 맞춰 제공한다. */
-const ChatModerationMenu = ({ thread, onChanged, onHidden, onClear, onLeave, hidden = false, pending = false, disabled = false }) => {
+const ChatModerationMenu = ({ thread, onChanged, onHidden, onClear, onLeave, clearDisabled = false, hidden = false, pending = false, disabled = false }) => {
     const { message, confirm } = useMessage();
+    const confirmation = useConversationConfirmation(confirm, clearDisabled);
     const [reportOpen, setReportOpen] = useState(false);
     const menuFocus = useDropdownFocus();
     const ready = thread?.viewerRole === 'MEMBER' || thread?.viewerRole === 'OWNER';
@@ -75,7 +76,7 @@ const ChatModerationMenu = ({ thread, onChanged, onHidden, onClear, onLeave, hid
     const confirmRemoval = async leave => {
         const revision = useAuthStore.getState().sessionRevision;
         // AntD의 비동기 확인은 실행 실패 시 모달을 유지하고 같은 요청을 다시 시도할 수 있게 한다.
-        await confirm({
+        await confirmation.open(leave ? 'leave' : 'clear', {
             ...conversationConfirmation(leave),
             onOk: async () => {
                 if (revision !== useAuthStore.getState().sessionRevision) return;
@@ -104,7 +105,7 @@ const ChatModerationMenu = ({ thread, onChanged, onHidden, onClear, onLeave, hid
         },
         ] : []),
         ...(thread.type === 'STORE' ? [{ key: 'report', icon: <FlagOutlined />, label: '대화 신고' }] : []),
-        ...(onClear ? [{ key: 'clear', icon: <DeleteOutlined />, label: '대화 내용 삭제', danger: true }] : []),
+        ...(onClear ? [{ key: 'clear', icon: <DeleteOutlined />, label: '대화 내용 삭제', danger: true, disabled: clearDisabled }] : []),
         ...(onLeave ? [{ key: 'leave', icon: <LogoutOutlined />, label: '채팅방 나가기' }] : []),
     ];
 
@@ -140,6 +141,7 @@ ChatModerationMenu.propTypes = {
     onChanged: PropTypes.func,
     onHidden: PropTypes.func,
     onClear: PropTypes.func,
+    clearDisabled: PropTypes.bool,
     onLeave: PropTypes.func,
     hidden: PropTypes.bool,
 };

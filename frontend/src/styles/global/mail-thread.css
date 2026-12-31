@@ -128,15 +128,13 @@
     display: inline-flex;
     align-items: center;
 }
-.reserve-mail-message-actions { gap: 12px; }
-.reserve-mail-message-actions > button { min-height: 44px; white-space: nowrap; }
+.reserve-mail-message-actions { margin-inline-start: auto; }
 .reserve-mail-info + .reserve-mail-entry-body { padding-top: 16px; }
 .reserve-mail-entry-body { min-width: 0; }
 .reserve-mail-address { overflow-wrap: anywhere; }
 @container (max-width: 360px) {
     .reserve-mail-info { --reserve-info-label-width: 60px; }
     .reserve-mail-actions { column-gap: 4px; }
-    .reserve-mail-message-actions { gap: 8px; }
 }
 .reserve-mail-plain, .reserve-mail-source {
     white-space: pre-wrap;

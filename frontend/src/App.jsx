@@ -23,7 +23,7 @@ import { useWindowWidth } from './hooks/useWindowWidth';
 import useRouteSeo from './hooks/useRouteSeo';
 import useReducedMotion from './hooks/useReducedMotion';
 import { installRecentSearchPrivacyBoundary } from './utils/recentSearches';
-import { lazyPublicPage, preloadInitialPage } from './components/layout/publicPageLoader';
+import { lazyPage, lazyPublicPage, preloadInitialPage } from './components/layout/publicPageLoader';
 
 // 페이지는 처음 방문할 때 청크를 요청하고 공통 앱 셸은 정적으로 가져온다.
 
@@ -35,9 +35,9 @@ const Home = lazyPublicPage('/', () => import('./pages/Home'));
 const SearchPage = lazyPublicPage('/search', () => import('./pages/Search'));
 const Feed = lazyPublicPage('/feed', () => import('./pages/discovery/Feed'));
 const FeedDetail = lazyPublicPage('/feed/posts/:id', () => import('./pages/discovery/FeedDetail'));
-const PublicProfile = lazyPublicPage('/profile/:publicId', () => import('./pages/member/PublicProfile'));
-const ChatParticipantProfile = lazy(() => import('./pages/member/ChatParticipantProfile'));
-const FeedNotifications = lazy(() => import('./pages/discovery/FeedNotifications'));
+const PublicProfile = lazyPublicPage('/profile/:publicId', () => import('./pages/member/PublicProfile'), 'PublicProfile');
+const ChatParticipantProfile = lazyPage(() => import('./pages/member/ChatParticipantProfile'));
+const FeedNotifications = lazyPage(() => import('./pages/discovery/FeedNotifications'));
 const Benefits = lazyPublicPage('/benefits', () => import('./pages/discovery/Benefits'));
 const BenefitDetail = lazyPublicPage('/benefits/:id', () => import('./pages/discovery/BenefitDetail'));
 const Login = lazyPublicPage('/login', () => import('./pages/auth/Login'));
@@ -50,17 +50,17 @@ const WithdrawalRecovery = lazy(() => import('./pages/auth/WithdrawalRecovery'))
 const OAuthCallback = lazy(() => import('./pages/auth/OAuthCallback'));
 const StoreList = lazyPublicPage('/stores', () => import('./pages/store/StoreList'));
 const StoreDetail = lazyPublicPage('/store/:id', () => import('./pages/store/StoreDetail'));
-const StoreRegister = lazy(() => import('./pages/store/StoreRegister'));
-const StoreEdit = lazy(() => import('./pages/store/StoreEdit'));
-const MyStores = lazy(() => import('./pages/store/MyStores'));
-const Drafts = lazy(() => import('./pages/drafts/Drafts'));
-const MyReservations = lazy(() => import('./pages/reservation/MyReservations'));
+const StoreRegister = lazyPage(() => import('./pages/store/StoreRegister'));
+const StoreEdit = lazyPage(() => import('./pages/store/StoreEdit'));
+const MyStores = lazyPage(() => import('./pages/store/MyStores'), 'MyStores');
+const Drafts = lazyPage(() => import('./pages/drafts/Drafts'));
+const MyReservations = lazyPage(() => import('./pages/reservation/MyReservations'));
 const Waiting = lazyPublicPage('/waiting', () => import('./pages/discovery/Waiting'));
-const BusinessPanel = lazy(() => import('./pages/business/BusinessPanel'));
-const MyPage = lazy(() => import('./pages/member/MyPage'));
-const LegacyActivityRedirect = lazy(() => import('./pages/member/MyActivity'));
+const BusinessPanel = lazyPage(() => import('./pages/business/BusinessPanel'));
+const MyPage = lazyPage(() => import('./pages/member/MyPage'));
+const LegacyActivityRedirect = lazyPage(() => import('./pages/member/MyActivity'));
 const PaymentResult = lazy(() => import('./pages/payment/PaymentResult'));
-const AdminPanel = lazy(() => import('./pages/admin/AdminPanel'));
+const AdminPanel = lazyPage(() => import('./pages/admin/AdminPanel'));
 const Terms = lazyPublicPage('/terms', () => import('./pages/legal/Terms'));
 const SocialAgreement = lazy(() => import('./pages/auth/SocialAgreement'));
 const Privacy = lazyPublicPage('/privacy', () => import('./pages/legal/Privacy'));
@@ -70,7 +70,7 @@ const OperationGuide = lazyPublicPage('/operation-guide', () => import('./pages/
 const UserGuide = lazyPublicPage('/guide/user', () => import('./pages/legal/UserGuide'));
 const BusinessGuide = lazyPublicPage('/guide/business', () => import('./pages/legal/BusinessGuide'));
 const CommonGuide = lazyPublicPage('/guide/common', () => import('./pages/legal/CommonGuide'));
-const MessagesPage = lazy(() => import('./pages/member/MessagesPage'));
+const MessagesPage = lazyPage(() => import('./pages/member/MessagesPage'));
 
 const NotFound = lazy(() => import('./pages/NotFound'));
 const LegacyDomainNotice = lazy(() => import('./components/layout/LegacyDomainNotice'));

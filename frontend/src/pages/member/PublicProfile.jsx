@@ -39,12 +39,12 @@ import { pathFromLocation, saveRedirect } from '../../utils/redirect';
 import useListQueryNormalization, { useListSearchParams } from '../../hooks/useListQueryNormalization';
 import useGoBack from '../../hooks/useGoBack';
 import useListRefreshAnchor from '../../hooks/useListRefreshAnchor';
-import { httpStatusOf, isMissingRequestError } from '../../utils/listErrorMessage';
+import { isMissingRequestError } from '../../utils/listErrorMessage';
+import { retryDirectoryRead as retryRead } from '../../hooks/queryReadPolicy';
 import { isBlockingListReadError, isReadAccessDenied, refetchFailedReads } from '../../hooks/liveUpdateQueries';
 
 const FeedReportModal = lazy(() => import('../../components/feed/FeedReportModal'));
 const ServiceReportForm = lazy(() => import('../../components/report/ServiceReportForm'));
-const retryRead = (count, error) => httpStatusOf(error) !== 429 && !isReadAccessDenied(error) && count < 1;
 const STORE_OPTION_PAGE_SIZE = 100;
 
 const sections = {

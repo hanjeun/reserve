@@ -3,10 +3,10 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { readMailThread, type MailSummary, type MailThreadMessage, type MailAttachmentInfo, type MailThreadPage, type ThreadPageParam } from '../../api/adminMail';
 import { adminKeys } from '../../hooks/queryKeys';
 import { WorkspaceActivityContext } from '../layout/workspaceActivity';
-import { Button, DataState } from '../common';
+import { DataState } from '../common';
 import {
     CheckCircleOutlined, CheckOutlined, ClockCircleOutlined, CopyOutlined, DeleteOutlined, FileTextOutlined,
-    FolderOutlined, HourglassOutlined, MailOutlined, PaperClipOutlined, SendOutlined,
+    FolderOutlined, HourglassOutlined, MailOutlined, PaperClipOutlined, RollbackOutlined,
 } from '../common/icons';
 import { Bone } from '../common/Skeletons';
 import DetailInfoRows from '../common/DetailInfoRows';
@@ -125,12 +125,11 @@ function MessageHeader({ entry, formatDate, selected, selectedName, onReply, onT
             aria-label={selected ? '선택한 메일 작업' : '대화 메일 작업'}>
             {(text || formatted) && <BodyTools entry={entry} mode={mode} toggle={toggle} formatted={formatted} />}
             {(canReply || canTrash) && <div className="reserve-mail-message-actions">
-                {canReply && <Button variant="ghost-sm-primary" size="md"
+                {canReply && <IconTool label="답변하기" icon={<RollbackOutlined aria-hidden="true" />}
                     onClick={() => onReply({ id, memberEmail: email, title: entry.subject,
-                        replySubject: entry.replySubject, status })}><SendOutlined aria-hidden="true" /> 답변하기</Button>}
-                {canTrash && <Button variant="ghost-sm" size="md" onClick={() => onTrash(entry)} disabled={trashing}>
-                    <DeleteOutlined aria-hidden="true" /> 휴지통
-                </Button>}
+                        replySubject: entry.replySubject, status })} />}
+                {canTrash && <IconTool label="휴지통" icon={<DeleteOutlined aria-hidden="true" />}
+                    onClick={() => onTrash(entry)} disabled={trashing} />}
             </div>}
         </div>}
     </>;

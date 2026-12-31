@@ -99,6 +99,20 @@ return {
             },
         },
         bundleNotices(),
+        {
+            name: 'reserve-directory-retry',
+            apply: 'build',
+            transformIndexHtml: {
+                order: 'post',
+                handler(_, { bundle }) {
+                    // 재시도 주소는 이 문서와 함께 배포한 화면 모듈에서만 가져와요.
+                    return Object.values(bundle ?? {}).filter(entry => entry.type === 'chunk' && entry.isDynamicEntry
+                        && ['PublicProfile', 'MyStores'].includes(entry.name)).map(entry => ({
+                        tag: 'meta', attrs: { name: 'reserve-page-' + entry.name, content: '/' + entry.fileName },
+                    }));
+                },
+            },
+        },
         siteOrigins({ appOrigin: process.env.VITE_APP_ORIGIN || env.VITE_APP_ORIGIN }),
     ],
 

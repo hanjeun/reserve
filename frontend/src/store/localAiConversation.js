@@ -37,6 +37,7 @@ function chronological(left, right) {
     return left.id < right.id ? -1 : 1;
 }
 const sessions = new Map();
+const pendingThreadRemovals = new Set();
 let current;
 export const memorySizes = { short: 2, balanced: 8, wide: 16 };
 const speeds = ['normal', 'fast'];
@@ -643,8 +644,10 @@ function createConversation(memberId, threadId) {
             state.setState({ contextEnabled: enabled, appearanceGrant: null });
         },
         async clear({ leave = false, createdAt } = {}) {
-            if (!active || state.getState().clearing) return false;
-            const emptyAt = leave ? undefined : (state.getState().turns.at(-1)?.createdAt ?? createdAt ?? Date.now());
+            if (active && !leave && state.getState().historyLoading) await restore();
+            const { clearing, turns } = state.getState();
+            if (!active || clearing || (!leave && !turns.length)) return false;
+            const emptyAt = leave ? undefined : (turns.at(-1)?.createdAt ?? createdAt ?? Date.now());
             void cancel();
             state.setState({ clearing: true, pendingId: null });
             try {
@@ -735,11 +738,17 @@ export function activeAiThreads(memberId, includeSaved = true) {
     return rows;
 }
 
-export async function clearAiThread(memberId, threadId, leave, createdAt) {
+export async function clearAiThread(memberId, { threadId, question, createdAt }, leave) {
+    if (!leave && question == null) return false;
+    const operation = JSON.stringify([memberId, threadId]);
+    if (pendingThreadRemovals.has(operation)) return false;
     const session = sessions.get(threadId);
     if (session?.memberId === memberId) return session.clear({ leave, createdAt });
     const key = threadKey(memberId, threadId);
-    await deleteAiHistory(key, leave ? undefined : createdAt);
+    // 목록에서만 연 방은 clearing 상태를 보관할 대화 세션이 없어요.
+    pendingThreadRemovals.add(operation);
+    try { await deleteAiHistory(key, leave ? undefined : createdAt); }
+    finally { pendingThreadRemovals.delete(operation); }
     if (typeof window.BroadcastChannel === 'function') {
         const channel = new window.BroadcastChannel(`reserve-local-ai:${key}`);
         channel.postMessage('cleared');

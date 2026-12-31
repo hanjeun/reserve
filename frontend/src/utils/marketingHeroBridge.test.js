@@ -360,6 +360,45 @@ it('스크롤이 멈췄을 때 보이는 시연만 시작하고 이미 열린 �
     expect(second.dataset.previewFailed).toBeUndefined();
 });
 
+it('모바일에서 보이는 기기의 높이가 급변할 때만 한 번 보간하고 모션 줄이기를 지켜요', () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('IntersectionObserver', undefined);
+    const reduced = { matches: false };
+    vi.stubGlobal('matchMedia', () => reduced);
+    let changed;
+    vi.stubGlobal('ResizeObserver', class {
+        constructor(callback) { changed = callback; }
+        observe() {}
+        disconnect() {}
+    });
+    document.body.innerHTML = '<div class="marketing-phone"><div class="marketing-phone-screen">'
+        + '<iframe data-service-preview data-preview-src="about:blank"></iframe></div></div>';
+    const screen = document.querySelector('.marketing-phone-screen');
+    const phone = screen.parentElement, cancel = vi.fn();
+    phone.animate = vi.fn(() => ({ cancel }));
+    screen.querySelector('iframe').getBoundingClientRect = () => ({ top: 0, bottom: 100, height: 100 });
+    const previews = installServicePreviews(document);
+    cleanups.push(previews.dispose);
+    const resize = scale => changed([{ target: screen, contentRect: { width: 402 * scale, height: 874 * scale } }]);
+    resize(0.5);
+    resize(0.51);
+    expect(phone.animate).not.toHaveBeenCalled();
+    resize(0.6);
+    resize(0.6);
+    window.dispatchEvent(new Event('resize'));
+    expect(phone.animate).toHaveBeenCalledOnce();
+    expect(Number(screen.style.getPropertyValue('--phone-scale'))).toBeCloseTo(0.6);
+    reduced.matches = true;
+    resize(0.5);
+    expect(cancel).toHaveBeenCalledOnce();
+    reduced.matches = false;
+    vi.stubGlobal('innerWidth', 430);
+    resize(0.7);
+    expect(phone.animate).toHaveBeenCalledOnce();
+});
+
 it('보이는 기기의 크기를 먼저 맞추고 응답이 없으면 같은 미리보기를 다시 열 수 있어요', () => {
     vi.useFakeTimers();
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);

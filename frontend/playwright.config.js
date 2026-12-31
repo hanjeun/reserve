@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 import process from 'node:process';
 
 const serveBuild = process.env.RESERVE_E2E_DIST === 'true';
+const usePreview = !process.env.CI && !serveBuild && process.env.RESERVE_E2E_LOCAL_PREVIEW === 'true';
 
 export default defineConfig({
     testDir: './e2e',
@@ -14,14 +15,14 @@ export default defineConfig({
     reporter: process.env.CI ? 'github' : 'list',
     expect: { timeout: 15_000 },
     use: {
-        baseURL: 'http://127.0.0.1:4173',
+        baseURL: usePreview ? 'http://localhost:5173' : 'http://127.0.0.1:4173',
         trace: 'on-first-retry',
         screenshot: 'only-on-failure',
         contextOptions: {
             reducedMotion: 'reduce',
         },
     },
-    webServer: {
+    webServer: usePreview ? undefined : {
         command: serveBuild
             ? 'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort'
             : 'npm run dev -- --host 127.0.0.1 --port 4173',
@@ -40,7 +41,7 @@ export default defineConfig({
         },
         ...(process.env.RESERVE_E2E_WEBKIT === 'true' ? [{
             name: 'iphone-webkit',
-            testMatch: /(?:qr-login|qr-mobile-viewport|chat-history-actions)\.spec\.js$/,
+            testMatch: /(?:qr-login|qr-mobile-viewport|chat-history-actions|page-recovery)\.spec\.js$/,
             use: { ...devices['iPhone 15 Pro'], browserName: 'webkit' },
         }] : []),
     ],

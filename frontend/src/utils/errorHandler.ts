@@ -1,10 +1,13 @@
 type ApiErrorInfo = {
+    name?: string;
+    code?: string;
     message?: string;
     status?: number;
     response?: { status?: number };
     retryAfterSeconds?: number;
     isServiceAdmissionRequired?: boolean;
     isOverloadRateLimited?: boolean;
+    isReadRateLimited?: boolean;
     isResponseUnconfirmed?: boolean;
     isSessionExpired?: boolean;
     isStaleSession?: boolean;

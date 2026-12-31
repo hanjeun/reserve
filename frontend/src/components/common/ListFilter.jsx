@@ -82,7 +82,8 @@ export default function ListFilter({ label = '목록 필터', selects, onApply, 
             {fields.map(field => <section key={field.key} className="reserve-list-filter-group" aria-busy={field.loading || undefined}>
                 <h3>{field.icon}{field.title}{field.loading && <SpinIndicator />}</h3>
                 <SegmentedGrid aria-label={field.title} options={field.options} value={field.selected}
-                    disabled={disabled || field.disabled || field.loading} columns={columnsFor(field.options)} gap={8}
+                    disabled={disabled || field.disabled || field.loading} columns={field.fitContent ? 'auto' : columnsFor(field.options)} gap={8}
+                    className={field.fitContent ? 'reserve-list-filter-fit' : undefined}
                     onChange={onFilterSelect(field.selected, field.canReset ? field.defaultValue : field.selected,
                         next => setDraft(previous => ({ ...previous, [field.key]: next })))} />
                 {field.extra}
@@ -96,6 +97,6 @@ ListFilter.propTypes = {
     selects: PropTypes.arrayOf(PropTypes.shape({
         key: PropTypes.string, ariaLabel: PropTypes.string, placeholder: PropTypes.string, value: PropTypes.any,
         defaultValue: PropTypes.any, options: PropTypes.array.isRequired, onChange: PropTypes.func,
-        icon: PropTypes.node, extra: PropTypes.node, disabled: PropTypes.bool, loading: PropTypes.bool,
+        icon: PropTypes.node, extra: PropTypes.node, disabled: PropTypes.bool, loading: PropTypes.bool, fitContent: PropTypes.bool,
     })).isRequired,
 };

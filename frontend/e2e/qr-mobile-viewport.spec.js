@@ -233,6 +233,37 @@ test.describe('소개 사이트', () => {
     // 빌드 검사에서도 해당 장면의 로컬 출처 하나만 허용해요.
     if (introduction) test.use({ baseURL: localOrigin(introduction) });
 
+    test('바 높이가 바뀌어도 통계 필터와 휴대폰 시연은 함께 맞춰져요', async ({ page, isMobile, flow }) => {
+        test.skip(!isMobile || !introduction, '격리된 소개 프리뷰 주소를 지정할 때만 실행해요.');
+        await page.setViewportSize(portrait);
+        await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'dark' });
+        await page.goto('/');
+        await page.getByRole('navigation', { name: '소개 단계' }).getByRole('button', { name: '사업자 통계' }).click();
+        const selector = 'iframe[data-service-preview="business"][data-preview-ready]';
+        const preview = page.frameLocator(selector);
+        await preview.getByRole('button', { name: '통계 가게 필터' }).click();
+        const choices = preview.locator('.reserve-list-filter-fit');
+        await expect(choices).toBeVisible();
+        const sizes = await choices.evaluate(group => [...group.querySelectorAll('[role=radio]')].map(radio => radio.offsetWidth / group.clientWidth));
+        expect(sizes[0]).toBeLessThan(0.8);
+        expect(sizes[1]).toBeLessThan(sizes[0]);
+        const phone = page.locator('.marketing-phone').filter({ has: page.locator(selector) });
+        const measure = () => phone.evaluate(node => {
+            const screen = node.querySelector('.marketing-phone-screen');
+            const scale = Number(getComputedStyle(screen).getPropertyValue('--phone-scale'));
+            const width = screen.getBoundingClientRect().width;
+            return Math.abs(width - 402 * scale) < 2 && !node.getAnimations().length ? Math.round(width) : 0;
+        });
+        await expect.poll(measure).toBeGreaterThan(0);
+        const original = await measure();
+        await page.setViewportSize(expanded);
+        await expect.poll(measure).toBeGreaterThan(original);
+        await page.setViewportSize(portrait);
+        await expect.poll(measure).toBe(original);
+        await expect(choices).toBeVisible();
+        expect([flow.issued, flow.exchanges, flow.lists]).toEqual([0, 0, 0]);
+    });
+
     test('모바일 소개 장면은 바 높이가 바뀌어도 다음 제목을 가리고 가로에서는 내용을 볼 수 있다', async ({ page, isMobile, flow }) => {
         test.skip(!isMobile || !introduction, '격리된 소개 프리뷰 주소를 지정할 때만 실행해요.');
         await page.setViewportSize(portrait);

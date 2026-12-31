@@ -1,6 +1,7 @@
 import { QueryCache, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reservationKeys } from './queryKeys';
+import { retryDirectoryRead } from './queryReadPolicy';
 import {
     clearDeniedQueryData, createLiveQueryRefresh, isBlockingListReadError, isLiveReadQuery, liveUpdateMatches,
     liveReadInterval, nextLiveRefreshDelay, nextNewsBoundary, parseLiveUpdate,
@@ -21,6 +22,30 @@ const deferred = () => {
     return { promise, resolve };
 };
 afterEach(() => { clients.forEach(value => value.clear()); clients.length = 0; });
+
+describe('내 가게와 프로필 읽기 복구', () => {
+    it('서버 응답 없이 끊긴 조회는 세 번째 요청까지 복구하고 멈춰요', async () => {
+        const queryFn = vi.fn().mockRejectedValueOnce(new Error('서버에 연결할 수 없어요.'))
+            .mockRejectedValueOnce({ code: 'ERR_NETWORK' }).mockResolvedValueOnce([{ id: 1 }]);
+        const data = await client().fetchQuery({ queryKey: ['stores', 'my'], queryFn, retry: retryDirectoryRead, retryDelay: 0 });
+        expect(queryFn).toHaveBeenCalledTimes(3);
+        expect(data).toEqual([{ id: 1 }]);
+        expect(retryDirectoryRead(2, { code: 'ERR_NETWORK' })).toBe(false);
+    });
+
+    it('거부·제한·취소·세션 만료는 반복하지 않고 시간 초과와 서버 오류는 한 번만 재시도해요', () => {
+        for (const error of [{ status: 429 }, { response: { status: 403 } }, { status: 401 }, { status: 404 },
+            { status: 410 }, { status: 422 }, { status: 503, retryAfterSeconds: 3 }, { isStaleSession: true },
+            { isServiceAdmissionRequired: true }, { isOverloadRateLimited: true }, { isSessionExpired: true },
+            { code: 'ERR_CANCELED' }, { name: 'CanceledError' }, { isReadRateLimited: true }, new DOMException('취소', 'AbortError')]) {
+            expect(retryDirectoryRead(0, error)).toBe(false);
+        }
+        for (const error of [{ status: 502, code: 'ERR_NETWORK' }, { code: 'ETIMEDOUT' }]) {
+            expect(retryDirectoryRead(0, error)).toBe(true);
+            expect(retryDirectoryRead(1, error)).toBe(false);
+        }
+    });
+});
 
 describe('metadata update routing', () => {
     it('refreshes only customer review histories and rating lists for the changed store', () => {

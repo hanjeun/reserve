@@ -1,5 +1,6 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import feedService from '../services/feedService';
+import { retryDirectoryRead } from './queryReadPolicy';
 import type { Id } from '../services';
 
 export const feedKeys = {
@@ -24,7 +25,7 @@ export const useFeedConfig = (enabled = true) => useQuery({
 });
 
 export const useFeedProfile = (enabled?: boolean) => useQuery({
-    queryKey: feedKeys.profile(), queryFn: ({ signal }) => feedService.myProfile(signal), enabled,
+    queryKey: feedKeys.profile(), queryFn: ({ signal }) => feedService.myProfile(signal), enabled, retry: retryDirectoryRead,
 });
 
 export const invalidateFeed = (client: QueryClient) => Promise.all([

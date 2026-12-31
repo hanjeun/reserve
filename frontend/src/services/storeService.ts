@@ -49,7 +49,7 @@ const storeService = {
     getRegions: () => api.get<Region[]>(API_ENDPOINTS.STORE.REGIONS),
     getStoreById: (storeId: Id) => api.get<Store>(API_ENDPOINTS.STORE.DETAIL(storeId)),
     getStoreForEdit: (storeId: Id) => api.get<Store>(API_ENDPOINTS.STORE.EDIT(storeId)),
-    getMyStores: () => api.get<Store[]>(API_ENDPOINTS.STORE.MY_STORES),
+    getMyStores: (signal?: AbortSignal) => api.get<Store[]>(API_ENDPOINTS.STORE.MY_STORES, { signal }),
     getMyStoreComparison: (range: string, signal?: AbortSignal) => api.get<ComparisonRow[]>(API_ENDPOINTS.STORE.MY_STATISTICS, { params: { range }, signal }),
     toggleAutoApproval: (storeId: Id, enabled: boolean, expectedEnabled?: boolean) => api.patch<Store>(API_ENDPOINTS.STORE.AUTO_APPROVAL(storeId), null, {
         params: expectedEnabled === undefined ? { enabled } : { enabled, expectedEnabled },

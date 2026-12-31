@@ -28,6 +28,23 @@ describe('TEST 가상 정산 요청', () => {
             : { content: [{ paymentId: 7, reservationCode: 'TEST-NOSHOW', balance: 10000, held: false, state: 'READY' }], hasNext: false }));
     });
 
+    it.each([
+        ['2026-12-31T14:59:59Z', '2026-12'],
+        ['2026-12-31T15:00:00Z', '2027-01'],
+        ['2027-08-31T15:00:00Z', '2027-09'],
+    ])('한국 시간 기준 %s의 정산 목록과 합계를 %s로 조회해요', async (instant, month) => {
+        vi.setSystemTime(new Date(instant));
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(<MemoryRouter><QueryClientProvider client={client}><TestSettlementTab /></QueryClientProvider></MemoryRouter>);
+        await waitFor(() => expect(fixture.get).toHaveBeenCalledWith('/api/business/settlements', expect.objectContaining({
+            params: { storeId: 9, page: 0, month },
+        })));
+        expect(fixture.get).toHaveBeenCalledWith('/api/business/settlements/monthly', expect.objectContaining({
+            params: { storeId: 9, month },
+        }));
+        client.clear();
+    });
+
     it('uses the shared page control with the server total and hides it for an empty list', async () => {
         fixture.get.mockImplementation(path => Promise.resolve(path.endsWith('/status') ? { enabled: true }
             : path.endsWith('/monthly') ? monthlySummary : {

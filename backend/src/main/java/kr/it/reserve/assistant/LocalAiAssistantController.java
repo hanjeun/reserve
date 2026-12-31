@@ -192,11 +192,11 @@ class LocalAiAssistantController {
                     events.error(rejected);
                     return null;
                 } catch (BusinessException failure) {
-                    recordFailure("TURN_PROCESSING", failure.getStatus().value());
+                    recordFailure(TurnFailure.TURN_PROCESSING, failure.getStatus().value());
                     events.event("error", "status", failure.getStatus().value());
                     return null;
                 } catch (RuntimeException unavailable) {
-                    recordFailure("TURN_INTERNAL", HttpStatus.SERVICE_UNAVAILABLE.value());
+                    recordFailure(TurnFailure.TURN_INTERNAL, HttpStatus.SERVICE_UNAVAILABLE.value());
                     events.event("error", "status", HttpStatus.SERVICE_UNAVAILABLE.value());
                     return null;
                 }
@@ -222,9 +222,11 @@ class LocalAiAssistantController {
         log.info("AI request rejected: reason={}, status={}", failure.reason(), failure.getStatus().value());
     }
 
-    private void recordFailure(String reason, int status) {
-        if (metrics != null) metrics.failure(reason, status);
-        log.info("AI response failed: reason={}, status={}", reason, status);
+    private enum TurnFailure { TURN_PROCESSING, TURN_INTERNAL }
+
+    private void recordFailure(TurnFailure category, int status) {
+        if (metrics != null) metrics.failure(category.name(), status);
+        log.info("AI response failed: reason={}, status={}", category.name(), status);
     }
 
     private record Request(Member member, OpenAiStoreSearch.Reasoning reasoning, String currentStore, String sessionId, boolean localModel) {}

@@ -153,7 +153,7 @@ final class OpenAiStoreSearch {
                                 ? LocalAiFailure.Reason.PROVIDER_REQUEST : LocalAiFailure.Reason.PROVIDER_UNAVAILABLE;
                     };
                     // 응답 본문·헤더에는 인증 정보나 사용자 입력이 포함될 수 있어요.
-                    log.info("AI provider request rejected: status={}, reason={}", status.value(), reason);
+                    log.info("AI provider request rejected: status={}, reason={}", status.value(), reason.name());
                     throw new LocalAiFailure(reason);
                 }
                 InputStream input = response.getBody();

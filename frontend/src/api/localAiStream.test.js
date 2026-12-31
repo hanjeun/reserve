@@ -30,6 +30,30 @@ afterEach(async () => {
 });
 
 describe('로컬 AI 응답 스트림', () => {
+    it.each([['v1', '/api/v1/ai/turns/stream'], ['', '/api/ai/turns/stream']])('버전 %s에서 일반 질문은 한 번만 보내고 HTTP 200 안의 공급사 거절을 구분해요', async (version, path) => {
+        const requests = [];
+        const payload = { ...question, question: '내용을 설명해줘', reasoningEffort: 'medium' };
+        const error = { type: 'error', status: 503, code: 'PROVIDER_REQUEST', message: 'AI 공급사에서 요청을 받아들이지 않았어요.' };
+        server.on('request', async (request, reply) => {
+            let body = '';
+            request.setEncoding('utf8');
+            for await (const chunk of request) body += chunk;
+            requests.push({ method: request.method, path: request.url, body: JSON.parse(body) });
+            reply.writeHead(200, headers);
+            reply.end(record(error));
+        });
+        vi.stubEnv('DEV', false);
+        vi.stubEnv('VITE_API_VERSION', version);
+        try {
+            await expect(streamLocalAiTurn(payload, { signal: controller.signal })).rejects.toMatchObject({
+                status: 503, data: { code: error.code }, message: error.message,
+            });
+            expect(requests).toEqual([{ method: 'POST', path, body: { ...payload, supportsChatPreferences: true } }]);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('선택한 로컬 모델은 전용 경로로만 보내고 일반 전송으로 재시도하지 않아요', async () => {
         const paths = [];
         let body = '';

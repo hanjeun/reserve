@@ -179,6 +179,25 @@ describe('route chunk loading patterns', () => {
             const { container } = render(<RouteSkeletonPreview pathname="/profile/author" search="?tab=favorites" />, { profile });
             expect(container.querySelector('.reserve-profile-tabs-skeleton')).toBeNull();
         });
+
+        it.each([
+            ['comments', '.reserve-feed-comment-block', '32px'],
+            ['reviews', '.reserve-review-list-row', '36px'],
+        ])('프로필 %s 탭에서는 게시물 사진 대신 해당 목록의 행과 도구를 표시해요', (tab, selector, size) => {
+            const { container } = render(<RouteSkeletonPreview pathname="/profile" search={`?tab=${tab}`} />, { profile });
+            const rows = container.querySelectorAll(selector);
+            expect(rows).toHaveLength(3);
+            expect(rows[0].querySelector('.reserve-feed-post-avatar > div')).toHaveStyle({ width: size, height: size });
+            expect(rows[0].querySelectorAll('.reserve-icon-tool--skeleton')).toHaveLength(2);
+            expect(container.querySelector('.reserve-feed-gallery, button, input, a')).toBeNull();
+        });
+
+        it('현재 프로필에 없는 탭을 요청하면 선택된 게시물 탭과 본문 골격을 맞춰요', () => {
+            const { container } = render(<RouteSkeletonPreview pathname="/profile" search="?tab=comments" />, { profile: null });
+            expect(container.querySelector('.reserve-route-panel-tab.is-active')).toHaveTextContent('게시물');
+            expect(container.querySelector('.reserve-feed-comment-block')).toBeNull();
+            expect(container.querySelector('.reserve-feed-skeleton .reserve-feed-gallery')).toBeInTheDocument();
+        });
     });
 
     it('mirrors profile, account editing, login security and app settings cards', () => {
@@ -469,6 +488,18 @@ describe('route chunk loading patterns', () => {
         expect(container.querySelectorAll('.reserve-workspace-menu-group')).toHaveLength(4);
         expect(container.querySelector('.reserve-filter-toolbar')).toBeInTheDocument();
         expect(container.textContent).toContain('사업자번호');
+    });
+
+    it.each([
+        ...ADMIN_WORKSPACE_GROUPS.flatMap(group => group.items.map(item => ['/admin', item.key, item.label])),
+        ...BUSINESS_WORKSPACE_GROUPS.flatMap(group => group.items.map(item => ['/business', item.key, item.label])),
+    ])('%s의 %s 메뉴를 바로 열면 제목과 본문 모두 골격이 있어요', (pathname, tab, label) => {
+        const { container } = render(<RouteSkeletonPreview pathname={pathname} search={`?tab=${tab}`} />);
+        expect(container.querySelector('.reserve-workspace-heading')).toHaveTextContent(label);
+        const content = container.querySelector('.reserve-workspace-content');
+        expect(content.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+        expect(content.querySelector('.reserve-skeleton-block')).toBeInTheDocument();
+        expect(content.querySelector('button:not(:disabled), input:not(:disabled), a[href]')).toBeNull();
     });
 
     it.each([

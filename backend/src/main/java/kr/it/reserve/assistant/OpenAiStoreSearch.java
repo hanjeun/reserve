@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import io.modelcontextprotocol.spec.McpSchema;
 import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.global.error.BusinessException;
+import kr.it.reserve.global.error.ChatException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -137,22 +138,37 @@ final class OpenAiStoreSearch {
         try {
             return client.post().uri("/v1/responses").accept(stream == null ? MediaType.APPLICATION_JSON : MediaType.TEXT_EVENT_STREAM)
                     .body(requestJson.writeValueAsBytes(body)).exchange((request, response) -> {
+                var status = response.getStatusCode();
+                if (!status.is2xxSuccessful()) {
+                    var reason = switch (status.value()) {
+                        case 401, 403 -> LocalAiFailure.Reason.PROVIDER_MAINTENANCE;
+                        case 402 -> LocalAiFailure.Reason.PROVIDER_CREDITS;
+                        case 429 -> {
+                            InputStream input = response.getBody();
+                            if (watchBody != null) watchBody.accept(input);
+                            JsonNode error = mapper.readTree(input.readNBytes(MAX_RESPONSE_BYTES));
+                            yield failureReason(error == null ? "" : error.path("error").path("code").asText());
+                        }
+                        default -> status.is4xxClientError()
+                                ? LocalAiFailure.Reason.PROVIDER_REQUEST : LocalAiFailure.Reason.PROVIDER_UNAVAILABLE;
+                    };
+                    // 응답 본문·헤더에는 인증 정보나 사용자 입력이 포함될 수 있어요.
+                    log.info("AI provider request rejected: status={}, reason={}", status.value(), reason);
+                    throw new LocalAiFailure(reason);
+                }
                 InputStream input = response.getBody();
                 if (watchBody != null) watchBody.accept(input);
-                 if (response.getStatusCode().value() == 402) throw new LocalAiFailure(LocalAiFailure.Reason.PROVIDER_CREDITS);
-                if (response.getStatusCode().value() == 429) {
-                    JsonNode error = mapper.readTree(input.readNBytes(MAX_RESPONSE_BYTES));
-                    throw failure(error == null ? "" : error.path("error").path("code").asText());
-                }
-                if (!response.getStatusCode().is2xxSuccessful()) throw aiUnavailable();
                 if (stream != null && !MediaType.TEXT_EVENT_STREAM.isCompatibleWith(response.getHeaders().getContentType())) throw aiUnavailable();
                 var answer = parse(stream == null ? mapper.readTree(input.readNBytes(MAX_RESPONSE_BYTES)) : stream.read(input),
                         turn.continuing(), (String) body.get("model"));
                 if (answer.tool() != null && (noTools || stream != null && stream.hasForwardedText())) throw aiUnavailable();
                 return answer;
             });
-        } catch (RestClientException | JsonProcessingException failure) {
-            throw aiUnavailable();
+        } catch (ChatException | JsonProcessingException invalid) {
+            throw new LocalAiFailure(LocalAiFailure.Reason.PROVIDER_RESPONSE);
+        } catch (RestClientException failure) {
+            throw new LocalAiFailure(failure.getCause() instanceof JsonProcessingException
+                    ? LocalAiFailure.Reason.PROVIDER_RESPONSE : LocalAiFailure.Reason.PROVIDER_CONNECTION);
         }
     }
 
@@ -262,13 +278,17 @@ final class OpenAiStoreSearch {
         return new Answer(text.toString(), call, model, payload.path("usage"));
     }
 
-    static RuntimeException failure(String code) {
+    static LocalAiFailure failure(String code) {
+        return new LocalAiFailure(failureReason(code));
+    }
+
+    private static LocalAiFailure.Reason failureReason(String code) {
         return switch (code) {
-            case "credit_balance_exhausted" -> new LocalAiFailure(LocalAiFailure.Reason.PROVIDER_CREDITS);
+            case "credit_balance_exhausted" -> LocalAiFailure.Reason.PROVIDER_CREDITS;
             case "insufficient_quota", "organization_spend_limit_exceeded", "project_spend_limit_exceeded",
-                    "organization_usage_limit_exceeded" -> new LocalAiFailure(LocalAiFailure.Reason.PROVIDER_QUOTA);
-            case "rate_limit_exceeded", "slow_down" -> new LocalAiFailure(LocalAiFailure.Reason.PROVIDER_RATE);
-            default -> aiUnavailable();
+                    "organization_usage_limit_exceeded" -> LocalAiFailure.Reason.PROVIDER_QUOTA;
+            case "rate_limit_exceeded", "slow_down" -> LocalAiFailure.Reason.PROVIDER_RATE;
+            default -> LocalAiFailure.Reason.PROVIDER_UNAVAILABLE;
         };
     }
 

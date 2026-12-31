@@ -53,7 +53,8 @@ export function useSkeletonShown() {
 export function useMarkSkeletonShown(elementRef, pageLoading = true) {
     const presentation = useContext(LoadingPresentationContext);
     useLayoutEffect(() => {
-        if (!presentation || !pageLoading) return;
+        // 첫 골격을 확인한 뒤에는 같은 화면의 나머지 블록을 다시 측정하지 않아요.
+        if (!presentation || !pageLoading || presentation.getSnapshot()) return;
         // 숨긴 탭·메신저에 남아 있는 골격을 실제 페이지 로딩으로 오인하지 않는다.
         if (elementRef && !elementRef.current?.getClientRects().length) return;
         presentation.markSkeletonShown();

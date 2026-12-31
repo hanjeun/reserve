@@ -41,7 +41,9 @@ public class Member implements LoginIdentity {
     private String mailAddressVersion;
 
     public void setEmail(String email) {
-        if (!sameMailAddress(email)) mailAddressVersion = null;
+        // 대소문자만 달라져도 저장 원문을 바꾸면 기존 동의 증빙과 맞지 않아요.
+        if (sameMailAddress(email)) return;
+        mailAddressVersion = null;
         this.email = email;
     }
 

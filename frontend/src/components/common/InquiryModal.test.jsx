@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import api from '../../api/axios';
 import AppFooter from '../layout/Footer';
+import { WorkspaceNavigationContext } from '../layout/workspaceNavigation';
 import InquiryModal from './InquiryModal';
 
 vi.mock('../../api/axios', () => ({ default: { post: vi.fn() } }));
@@ -12,6 +13,35 @@ vi.mock('../../hooks', async importOriginal => ({
 }));
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('빈 문의와 원래대로 지운 입력은 바로 닫고 실제 연락처와 본문은 보호해요', async () => {
+    const user = userEvent.setup();
+    const changes = [];
+    const guard = {
+        register: () => () => {},
+        requestLeave: async (_, read) => { changes.push(read().dirty); return false; },
+    };
+    render(<MemoryRouter><WorkspaceNavigationContext.Provider value={guard}>
+        <InquiryModal open onClose={vi.fn()} />
+    </WorkspaceNavigationContext.Provider></MemoryRouter>);
+    const form = within(await screen.findByRole('dialog'));
+    const close = form.getByRole('button', { name: '취소' });
+    await user.click(close);
+    await user.click(form.getByRole('radio', { name: '결제' }));
+    await user.click(close);
+    const name = form.getByPlaceholderText('이름');
+    await user.type(name, '문의자');
+    await user.click(close);
+    await user.clear(name);
+    const body = form.getByPlaceholderText('문의하실 내용을 자세히 적어주세요.');
+    await user.type(body, '본문');
+    await user.click(close);
+    await user.clear(body);
+    await user.type(body, '  ');
+    await user.click(close);
+    expect(changes).toEqual([false, false, true, true, false]);
+    expect(api.post).not.toHaveBeenCalled();
+});
 
 it('푸터에서 여덟 문의 유형을 열고 요청을 보내기 전에 선택 색만 바꿔요', async () => {
     const user = userEvent.setup();

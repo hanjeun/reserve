@@ -386,6 +386,14 @@ it('saves to the draft hub, reopens the associated editor, and clears the draft 
     expect(modal().getByRole('radio', { name: '광고성 메일' })).toBeChecked();
     expect(modal().getByRole('textbox', { name: '내용' })).toHaveValue('작성한 본문');
     expect(createUrl).toHaveBeenLastCalledWith(photo);
+    const save = modal().getByRole('button', { name: '임시저장' });
+    expect(save).toBeDisabled();
+    await user.click(modal().getByRole('radio', { name: '일반 안내' }));
+    expect(save).toBeEnabled();
+    await user.click(modal().getByRole('radio', { name: '광고성 메일' }));
+    expect(save).toBeDisabled();
+    expect(saveMailDraft).toHaveBeenCalledTimes(1);
+    expect(deleteMailDraft).not.toHaveBeenCalled();
     await user.click(modal().getByRole('button', { name: '미리보기' }));
     await modal().findByTitle('발송될 메일 디자인');
     expect(modal().getByText('광고성 메일')).toBeVisible();

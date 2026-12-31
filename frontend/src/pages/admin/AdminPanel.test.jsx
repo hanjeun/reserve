@@ -1,10 +1,14 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import AdminPanel from './AdminPanel';
 
 vi.mock('../../hooks/useDocumentTitle', () => ({ default: vi.fn() }));
-vi.mock('../../components/admin/MailboxTab', () => ({ default: () => <div>메일함 화면</div> }));
+const imports = vi.hoisted(() => ({ mailbox: 0 }));
+vi.mock('../../components/admin/MailboxTab', () => {
+    imports.mailbox++;
+    return { default: () => <div>메일함 화면</div> };
+});
 vi.mock('../../components/admin/ReportQueuePanel', () => ({ default: () => <div>신고 통합 화면</div> }));
 vi.mock('../../components/admin/TrashTab', () => ({ default: () => <div>휴지통 화면</div> }));
 vi.mock('../../components/admin/AuditLogTab', () => ({ default: () => <div>로그 화면</div> }));
@@ -22,6 +26,19 @@ function LocationProbe() {
 }
 
 describe('AdminPanel navigation', () => {
+    it('휴지통 진입 시 메일함 코드를 받지 않고 처음 연 탭의 작업을 보존해요', async () => {
+        render(<MemoryRouter initialEntries={['/admin?tab=trash']}><AdminPanel /></MemoryRouter>);
+        const navigation = within(screen.getByRole('navigation', { name: '관리자 패널 메뉴' }));
+        const trash = await screen.findByText('휴지통 화면');
+        expect(imports.mailbox).toBe(0);
+        fireEvent.click(navigation.getByRole('link', { name: '메일함' }));
+        expect(await screen.findByText('메일함 화면')).toBeVisible();
+        expect(imports.mailbox).toBe(1);
+        expect(trash).not.toBeVisible();
+        fireEvent.click(navigation.getByRole('link', { name: '휴지통' }));
+        expect(screen.getByText('휴지통 화면')).toBe(trash);
+        expect(trash).toBeVisible();
+    });
     it('관리자에게 본인 가게 소식 메뉴와 같은 소식 관리 화면을 제공해요', async () => {
         render(<MemoryRouter initialEntries={['/admin?tab=news']}><AdminPanel /></MemoryRouter>);
         const navigation = within(screen.getByRole('navigation', { name: '관리자 패널 메뉴' }));

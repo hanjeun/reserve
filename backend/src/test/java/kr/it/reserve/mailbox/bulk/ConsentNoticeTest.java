@@ -276,6 +276,19 @@ class ConsentNoticeTest {
         assertThat(recipients.current(List.of(ADDRESS, changed), clock.millis())).isEmpty();
     }
 
+    @Test
+    void legacyMixedCaseAddressIsMatchedByKeyButVerifiedAgainstTheOriginalSpelling() {
+        String original = "Member@Example.test";
+        var member = Member.builder().id(7L).email(original).marketingAgreed(true).build();
+        ReflectionTestUtils.setField(member, "mailAddressVersion", VERSION);
+        db.update("UPDATE member SET email = ? WHERE member_id = 7", original);
+        record(1, member);
+        var recipients = new MarketingMailRecipients(db, Optional.of(store));
+        assertThat(recipients.current(List.of(original), clock.millis())).containsOnlyKeys(ADDRESS);
+        db.update("UPDATE member SET email = ? WHERE member_id = 7", ADDRESS);
+        assertThat(recipients.allows(ADDRESS)).isFalse();
+    }
+
     private void changeAddress(String next, boolean verified) {
         var member = Member.builder().id(7L).email(next).marketingAgreed(true).build();
         if (verified) assertThat(member.confirmMailAddress(next)).isTrue();

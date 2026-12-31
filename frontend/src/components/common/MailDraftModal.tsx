@@ -19,6 +19,7 @@ type DraftProps = {
     sending?: boolean;
     sendText?: string;
     navigationDirty?: boolean;
+    draftChanged?: boolean;
     previewFields: readonly { label: string; value: ReactNode }[];
     loadPreview: (signal: AbortSignal) => Promise<string>;
     children?: ReactNode;
@@ -53,7 +54,7 @@ function previewFailure(error: unknown) {
 }
 
 export default function MailDraftModal({
-    title, open, onClose, validate, onSend, sending, sendText = '보내기', navigationDirty,
+    title, open, onClose, validate, onSend, sending, sendText = '보내기', navigationDirty, draftChanged = navigationDirty,
     previewFields, loadPreview, children, initialPhotos = EMPTY_PHOTOS, onSaveDraft, onDraftSaved, allowDocuments = false,
 }: DraftProps) {
     const [reviewing, setReviewing] = useState(false);
@@ -86,7 +87,7 @@ export default function MailDraftModal({
     const limit = allowDocuments ? MAX_MAIL_FILES : MAX_PHOTOS;
     const photos = files.filter(file => file.kind === 'image');
     const documents = files.filter(file => file.kind !== 'image');
-    const dirty = navigationDirty || files.length !== initialPhotos.length
+    const attachmentsChanged = files.length !== initialPhotos.length
         || files.some((file, index) => file.originFileObj !== initialPhotos[index]);
 
     const afterClose = () => {
@@ -177,9 +178,9 @@ export default function MailDraftModal({
         afterClose={afterClose} onSubmit={submit} submitting={sending} submitDisabled={preparing}
         submitText={reviewing ? (previewError ? '다시 불러오기' : sendText) : '미리보기'} cancelText={reviewing ? '수정하기' : '취소'}
         onCancelAction={reviewing ? edit : undefined} scrollResetKey={reviewing ? 1 : 0}
-        navigationDirty={dirty} onSaveDraft={onSaveDraft && persistDraft} draftSaving={draftSaving}
+        navigationDirty={navigationDirty || attachmentsChanged} onSaveDraft={onSaveDraft && persistDraft} draftSaving={draftSaving}
         extraAction={onSaveDraft && !reviewing && <Button variant="outline" size="sm" onClick={saveAndClose}
-            disabled={!dirty || sending || draftSaving} loading={draftSaving}>임시저장</Button>}>
+            disabled={!(draftChanged || attachmentsChanged) || sending || draftSaving} loading={draftSaving}>임시저장</Button>}>
         {reviewing ? <>
             {previewFields.map(({ label, value }) => <FormField key={label} label={label}>
                 <Paragraph style={{ margin: 0, overflowWrap: 'anywhere' }}>{value}</Paragraph>

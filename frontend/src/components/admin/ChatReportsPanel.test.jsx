@@ -1,11 +1,13 @@
 import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { App as AntApp } from 'antd';
+import { App as AntApp, ConfigProvider } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import ChatReportsPanel from './ChatReportsPanel';
+import ChatRetentionModal from './ChatRetentionModal';
+import WorkspaceNavigationProvider from '../layout/WorkspaceNavigationProvider';
 import { chatService } from '../../services';
 import chatRetentionService from '../../services/chatRetentionService';
 
@@ -19,11 +21,13 @@ vi.mock('../../services', () => ({
     },
 }));
 
-const renderPanel = () => {
+const renderPanel = (Wrapper = React.Fragment) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
     return render(
         <QueryClientProvider client={client}>
-            <MemoryRouter initialEntries={['/admin?tab=reports']}><AntApp><ChatReportsPanel /></AntApp></MemoryRouter>
+            <MemoryRouter initialEntries={['/admin?tab=reports']}><ConfigProvider theme={{ token: { motion: false } }}>
+                <AntApp><Wrapper><ChatReportsPanel /></Wrapper></AntApp>
+            </ConfigProvider></MemoryRouter>
         </QueryClientProvider>,
     );
 };
@@ -134,6 +138,52 @@ describe('ChatReportsPanel', () => {
 
         await waitFor(() => expect(chatService.getReportContext).toHaveBeenCalledWith(9));
         expect(await screen.findAllByText('외부 계좌로 보내세요')).toHaveLength(2);
+    });
+
+    it('충돌 후 다시 불러온 처리 결과와 근거를 수정하지 않으면 닫을 때 다시 묻지 않아요', async () => {
+        const user = userEvent.setup();
+        const report = { id: 5, revision: 0, storeName: '가게31', reporterRole: 'MEMBER', reason: 'SPAM', status: 'OPEN' };
+        chatService.listReports.mockResolvedValue({ content: [report], page: { number: 0, totalPages: 1, totalElements: 1 } });
+        chatService.reviewReport.mockRejectedValueOnce({ status: 409 });
+        let resolveReload;
+        chatService.getReportContext.mockReturnValueOnce(new Promise(resolve => { resolveReload = resolve; }));
+        renderPanel(WorkspaceNavigationProvider);
+        await user.click(await screen.findByRole('button', { name: '처리' }));
+        const dialog = within(await screen.findByRole('dialog'));
+        await user.type(dialog.getByPlaceholderText('확인 내용과 조치 또는 기각 사유를 적어주세요'), '검토');
+        await user.click(dialog.getByRole('button', { name: '처리 저장' }));
+        await user.click(await dialog.findByRole('button', { name: '다시 불러오기' }));
+        await user.click(await screen.findByRole('button', { name: '변경 버리고 다시 불러오기' }));
+        expect(dialog.getByRole('button', { name: '다시 불러오기' })).toHaveAttribute('aria-busy', 'true');
+        const save = dialog.getByRole('button', { name: '처리 저장' });
+        expect(save).toBeDisabled();
+        expect(save).not.toHaveAttribute('aria-busy');
+        expect(dialog.getByRole('button', { name: '취소' })).toBeDisabled();
+        resolveReload({ report: { ...report, revision: 1, status: 'DISMISSED', resolutionNote: '기존 근거' } });
+        await dialog.findByDisplayValue('기존 근거');
+        await waitFor(() => expect(screen.queryByRole('button', { name: '변경 버리고 다시 불러오기' })).not.toBeInTheDocument());
+        await waitFor(() => expect(dialog.getByRole('button', { name: '취소' })).toBeEnabled());
+        await user.click(dialog.getByRole('button', { name: '취소' }));
+        await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(0));
+        expect(chatService.reviewReport).toHaveBeenCalledTimes(1);
+    });
+
+    it('파기 보류를 원래 값으로 되돌리면 저장 확인 없이 보존 설정을 닫아요', async () => {
+        const user = userEvent.setup();
+        const close = vi.fn();
+        chatRetentionService.get.mockResolvedValue({ reportId: 9, revision: 0, category: 'GENERAL_REPORT', hold: false, note: '기존 근거' });
+        render(<QueryClientProvider client={new QueryClient()}>
+            <MemoryRouter initialEntries={['/admin?tab=reports']}><AntApp><WorkspaceNavigationProvider>
+                <ChatRetentionModal reportId={9} onClose={close} />
+            </WorkspaceNavigationProvider></AntApp></MemoryRouter>
+        </QueryClientProvider>);
+        const hold = await screen.findByRole('checkbox', { name: /파기를 보류해요/ });
+        await user.click(hold);
+        expect(hold).toBeChecked();
+        await user.click(hold);
+        await user.click(screen.getByRole('button', { name: '취소' }));
+        expect(close).toHaveBeenCalledTimes(1);
+        expect(chatRetentionService.update).not.toHaveBeenCalled();
     });
 
     it('requires a retention reason and writes only the selected report', async () => {

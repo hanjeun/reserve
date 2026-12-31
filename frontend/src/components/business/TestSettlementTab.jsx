@@ -31,7 +31,9 @@ const monthOption = value => {
 };
 const seoulMonth = () => {
     const parts = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
-    return `${parts.find(part => part.type === 'year').value}-${parts.find(part => part.type === 'month').value}`;
+    // 한국어 날짜 형식은 연·월만 요청하면 한 자리 월을 반환하기도 해요.
+    const month = parts.find(part => part.type === 'month').value.padStart(2, '0');
+    return `${parts.find(part => part.type === 'year').value}-${month}`;
 };
 const MONTH_TOTALS = [
     { key: 'noShowAmount', label: '노쇼 확정액', Icon: WalletOutlined },

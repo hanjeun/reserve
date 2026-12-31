@@ -1,5 +1,6 @@
 package kr.it.reserve.mailbox.service;
 
+import kr.it.reserve.global.common.EmailAddress;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -80,7 +81,7 @@ public class MarketingMailRecipients {
 
     Optional<Consent> consent(String email) {
         if (email == null || email.isBlank()) return Optional.empty();
-        String key = email.toLowerCase(Locale.ROOT);
+        String key = EmailAddress.normalize(email);
         return Optional.ofNullable(current(List.of(key), System.currentTimeMillis()).get(key));
     }
 
@@ -99,6 +100,7 @@ public class MarketingMailRecipients {
         named.query(query, Map.of("addresses", addresses, "current", current,
                 "localOnly", evidence != null && evidence.localOnly()), rs -> {
             String address = rs.getString(1);
+            // 조회 키와 달리 동의 증빙 검증에는 가입 당시의 주소 표기를 유지해요.
             String email = address.toLowerCase(Locale.ROOT);
             if (email.endsWith(".local") || email.endsWith(".invalid")) return;
             String version = rs.getString("mail_address_version");

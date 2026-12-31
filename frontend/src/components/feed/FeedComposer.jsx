@@ -10,6 +10,7 @@ import { useEditorDialog } from '../common/editorDialogContext';
 import PhotoAttachControl from './PhotoAttachControl';
 import useAuthStore from '../../store/useAuthStore';
 import useMessage from '../../hooks/useMessage';
+import useComposerChanges from '../../hooks/useComposerChanges';
 import { invalidateFeed } from '../../hooks/feedQueries';
 import { storeKeys } from '../../hooks/queryKeys';
 import { retryDirectoryRead } from '../../hooks/queryReadPolicy';
@@ -18,6 +19,8 @@ import feedService from '../../services/feedService';
 import { FEED_CONTENT_LIMIT } from '../../utils/feed';
 import { prepareFeedPhoto, reorderFeedPhotos } from '../../utils/feedPhoto';
 import { assertCurrentSession, currentSession } from '../../api/sessionScope';
+
+const postFields = post => ({ content: post?.content || '', region: post?.region || null, storeId: post?.store?.id || null });
 
 export default function FeedComposer({ open, post, profile, config, onClose, onSaved, guard }) {
     const [form] = Form.useForm();
@@ -32,7 +35,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
     const [saveAction, setSaveAction] = useState(null);
     const [persistedTarget, setPersistedTarget] = useState(null);
     const urls = useRef(new Set());
-    const dirty = useRef(false);
+    const { remember, hasChanges } = useComposerChanges(form, images);
     const initialized = useRef(false);
     const original = useRef(null);
     const requestId = useRef(null);
@@ -52,13 +55,13 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
         requestId.current = post ? null : crypto.randomUUID();
         urls.current.forEach(url => URL.revokeObjectURL(url));
         urls.current.clear();
-        form.setFieldsValue({ content: post?.content || '', region: post?.region || null,
-            storeId: post?.store?.id || null });
+        const fields = postFields(post);
+        form.setFieldsValue(fields);
+        remember(fields, post?.images);
         // 새 편집기에만 초기값을 적용해 진행 중인 수정을 덮지 않는다.
         setImages((post?.images || []).map(image => ({ ...image, uid: `saved:${image.id}` })));
         setPreview(false);
-        dirty.current = false;
-    }, [open, post, form]);
+    }, [open, post, form, remember]);
     useEffect(() => () => { urls.current.forEach(url => URL.revokeObjectURL(url)); }, []);
 
     const assertWriting = session => {
@@ -107,6 +110,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
                 return;
             }
             if (!original.current && !retryMatched) {
+                remember(postFields(saved), saved.images);
                 original.current = { id: saved.id, revision: saved.revision, state: saved.state, createdAt: saved.createdAt };
                 setPersistedTarget(original.current);
                 requestId.current = null;
@@ -120,7 +124,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
             original.current = { id: saved.id, revision: saved.revision, state: saved.state, createdAt: saved.createdAt };
             setPersistedTarget(original.current);
             requestId.current = null;
-            dirty.current = false;
+            remember(null);
             await invalidateFeed(client);
             assertCurrentSession(variables.session);
             if (guard && !guard.current()) return;
@@ -165,10 +169,10 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
     };
     const close = () => {
         if (busy || submitLock.current) return;
-        if (!dirty.current) { onClose(); return; }
-        confirm({ title: '작성을 닫을까요?', content: '임시저장하지 않은 내용은 사라져요. 계속 작성하거나 임시저장할 수 있어요.',
+        if (!hasChanges()) { onClose(); return; }
+        confirm({ title: '작성을 닫을까요?', content: '저장하지 않은 변경만 사라져요.',
             okText: '저장하지 않고 닫기', cancelText: '계속 작성', onOk: () => {
-                dirty.current = false;
+                remember(null);
                 onClose();
             } });
     };
@@ -190,19 +194,16 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
                 urls.current.add(url);
                 return { uid: crypto.randomUUID(), file, url };
             });
-            dirty.current = true;
             setImages(current => [...current, ...added]);
         } catch (error) { if (!error.isStaleSession) message.error(error.message); }
         finally { setPreparingPhotos(false); }
     };
     const removeImage = uid => {
         if (busy || submitLock.current) return;
-        dirty.current = true;
         setImages(current => current.filter(image => image.uid !== uid));
     };
     const reorderImages = order => {
         if (busy || submitLock.current) return;
-        dirty.current = true;
         setImages(current => reorderFeedPhotos(current, order));
     };
     const rawStore = owned.find(store => store.id === values.storeId) || (post?.store && post.store.id === values.storeId ? post.store : null);
@@ -221,7 +222,7 @@ export default function FeedComposer({ open, post, profile, config, onClose, onS
         </ModalActionGroup> });
     return <>
         <div hidden={preview}>
-            <Form form={form} layout="vertical" disabled={busy} onValuesChange={() => { dirty.current = true; }}>
+            <Form form={form} layout="vertical" disabled={busy}>
                 <PhotoAttachControl images={images} onSelect={addImages} onRemove={removeImage} onReorder={reorderImages}
                     progressLabel={photoProgress || (preparingPhotos ? '사진을 준비하고 있어요.' : undefined)}
                     maxImages={maxImages} maxBytes={maxBytes} busy={busy} enabled={config.imageEnabled} label="피드 사진" />

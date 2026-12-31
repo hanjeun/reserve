@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { BrowserRouter, useLocation } from 'react-router-dom';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import EditorDialog from '../common/EditorDialog';
 import WorkspaceNavigationProvider from '../layout/WorkspaceNavigationProvider';
 import useWorkspaceNavigate from '../../hooks/useWorkspaceNavigate';
@@ -27,6 +27,26 @@ function Workspace() {
         </EditorDialog>
     </>;
 }
+
+beforeEach(() => confirm.mockClear());
+
+it('가게 소식 제목을 처음 값으로 되돌리면 창 닫기와 메뉴 이동을 막지 않아요', async () => {
+    window.history.replaceState({ idx: 0 }, '', '/business?tab=news');
+    render(<QueryClientProvider client={new QueryClient()}>
+        <BrowserRouter><WorkspaceNavigationProvider><Workspace /></WorkspaceNavigationProvider></BrowserRouter>
+    </QueryClientProvider>);
+
+    const title = await screen.findByRole('textbox', { name: '가게 소식 제목' });
+    const canLeave = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(canLeave()).toBe(true);
+    fireEvent.change(title, { target: { value: '작성 중' } });
+    expect(canLeave()).toBe(false);
+    fireEvent.change(title, { target: { value: '' } });
+    expect(canLeave()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '통계 · 분석', hidden: true }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByText('?tab=analytics')).toBeInTheDocument();
+});
 
 it('clears the navigation guard as soon as unsaved store news is discarded', async () => {
     window.history.replaceState({ idx: 0 }, '', '/business?tab=news');

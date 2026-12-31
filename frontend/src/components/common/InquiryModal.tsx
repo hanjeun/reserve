@@ -108,6 +108,7 @@ const InquiryModal = ({ open, onClose, guard }: InquiryProps) => {
     return (
         <MailDraftModal title="문의하기" open={open} onClose={handleClose}
             validate={validate} onSend={handleSubmit} sending={sending}
+            navigationDirty={Boolean(title.trim() || content.trim() || (!isLoggedIn && (guestName.trim() || guestEmail.trim())))}
             loadPreview={signal => {
                 if (guard && !guard.current()) return Promise.reject(new Error('확인 시간이 지났어요.'));
                 previewedEmail.current = user?.email;

@@ -52,7 +52,7 @@ FormField.propTypes = {
 /**
  * @param {{
  *   title?: React.ReactNode, open?: boolean, onClose?: () => void, afterClose?: () => void,
- *   onCancelAction?: () => void, onSubmit?: () => void, submitting?: boolean,
+ *   onCancelAction?: () => void, onSubmit?: () => void, submitting?: boolean, actionBusy?: boolean,
  *   submitText?: string, cancelText?: string, submitDisabled?: boolean, width?: number, footer?: React.ReactNode,
  *   extraAction?: React.ReactNode, rootClassName?: string, mobileSize?: 'content' | 'tall' | 'form',
  *   mobileSheet?: boolean, transitionName?: string, scrollResetKey?: string | number,
@@ -68,6 +68,7 @@ const FormModal = ({
     onCancelAction,
     onSubmit,
     submitting = false,
+    actionBusy = false,
     submitText = '보내기',
     cancelText = '취소',
     submitDisabled = false,
@@ -86,9 +87,10 @@ const FormModal = ({
     children,
 }) => {
     const contentRef = useRef(null);
-    const requestClose = useWorkspaceDraftGuard({ dirty: open && navigationDirty, busy: open && (submitting || draftSaving),
+    const busy = submitting || actionBusy || draftSaving;
+    const requestClose = useWorkspaceDraftGuard({ dirty: open && navigationDirty, busy: open && busy,
         allowUnload: navigationAllowUnload, onDiscard: onClose, onSave: onSaveDraft });
-    const close = () => requestClose(() => onClose?.(), { discard: false });
+    const close = () => requestClose(() => onClose?.(), { intent: 'close' });
 
     /*
      * 단계가 바뀌면 공용 본문 스크롤만 되돌리고 모달 key를 바꾸지 않아 닫힘 모션을 유지한다.
@@ -118,8 +120,8 @@ const FormModal = ({
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
                         <ModalActions onCancel={onCancelAction && onCancelAction !== onClose ? onCancelAction : close} onConfirm={onSubmit}
                             cancelText={cancelText} confirmText={submitText}
-                            loading={submitting} disabled={submitDisabled || draftSaving}
-                            cancelDisabled={submitting || draftSaving} extraAction={extraAction} />
+                            loading={submitting} disabled={submitDisabled || actionBusy || draftSaving}
+                            cancelDisabled={busy} extraAction={extraAction} />
                     </div>
                 )
             }
@@ -143,6 +145,7 @@ FormModal.propTypes = {
     onCancelAction: PropTypes.func,
     onSubmit: PropTypes.func,
     submitting: PropTypes.bool,
+    actionBusy: PropTypes.bool,
     submitText: PropTypes.string,
     cancelText: PropTypes.string,
     submitDisabled: PropTypes.bool,

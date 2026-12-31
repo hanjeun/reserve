@@ -10,6 +10,7 @@ import kr.it.reserve.config.updates.AccountUpdateInvalidations;
 import kr.it.reserve.email.service.EmailVerificationService;
 import kr.it.reserve.email.repository.EmailVerificationRepository;
 import kr.it.reserve.favorite.repository.FavoriteRepository;
+import kr.it.reserve.global.common.EmailAddress;
 import kr.it.reserve.global.error.MemberException;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.global.security.PwnedPasswordChecker;
@@ -51,6 +52,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -110,11 +113,12 @@ public class MemberService {
             throw new MemberException(PasswordPolicy.MISMATCH_MESSAGE, HttpStatus.BAD_REQUEST);
         }
 
-        if (memberRepository.findByEmail(signupRequest.getEmail()).isPresent()) {
+        String email = EmailAddress.normalize(signupRequest.getEmail());
+        if (memberRepository.findByEmail(email).isPresent()) {
             throw MemberException.conflict("이미 사용 중인 이메일이에요.");
         }
 
-        if (!emailVerificationService.isEmailVerified(signupRequest.getEmail())) {
+        if (!emailVerificationService.isEmailVerified(email)) {
             throw new MemberException("이메일 인증이 필요해요.", HttpStatus.BAD_REQUEST);
         }
 
@@ -126,18 +130,18 @@ public class MemberService {
 
         String encodedPassword = bCryptPasswordEncoder.encode(signupRequest.getPassword());
         // 외부 비밀번호 확인 뒤 코드 검증과 같은 DB 잠금 안에서 만료를 다시 확인한다.
-        emailVerificationService.consumeVerifiedEmail(signupRequest.getEmail(), signupRequest.getVerificationTicket());
+        emailVerificationService.consumeVerifiedEmail(email, signupRequest.getVerificationTicket());
         Member signup = Member.builder()
                 .name(signupRequest.getName())
-                .email(signupRequest.getEmail())
-                .securityContactEmail(signupRequest.getEmail())
+                .email(email)
+                .securityContactEmail(email)
                 .password(encodedPassword)
                 .role(Role.USER)
                 .provider(AuthProvider.LOCAL)
                 .termsAgreed(true)
                 .marketingAgreed(signupRequest.isMarketingAgreed())
                 .build();
-        signup.confirmMailAddress(signupRequest.getEmail());
+        signup.confirmMailAddress(email);
         Member member = memberRepository.save(signup);
         LocalDate recorded = recordMarketingConsent(member, signupRequest.isMarketingAgreed(),
                 MarketingConsentHistory.Source.LOCAL_SIGNUP);
@@ -159,13 +163,20 @@ public class MemberService {
     }
 
     public Member findByEmail(String email) {
-        return memberRepository.findByEmailAndDeletedAtIsNull(email)
-                .orElseThrow(MemberException::notFound);
+        return lookupEmail(email).orElseThrow(MemberException::notFound);
     }
 
     /** 가입 여부를 응답으로 드러내지 않는 호출부가 동일 응답을 만들 수 있도록 미존재 시 null을 반환한다. */
     public Member findByEmailOrNull(String email) {
-        return memberRepository.findByEmailAndDeletedAtIsNull(email).orElse(null);
+        return lookupEmail(email).orElse(null);
+    }
+
+    private Optional<Member> lookupEmail(String email) {
+        String key = EmailAddress.normalize(email);
+        if (key.isBlank()) return Optional.empty();
+        // DB 정렬 규칙에서 악센트 등 다른 문자까지 같은 주소로 취급할 수 있어요.
+        return memberRepository.findByEmailAndDeletedAtIsNull(key)
+                .filter(member -> member.getEmail() != null && member.getEmail().toLowerCase(Locale.ROOT).equals(key));
     }
 
     @Transactional

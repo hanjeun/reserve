@@ -61,6 +61,19 @@ it('선택한 가게의 질문을 직접 제출할 때만 공개 출처를 조�
     expect(screen.getByRole('link', { name: '답변 출처 보기' })).toHaveAttribute('href', sourceUrl);
 });
 
+it('질문을 저장된 문구로 돌려놓으면 공백과 응답 키 순서 차이만으로 저장을 요청하지 않아요', async () => {
+    state.knowledge.mockResolvedValue({ revision: 'initial', items: [{ answer: '10시예요.', question: '개점  시간' }] });
+    show();
+    const question = await screen.findByRole('textbox', { name: '질문 1' });
+    const save = screen.getByRole('button', { name: '저장하기' });
+    expect(save).toBeDisabled();
+    fireEvent.change(question, { target: { value: '마감 시간' } });
+    expect(save).toBeEnabled();
+    fireEvent.change(question, { target: { value: '개점 시간' } });
+    expect(save).toBeDisabled();
+    expect(state.save).not.toHaveBeenCalled();
+});
+
 it('같은 화면에서 문답을 저장한 뒤 미리보기로 그 가게의 답을 확인해요', async () => {
     const items = [{ question: '반려견 동반', answer: '소형견은 입장할 수 있어요.' }];
     state.save.mockResolvedValue({ revision: 'saved', items });

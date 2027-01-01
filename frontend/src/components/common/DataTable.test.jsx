@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import DataTable, { PagedDataTable } from './DataTable';
 
@@ -13,7 +13,7 @@ it('preserves pagination and its focus while replacing the result with a placeho
     const { container, rerender } = render(<PagedDataTable rowKey="id" columns={columns} dataSource={firstRows} pagination={pagination} />);
     try {
         const pager = container.querySelector('.ant-pagination');
-        const button = pager.querySelector('.ant-pagination-item-2');
+        const button = within(pager).getByText('2').closest('[tabindex="0"]');
         button.focus();
         fireEvent.click(button);
         expect(onChange).toHaveBeenCalledExactlyOnceWith(2, 2);

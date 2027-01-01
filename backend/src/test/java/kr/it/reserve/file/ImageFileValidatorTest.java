@@ -1,6 +1,8 @@
 package kr.it.reserve.file;
 
 import kr.it.reserve.file.util.ImageFileValidator;
+import kr.it.reserve.file.util.JpegOrientation;
+import kr.it.reserve.file.util.StoreCoverVariants;
 import kr.it.reserve.global.error.FileException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -9,13 +11,147 @@ import org.springframework.mock.web.MockMultipartFile;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.CRC32;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ImageFileValidatorTest {
+
+    // 위치 필드의 모양만 사용하고 실제 좌표는 넣지 않아요.
+    private static final byte[] PRIVATE = "GPS-PRIVATE".getBytes(StandardCharsets.US_ASCII);
+
+    static MockMultipartFile photoWithMetadata(int direction) throws Exception {
+        var pixels = new BufferedImage(12, 7, BufferedImage.TYPE_INT_RGB);
+        pixels.setRGB(2, 2, 0xff3300);
+        var raw = new ByteArrayOutputStream();
+        ImageIO.write(pixels, "jpeg", raw);
+        byte[] jpeg = raw.toByteArray();
+        byte[] tag = tiff(direction);
+        var out = new ByteArrayOutputStream();
+        out.write(jpeg, 0, 2);
+        out.writeBytes(new byte[]{-1, -31, 0, (byte) (tag.length + 8)});
+        out.writeBytes("Exif\0\0".getBytes(StandardCharsets.US_ASCII));
+        out.writeBytes(tag);
+        out.writeBytes(new byte[]{-1, -31, 0, (byte) (PRIVATE.length + 2)});
+        out.writeBytes(PRIVATE);
+        out.write(jpeg, 2, jpeg.length - 4);
+        out.writeBytes(new byte[]{-1, -2, 0, (byte) (PRIVATE.length + 2)});
+        out.writeBytes(PRIVATE);
+        out.writeBytes(new byte[]{-1, -39});
+        return new MockMultipartFile("image", "test.jpg", "image/jpeg", out.toByteArray());
+    }
+
+    private static byte[] tiff(int direction) {
+        return ByteBuffer.allocate(38 + PRIVATE.length).putShort((short) 0x4d4d).putShort((short) 42)
+                .putInt(8).putShort((short) 2).putShort((short) 0x112).putShort((short) 3)
+                .putInt(1).putShort((short) direction).putShort((short) 0)
+                .putShort((short) 0x8825).putShort((short) 4).putInt(1).putInt(38).putInt(0)
+                .put(PRIVATE).array();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8})
+    void jpegRetainsVisiblePixelsAndOnlyTheDisplayOrientation(int direction) throws Exception {
+        var file = photoWithMetadata(direction);
+        var clean = ImageFileValidator.inspectPublic(file);
+        assertThat(JpegOrientation.read(clean.bytes())).isEqualTo(direction);
+        assertThat(new String(clean.bytes(), StandardCharsets.ISO_8859_1)).doesNotContain("GPS-PRIVATE");
+        var markers = ByteBuffer.wrap(clean.bytes());
+        if (direction == 1) {
+            assertThat(markers.getShort(2)).isNotEqualTo((short) 0xffe1);
+        } else {
+            assertThat(markers.getShort(4)).isEqualTo((short) 34);
+            assertThat(markers.getShort(20)).isEqualTo((short) 1);
+            assertThat(markers.getInt(34)).isZero();
+        }
+        var source = ImageIO.read(file.getInputStream());
+        var output = ImageIO.read(new ByteArrayInputStream(clean.bytes()));
+        assertThat(output.getRGB(0, 0, 12, 7, null, 0, 12)).isEqualTo(source.getRGB(0, 0, 12, 7, null, 0, 12));
+        assertThat(ImageFileValidator.inspectPublic(new MockMultipartFile("image", "clean.jpg", "image/jpeg", clean.bytes())))
+                .isEqualTo(clean);
+    }
+
+    @Test void pngRemovesLocationTextAndRewritesOnlyTheOrientationWithANewChecksum() throws Exception {
+        byte[] image = png("test.png", "image/png", 12, 7).getBytes();
+        var out = new ByteArrayOutputStream();
+        out.write(image, 0, 33);
+        out.writeBytes(pngChunk("eXIf", tiff(6)));
+        out.writeBytes(pngChunk("tEXt", "Location\0GPS-PRIVATE".getBytes(StandardCharsets.US_ASCII)));
+        out.write(image, 33, image.length - 33);
+        byte[] clean = ImageFileValidator.inspectPublic(new MockMultipartFile("image", "test.png", "image/png", out.toByteArray())).bytes();
+        byte[] orientation = ByteBuffer.allocate(26).put(tiff(6), 0, 22).putInt(0).putShort(8, (short) 1).array();
+        assertThat(new String(clean, StandardCharsets.ISO_8859_1)).doesNotContain("GPS-PRIVATE");
+        assertThat(clean).containsSequence(pngChunk("eXIf", orientation));
+        assertThat(ImageIO.read(new ByteArrayInputStream(clean)).getWidth()).isEqualTo(12);
+        byte[] broken = out.toByteArray();
+        broken[33 + 8 + tiff(6).length] ^= 1;
+        var corrupt = new MockMultipartFile("image", "test.png", "image/png", broken);
+        assertThatThrownBy(() -> ImageFileValidator.inspectPublic(corrupt))
+                .isInstanceOf(FileException.class).hasMessageContaining("위치 정보");
+    }
+
+    @Test void bothStoreCoversUseThePublicPngOrientation() throws Exception {
+        var pixels = new BufferedImage(900, 450, BufferedImage.TYPE_INT_RGB);
+        var random = new java.util.Random(17);
+        pixels.setRGB(0, 0, 900, 450, random.ints(900 * 450).toArray(), 0, 900);
+        var raw = new ByteArrayOutputStream();
+        ImageIO.write(pixels, "png", raw);
+        var out = new ByteArrayOutputStream();
+        byte[] image = raw.toByteArray();
+        out.write(image, 0, 33);
+        out.writeBytes(pngChunk("eXIf", tiff(6)));
+        out.write(image, 33, image.length - 33);
+        var clean = ImageFileValidator.inspectPublic(new MockMultipartFile("image", "test.png", "image/png", out.toByteArray()));
+        var covers = StoreCoverVariants.from(clean);
+        assertThat(covers).isNotNull();
+        for (byte[] bytes : new byte[][]{covers.compact(), covers.card()}) {
+            var cover = ImageIO.read(new ByteArrayInputStream(bytes));
+            assertThat(cover.getHeight()).isEqualTo(cover.getWidth() * 2);
+        }
+    }
+
+    private byte[] pngChunk(String type, byte[] data) {
+        ByteBuffer result = ByteBuffer.allocate(data.length + 12).putInt(data.length)
+                .put(type.getBytes(StandardCharsets.US_ASCII)).put(data);
+        CRC32 crc = new CRC32();
+        crc.update(result.array(), 4, data.length + 4);
+        return result.putInt((int) crc.getValue()).array();
+    }
+
+    @Test void gifKeepsFramesAndLoopControlButDropsCommentsAndApplicationMetadata() throws Exception {
+        byte[] gif = animatedGif();
+        int offset = secondGifFrame(gif);
+        var out = new ByteArrayOutputStream();
+        out.write(gif, 0, offset);
+        out.writeBytes("\041\377\013NETSCAPE2.0\003\001\000\000\000".getBytes(StandardCharsets.ISO_8859_1));
+        var expected = new ByteArrayOutputStream();
+        expected.writeBytes(out.toByteArray());
+        expected.write(gif, offset, gif.length - offset);
+        out.writeBytes(new byte[]{0x21, -2, (byte) PRIVATE.length});
+        out.writeBytes(PRIVATE);
+        out.writeBytes(new byte[]{0, 0x21, -1, 11});
+        out.writeBytes(PRIVATE);
+        out.write(0);
+        out.write(gif, offset, gif.length - offset);
+        var clean = ImageFileValidator.inspectPublic(new MockMultipartFile("image", "test.gif", "image/gif", out.toByteArray()));
+        assertThat(clean.bytes()).isEqualTo(expected.toByteArray());
+    }
+
+    @Test void webpRetainsAnimatedPayloadAndRepairsFlagsAndRiffLength() {
+        byte[] header = canvas(2, 2);
+        header[8] = 0x0e;
+        byte[] animation = chunk("ANIM", new byte[6]);
+        byte[] frame = frame(0, 0, 2, 2, bitstream("VP8L", 2, 2));
+        var image = webp(header, animation, frame, chunk("EXIF", tiff(1)), chunk("XMP ", PRIVATE));
+        header[8] = 2;
+        var expected = ImageFileValidator.inspect(webp(header, animation, frame));
+        assertThat(ImageFileValidator.inspectPublic(image)).isEqualTo(expected);
+    }
 
     @Test
     void acceptsDecodedImageAndUsesItsActualMetadata() throws Exception {

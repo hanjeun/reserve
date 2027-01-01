@@ -1,14 +1,48 @@
 package kr.it.reserve.email.service;
 
+import kr.it.reserve.global.common.ServiceTime;
+import kr.it.reserve.mailbox.service.AdminMailService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDate;
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 
 class EmailServiceHtmlSafetyTest {
+
+    @Test
+    void copyrightUsesTheServiceDateAtRenderTimeInEveryMailFooter() {
+        var service = new EmailService(mock(JavaMailSender.class));
+        var mailbox = mock(AdminMailService.class, CALLS_REAL_METHODS);
+        var details = new EmailService.ReservationMailDetails("가게", "예약 날짜", "예약 시간", 1);
+        try (var clock = mockStatic(ServiceTime.class)) {
+            for (var day : List.of(LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 1))) {
+                clock.when(ServiceTime::today).thenReturn(day);
+                String copyright = "© " + day.getYear() + " RESERVE.";
+                assertThat(service.buildInquiryAlertContent("회원", "", "문의", "제목", "내용"))
+                        .contains(copyright + "</div>");
+                var messages = List.<String>of(
+                        mailbox.buildReplyHtml("답변"),
+                        ReflectionTestUtils.invokeMethod(service, "buildLoginMethodChangedContent"),
+                        ReflectionTestUtils.invokeMethod(service, "buildReservationStatusContent",
+                                "회원", details, "상태", "#000000", "안내", "사유", "제목"),
+                        ReflectionTestUtils.invokeMethod(service, "buildOwnerAlertContent",
+                                "사업자", "가게", "회원", "", "예약 날짜", "예약 시간", 1),
+                        ReflectionTestUtils.invokeMethod(service, "buildBusinessStatusContent",
+                                "회원", "가게", "상태", "#000000", "제목", "안내", "사유"),
+                        ReflectionTestUtils.invokeMethod(service, "buildAccountCodeEmailContent", "code", "제목", "안내"),
+                        ReflectionTestUtils.invokeMethod(service, "buildVerificationEmailContent", "code"));
+                assertThat(messages).allSatisfy(html -> assertThat(html).contains(copyright + " All rights reserved."));
+            }
+        }
+    }
 
     @Test
     @DisplayName("문의 알림은 제목·이름·유형·이메일·본문을 HTML로 해석하지 않는다")

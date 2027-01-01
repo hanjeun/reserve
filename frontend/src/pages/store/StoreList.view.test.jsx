@@ -8,6 +8,12 @@ import { finishModalClose } from '../../test/finishModalClose';
 import storeService from '../../services/storeService';
 import adService from '../../services/adService';
 import { createLoadingPresentation, LoadingPresentationContext } from '../../components/layout/loadingPresentation';
+import { rememberDistanceSort } from '../../utils/distanceSort';
+
+function distanceEntry(search, lat, lng) {
+    const { distanceKey } = rememberDistanceSort({ sort: 'distance', lat, lng });
+    return { pathname: '/stores', search, state: { distanceKey } };
+}
 
 const { viewport, locationState, locationRequest, cancelLocation, setLiveLocation, messageInfo } = vi.hoisted(() => ({
     viewport: { width: 390 },
@@ -133,7 +139,7 @@ describe('store list view selection with real URL pagination', () => {
         await screen.findByText('검토한 가게');
         expect(screen.queryByText('거리순 자료 · 행정안전부')).toBeNull();
         normal.unmount();
-        renderList('/stores?sort=distance&lat=37&lng=127&region=all');
+        renderList(distanceEntry('?sort=distance&region=all', '37', '127'));
         expect(await screen.findByText('거리순 자료 · 행정안전부')).toBeInTheDocument();
     });
 
@@ -143,7 +149,7 @@ describe('store list view selection with real URL pagination', () => {
         storeService.getStores.mockImplementation(({ sort }) => sort === 'distance'
             ? Promise.resolve({ content })
             : new Promise(resolve => { resolveSort = resolve; }));
-        renderList('/stores?sort=distance&lat=1&lng=2&region=all');
+        renderList(distanceEntry('?sort=distance&region=all', '1', '2'));
         await screen.findByText('거리순 자료 · 행정안전부');
         await applyFilters('리뷰순');
         expect(screen.getByText('합성 가게')).toBeInTheDocument();
@@ -159,7 +165,7 @@ describe('store list view selection with real URL pagination', () => {
             content: page ? [{ ...legacy, id: 3, name: '다음 가게' }] : [legacy, reviewed],
             page: { totalPages: 2, totalElements: 13 },
         }));
-        renderList('/stores?sort=distance&lat=1&lng=2&region=all');
+        renderList(distanceEntry('?sort=distance&region=all', '1', '2'));
         await screen.findByText('거리순 자료 · 행정안전부');
         fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }));
         await screen.findByText('다음 가게');
@@ -170,7 +176,7 @@ describe('store list view selection with real URL pagination', () => {
 
     it('leaves an empty distance result unattributed', async () => {
         storeService.getStores.mockResolvedValue({ content: [], page: { totalPages: 0, totalElements: 0 } });
-        renderList('/stores?sort=distance&lat=1&lng=2&region=all');
+        renderList(distanceEntry('?sort=distance&region=all', '1', '2'));
         await screen.findByText('조건에 맞는 가게가 없어요.');
         expect(screen.queryByText('거리순 자료 · 행정안전부')).toBeNull();
     });
@@ -186,8 +192,9 @@ describe('store list view selection with real URL pagination', () => {
 
         await waitFor(() => expect(routeParams().get('sort')).toBe('distance'));
         expect(locationRequest).toHaveBeenCalledWith({ showError: true });
-        expect(routeParams().get('lat')).toBe('12.346');
-        expect(routeParams().get('lng')).toBe('67.891');
+        expect(routeParams().has('lat')).toBe(false);
+        expect(routeParams().has('lng')).toBe(false);
+        expect(storeService.getStores.mock.calls.at(-1)[0]).toMatchObject({ lat: '12.346', lng: '67.891' });
         expect(routeParams().get('domain')).toBe('FOOD');
         expect(routeParams().get('page')).toBe('1');
         expect(setLiveLocation).toHaveBeenCalledWith(coordinates);
@@ -197,9 +204,9 @@ describe('store list view selection with real URL pagination', () => {
     it('lands on the same address from the home location link and the distance option, including after back', async () => {
         const user = userEvent.setup();
         locationRequest.mockResolvedValue({ latitude: 37.321234, longitude: 126.812876 });
-        const home = renderList('/stores?sort=distance&lat=37.321&lng=126.813&region=all');
+        const home = renderList(distanceEntry('?sort=distance&region=all', '37.321', '126.813'));
         await screen.findByTestId('original-card');
-        const expected = '?view=cards&region=all&domain=all&sort=distance&lat=37.321&lng=126.813&page=1';
+        const expected = '?view=cards&region=all&domain=all&sort=distance&page=1';
         expect(screen.getByTestId('route').textContent).toBe(expected);
         home.unmount();
         renderList('/stores');
@@ -224,7 +231,7 @@ describe('store list view selection with real URL pagination', () => {
         await user.click(screen.getByRole('button', { name: '목록형 보기로 전환' }));
         await act(async () => finish({ latitude: 37, longitude: 127 }));
         expect(screen.getByTestId('route').textContent).toBe(
-            '?view=list&keyword=coffee&region=all&domain=FOOD&sort=distance&lat=37&lng=127&page=1&utm_source=home');
+            '?view=list&keyword=coffee&region=all&domain=FOOD&sort=distance&page=1&utm_source=home');
     });
 
     it('위치 요청 중 선택한 분야를 유지하고 이후 분야만 바꾸면 같은 좌표를 사용해요', async () => {
@@ -240,7 +247,7 @@ describe('store list view selection with real URL pagination', () => {
         await waitFor(() => expect(routeParams().get('sort')).toBe('distance'));
         expect(routeParams().get('domain')).toBe('SPORTS');
         await applyFilters('전체 분야');
-        expect(Object.fromEntries(routeParams())).toMatchObject({ sort: 'distance', domain: 'all', lat: '37', lng: '127', page: '1' });
+        expect(Object.fromEntries(routeParams())).toMatchObject({ sort: 'distance', domain: 'all', page: '1' });
         expect(locationRequest).toHaveBeenCalledOnce();
     });
 
@@ -272,8 +279,9 @@ describe('store list view selection with real URL pagination', () => {
         await waitFor(() => expect(routeParams().get('sort')).toBe('distance'));
         expect(locationRequest).toHaveBeenCalledWith({ showError: false });
         expect(messageInfo).toHaveBeenCalledExactlyOnceWith('마이페이지에 등록된 위치 기준으로 정렬할게요.');
-        expect(routeParams().get('lat')).toBe('23.457');
-        expect(routeParams().get('lng')).toBe('45.679');
+        expect(routeParams().has('lat')).toBe(false);
+        expect(routeParams().has('lng')).toBe(false);
+        expect(storeService.getStores.mock.calls.at(-1)[0]).toMatchObject({ lat: '23.457', lng: '45.679' });
         expect(routeParams().get('domain')).toBe('FOOD');
         expect(storeService.getStores).toHaveBeenCalledTimes(2);
         expect(setLiveLocation).not.toHaveBeenCalled();

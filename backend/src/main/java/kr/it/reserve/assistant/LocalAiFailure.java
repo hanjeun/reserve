@@ -8,6 +8,7 @@ import static org.springframework.http.HttpStatus.TOO_MANY_REQUESTS;
 
 final class LocalAiFailure extends BusinessException {
     enum Reason {
+        LOCATION_PROTECTED(HttpStatus.BAD_REQUEST, "위치 좌표가 포함된 내용은 외부 AI에 보낼 수 없어요. 좌표와 지도 링크를 빼고 새 대화에서 질문해주세요."),
         TURN_RUNNING(HttpStatus.CONFLICT, "같은 요청을 처리하고 있어요. 응답이 도착할 때까지 기다려주세요."),
         TURN_DUPLICATE(HttpStatus.CONFLICT, "이미 접수한 요청이에요. 대화에서 답변 상태를 확인해주세요."),
         TURN_STOPPED(HttpStatus.CONFLICT, "답변을 중지했어요."),

@@ -82,6 +82,8 @@ public final class StoreAiSemanticSearch implements StoreReplyMatcher {
     @Override
     public ReplySource find(long memberId, long storeId, String question, List<ReplySource> candidates) {
         if (candidates.isEmpty() || (!onDevice() && !limits.configured())) return null;
+        if (!onDevice() && (AiLocationGuard.sensitive(question)
+                || candidates.stream().anyMatch(source -> AiLocationGuard.sensitive(source.question())))) return null;
         if (!searchLock.tryLock()) throw ResourceLimitException.exceeded("AI 답변 미리보기", 2_000);
         try {
             if (Instant.now().isBefore(retryAfter)) throw unavailable();

@@ -51,20 +51,19 @@ const skeletonRowCount = (total, pageIdx1, pageSize) => {
     return Math.max(1, Math.min(pageSize, remaining));
 };
 
-const DetailRow = ({ label, children }) => (
-    <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+const DetailRow = ({ label, children, centered = false }) => (
+    <div style={{ display: 'flex', gap: 12, alignItems: centered ? 'center' : 'flex-start', fontSize: fontSize.sm, lineHeight: '22px' }}>
         {/* whiteSpace: nowrap 필수 — 고정 폭 라벨은 폭이 모자라면 글자 단위로 접힌다.
             여기 라벨 중 "사업자등록증"(6자)이 80px에 아슬아슬해서 폰트가 조금만 커져도 두 줄이 된다. */}
-        <Text style={{ width: 80, flexShrink: 0, color: colors.text.tertiary, fontSize: fontSize.sm, whiteSpace: 'nowrap' }}>{label}</Text>
-        <div style={{ flex: 1 }}>
-            {typeof children === 'string'
-                ? <Text style={{ fontSize: fontSize.sm, color: colors.text.primary }}>{children}</Text>
-                : children}
+        <span style={{ width: 80, flexShrink: 0, color: colors.text.tertiary, whiteSpace: 'nowrap' }}>{label}</span>
+        <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', color: colors.text.primary,
+            ...(centered && { display: 'flex', alignItems: 'center' }) }}>
+            {children}
         </div>
     </div>
 );
 
-DetailRow.propTypes = { label: PropTypes.string, children: PropTypes.node };
+DetailRow.propTypes = { label: PropTypes.string, children: PropTypes.node, centered: PropTypes.bool };
 
 /**
  * 거절 사유 입력 모달.
@@ -381,23 +380,23 @@ const BusinessVerificationTab = ({ mode = 'pending' }) => {
                 <DetailRow label="신청자">{`${detailItem.memberName} (${detailItem.memberEmail})`}</DetailRow>
                 <DetailRow label="상호명">{detailItem.businessName}</DetailRow>
                 {detailItem.businessNumber && <DetailRow label="사업자번호">{detailItem.businessNumber}</DetailRow>}
-                <DetailRow label="상태">
+                <DetailRow label="상태" centered>
                     <Tag color={BIZ_STATUS_CONFIG[detailItem.status]?.color}>
                         {BIZ_STATUS_CONFIG[detailItem.status]?.label || detailItem.status}
                     </Tag>
                 </DetailRow>
                 {detailItem.memo && (
                     <DetailRow label="메모">
-                        <Paragraph style={{ margin: 0, whiteSpace: 'pre-wrap', color: colors.text.secondary }}>
+                        <Paragraph style={{ margin: 0, lineHeight: 'inherit', whiteSpace: 'pre-wrap', color: colors.text.secondary }}>
                             {detailItem.memo}
                         </Paragraph>
                     </DetailRow>
                 )}
                 {detailItem.rejectionReason && (
-                    <DetailRow label="거절 사유"><Text type="danger">{detailItem.rejectionReason}</Text></DetailRow>
+                    <DetailRow label="거절 사유"><Text type="danger" style={{ lineHeight: 'inherit' }}>{detailItem.rejectionReason}</Text></DetailRow>
                 )}
                 {detailItem.licenseImageUrl && (
-                    <DetailRow label="사업자등록증">
+                    <DetailRow label="사업자등록증" centered>
                         <BusinessLicensePhoto id={detailItem.id} />
                     </DetailRow>
                 )}

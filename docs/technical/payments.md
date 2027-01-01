@@ -159,11 +159,18 @@ Apple Pay는 토스페이먼츠의 Apple 기기·Safari 지원 조건과 브라�
 | VITE_PORTONE_CHANNEL_KEY | 기존 카카오페이 채널 |
 | VITE_PORTONE_NAVERPAY_CHANNEL_KEY | 네이버페이 결제형 단독 채널 |
 | VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY | 개발 TEST에서만 사용하는 개인 Npay 샌드박스 단독 채널 |
-| VITE_PORTONE_TOSSPAY_CHANNEL_KEY | 토스페이 V2 단독 TEST·LIVE 채널 |
+| VITE_PORTONE_TOSSPAY_CHANNEL_KEY | 토스페이 V2 단독 채널. 배포 빌드에서는 검증한 LIVE 채널만 사용해요. |
+| PORTONE_LIVE_CHECKOUT_METHODS | 예약금·광고에서 실연동을 검증한 결제 수단과 채널 키의 조합을 담는 GitHub Actions 시크릿 |
 | VITE_PORTONE_TOSS_EASY_PAY_PROVIDERS | 해당 토스 MID에서 사용을 확인한 간편결제 코드 |
 | VITE_PORTONE_PAYMENT_ENV·VITE_PORTONE_TOSS_TEST_EASY_PAY_PROVIDERS | 개발 서버의 TEST 전용 간편결제 시험 목록 |
 
 간편결제 설정은 쉼표로 구분하며 NAVERPAY·KAKAOPAY·TOSSPAY·SAMSUNGPAY·APPLEPAY만 사용해요. 비어 있으면 토스 간편결제를 켜지 않아요. 같은 설정을 CI의 프론트 빌드에도 전달해요. API 시크릿은 프론트 설정에 넣지 않아요.
+
+토스페이먼츠 카드 채널과 토스페이 단독 채널은 서로 다른 설정이에요. 실연동 전에는 포트원에서 사업자 인증·계약·운영 상점·채널 모드를 대조하고 수단별로 승인·취소·환불 결과를 확인해요. 테스트 주문을 실거래로 전환하지 않아요.
+
+실연동 목록은 `수단=채널키`를 쉼표로 연결해요. 카드는 `CARD`, 간편결제는 위의 코드를 사용해요. 하나의 토스페이먼츠 채널에서 카드와 간편결제를 모두 계약했다면 수단별로 같은 키를 지정해요. 단독 채널이 있는 수단은 단독 키를 사용해요. CI는 공개 설정으로 선택되는 조합이 이 목록과 정확히 같은지, 알려진 TEST 키가 섞였는지 검사해요. 시크릿 자체를 프론트 환경 파일에 넣지 않아요.
+
+목록이 비어 있으면 실연동 전의 기존 카카오페이 단독 빌드와 서버 동작을 유지해요. 목록이 있으면 서버는 예약금과 광고의 새 승인에 대해 PG 조회 결과의 LIVE 여부와 채널·수단 조합을 확인해요. 불일치는 관리자가 대사하며 자동으로 재결제하지 않아요. 프로 TEST, 이미 반영된 거래의 조회와 환불은 이 목록으로 제한하지 않아요. 전환할 때는 미결 주문을 먼저 대사하고 같은 설정으로 서버와 프론트를 함께 배포해요. 원복할 때도 신규 접수를 멈추고 전환 중 발생한 주문을 확인한 뒤 양쪽 버전과 설정을 함께 되돌려요.
 
 미확인 수단의 시험 목록은 개발 서버이면서 PAYMENT_ENV가 TEST일 때만 표시해요. 배포 빌드에는 포함하지 않으며, TEST 표시는 결제 성공을 뜻하지 않아요.
 

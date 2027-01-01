@@ -65,6 +65,10 @@ public final class FileStoragePaths {
         return USER_ROOT + memberId + "/businesses";
     }
 
+    public static boolean isBusinessLicensePrefix(String prefix) {
+        return prefix != null && prefix.matches("users/\\d+/businesses");
+    }
+
     /** 광고 배너 이미지: users/{memberId}/stores/{storeId}/advertisements */
     public static String advertisement(Long memberId, Long storeId) {
         return USER_ROOT + memberId + STORE_SEGMENT + storeId + "/advertisements";

@@ -24,7 +24,7 @@ public final class FeedImageNormalizer {
         return ImageFileValidator.withProcessingSlot(() -> normalize(file));
     }
     private static Normalized normalize(MultipartFile file) {
-        var inspected = ImageFileValidator.inspect(file);
+        var inspected = ImageFileValidator.inspectPublic(file);
         if (inspected.bytes().length > FeedPolicy.MAX_IMAGE_BYTES) {
             throw new FeedException("피드 사진은 한 장당 7MB까지 첨부할 수 있어요.", HttpStatus.PAYLOAD_TOO_LARGE);
         }
@@ -34,7 +34,7 @@ public final class FeedImageNormalizer {
             source = ImageIO.read(new ByteArrayInputStream(inspected.bytes()));
             if (source == null) throw new FeedException("피드 사진은 JPG·PNG·GIF로 첨부해주세요.", HttpStatus.UNSUPPORTED_MEDIA_TYPE);
             boolean png = "image/png".equals(inspected.contentType());
-            int orientation = JpegOrientation.read(inspected.bytes());
+            int orientation = inspected.displayOrientation();
             boolean rotated = orientation >= 5;
             int width = rotated ? inspected.height() : inspected.width();
             int height = rotated ? inspected.width() : inspected.height();

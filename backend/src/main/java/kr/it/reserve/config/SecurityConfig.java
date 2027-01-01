@@ -139,6 +139,8 @@ public class SecurityConfig {
                                 ApiPaths.withV1Aliases("/api/stores", "/api/stores/regions",
                                         "/api/stores" + PublicStoreAddress.NUMERIC_SEGMENT,
                                         "/api/stores" + PublicStoreAddress.UUID_SEGMENT)).permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                ApiPaths.withV1Aliases("/api/stores/distance")).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 ApiPaths.withV1Aliases("/api/reviews/store/{storeId:\\d+}", "/api/reviews/store/{storeId:\\d+}/stats",
                                         "/api/reviews/{id:\\d+}", "/api/reviews/{id:\\d+}/photos/{photoId:\\d+}",

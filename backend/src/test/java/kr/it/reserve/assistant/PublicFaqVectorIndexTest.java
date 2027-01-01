@@ -50,6 +50,20 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class PublicFaqVectorIndexTest {
+    @Test
+    void unsafeCorpusAndSearchNeverReachEmbeddingsOrQdrant() throws Exception {
+        var client = mock(QdrantClient.class);
+        var vectors = mock(QdrantVectorStore.class);
+        var embeddings = mock(EmbeddingModel.class);
+        var article = new PublicHelp.Article("example", "질문", "답변", List.of(), List.of("entY=0000000"),
+                List.of(), List.of(), List.of());
+        var source = new QdrantPublicFaqVectors(client, "fixture", vectors, embeddings, List.of(article), "fixture");
+        assertThat(source.prepare(false).ready()).isFalse();
+        assertThat(source.prepare(true).ready()).isFalse();
+        assertThat(source.find(new PublicFaqQuery("lat=000", null, null, true))).isEmpty();
+        verifyNoInteractions(client, vectors, embeddings);
+    }
+
     static int testPort() {
         return Integer.parseInt(System.getenv().getOrDefault("RESERVE_RAG_QDRANT_TEST_PORT", "6334"));
     }

@@ -3,12 +3,14 @@
  * 한 번에 12건만 표시하며 검색·필터 변경은 첫 페이지로 돌아간다.
  */
 import { useCallback, useEffect, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useListSearchParams } from './useListQueryNormalization';
 import { useQuery } from '@tanstack/react-query';
 import storeService from '../services/storeService';
 import { storeKeys } from './queryKeys';
 import { rememberImageHints } from '../utils/imageHintCache';
-import { hasDistanceCoordinates } from '../utils/distanceSort';
+import { readDistanceSort } from '../utils/distanceSort';
+import { StaleSessionError } from '../api/sessionScope';
 import { STORE_LIST_PAGE_SIZE } from '../constants/storeListPageSize';
 import { readStorePage as readPage, storeListMeta, storeListParams } from '../utils/storeListParams';
 import useDiscoveryRegion from './useDiscoveryRegion';
@@ -17,19 +19,20 @@ import { writeQuerySelection } from '../utils/querySelection';
 import { keepListForSort } from './listSortPlaceholder';
 
 export { STORE_LIST_PAGE_SIZE };
-const FILTER_KEYS = new Set(['keyword', 'domain', 'region', 'sort', 'lat', 'lng']);
+const FILTER_KEYS = new Set(['keyword', 'domain', 'region', 'sort']);
 
 const readCount = (value, fallback) =>
     Number.isSafeInteger(value) && value >= 0 ? value : fallback;
 
-const orderKey = ({ sort, lat, lng }) => JSON.stringify(sort === 'distance' ? [sort, lat, lng] : [sort]);
-const isDistanceOrder = ({ sort, lat, lng }) => sort === 'distance' && hasDistanceCoordinates(lat, lng);
+const orderKey = ({ sort, distanceKey }) => JSON.stringify(sort === 'distance' ? [sort, distanceKey] : [sort]);
+const isDistanceOrder = ({ sort, distanceKey }) => sort === 'distance' && Boolean(distanceKey);
 
 const useStoreList = () => {
     const [urlSearchParams, setUrlSearchParams] = useListSearchParams();
     const [region, rememberRegion] = useDiscoveryRegion(urlSearchParams);
-    const filters = storeListParams(urlSearchParams, region);
-    const { keyword, sort, lat, lng, domain } = filters;
+    const { state } = useLocation();
+    const filters = storeListParams(urlSearchParams, region, state?.distanceKey);
+    const { keyword, sort, distanceKey, domain } = filters;
     const rawPage = urlSearchParams.get('page');
     const page = filters.page + 1;
     const order = orderKey(filters);
@@ -50,13 +53,17 @@ const useStoreList = () => {
         queryKey: storeKeys.list(filters),
         meta: storeListMeta,
         refetchOnReconnect: false,
-        queryFn: ({ signal }) =>
-            storeService.getStores({
+        ...(distanceOrder ? { gcTime: 0 } : {}),
+        queryFn: ({ signal }) => {
+            const position = readDistanceSort(distanceKey);
+            if (distanceOrder && !position) throw new StaleSessionError();
+            return storeService.getStores({
                 keyword, sort, page: page - 1, size: STORE_LIST_PAGE_SIZE,
-                ...(distanceOrder ? { lat, lng } : {}),
+                ...(position ? { lat: position.lat, lng: position.lng } : {}),
                 ...(domain ? { domain } : {}),
                 ...(region ? { region } : {}),
-            }, signal),
+            }, signal);
+        },
         staleTime: 1000 * 60 * 3,
         placeholderData: (previous, query) => {
             if (isReadAccessDenied(query?.state.error)) return undefined;
@@ -102,19 +109,22 @@ const useStoreList = () => {
         const changesRegion = Object.hasOwn(newParams, 'region');
         const nextRegion = changesRegion ? String(newParams.region ?? '') : region;
         if (changesRegion && !rememberRegion(nextRegion)) return;
+        const newDistance = newParams.sort === 'distance' && Boolean(readDistanceSort(newParams.distanceKey));
+        const nextState = newDistance ? { ...state, distanceKey: newParams.distanceKey } : state;
         setUrlSearchParams(prev => {
             const next = new URLSearchParams(prev);
             // 복원한 지역은 URL에 없을 수 있다. 전체 선택도 실제 조건 변경으로 판단한다.
-            let filtersChanged = changesRegion && nextRegion !== region;
+            let filtersChanged = newDistance || (changesRegion && nextRegion !== region);
             Object.entries(newParams).forEach(([key, value]) => {
+                if (key !== 'page' && !FILTER_KEYS.has(key)) return;
                 if (value == null || value === '' && key !== 'domain' && key !== 'region') next.delete(key);
                 else next.set(key, String(writeQuerySelection(key, value)));
                 if (key !== 'region' && FILTER_KEYS.has(key) && next.get(key) !== prev.get(key)) filtersChanged = true;
             });
             if (filtersChanged || readPage(next.get('page')) === 1) next.set('page', '1');
             return next;
-        });
-    }, [rememberRegion, region, setUrlSearchParams]);
+        }, { state: nextState });
+    }, [rememberRegion, region, setUrlSearchParams, state]);
 
     const setPage = useCallback((nextPage) => {
         const bounded = Math.min(readPage(String(nextPage)), lastPage);
@@ -139,7 +149,7 @@ const useStoreList = () => {
         error:        error ?? null,
         refetch,
         setPage,
-        searchParams: { keyword, sort, lat, lng, domain, region },
+        searchParams: { keyword, sort, domain, region },
         setSearchParams,
     };
 };

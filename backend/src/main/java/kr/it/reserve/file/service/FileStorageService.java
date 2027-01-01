@@ -180,7 +180,8 @@ public class FileStorageService {
 
     private String storeFile(MultipartFile file, String prefixPath, boolean staged) {
         if (file == null || file.isEmpty()) return null;
-        ImageFileValidator.ValidatedImage image = ImageFileValidator.inspect(file);
+        ImageFileValidator.ValidatedImage image = FileStoragePaths.isBusinessLicensePrefix(prefixPath)
+                ? ImageFileValidator.inspect(file) : ImageFileValidator.inspectPublic(file);
         StoreCoverVariants variants = storeCoverVariantsEnabled && FileStoragePaths.isStoreThumbnailPrefix(prefixPath)
                 ? storeCoverVariants(image) : null;
         String fullPrefix = (envPrefix == null || envPrefix.isEmpty()) ? prefixPath : envPrefix + "/" + prefixPath;

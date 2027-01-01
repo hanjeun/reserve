@@ -12,6 +12,7 @@ import kr.it.reserve.payment.dto.PortoneV2PaymentResponse;
 import kr.it.reserve.payment.entity.Payment;
 import kr.it.reserve.payment.repository.PaymentRepository;
 import kr.it.reserve.payment.service.PaymentService;
+import kr.it.reserve.payment.service.CheckoutChannelPolicy;
 import kr.it.reserve.payment.service.PortoneService;
 import kr.it.reserve.payment.service.PaymentReconciliationIssueService;
 import kr.it.reserve.payment.service.RefundLedgerService;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.Spy;
 
 import java.util.List;
 import java.util.Optional;
@@ -50,6 +52,8 @@ class PaymentRecoveryTest {
     @Mock private ReservationRepository reservationRepository;
     @Mock private MemberRepository memberRepository;
     @Mock private PortoneService portoneService;
+    @Spy private CheckoutChannelPolicy checkoutChannels = new CheckoutChannelPolicy(
+            "CARD=channel-key-00000000-0000-4000-8000-000000000001");
     @Mock private RefundLedgerService refundLedgerService;
     @Mock private PaymentReconciliationIssueService reconciliationIssueService;
 
@@ -85,6 +89,26 @@ class PaymentRecoveryTest {
         assertThat(reservation.getDepositPaid()).isTrue();
         assertThat(reservation.getDepositAmount()).isEqualTo(AMOUNT);
         verify(reconciliationIssueService).resolveForPayment(1L);
+    }
+
+    @Test
+    void testApprovalDoesNotCollectADepositOrTriggerAnotherPayment() throws Exception {
+        Reservation reservation = payableReservation(Reservation.ReservationStatus.PENDING);
+        Payment payment = readyPayment(1L, reservation);
+        when(paymentRepository.findByMerchantUidForUpdate(MERCHANT_UID)).thenReturn(Optional.of(payment));
+        var observed = new ObjectMapper().readValue("""
+                {"paymentId":"order-payment-recovery","status":"PAID","amount":{"total":10000},
+                 "channel":{"type":"TEST","key":"channel-key-00000000-0000-4000-8000-000000000001"},
+                 "method":{"type":"PaymentMethodCard"}}
+                """, PortoneV2PaymentResponse.class);
+        assertThatThrownBy(() -> paymentService.recoverPaidPaymentFromPg(MERCHANT_UID, observed))
+                .isInstanceOf(PaymentException.class).hasMessageContaining("결제 수단 확인");
+        assertThat(payment.getStatus()).isEqualTo(Payment.PaymentStatus.READY);
+        assertThat(reservation.getDepositPaid()).isFalse();
+        verify(reconciliationIssueService).recordIssue("PAID:1",
+                kr.it.reserve.payment.entity.PaymentReconciliationIssue.IssueType.PAID_STATE_CONFLICT,
+                1L, 100L, MERCHANT_UID, "UNVERIFIED_CHECKOUT_CHANNEL");
+        org.mockito.Mockito.verifyNoInteractions(portoneService);
     }
 
     @Test
@@ -252,7 +276,8 @@ class PaymentRecoveryTest {
                       "paymentId": "order-payment-recovery",
                       "status": "PAID",
                       "amount": {"total": 10000},
-                      "method": {"type": "Card"},
+                      "channel": {"type":"LIVE","key":"channel-key-00000000-0000-4000-8000-000000000001"},
+                      "method": {"type": "PaymentMethodCard"},
                       "pgTxId": "pg-tx-1"
                     }
                     """, PortoneV2PaymentResponse.class);

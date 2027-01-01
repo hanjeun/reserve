@@ -41,7 +41,7 @@ const render = (ui, { initialEntries = ['/'], profile, stores } = {}) => {
     client.setQueryData(feedKeys.config(), { enabled: true });
     if (profile !== undefined) client.setQueryData(feedKeys.profile(), profile);
     if (stores) {
-        const key = storeKeys.list({ keyword: '비율', sort: 'recommended', domain: '', region: '', lat: null, lng: null, page: 1, size: 12 });
+        const key = storeKeys.list({ keyword: '비율', sort: 'recommended', domain: '', region: '', distanceKey: undefined, page: 1, size: 12 });
         client.setQueryDefaults(key, { meta: storeListMeta });
         client.setQueryData(key, { content: stores });
     }

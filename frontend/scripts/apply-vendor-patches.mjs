@@ -35,7 +35,7 @@ const approvedPatches = [
     // FormProvider만 쓰는 초기 화면에서 기본 Form 구현의 최상위 할당을 제거할 수 있게 한다.
     { packageName: '@rc-component/form', version: '1.8.6', files: ['es/index.js'] },
     // 경로 타입 생성기의 내부 서버도 Vite 8에서 환경 파일을 읽지 않게 해요.
-    { packageName: '@react-router/dev', version: '7.18.5', files: ['dist/cli/index.js'] },
+    { packageName: '@react-router/dev', version: '7.18.5', compatible: ['7.18.8'], files: ['dist/cli/index.js'] },
 ];
 const patchName = entry => `${entry.packageName.replace('/', '+')}+${entry.version}.patch`;
 const normalize = text => text.replace(/\r\n/g, '\n');

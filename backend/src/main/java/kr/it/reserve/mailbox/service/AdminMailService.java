@@ -6,6 +6,7 @@ import kr.it.reserve.file.service.SupportMailPhotos;
 import kr.it.reserve.file.service.MailAttachment;
 import kr.it.reserve.global.common.EmailAddress;
 import kr.it.reserve.global.common.PageRequests;
+import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.mailbox.dto.AdminSentMailResponse;
 import kr.it.reserve.mailbox.dto.AdminSentMailSummary;
 import kr.it.reserve.mailbox.dto.ComposeMailRequest;
@@ -232,7 +233,7 @@ public class AdminMailService {
             + "    </div>"
             + "    <p style=\"font-family:" + FONT_FAMILY + ";font-size:15px;font-weight:500;color:#191f28;line-height:1.8;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;\">" + htmlBody + "</p>"
             + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;margin-top:32px;\">"
-            + "      © 2026 RESERVE. All rights reserved."
+            + "      © " + ServiceTime.today().getYear() + " RESERVE. All rights reserved."
             + "    </div>"
             + "  </div>"
             + "</div></body></html>";

@@ -910,6 +910,57 @@ test('untrusted PR builds omit secrets and preserve the payment checks for deplo
     }
 });
 
+test('dedicated Toss Pay and all other live methods must match the server without reusing test channels', () => {
+    const configured = frontend.steps.find(entry => entry.name === 'Create .env.production');
+    assert.match(configured.env.VITE_PORTONE_TOSSPAY_CHANNEL_KEY, /secrets\.VITE_PORTONE_TOSSPAY_CHANNEL_KEY/);
+    assert.match(configured.env.PORTONE_LIVE_CHECKOUT_METHODS, /secrets\.PORTONE_LIVE_CHECKOUT_METHODS/);
+    const runtime = deployment.steps.find(entry => entry.env?.PORTONE_STORE_ID);
+    assert.equal(runtime.env.PORTONE_LIVE_CHECKOUT_METHODS, configured.env.PORTONE_LIVE_CHECKOUT_METHODS);
+    assert.ok(runtime.with.envs.split(',').includes('PORTONE_LIVE_CHECKOUT_METHODS'));
+    for (const color of ['blue', 'green']) {
+        assert.ok(read(`infra/compose/docker-compose-${color}.yml`).includes('PORTONE_LIVE_CHECKOUT_METHODS=${PORTONE_LIVE_CHECKOUT_METHODS:-}'));
+    }
+    const validator = fileURLToPath(new URL('../../frontend/scripts/verify-checkout-channels.mjs', import.meta.url));
+    assert.ok(configured.run.includes('node scripts/verify-checkout-channels.mjs'));
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'RESERVE-channel-'));
+    const file = path.join(cwd, '.env.production');
+    const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+    const direct = 'channel-key-abcdef12-3456-4000-8000-111111111111';
+    const card = 'channel-key-11111111-1111-4111-8111-111111111111';
+    const run = env => spawnSync(bash, ['--noprofile', '--norc', '-e', '-c',
+        configured.run.replace('scripts/verify-checkout-channels.mjs', '"$VALIDATOR"')], {
+        cwd, encoding: 'utf8', timeout: 10_000,
+        env: { PATH: process.env.PATH, ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot }),
+            RESERVE_DOMAIN_SPLIT: 'true', VALIDATOR: validator, VITE_PORTONE_TOSS_CHANNEL_KEY: card,
+            PORTONE_LIVE_CHECKOUT_METHODS: 'CARD=' + card + ',TOSSPAY=' + direct,
+            VITE_PORTONE_TOSSPAY_CHANNEL_KEY: direct, ...env },
+    });
+    try {
+        for (const value of ['', 'malformed', card]) {
+            assert.equal(run({ VITE_PORTONE_TOSSPAY_CHANNEL_KEY: value }).status, 1);
+        }
+        for (const name of ['VITE_PORTONE_KCP_TEST_CHANNEL_KEY', 'VITE_PORTONE_NAVERPAY_TEST_CHANNEL_KEY']) {
+            assert.equal(run({ [name]: direct.toUpperCase() }).status, 1);
+        }
+        assert.equal(fs.existsSync(file), false);
+        assert.equal(run({ PORTONE_LIVE_CHECKOUT_METHODS: '' }).status, 1);
+        assert.equal(run({ VITE_PORTONE_TOSS_EASY_PAY_PROVIDERS: 'APPLEPAY' }).status, 1);
+        assert.equal(run({ VITE_PORTONE_TOSS_CHANNEL_KEY: '', VITE_PORTONE_TOSSPAY_CHANNEL_KEY: '',
+            PORTONE_LIVE_CHECKOUT_METHODS: '', VITE_PORTONE_CHANNEL_KEY: direct }).status, 0);
+        assert.match(fs.readFileSync(file, 'utf8'), /^VITE_PORTONE_TOSSPAY_CHANNEL_KEY=$/m);
+        assert.equal(run({ VITE_PORTONE_TOSS_EASY_PAY_PROVIDERS: 'KAKAOPAY,NAVERPAY,APPLEPAY,SAMSUNGPAY,TOSSPAY',
+            PORTONE_LIVE_CHECKOUT_METHODS: ['CARD', 'KAKAOPAY', 'NAVERPAY', 'APPLEPAY', 'SAMSUNGPAY']
+                .map(brand => brand + '=' + card).concat('TOSSPAY=' + direct).join(',') }).status, 0);
+        const result = fs.readFileSync(file, 'utf8');
+        assert.ok(!result.includes('PORTONE_LIVE_CHECKOUT_METHODS'));
+        assert.ok(result.includes('VITE_PORTONE_TOSSPAY_CHANNEL_KEY=' + direct));
+        assert.ok(result.includes('VITE_PORTONE_TOSS_CHANNEL_KEY=' + card));
+    } finally {
+        fs.rmSync(file, { force: true });
+        fs.rmdirSync(cwd);
+    }
+});
+
 test('PR builds run the real environment step without payment credentials for both domain layouts', () => {
     const isolated = frontend.steps.find(entry => entry.name === 'Create isolated PR build environment');
     const configured = frontend.steps.find(entry => entry.name === 'Create .env.production');

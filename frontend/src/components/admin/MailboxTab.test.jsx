@@ -420,7 +420,7 @@ it('keeps the received mail pagination and focus across a delayed page request',
 
     await screen.findByText('첫 문의');
     const pager = container.querySelector('.ant-pagination');
-    const nextPage = pager.querySelector('.ant-pagination-item-2');
+    const nextPage = within(pager).getByText('2').closest('[tabindex="0"]');
     nextPage.focus();
     fireEvent.click(nextPage);
     await waitFor(() => expect(resolvePage).toBeTypeOf('function'));

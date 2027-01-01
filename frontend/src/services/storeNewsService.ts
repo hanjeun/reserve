@@ -1,4 +1,5 @@
 import api from '../api/axios';
+import { publicPhotoForm } from '../utils/publicPhotoForm';
 import type { Id, Page, PageParams } from './index';
 import type { FeedConfiguration, FeedImage } from './feedService';
 
@@ -26,9 +27,9 @@ type News = {
 type BenefitReview = { revision: number; approved: boolean; note?: string | null };
 
 export default {
-    upload: (file: Blob) => {
+    upload: async (file: Blob) => {
         const form = new FormData(); form.append('file', file);
-        return api.post<FeedImage>('/api/store-news/media', form);
+        return api.post<FeedImage>('/api/store-news/media', await publicPhotoForm(form));
     },
     applications: (params: NewsQuery, signal?: AbortSignal) => api.get<Page<News>>('/api/admin/promotions/applications', { params, signal }),
     application: (id: Id, signal?: AbortSignal) => api.get<News>(`/api/admin/promotions/applications/${id}`, { signal }),

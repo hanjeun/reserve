@@ -3,6 +3,7 @@ import api from '../api/axios';
 import feedService from './feedService';
 import reviewService from './reviewService';
 import storeNewsService from './storeNewsService';
+import { photoFixture } from './fixtures/publicPhoto';
 
 vi.mock('../api/axios', () => ({ default: { put: vi.fn(), delete: vi.fn() } }));
 beforeEach(() => vi.clearAllMocks());
@@ -17,7 +18,7 @@ function readJson(part) {
 }
 
 it('keeps the version in review and profile multipart bodies with their own files', async () => {
-    const file = new File(['mock photo'], 'mock.png', { type: 'image/png' });
+    const file = photoFixture();
     const review = { rating: 4, title: '후기', content: '방문했어요.', expectedVersion: 'a'.repeat(64) };
     const profile = { nickname: '새 이름', visibility: 'MEMBERS', expectedVersion: 'b'.repeat(64) };
     await reviewService.updateReview(3, review, [file], [12]);

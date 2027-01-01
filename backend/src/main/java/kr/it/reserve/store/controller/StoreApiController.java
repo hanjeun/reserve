@@ -1,5 +1,7 @@
 package kr.it.reserve.store.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import kr.it.reserve.config.util.SecurityUtil;
 import kr.it.reserve.global.ratelimit.ResourceRateLimiter.Upload;
 import kr.it.reserve.global.ratelimit.UploadRateLimit;
@@ -18,9 +20,12 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 @Slf4j
@@ -61,26 +66,58 @@ public class StoreApiController {
 
     // 전체 가게 조회 — 페이지네이션 지원
     // page, size 파라미터 있으면 Page 반환, 없으면 기존 List 반환 (하위 호환)
-    // lat/lng: sort=distance일 때만 사용 (프론트가 Geolocation 또는 회원 등록 좌표를 전달)
     @GetMapping
     public ApiResponse<?> getAllStores(
+            HttpServletRequest request, HttpServletResponse response,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false, defaultValue = "rating") String sort,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false, defaultValue = "20") int size,
-            @RequestParam(required = false) Double lat,
-            @RequestParam(required = false) Double lng,
             @RequestParam(required = false) String domain,
             @RequestParam(required = false) String region
     ) {
+        // 이전 탭의 쿼리는 숫자로 변환하거나 오류 응답에 되돌려 주지 않는다.
+        if (request.getParameterMap().keySet().stream()
+                .anyMatch(key -> LOCATION_PARAMS.contains(key.toLowerCase(Locale.ROOT)))) {
+            response.setHeader("Cache-Control", "no-store");
+            throw new StoreException("페이지를 새로고침하고 거리순을 다시 선택해주세요.");
+        }
         if (page != null) {
             Page<StoreResponse> storePage = storeService.searchStoresPaged(
                     new StoreService.SearchScope(domain, region),
-                    keyword, sort, page, size, lat, lng);
+                    keyword, sort, page, size, null, null);
             return ApiResponse.success(storePage, "가게 목록 조회 성공");
         }
         // 기존 클라이언트 하위 호환
         List<StoreResponse> stores = storeService.searchStores(keyword, sort, domain, region);
+        return ApiResponse.success(stores, "가게 목록 조회 성공");
+    }
+
+    private static final Set<String> LOCATION_PARAMS = Set.of("lat", "lng", "lon", "latitude", "longitude");
+
+    public record DistanceSearch(String keyword, String domain, String region,
+                                 Integer page, Integer size, Double lat, Double lng) {
+        @Override
+        public String toString() {
+            return "DistanceSearch[redacted]";
+        }
+    }
+
+    @PostMapping(value = "/distance", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ApiResponse<Page<StoreResponse>> distance(
+            @RequestBody DistanceSearch search, HttpServletRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        if (request.getQueryString() != null || !request.getParameterMap().isEmpty()
+                || search.lat() == null || search.lng() == null
+                || !Double.isFinite(search.lat()) || !Double.isFinite(search.lng())
+                || Math.abs(search.lat()) > 90 || Math.abs(search.lng()) > 180) {
+            throw new StoreException("위치를 확인하고 거리순을 다시 선택해주세요.");
+        }
+        Page<StoreResponse> stores = storeService.searchStoresPaged(
+                new StoreService.SearchScope(search.domain(), search.region()),
+                search.keyword(), "distance", search.page() == null ? 0 : search.page(),
+                search.size() == null ? 20 : search.size(),
+                Math.round(search.lat() * 1000) / 1000.0, Math.round(search.lng() * 1000) / 1000.0);
         return ApiResponse.success(stores, "가게 목록 조회 성공");
     }
 

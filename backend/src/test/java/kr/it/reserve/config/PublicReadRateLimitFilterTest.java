@@ -22,6 +22,8 @@ class PublicReadRateLimitFilterTest {
 
         assertThat(status("GET", "/api/v1/stores/regions", "192.0.2.5")).isEqualTo(429);
         assertThat(status("HEAD", "/api/stores", "192.0.2.5")).isEqualTo(429);
+        assertThat(status("POST", "/api/stores/distance", "192.0.2.5")).isEqualTo(429);
+        assertThat(status("POST", "/api/v1/stores/distance", "192.0.2.5")).isEqualTo(429);
         assertThat(status("GET", "/api/stores", "192.0.2.6")).isEqualTo(204);
         assertThat(status("GET", "/api/reservations/calendar", "192.0.2.5")).isEqualTo(204);
         assertThat(status("GET", "/api/search", "192.0.2.5")).isEqualTo(204);

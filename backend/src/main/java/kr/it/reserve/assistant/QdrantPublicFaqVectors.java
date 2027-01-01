@@ -58,7 +58,10 @@ final class QdrantPublicFaqVectors implements PublicFaqVectorIndex.Source {
 
     @Override
     public Prepared prepare(boolean reindex) throws Exception {
-        if (documents.isEmpty()) return new Prepared(false, false);
+        if (documents.isEmpty() || articles.values().stream().anyMatch(article ->
+                AiLocationGuard.sensitive(article.id()) || AiLocationGuard.sensitive(article.searchText()))) {
+            return new Prepared(false, false);
+        }
         if (reindex) vectors.afterPropertiesSet();
         else if (!client.collectionExistsAsync(collection).get()) return new Prepared(false, false);
         var params = client.getCollectionInfoAsync(collection).get().getConfig().getParams().getVectorsConfig().getParams();
@@ -82,6 +85,7 @@ final class QdrantPublicFaqVectors implements PublicFaqVectorIndex.Source {
 
     @Override
     public Optional<PublicHelp.Article> find(PublicFaqQuery question) throws ExecutionException, InterruptedException {
+        if (AiLocationGuard.sensitive(question.text())) return Optional.empty();
         // 문서 본문은 발행본에서 읽으므로 응답에는 ID와 점수만 필요하다.
         var request = QueryPoints.newBuilder().setCollectionName(collection)
                 .setQuery(QueryFactory.nearest(embeddings.embed(question.text())))

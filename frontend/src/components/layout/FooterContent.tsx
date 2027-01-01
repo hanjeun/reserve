@@ -1,9 +1,10 @@
 import PropTypes from 'prop-types';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowRightOutlined } from '../common/icons';
 import Tooltip from '../common/Tooltip';
 import { colors, fontSize } from '../../styles/tokens';
 import { GUIDE_TITLES } from '../../pages/legal/guideRoutes';
+import { copyrightYear, watchCopyrightYear } from '../../utils/copyrightYear';
 
 type LinkProps = { href: string; label: string };
 type FooterProps = { renderLink: (path: string, label: string) => ReactNode; brandHref?: string };
@@ -48,6 +49,8 @@ export function PublicGuideFooter() {
 
 export default function FooterContent({ renderLink, brandHref }: FooterProps) {
     const Brand = brandHref ? 'a' : 'div';
+    const [year, setYear] = useState(copyrightYear);
+    useEffect(() => watchCopyrightYear(setYear), []);
     return (
             <footer
                 className="reserve-app-footer"
@@ -92,7 +95,7 @@ export default function FooterContent({ renderLink, brandHref }: FooterProps) {
                     <hr style={{ margin: '0 0 16px', border: 0, borderTop: `1px solid ${colors.border.light}`, width: '100%', boxSizing: 'border-box' }} />
                     <div className="footer-copyright">
                         <div className="footer-copyright-left" style={{ color: colors.text.tertiary }}>
-                            © 2026 RESERVE &middot; 본 서비스는 포트폴리오 목적으로 제작됐어요.<br />
+                            © <span data-copyright-year="">{year}</span> RESERVE &middot; 본 서비스는 포트폴리오 목적으로 제작됐어요.<br />
                             호스팅 서비스 제공자: Amazon Web Services (AWS)
                         </div>
                         <div className="footer-copyright-right" style={{ color: colors.text.tertiary }}>

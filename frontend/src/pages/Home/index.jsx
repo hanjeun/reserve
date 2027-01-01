@@ -565,10 +565,10 @@ export default function Home() {
         setRegionOpen(false);
     };
 
-    const { sortByDistance: handleCurrentLocation, locating } = useDistanceSort(user, setLiveLocation, distanceParams => {
-        const params = new URLSearchParams({ ...distanceParams, region: region || 'all' });
+    const { sortByDistance: handleCurrentLocation, locating } = useDistanceSort(user, setLiveLocation, ({ sort, distanceKey }) => {
+        const params = new URLSearchParams({ sort, region: region || 'all' });
         params.set('view', resolveViewMode('/stores', params, 'cards'));
-        navigate('/stores?' + normalizeListQueryParams('/stores', params));
+        navigate('/stores?' + normalizeListQueryParams('/stores', params, distanceKey), { state: { distanceKey } });
     });
 
     useEffect(() => { if (!preview) window.scrollTo(0, 0); }, [preview]);

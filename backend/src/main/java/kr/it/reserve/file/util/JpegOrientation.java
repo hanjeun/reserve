@@ -24,30 +24,34 @@ public final class JpegOrientation {
                     && bytes[content] == 'E' && bytes[content + 1] == 'x' && bytes[content + 2] == 'i'
                     && bytes[content + 3] == 'f' && bytes[content + 4] == 0 && bytes[content + 5] == 0) {
                 int orientation = tiff(bytes, content + 6, end);
-                if (orientation != 0) return orientation;
+                if (orientation > 0) return orientation;
             }
             offset = end;
         }
         return 1;
     }
 
-    private static int tiff(byte[] bytes, int start, int end) {
+    // 태그 없음(0)과 안전하게 해석할 수 없는 방향(-1)을 구분해요.
+    static int tiff(byte[] bytes, int start, int end) {
+        if (end - start < 8) return -1;
         boolean little = bytes[start] == 'I' && bytes[start + 1] == 'I';
-        if (!little && !(bytes[start] == 'M' && bytes[start + 1] == 'M')) return 0;
-        if (u16(bytes, start + 2, little) != 42) return 0;
+        if (!little && !(bytes[start] == 'M' && bytes[start + 1] == 'M')) return -1;
+        if (u16(bytes, start + 2, little) != 42) return -1;
         long first = (long) start + u32(bytes, start + 4, little);
-        if (first < (long) start + 8 || first + 2 > end) return 0;
+        if (first < (long) start + 8 || first + 2 > end) return -1;
         int count = u16(bytes, (int) first, little);
-        if (first + 2 + (long) count * 12 > end) return 0;
+        if (first + 2 + (long) count * 12 > end) return -1;
+        int orientation = 0;
         for (int index = 0; index < count; index++) {
             int entry = (int) first + 2 + index * 12;
-            if (u16(bytes, entry, little) == 0x0112 && u16(bytes, entry + 2, little) == 3
-                    && u32(bytes, entry + 4, little) == 1) {
+            if (u16(bytes, entry, little) == 0x0112) {
+                if (u16(bytes, entry + 2, little) != 3 || u32(bytes, entry + 4, little) != 1) return -1;
                 int value = u16(bytes, entry + 8, little);
-                return value >= 1 && value <= 8 ? value : 0;
+                if (value < 1 || value > 8 || orientation != 0 && orientation != value) return -1;
+                orientation = value;
             }
         }
-        return 0;
+        return orientation;
     }
 
     public static AffineTransform transform(int orientation, int width, int height) {

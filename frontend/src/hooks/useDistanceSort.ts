@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, type MouseEvent } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
 import { currentSession, isCurrentSession } from '../api/sessionScope';
-import { distanceSortParams } from '../utils/distanceSort';
+import { distanceSortParams, rememberDistanceSort } from '../utils/distanceSort';
 import useGeolocation, { type LiveLocation } from './useGeolocation';
 import useMessage from './useMessage';
 import type { Id } from '../services';
 
 type MemberLocation = { id?: Id; latitude?: number | string | null; longitude?: number | string | null } | null | undefined;
-type ApplySort = (params: NonNullable<ReturnType<typeof distanceSortParams>> & { domain?: string }) => void;
+type ApplySort = (params: ReturnType<typeof rememberDistanceSort> & { domain?: string }) => void;
 
 export default function useDistanceSort(user: MemberLocation, setLiveLocation: (location: LiveLocation) => void, apply: ApplySort, domain?: string) {
     const { request, requesting, cancel } = useGeolocation();
@@ -44,9 +44,10 @@ export default function useDistanceSort(user: MemberLocation, setLiveLocation: (
         if (!params) return;
         if (position) setLiveLocation(position);
         else message.info('마이페이지에 등록된 위치 기준으로 정렬할게요.');
+        const selection = rememberDistanceSort(params);
         // 위치를 확인한 뒤 분야와 함께 적용하되, 대기 중 새로 고른 분야가 우선이에요.
         current.apply(typeof selectedDomain === 'string' && current.domain === domain
-            ? { ...params, domain: selectedDomain } : params);
+            ? { ...selection, domain: selectedDomain } : selection);
     };
 
     return { sortByDistance, locating: requesting };

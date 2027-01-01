@@ -69,9 +69,17 @@ describe('app route table fallbacks', () => {
     });
     afterEach(() => { vi.restoreAllMocks(); });
 
-    it('모바일 홈의 코드가 도착한 뒤에만 옆 탭 미리 읽기를 예약해요', async () => {
+    it('모바일 홈의 코드가 도착한 뒤에만 첫 경로를 기록하고 옆 탭 미리 읽기를 예약해요', async () => {
         const idle = vi.fn(() => 13);
         const cancel = vi.fn();
+        const marks = [];
+        const clock = Object.create(performance);
+        Object.defineProperties(clock, {
+            now: { value: performance.now.bind(performance) },
+            getEntriesByName: { value: name => marks.filter(item => item === name) },
+            mark: { value: name => { if (name.startsWith('reserve.')) marks.push(name); } },
+        });
+        vi.stubGlobal('performance', clock);
         vi.stubGlobal('innerWidth', 402);
         vi.stubGlobal('requestIdleCallback', idle);
         vi.stubGlobal('cancelIdleCallback', cancel);
@@ -82,8 +90,10 @@ describe('app route table fallbacks', () => {
             const { unmount } = render(<App />);
             await screen.findByText('푸터');
             expect(idle).not.toHaveBeenCalled();
+            expect(marks).toEqual(['reserve.session.start', 'reserve.session.end']);
             await act(async () => { pageState.pendingHome = null; finishHome(); });
             await screen.findByRole('heading', { name: '홈 본문' });
+            expect(marks).toEqual(['reserve.session.start', 'reserve.session.end', 'reserve.route.commit']);
             expect(idle).toHaveBeenCalledOnce();
             unmount();
             expect(cancel).toHaveBeenCalledWith(13);

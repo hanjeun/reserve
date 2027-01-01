@@ -16,7 +16,8 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
     const reducedMotion = useReducedMotion();
     const glass = useGlassPreview();
     const triggerRef = useRef(null);
-    const menuFocus = useDropdownFocus();
+    // 선택 항목에 둔 초점을 드롭다운이 뒤늦게 목록으로 옮기지 않도록 해요.
+    const menuFocus = useDropdownFocus({ manualFocus: true });
     const popupRef = useRef(null);
     const selected = options.find(option => option.value === value);
 
@@ -39,9 +40,10 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
         setOpen(false);
         triggerRef.current?.focus({ preventScroll: true });
     };
-    const dismissOnEscape = event => {
-        if (event.key !== 'Escape' || !open) return;
-        event.preventDefault();
+    const dismissOnKey = event => {
+        if (!open || (event.key !== 'Escape' && event.key !== 'Tab')) return;
+        // Tab은 트리거를 기준으로 브라우저의 기본 이동 순서를 따라요.
+        if (event.key === 'Escape') event.preventDefault();
         event.stopPropagation();
         closeWithFocus();
     };
@@ -61,7 +63,7 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
                 setOpen(true);
-            } else dismissOnEscape(event);
+            } else dismissOnKey(event);
         }}
     >
         {appearance === 'icon' ? iconContent : <span className="reserve-filter-menu-surface">
@@ -107,7 +109,7 @@ export default function FilterMenu({ value, options, onChange, appearance = 'pla
                     closeWithFocus();
                     if (option && option.value !== value) onChange(option.value);
                 },
-                onKeyDown: dismissOnEscape,
+                onKeyDown: dismissOnKey,
             }}
         >
             {appearance === 'icon' ? <Tooltip title={rest['aria-label'] || selected?.label || '필터'} disabled={open}>{trigger}</Tooltip> : trigger}

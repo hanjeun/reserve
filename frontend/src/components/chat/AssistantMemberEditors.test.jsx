@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import api from '../../api/axios';
+import { photoFixture } from '../../services/fixtures/publicPhoto';
 import { planAssistantTask } from '../../utils/assistantTasks';
 import AssistantMemberTask from './AssistantMemberTask';
 
@@ -149,7 +150,7 @@ it('submits approved anonymous review photos once', async () => {
     await choose('대화에서 작성');
     const form = await screen.findByRole('form', { name: '리뷰 작성' });
     fillReview(form);
-    const file = new File(['test'], 'mock.png', { type: 'image/png' });
+    const file = new File([photoFixture()], 'mock.png', { type: 'image/png' });
     fireEvent.change(form.querySelector('input[type="file"]'), { target: { files: [file] } });
     await waitFor(() => expect(form.querySelectorAll('.ant-upload-list-item-container')).toHaveLength(1));
     api.post.mockResolvedValueOnce({ ...created, photos: [{ id: 77 }] });
@@ -162,6 +163,7 @@ it('submits approved anonymous review photos once', async () => {
     expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/reviews', expect.any(FormData));
     const body = api.post.mock.calls[0][1];
     expect(body.get('photos').name).toBe('mock.png');
+    expect(body.get('photos').size).toBe(file.size);
     const json = await new Promise(resolve => {
         const reader = new FileReader();
         reader.onload = () => resolve(JSON.parse(reader.result));

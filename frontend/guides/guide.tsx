@@ -1,4 +1,4 @@
-import { useParams } from 'react-router';
+import { useParams } from 'react-router-dom';
 import GuideArticle from '../src/pages/legal/GuideArticle';
 import { GUIDE_PAGES } from '../src/pages/legal/GuidePageMetadata';
 import { guideGroups } from './paths';

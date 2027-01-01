@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import useReducedMotion from './useReducedMotion';
 import { SEARCH_MOTION_DURATION_MS } from '../components/layout/searchTransition';
 
@@ -15,7 +15,8 @@ export default function useSearchTransition({ inputRef, animateEntry = true, act
     const exitTimerRef = useRef<number | undefined>(undefined);
     const restoreFocus = useRef(false);
     useEffect(() => () => window.clearTimeout(exitTimerRef.current), []);
-    useEffect(() => {
+    // inert가 해제된 첫 화면부터 키보드 초점이 검색창에 있어야 해요.
+    useLayoutEffect(() => {
         if (isClosing || !restoreFocus.current) return;
         restoreFocus.current = false;
         if (active) inputRef?.current?.focus({ preventScroll: true });

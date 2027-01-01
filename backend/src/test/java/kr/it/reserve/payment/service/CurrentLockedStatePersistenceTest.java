@@ -43,7 +43,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.jpa.properties.hibernate.session_factory.statement_inspector=kr.it.reserve.payment.service.CurrentLockedStatePersistenceTest$SqlCapture"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({PaymentService.class, RefundLedgerService.class})
+@Import({PaymentService.class, RefundLedgerService.class, CheckoutChannelPolicy.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 public class CurrentLockedStatePersistenceTest {
     @Autowired EntityManager entityManager;

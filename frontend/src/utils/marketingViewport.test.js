@@ -21,7 +21,7 @@ beforeEach(() => {
     let nextFrame = 0;
     viewport = Object.assign(new EventTarget(), { height: 764, scale: 1, offsetTop: 0 });
     vi.stubGlobal('visualViewport', viewport);
-    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('matchMedia', query => ({ matches: query === '(pointer: coarse)' }));
     vi.spyOn(window, 'innerWidth', 'get').mockImplementation(() => width);
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(764);
     vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => position);
@@ -66,6 +66,25 @@ it('keeps the layout steady across toolbar changes and remeasures on rotation an
     controls.dispose();
     changeWindow(820);
     expect(layoutHeight()).toBe('');
+});
+
+it('앞 장면 세 개가 늘어나거나 줄어도 정착한 장면의 시작점을 헤더 아래에 유지해요', () => {
+    position = 2100;
+    const style = document.documentElement.style;
+    const scene = document.querySelector('section');
+    scene.getBoundingClientRect = () => {
+        const height = (parseFloat(style.getPropertyValue('--marketing-visible-height')) || 764) - 64;
+        const top = 64 + 3 * height - position;
+        return { top, bottom: top + height, height };
+    };
+    resize(854);
+    expect(position).toBe(2370);
+    resize(764);
+    expect(position).toBe(2100);
+    position -= 250;
+    resize(854);
+    expect(position).toBe(1850);
+    expect(window.scrollTo).toHaveBeenCalledTimes(2);
 });
 
 it('바가 열릴 때 이미 푸터 끝에 있던 경우만 끝을 따라가요', () => {

@@ -1,0 +1,25 @@
+# blue와 green 파일을 먼저 병합하고 전환을 승인한 색상만 선택해요.
+x-rds: &rds
+  environment:
+    SPRING_CONFIG_ADDITIONAL_LOCATION: file:/run/reserve-db/rds-client.properties
+    SPRING_DATASOURCE_URL: jdbc:mysql://${RESERVE_RDS_HOST:?RDS endpoint required}:3306/reserve?serverTimezone=UTC&sslMode=VERIFY_IDENTITY&allowPublicKeyRetrieval=false
+    DB_USERNAME: reserve_app
+    DB_PASSWORD: ${DB_APP_PASSWORD:?Restricted RDS password required}
+    RESERVE_RDS_HOST: ${RESERVE_RDS_HOST:?RDS endpoint required}
+    RESERVE_RDS_TRUST_PASSWORD: ${RESERVE_RDS_TRUST_PASSWORD:?RDS CA password required}
+    SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+  volumes:
+    - type: bind
+      source: ${RESERVE_RDS_CLIENT_PATH:-../aws/rds-client.properties}
+      target: /run/reserve-db/rds-client.properties
+      read_only: true
+      bind: { create_host_path: false }
+    - type: bind
+      source: ${RESERVE_RDS_TRUST_PATH:?RDS CA store required}
+      target: /run/secrets/reserve-rds-ca.p12
+      read_only: true
+      bind: { create_host_path: false }
+
+services:
+  blue: *rds
+  green: *rds

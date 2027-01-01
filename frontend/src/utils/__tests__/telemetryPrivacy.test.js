@@ -8,6 +8,11 @@ const privateUrl = 'https://reserve.it.kr/store/42?keyword=synthetic-name#waitin
 describe('telemetry URL privacy', () => {
     it.each([
         { request: { url: '/stores?%256Cat%253Dprivate' } },
+        { message: 'l%E2%80%8Bat=private' },
+        { message: 'ent%25EF%25BC%25B9=private' },
+        { message: '\\uff4c\\uff4e\\uff47=private' },
+        { message: 'lat\u200bprivate' },
+        { message: 'ｓｏｒｔ＝ｄｉｓｔａｎｃｅ' },
         { extra: { point: { entX: 'private' } } },
         { contexts: { geo: { longitude: 'private' } } },
         { message: '12.345, 123.456' },
@@ -46,6 +51,7 @@ describe('telemetry URL privacy', () => {
         await transport.send([{}, [safe]]);
         await transport.send([{}, [[{ type: 'replay_recording' }, new Uint8Array([1, 2])]]]);
         await transport.send([{}, [recording({ attributes: { href: '/stores?lng=private' } })]]);
+        await transport.send([{}, [recording({ title: 'l%E2%80%8Bat=private' })]]);
         expect(sent).toEqual([[{}, [safe]]]);
     });
 

@@ -17,10 +17,14 @@
     transition: box-shadow 0.2s ease;
 }
 .reserve-card--interactive { cursor: pointer; }
-.reserve-card:has(.reserve-store-card-hit), .reserve-reservation-summary-card:has(.reserve-tap-card__trigger) {
+.reserve-card:has(.reserve-store-card-hit) {
     transition: box-shadow 0.2s ease, transform 0.12s ease, opacity 0.12s ease;
 }
-.reserve-card:has(.reserve-store-card-hit:active), .reserve-reservation-summary-card:has(.reserve-tap-card__trigger:active) { transform: scale(0.98); opacity: 0.88; }
+/* 변형된 상세 정보가 위에 있는 상세 버튼의 클릭 영역을 가리지 않도록 해요. */
+.reserve-reservation-summary-card-heading { z-index: 1; }
+.reserve-reservation-summary-card-details { transition: transform 0.12s ease, opacity 0.12s ease; transform-origin: left center; }
+.reserve-card:has(.reserve-store-card-hit:active),
+.reserve-reservation-summary-card:has(.reserve-tap-card__trigger:active) .reserve-reservation-summary-card-details { transform: scale(0.98); opacity: 0.88; }
 .reserve-card-link {
     display: block;
     color: inherit;
@@ -52,10 +56,11 @@
 /* 모션 줄이기 설정은 카드 전환에만 적용한다. */
 @media (prefers-reduced-motion: reduce) {
     .reserve-card,
-    .reserve-card:has(.reserve-store-card-hit), .reserve-reservation-summary-card:has(.reserve-tap-card__trigger),
+    .reserve-card:has(.reserve-store-card-hit), .reserve-reservation-summary-card-details,
     .reserve-card-link { transition: none; }
     .reserve-card-link:active { transform: none; }
-    .reserve-card:has(.reserve-store-card-hit:active), .reserve-reservation-summary-card:has(.reserve-tap-card__trigger:active) { transform: none; }
+    .reserve-card:has(.reserve-store-card-hit:active),
+    .reserve-reservation-summary-card:has(.reserve-tap-card__trigger:active) .reserve-reservation-summary-card-details { transform: none; }
     .reserve-card.ant-card-hoverable:hover .reserve-card-image { transform: none; }
 }
 /* 카드 하단도 테마의 CSS 변수를 사용한다. */
@@ -635,6 +640,14 @@
 }
 .reserve-list-photo-button:focus-visible { outline: var(--reserve-focus-ring); outline-offset: 2px; }
 .reserve-list-photo-button:disabled { cursor: wait; }
+.reserve-license-photo {
+    min-width: var(--reserve-icon-target-size);
+    min-height: var(--reserve-icon-target-size);
+    max-width: 100%;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    vertical-align: middle;
+}
+.reserve-license-photo .reserve-list-photo { max-width: 100%; max-height: 100%; }
 .reserve-loading-image {
     color: transparent;
     border-radius: inherit;

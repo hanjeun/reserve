@@ -91,22 +91,27 @@ export default function ResponsiveModal({
     const sheet = mobile && mobileSheet;
     // iOS WebKit은 body를 fixed로 바꾸면 접힌 브라우저 바의 공간이 남을 수 있다.
     // 시트도 안내창과 같은 배경 터치 잠금과 스크롤 복원을 사용한다.
-    const preserveLayout = keepPageLayout || (sheet && globalThis.CSS?.supports?.('-webkit-touch-callout', 'none'));
+    const webKit = mobile && globalThis.CSS?.supports?.('-webkit-touch-callout', 'none');
+    const preserveLayout = keepPageLayout || (sheet && webKit);
     useEffect(() => {
         if (!open || !mobile || !(mobileSheet || preserveLayout)) return undefined;
         const viewport = window.visualViewport;
-        let frame;
+        let frame, settleTimer;
         let surface;
         const sync = () => {
+            frame = undefined;
             surface = panelRef.current?.closest('.ant-modal-root');
             if (!surface) return;
+            if (viewport?.scale && Math.abs(viewport.scale - 1) > 0.01) return;
             if (!viewport || !(viewport.height > 0)) {
                 clearViewport(surface);
                 return;
             }
             // Safari 키보드 이동 중 폼 재렌더 없이 DOM 변수로 뷰포트를 맞춘다.
-            surface.style.setProperty(VIEWPORT_HEIGHT, `${viewport.height}px`);
-            surface.style.setProperty(VIEWPORT_TOP, `${viewport.offsetTop || 0}px`);
+            const { style } = surface;
+            const height = `${viewport.height}px`, top = `${viewport.offsetTop || 0}px`;
+            if (style.getPropertyValue(VIEWPORT_HEIGHT) !== height) style.setProperty(VIEWPORT_HEIGHT, height);
+            if (style.getPropertyValue(VIEWPORT_TOP) !== top) style.setProperty(VIEWPORT_TOP, top);
             if (!mobileSheet) return;
             const body = panelRef.current.querySelector('.ant-modal-body');
             const active = document.activeElement;
@@ -117,25 +122,44 @@ export default function ResponsiveModal({
             else if (field.top < bounds.top + 12) body.scrollTop += field.top - bounds.top - 12;
         };
         const schedule = () => {
-            cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(sync);
+            if (frame == null) frame = requestAnimationFrame(sync);
+        };
+        // 사진 선택기 복귀 직후에는 바 전환이 끝나도 최종 resize가 생략될 수 있다.
+        const settle = () => {
+            schedule();
+            clearTimeout(settleTimer);
+            settleTimer = window.setTimeout(schedule, 300);
+        };
+        const fileReturn = event => {
+            if (event.target?.matches?.('input[type="file"]')) settle();
         };
         syncViewport.current = schedule;
         viewport?.addEventListener('resize', schedule);
         viewport?.addEventListener('scroll', schedule);
         viewport?.addEventListener('scrollend', schedule);
         window.addEventListener('resize', schedule);
+        window.addEventListener('pageshow', settle);
+        window.addEventListener('focus', settle);
+        document.addEventListener('visibilitychange', settle);
+        document.addEventListener('change', fileReturn, true);
+        document.addEventListener('cancel', fileReturn, true);
         document.addEventListener('focusin', schedule);
-        document.addEventListener('focusout', schedule);
+        document.addEventListener('focusout', settle);
         schedule();
         return () => {
             cancelAnimationFrame(frame);
+            clearTimeout(settleTimer);
             viewport?.removeEventListener('resize', schedule);
             viewport?.removeEventListener('scroll', schedule);
             viewport?.removeEventListener('scrollend', schedule);
             window.removeEventListener('resize', schedule);
+            window.removeEventListener('pageshow', settle);
+            window.removeEventListener('focus', settle);
+            document.removeEventListener('visibilitychange', settle);
+            document.removeEventListener('change', fileReturn, true);
+            document.removeEventListener('cancel', fileReturn, true);
             document.removeEventListener('focusin', schedule);
-            document.removeEventListener('focusout', schedule);
+            document.removeEventListener('focusout', settle);
             if (!preserveLayout) clearViewport(surface);
             syncViewport.current = null;
         };
@@ -147,6 +171,7 @@ export default function ResponsiveModal({
     return (
         <Modal
             {...modalProps}
+            scrollLock={webKit && preserveLayout ? false : modalProps.scrollLock}
             open={open}
             rootClassName={classes}
             panelRef={setPanelRef}
@@ -169,6 +194,7 @@ export default function ResponsiveModal({
 }
 
 ResponsiveModal.propTypes = {
+    scrollLock: PropTypes.bool,
     mobileSize: PropTypes.oneOf(['content', 'tall', 'form']),
     mobileSheet: PropTypes.bool,
     keepPageLayout: PropTypes.bool,

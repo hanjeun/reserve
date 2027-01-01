@@ -89,7 +89,8 @@ class LocalAiAssistantControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"２０２７년 １월 １일 １８시 예약 ２명", "가격이 30,000원이고 50% 환불돼요.",
-            "서울역 카페 추천해줘", "가게 지도는 어디에서 열어요?", "별점 4.5 이상인 곳", "2 더하기 3은 얼마야?"})
+            "서울역 카페 추천해줘", "가게 지도는 어디에서 열어요?", "별점 4.5 이상인 곳", "2 더하기 3은 얼마야?",
+            "메뉴 %EF%BC%92%EC%9D%B8 가격", "예약%20%EF%BC%91%EF%BC%98시"})
     void keepsOrdinaryQuestionsAvailable(String text) {
         assertThat(AiLocationGuard.sensitive(text)).isFalse();
     }
@@ -97,7 +98,8 @@ class LocalAiAssistantControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"ＥＰＳＧ：５１７９", "ent\u200bX=000000", "0.0,−0.0", "geo:0,0",
             "000°00′00″", "maps.app.goo.gl/fixture", "ent%2559%253D0000000", "\\u006cat=0",
-            "0.00%252C0.00", "000000%20%200000000", "x=000000", "북위 0도"})
+            "0.00%252C0.00", "000000%20%200000000", "x=000000", "북위 0도",
+            "l%E2%80%8Bat=0", "ent%25EF%25BC%25B9=0000000", "\\uff4c\\uff4e\\uff47=0"})
     void blocksCoordinatesEvenInEncodedModelInputs(String text) {
         assertThat(AiLocationGuard.sensitive(text)).isTrue();
     }
@@ -126,6 +128,7 @@ class LocalAiAssistantControllerTest {
         var reasoning = OpenAiStoreSearch.Reasoning.forRequest("low");
         var attempts = List.of(
                 new LocalAiAssistantController.Turn(id, "위도=000", true, "low", null, null),
+                new LocalAiAssistantController.Turn(id, "l%E2%80%8Bat=0", true, "low", null, null),
                 new LocalAiAssistantController.Turn(id, question, true, "low", previous, null),
                 new LocalAiAssistantController.Turn(id, question, true, "low", null, null, context),
                 new LocalAiAssistantController.Turn(id, question, true, "low", null, null, null, "0.01,-0.02"));

@@ -35,6 +35,7 @@ export default function useModalScrollLock() {
 
         const release = () => {
             if (!saved) return;
+            document.removeEventListener('wheel', onWheel, active);
             for (const [property, value, priority] of saved.styles ?? []) {
                 if (value) body.style.setProperty(property, value, priority);
                 else body.style.removeProperty(property);
@@ -57,8 +58,13 @@ export default function useModalScrollLock() {
                 saved = { x: window.scrollX, y: Math.max(0, window.scrollY), page: pageIdentity(), styles: null };
                 html.dataset.reserveModalOpen = 'true';
             }
-            // 안내창은 배경을 문서 흐름에 두고 AntD의 overflow와 터치 잠금을 사용한다.
-            if (saved.styles || dialogs.every(dialog => dialog.closest(KEEP_PAGE_LAYOUT))) return;
+            // iOS 시트는 배경을 문서 흐름에 두고 입력 경계만 잠근다.
+            if (saved.styles) return;
+            if (dialogs.every(dialog => dialog.closest(KEEP_PAGE_LAYOUT))) {
+                document.addEventListener('wheel', onWheel, active);
+                return;
+            }
+            document.removeEventListener('wheel', onWheel, active);
             saved.styles = BODY_PROPERTIES.map(property => [property, body.style.getPropertyValue(property), body.style.getPropertyPriority(property)]);
             // overflow와 스크롤바 보정은 AntD가 관리한다.
             body.style.position = 'fixed';
@@ -77,6 +83,13 @@ export default function useModalScrollLock() {
             const deltaX = point.clientX - touch.x;
             const deltaY = point.clientY - touch.y;
             touch = { x: point.clientX, y: point.clientY };
+            containScroll(event, deltaX, deltaY);
+        };
+        const onWheel = (event: WheelEvent) => {
+            if (!saved || saved.styles || event.ctrlKey || !event.cancelable || event.defaultPrevented) return;
+            containScroll(event, -event.deltaX, -event.deltaY);
+        };
+        const containScroll = (event: TouchEvent | WheelEvent, deltaX: number, deltaY: number) => {
             if (!deltaX && !deltaY) return;
             const target = event.target instanceof Element ? event.target : (event.target as Node | null)?.parentElement;
             if (!target) { event.preventDefault(); return; }

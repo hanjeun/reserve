@@ -7,6 +7,7 @@ import ch.qos.logback.core.spi.FilterReply;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
@@ -31,7 +32,9 @@ public final class LocationLogFilter extends Filter<ILoggingEvent> {
             + "(?:[a-z_]{0,32}bytes|memory|heap|메모리|바이트)[\"']?(?:\\s*[:=]\\s*|\\s+)[\"']?\\d{1,12}\\s*/\\s*\\d{1,12}(?![\\d.]))|"
             + "(?<![\\d.])\\d{1,12}\\s*/\\s*\\d{1,12}\\s*(?:bytes?|[kmgt]i?b|바이트)\\b");
     private static final Pattern ENCODED = Pattern.compile("%[\\da-fA-F]{2}");
-    private static final Pattern UNICODE = Pattern.compile("\\\\u([\\da-fA-F]{4})");
+    // 전송용 JSON에서 한 번 더 이스케이프된 문자도 하나의 코드 단위로 검사해요.
+    private static final Pattern UNICODE = Pattern.compile("(?<!\\\\)\\\\++u([\\da-fA-F]{4})");
+    private static final Pattern INVISIBLE = Pattern.compile("\\p{Cf}");
     private static final Pattern SEPARATOR = Pattern.compile("(?<!\\\\)\\\\++([\"/])");
 
     static boolean sensitive(String value) {
@@ -43,9 +46,11 @@ public final class LocationLogFilter extends Filter<ILoggingEvent> {
         for (int pass = 0; pass <= 2; pass++) {
             // 중첩 JSON의 필드 경계와 경로 구분자를 복원해요.
             if (value.indexOf('\\') >= 0) value = SEPARATOR.matcher(value).replaceAll("$1");
-            if (COORDINATE.matcher(value).find() || extra.test(value)) return true;
-            // 이름이 분명한 식별자 목록·용량·SVG 경로만 숫자쌍 검사에서 제외해요.
-            if (PAIR.matcher(value).find() && PAIR.matcher(NON_LOCATION.matcher(value).replaceAll("_")).find()) return true;
+            if (hasLocation(value, extra)) return true;
+            // URL·JSON 안에 숨은 문자도 검사하되 원문의 필드 경계를 놓치지 않아요.
+            String normalized = INVISIBLE.matcher(Normalizer.normalize(value, Normalizer.Form.NFKC)).replaceAll("");
+            if (!normalized.equals(value) && hasLocation(normalized, extra)) return true;
+            value = normalized;
             if (!ENCODED.matcher(value).find() && !UNICODE.matcher(value).find()) return false;
             if (pass == 2) return true;
             try {
@@ -57,6 +62,12 @@ public final class LocationLogFilter extends Filter<ILoggingEvent> {
             }
         }
         return true;
+    }
+
+    private static boolean hasLocation(String value, Predicate<String> extra) {
+        if (COORDINATE.matcher(value).find() || extra.test(value)) return true;
+        // 이름이 분명한 식별자 목록·용량·SVG 경로만 숫자쌍 검사에서 제외해요.
+        return PAIR.matcher(value).find() && PAIR.matcher(NON_LOCATION.matcher(value).replaceAll("_")).find();
     }
 
     @Override

@@ -61,6 +61,16 @@ it('checks and replaces the PNG orientation checksum before upload', async () =>
     expect(api.post).not.toHaveBeenCalled();
 });
 
+it('strips metadata after the end of a JPEG and rejects duplicate orientation segments before upload', async () => {
+    const image = await bytes(jpeg(6));
+    const trailing = await publicPhoto(photo([image, privateTag]));
+    expect(await bytes(trailing)).toEqual(await bytes(await publicPhoto(jpeg(6))));
+    const second = (await bytes(jpeg(3))).slice(2, 38);
+    const ambiguous = photo([image.slice(0, 38), second, image.slice(38)]);
+    await expect(storeService.createStore(form('mainImage', ambiguous))).rejects.toThrow('위치 정보');
+    expect(api.post).not.toHaveBeenCalled();
+});
+
 it('retains PNG pixels, GIF loop and WebP frames without comments or XMP', async () => {
     const png = await bytes(photoFixture());
     const withText = photo([png.slice(0, 33), seq(0, 0, 0, 11), 'tEXt', privateTag, seq(0, 0, 0, 0), png.slice(33)], 'png');

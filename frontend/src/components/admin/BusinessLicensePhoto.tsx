@@ -5,6 +5,7 @@ import { API_ENDPOINTS } from '../../constants/api';
 import useAuthStore from '../../store/useAuthStore';
 import useImagePreview from '../../hooks/useImagePreview';
 import useMessage from '../../hooks/useMessage';
+import { thumbnailSize } from '../../utils/imageDimensions';
 import { WorkspaceActivityContext } from '../layout/workspaceActivity';
 import Bone from '../common/Bone';
 import ListPhoto from '../common/ListPhoto';
@@ -23,6 +24,7 @@ function LicensePreview({ id }: { id: number }) {
     const { message } = useMessage();
     const { handlePreview, previewNode } = useImagePreview({ showImageLoading: true });
     const [thumbnail, setThumbnail] = useState<string | null>();
+    const [size, setSize] = useState(() => thumbnailSize());
     const [loading, setLoading] = useState(false);
     const pending = useRef<AbortController | null>(null);
     const original = useRef<string | null>(null);
@@ -64,10 +66,12 @@ function LicensePreview({ id }: { id: number }) {
     };
 
     return <>
-        <button type="button" className="reserve-list-photo-button" aria-label="사업자등록증 크게 보기"
+        <button type="button" className="reserve-list-photo-button reserve-license-photo" aria-label="사업자등록증 크게 보기"
+            style={thumbnail === null ? undefined : size}
             onClick={open} aria-busy={loading || thumbnail === undefined} disabled={loading}>
-            {loading ? <Spin size="small" /> : thumbnail === undefined ? <Bone width={36} height={32} pageLoading={false} />
-                : thumbnail ? <ListPhoto src={thumbnail} alt="사업자등록증" onError={() => setThumbnail(null)} />
+            {loading ? <Spin size="small" /> : thumbnail === undefined ? <Bone width="100%" height="100%" pageLoading={false} />
+                : thumbnail ? <ListPhoto src={thumbnail} alt="사업자등록증" onError={() => setThumbnail(null)}
+                    onLoad={({ currentTarget }) => setSize(thumbnailSize(currentTarget.naturalWidth, currentTarget.naturalHeight))} />
                     : <PictureOutlined aria-hidden="true" />}
         </button>
         {previewNode}

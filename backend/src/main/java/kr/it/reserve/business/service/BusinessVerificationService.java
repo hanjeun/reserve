@@ -346,7 +346,7 @@ public class BusinessVerificationService {
         var verification = findVerificationOrThrow(id);
         byte[] original = fileStorageService.readBusinessLicense(verification.getLicenseImageKey(), verification.getMember().getId());
         if (thumbnail) {
-            byte[] small = ImageThumbnail.create(original, JpegOrientation.read(original), 108);
+            byte[] small = ImageThumbnail.createPreview(original, JpegOrientation.read(original));
             return new LicensePhoto(small, ImageFileValidator.storedContentType(small));
         }
         return new LicensePhoto(original, ImageFileValidator.storedContentType(original));

@@ -4,6 +4,18 @@ export const imageDimensions = (value?: { width?: number | null; height?: number
     && Number.isSafeInteger(value.height) && value.height > 0
     ? { width: value.width, height: value.height } : null;
 
+// 대화와 서류 상세에서 긴 변을 같은 크기로 제한해요.
+const THUMBNAIL_DISPLAY_EDGE = 112;
+
+export function thumbnailSize(width?: number, height?: number) {
+    const size = imageDimensions({ width, height });
+    const ratio = size ? size.width / size.height : 1;
+    return {
+        width: THUMBNAIL_DISPLAY_EDGE * Math.min(1, ratio),
+        height: THUMBNAIL_DISPLAY_EDGE * Math.min(1, 1 / ratio),
+    };
+}
+
 export type StorePhoto = {
     mainImageUrl?: string | null;
     mainImageWidth?: number | null;

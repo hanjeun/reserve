@@ -16,7 +16,7 @@ import DataState from '../../components/common/DataState';
 import LoadingImage from '../../components/common/LoadingImage';
 import ServiceDomainIcon from '../../components/common/ServiceDomainIcon';
 import ChoiceIllustration from '../../components/common/ChoiceIllustration';
-import RegionSheet from '../../components/discovery/RegionSheet';
+import { lazyPage } from '../../components/layout/publicPageLoader';
 import StoreListRow from '../../components/store/StoreListRow';
 import StoreListRowSkeleton from '../../components/store/StoreListRowSkeleton';
 import { SERVICE_DOMAIN_OPTIONS } from '../../constants';
@@ -38,6 +38,7 @@ import { formatRegionLabel, REGION_OPTIONS } from '../../constants/regions';
 import { getSeasonEffect } from '../../components/common/seasonal-preview/seasonEffect';
 import useSeasonEffectPreference from '../../components/common/seasonal-preview/useSeasonEffectPreference';
 
+const RegionSheet = lazyPage(() => import('../../components/discovery/RegionSheet'));
 const SeasonalPreview = lazy(() => import('../../components/common/seasonal-preview/SeasonalPreview')
     .catch(() => ({ default: () => null })));
 
@@ -426,7 +427,10 @@ function RegionalBest({ region = '' }) {
     }, [regions.data]);
     const homeProvince = region.split(' ', 1)[0];
     const province = options.includes(selection.province) ? selection.province : options.includes(homeProvince) ? homeProvince : options[0] ?? '';
-    const regionalStores = useQuery({ ...ratedStoresQuery(province), enabled: ready && Boolean(province) });
+    // 시도가 정해지기 전에는 추천 목록과 같은 전국 쿼리를 중복 구독하지 않아요.
+    const regionalStores = useQuery({
+        ...ratedStoresQuery(province), enabled: ready && Boolean(province), subscribed: Boolean(province),
+    });
     const { data, isFetching, error, refetch } = regionalStores;
     const stores = province ? storeContent(data) : [];
 
@@ -548,10 +552,13 @@ export default function Home() {
     const [homeParams, setHomeParams] = useSearchParams();
     const [region, rememberRegion] = useDiscoveryRegion(homeParams);
     useListQueryNormalization(homeParams, { region });
+    const [regionMounted, setRegionMounted] = useState(false);
     const [regionOpen, setRegionOpen] = useState(false);
     const [seasonEffectEnabled] = useSeasonEffectPreference();
 
     const openRegion = () => {
+        // 첫 사용 전에는 지역 사진 캐시를 읽지 않고, 이후에는 닫힘 모션을 유지해요.
+        setRegionMounted(true);
         setRegionOpen(true);
     };
 
@@ -600,7 +607,9 @@ export default function Home() {
             <DiscoveryShortcuts region={region} />
             <RecommendedStores region={region} />
             <RegionalBest region={region} />
-            <RegionSheet open={regionOpen} value={region} onClose={() => setRegionOpen(false)} onApply={applyRegion} />
+            {regionMounted && <Suspense fallback={null}>
+                <RegionSheet open={regionOpen} value={region} onClose={() => setRegionOpen(false)} onApply={applyRegion} />
+            </Suspense>}
         </div>
     );
 }

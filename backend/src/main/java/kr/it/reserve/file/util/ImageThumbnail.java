@@ -15,6 +15,11 @@ import java.io.IOException;
 public final class ImageThumbnail {
     private ImageThumbnail() {}
 
+    // 대화와 서류 상세의 112px 미리보기는 고밀도 화면에서도 같은 해상도를 사용해요.
+    public static byte[] createPreview(byte[] original, int orientation) {
+        return create(original, orientation, 320);
+    }
+
     public static byte[] create(byte[] original, int orientation, int maxSide) {
         return ImageFileValidator.withProcessingSlot(() -> createThumbnail(original, orientation, maxSide));
     }

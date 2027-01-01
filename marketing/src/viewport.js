@@ -33,6 +33,7 @@ export function installMarketingViewport(document) {
     const view = document.defaultView, root = document.documentElement, viewport = view.visualViewport;
     const releaseLayout = bindStableViewportHeight(root, LAYOUT, 'svh');
     const coarse = view.matchMedia('(pointer: coarse)');
+    const reduced = view.matchMedia('(prefers-reduced-motion: reduce)');
     const footer = document.querySelector('footer');
     const layoutHeight = () => root.clientHeight || view.innerHeight;
     let lastWidth = view.innerWidth, lastHeight = layoutHeight();
@@ -51,6 +52,17 @@ export function installMarketingViewport(document) {
     const scrollTo = top => {
         if (Math.abs(view.scrollY - top) > 1) view.scrollTo({ top, behavior: 'instant' });
     };
+    // 앞 장면들도 함께 커지므로 스냅된 장면의 실제 경계만 따라간다.
+    const snappedScene = height => {
+        if (lastVisible == null || view.innerWidth !== lastWidth || (view.innerWidth > 768 && !coarse.matches)
+            || reduced.matches || editing || root.classList.contains('marketing-scrolling')
+            || keyboardResized(lastVisible, height) || keyboardResized(height, lastVisible)) return;
+        const { header } = marketingSceneBounds(document);
+        return [...document.querySelectorAll('.marketing-scene')].find(scene => {
+            const bounds = scene.getBoundingClientRect();
+            return bounds.bottom > header && Math.abs(bounds.top - header) <= 2;
+        });
+    };
     const updateBars = height => {
         const layout = layoutHeight();
         // 레이아웃 높이가 그대로인 브라우저에서만 가려진 영역을 추가로 확보해요.
@@ -59,9 +71,10 @@ export function installMarketingViewport(document) {
         const bottom = covered - top;
         if (height === lastVisible && layout === lastHeight && view.innerWidth === lastWidth
             && top === insetTop && bottom === insetBottom) return;
-        lastVisible = height;
         const atEnd = footer && view.innerWidth === lastWidth && height < stableHeight
             && !keyboardResized(stableHeight, height) && Math.abs(root.scrollHeight - lastHeight - view.scrollY) <= 1;
+        const anchor = !atEnd && snappedScene(height);
+        lastVisible = height;
         // 바가 접히면 가용 화면이 100svh보다 커져요. 장면과 시연을 같은 높이로 맞춰요.
         const baseline = Number.parseFloat(marketingLayoutHeight(document));
         if (covered || Math.abs(baseline - height) > 0.5) root.style.setProperty(VISIBLE_HEIGHT, `${height}px`);
@@ -74,6 +87,10 @@ export function installMarketingViewport(document) {
         lastHeight = layout;
         // 맨 끝에서 바가 펼쳐졌을 때만 푸터 끝을 따라가고, 읽던 중간 위치는 그대로 둬요.
         if (atEnd) scrollTo(root.scrollHeight - layout);
+        else if (anchor) {
+            const delta = anchor.getBoundingClientRect().top - marketingSceneBounds(document).header;
+            if (Math.abs(delta) > 2) scrollTo(Math.max(0, view.scrollY + delta));
+        }
     };
     const changed = () => document.dispatchEvent(new view.Event(MARKETING_PREVIEW_EDITS));
     const finish = (restore = false) => {

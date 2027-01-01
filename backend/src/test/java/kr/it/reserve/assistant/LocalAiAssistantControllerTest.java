@@ -45,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -85,6 +86,64 @@ class LocalAiAssistantControllerTest {
     private final ReservationNotificationService notifications = mock(ReservationNotificationService.class);
     private final LocalAiMcp mcp = new LocalAiMcp(stores, posts, reservations, favorites, new ObjectMapper(), chats, notifications);
     private final LocalAiAssistantController controller = new LocalAiAssistantController(mcp, limits, model);
+
+    @ParameterizedTest
+    @ValueSource(strings = {"２０２７년 １월 １일 １８시 예약 ２명", "가격이 30,000원이고 50% 환불돼요.",
+            "서울역 카페 추천해줘", "가게 지도는 어디에서 열어요?", "별점 4.5 이상인 곳", "2 더하기 3은 얼마야?"})
+    void keepsOrdinaryQuestionsAvailable(String text) {
+        assertThat(AiLocationGuard.sensitive(text)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ＥＰＳＧ：５１７９", "ent\u200bX=000000", "0.0,−0.0", "geo:0,0",
+            "000°00′00″", "maps.app.goo.gl/fixture", "ent%2559%253D0000000", "\\u006cat=0",
+            "0.00%252C0.00", "000000%20%200000000", "x=000000", "북위 0도"})
+    void blocksCoordinatesEvenInEncodedModelInputs(String text) {
+        assertThat(AiLocationGuard.sensitive(text)).isTrue();
+    }
+
+    @Test
+    void blocksLocationBeforeSpendingModelQuotaAndDoesNotEchoIt() {
+        admitAdmin();
+        String sensitive = "entX=000000";
+        var turn = new LocalAiAssistantController.Turn(id, "이 내용을 영문으로 번역해 줘 " + sensitive, true, "low", null, null);
+        assertThatThrownBy(() -> controller.search(turn))
+                .isInstanceOfSatisfying(LocalAiFailure.class, failure -> {
+                    assertThat(failure.reason()).isEqualTo(LocalAiFailure.Reason.LOCATION_PROTECTED);
+                    assertThat(failure.getMessage()).doesNotContain(sensitive);
+                });
+        verify(limits, never()).reserveProvider(anyLong(), any());
+        verify(release).run();
+        responses.verify();
+    }
+
+    @Test
+    void bothTransportsCheckTheEntireRequestBeforeOpeningTheConnection() {
+        String question = "이 내용을 영문으로 번역해 줘";
+        String pair = "000000,0000000";
+        var previous = new LocalAiAssistantController.PreviousTurn("기존 문구", pair);
+        var context = new LocalAiSearchContext(null, "ent%2559%253D0000000", null, null, null, null);
+        var reasoning = OpenAiStoreSearch.Reasoning.forRequest("low");
+        var attempts = List.of(
+                new LocalAiAssistantController.Turn(id, "위도=000", true, "low", null, null),
+                new LocalAiAssistantController.Turn(id, question, true, "low", previous, null),
+                new LocalAiAssistantController.Turn(id, question, true, "low", null, null, context),
+                new LocalAiAssistantController.Turn(id, question, true, "low", null, null, null, "0.01,-0.02"));
+        for (var turn : attempts) {
+            assertThatThrownBy(() -> model.respond(turn, false, List.of(), mcp, reasoning))
+                    .isInstanceOfSatisfying(LocalAiFailure.class, error ->
+                            assertThat(error.reason()).isEqualTo(LocalAiFailure.Reason.LOCATION_PROTECTED));
+            assertThatThrownBy(() -> model.stream(turn, false, List.of(), mcp, reasoning, false, ignored -> {}, ignored -> {}))
+                    .isInstanceOfSatisfying(LocalAiFailure.class, error ->
+                            assertThat(error.reason()).isEqualTo(LocalAiFailure.Reason.LOCATION_PROTECTED));
+        }
+        var article = new PublicHelp.Article("example", "예시", pair, List.of(), List.of(), List.of(), List.of(), List.of());
+        var clean = new LocalAiAssistantController.Turn(id, question, true, "low", null, null);
+        assertThatThrownBy(() -> model.respond(clean, false, List.of(article), mcp, reasoning))
+                .isInstanceOfSatisfying(LocalAiFailure.class, error ->
+                        assertThat(error.reason()).isEqualTo(LocalAiFailure.Reason.LOCATION_PROTECTED));
+        responses.verify();
+    }
 
     @AfterEach
     void clearPrincipal() {

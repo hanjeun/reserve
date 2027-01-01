@@ -17,7 +17,7 @@ public record StoreCoverVariants(byte[] compact, byte[] card) {
         int shortestSide = Math.min(image.width(), image.height());
         int compactMaxSide = Math.min(COMPACT_SIDE, (int) Math.ceil(COMPACT_SHORT_SIDE * (double) longestSide / shortestSide));
         return ImageFileValidator.withProcessingSlot(() -> {
-            int orientation = JpegOrientation.read(image.bytes());
+            int orientation = image.displayOrientation();
             byte[] compact = ImageThumbnail.create(image.bytes(), orientation, compactMaxSide);
             byte[] card = ImageThumbnail.create(image.bytes(), orientation, CARD_SIDE);
             // 이미 충분히 작은 파일에 크기별 객체와 요청을 늘리지 않는다.

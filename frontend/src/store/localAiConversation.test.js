@@ -605,6 +605,7 @@ it('retries a confirmed rate limit with a fresh request while protecting an unco
 });
 
 it.each([
+    ['LOCATION_PROTECTED', false, true],
     ['PROVIDER_RATE', false, true], ['PROVIDER_MAINTENANCE', false, true], ['PROVIDER_PAUSED', false, true], ['PROVIDER_REQUEST', false, true],
     ['PROVIDER_RATE', true, false], ['CREDIT_GRANT_UNAVAILABLE', false, false], ['PROVIDER_CONNECTION', false, false],
     ['PROVIDER_RESPONSE', false, false], ['PROVIDER_UNAVAILABLE', false, false], ['MODEL_TIMEOUT', false, false],

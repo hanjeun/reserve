@@ -16,10 +16,10 @@ const writeStoredView = (storageKey: string, view: ViewMode) => {
     }
 };
 
-const viewQueryParams = (pathname: string, params: URLSearchParams, view: ViewMode) => {
+const viewQueryParams = (pathname: string, params: URLSearchParams, view: ViewMode, distanceKey?: string) => {
     const selected = new URLSearchParams(params);
     selected.set('view', view);
-    const next = normalizeListQueryParams(pathname, selected);
+    const next = normalizeListQueryParams(pathname, selected, distanceKey);
     const path = pathname.replace(/\/+$/, '').toLowerCase();
     if ((path === '/stores' || path === '/waiting') && !next.has('region')) {
         next.set('region', readDiscoveryRegion() || 'all');
@@ -46,7 +46,7 @@ export default function useViewModeParam(searchParams: URLSearchParams, defaultV
 
     useEffect(() => {
         if (preview || !active) return;
-        const normalized = viewQueryParams(pathname, searchParams, view);
+        const normalized = viewQueryParams(pathname, searchParams, view, state?.distanceKey);
         writeStoredView(storageKey, view);
         if (normalized.toString() === search) return;
         navigate({ pathname, search: normalized.size ? `?${normalized}` : '', hash }, { replace: true, state });
@@ -55,7 +55,7 @@ export default function useViewModeParam(searchParams: URLSearchParams, defaultV
     const setView = useCallback((nextView: ViewMode) => {
         if (!active || preview || !VIEW_MODES.has(nextView) || view === nextView) return;
         writeStoredView(storageKey, nextView);
-        const next = viewQueryParams(pathname, searchParams, nextView);
+        const next = viewQueryParams(pathname, searchParams, nextView, state?.distanceKey);
         navigate({ pathname, search: next.size ? `?${next}` : '', hash }, { state });
     }, [active, hash, navigate, pathname, preview, searchParams, state, storageKey, view]);
 

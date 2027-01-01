@@ -6,13 +6,13 @@ import { lastQueryPage, readQueryPage, readQuerySelection } from './querySelecti
 export const readStorePage = (value: string | null) => readQueryPage(value, lastQueryPage(STORE_LIST_PAGE_SIZE));
 
 // 골격과 본문이 같은 검색 조건과 페이지의 사진만 참조해요.
-export function storeListParams(params: URLSearchParams, region: string) {
-    const normalized = normalizeListQueryParams('/stores', params);
+export function storeListParams(params: URLSearchParams, region: string, distanceKey?: string) {
+    const normalized = normalizeListQueryParams('/stores', params, distanceKey);
+    const sort = normalized.get('sort') || 'recommended';
     return {
         keyword: (normalized.get('keyword') || '').trim(),
-        sort: normalized.get('sort') || 'recommended',
-        lat: normalized.get('lat'),
-        lng: normalized.get('lng'),
+        sort,
+        distanceKey: sort === 'distance' ? distanceKey : undefined,
         domain: readQuerySelection('domain', normalized.get('domain')) || '',
         region, page: readStorePage(params.get('page')) - 1, size: STORE_LIST_PAGE_SIZE,
     };
@@ -21,7 +21,7 @@ export function storeListParams(params: URLSearchParams, region: string) {
 export const storeListMeta = {
     matchesStoreList(params: URLSearchParams, filters: ReturnType<typeof storeListParams>) {
         const region = validDiscoveryRegion(params.get('region')) ?? readDiscoveryRegion();
-        const expected = storeListParams(params, region);
+        const expected = storeListParams(params, region, filters.distanceKey);
         return (Object.keys(expected) as Array<keyof typeof expected>).every(key => filters[key] === expected[key]);
     },
 };

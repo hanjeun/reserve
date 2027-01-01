@@ -1,4 +1,5 @@
 import api from '../api/axios';
+import { publicPhotoForm } from '../utils/publicPhotoForm';
 import { needsSessionCheck } from '../api/sessionProbe';
 import { isCurrentSession } from '../api/sessionScope';
 import useAuthStore from '../store/useAuthStore';
@@ -213,10 +214,10 @@ const chatService = {
     saveStoreIntro: (storeId: Id, intro: IntroWrite) => api.put<Intro>(API_ENDPOINTS.CHAT.INTRO_STORE(storeId), intro),
     saveSupportIntro: (intro: IntroWrite) => api.put<Intro>(API_ENDPOINTS.CHAT.ADMIN_INTRO, intro),
     /** 고객지원 채팅 사진 올리기 → { url }. 저장은 saveSupportIntro 의 avatarUrl 로. */
-    uploadSupportAvatar: (file: Blob) => {
+    uploadSupportAvatar: async (file: Blob) => {
         const form = new FormData();
         form.append('image', file);
-        return api.post<{ url: string }>(API_ENDPOINTS.CHAT.ADMIN_INTRO_AVATAR, form, { headers: { 'Content-Type': 'multipart/form-data' } });
+        return api.post<{ url: string }>(API_ENDPOINTS.CHAT.ADMIN_INTRO_AVATAR, await publicPhotoForm(form), { headers: { 'Content-Type': 'multipart/form-data' } });
     },
 };
 

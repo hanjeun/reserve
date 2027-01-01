@@ -11,6 +11,10 @@ export type ListSearchFieldProps = {
     maxLength?: number;
 };
 
+// 이전 버전은 아이콘에서, 새 버전은 버튼 자체에서 접근 가능한 이름을 읽어요.
+const clearLabel = '검색어 지우기';
+const clearButton = { label: clearLabel, clearIcon: <CloseCircleFilled aria-label={clearLabel} /> };
+
 /* 미확정 입력은 조회 조건에 넣지 않고 같은 입력 DOM과 포커스를 유지한다. */
 export default function ListSearchField({
     value = '', onSubmit, onChange, placeholder = '검색', disabled = false, maxLength = 100,
@@ -49,6 +53,6 @@ export default function ListSearchField({
                 if (event.key === 'Escape' && confirmed && !composing.current && !event.nativeEvent.isComposing) {
                     event.preventDefault(); event.stopPropagation(); setInput({ applied: value, draft: value });
                 }
-            }} allowClear={{ clearIcon: <CloseCircleFilled aria-label="검색어 지우기" /> }} size="large" />
+            }} allowClear={clearButton} size="large" />
     </form>;
 }

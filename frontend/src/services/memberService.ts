@@ -1,4 +1,5 @@
 import api from '../api/axios';
+import { publicPhotoForm } from '../utils/publicPhotoForm';
 import { memberScope } from '../api/sessionScope';
 import { API_ENDPOINTS } from '../constants';
 import type { Id, MemberBadges, MemberRole } from './index';
@@ -95,10 +96,10 @@ const memberService = {
         : api.put<void>('/api/member/login-methods/password', data, loginMethodMutationScope(memberId)),
 
     /** 프로필 이미지 업로드 */
-    uploadProfileImage: (memberId: Id, file: Blob) => {
+    uploadProfileImage: async (memberId: Id, file: Blob) => {
         const formData = new FormData();
         formData.append('image', file);
-        return api.post<Member>(API_ENDPOINTS.MEMBER.PROFILE_IMAGE, formData, memberScope(memberId));
+        return api.post<Member>(API_ENDPOINTS.MEMBER.PROFILE_IMAGE, await publicPhotoForm(formData), memberScope(memberId));
     },
 
     /** 프로필 이미지 삭제 (기본 이미지로 초기화) */

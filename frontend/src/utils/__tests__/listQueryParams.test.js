@@ -51,10 +51,14 @@ describe('list URL conventions', () => {
         expect(normalized.has('keyword')).toBe(false);
     });
 
-    it('preserves search, district, nondefault sorting and distance coordinates', () => {
+    it('preserves the search and district but drops coordinates from shared links', () => {
         const input = new URLSearchParams({ view: 'cards', keyword: '공방', region: '서울특별시 종로구', domain: 'OTHER',
             sort: 'distance', lat: '37.57', lng: '126.98', page: '2', utm_source: 'link' });
-        expect(normalizeListQueryParams('/stores', input)).toEqual(input);
+        const cleaned = normalizeListQueryParams('/stores', input);
+        input.delete('lat');
+        input.delete('lng');
+        input.set('sort', 'rating');
+        expect(cleaned).toEqual(input);
     });
 
     it.each([

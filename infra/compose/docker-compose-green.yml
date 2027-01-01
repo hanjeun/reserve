@@ -106,6 +106,7 @@ services:
       - RESEND_INBOUND_API_KEY=${RESEND_INBOUND_API_KEY:-}
       - PORTONE_V2_SECRET=${PORTONE_V2_SECRET}
       - PORTONE_STORE_ID=${PORTONE_STORE_ID}
+      - PORTONE_LIVE_CHECKOUT_METHODS=${PORTONE_LIVE_CHECKOUT_METHODS:-}
       # 서명 키가 없으면 앱은 기동하지만 모든 PortOne 웹훅을 거부한다.
       - PORTONE_WEBHOOK_SECRET=${PORTONE_WEBHOOK_SECRET}
       # QR 체크인 서명 키는 선택이며 비어 있으면 로그인 시크릿에서 파생한다.

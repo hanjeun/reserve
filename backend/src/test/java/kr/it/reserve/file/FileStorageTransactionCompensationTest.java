@@ -45,6 +45,27 @@ import static org.mockito.Mockito.when;
 
 class FileStorageTransactionCompensationTest {
 
+    @Test void stripsMetadataBeforeTheFirstPublicWriteAndKeepsPrivateLicenseBytes() throws Exception {
+        var file = ImageFileValidatorTest.photoWithMetadata(6);
+        fileStorageService.storeFile(file, FileStoragePaths.advertisement(1L, 12L));
+        fileStorageService.storeFile(file, FileStoragePaths.business(1L));
+        var bodies = org.mockito.ArgumentCaptor.forClass(RequestBody.class);
+        verify(s3Client, times(2)).putObject(any(PutObjectRequest.class), bodies.capture());
+        var sent = bodies.getAllValues();
+        byte[] published = sent.get(0).contentStreamProvider().newStream().readAllBytes();
+        assertThat(new String(published, java.nio.charset.StandardCharsets.ISO_8859_1)).doesNotContain("GPS-PRIVATE");
+        assertThat(kr.it.reserve.file.util.JpegOrientation.read(published)).isEqualTo(6);
+        assertThat(sent.get(1).contentStreamProvider().newStream().readAllBytes()).isEqualTo(file.getBytes());
+    }
+
+    @Test void ambiguousOrientationStopsBeforeStagingOrAnyObjectUpload() throws Exception {
+        var file = ImageFileValidatorTest.photoWithMetadata(10);
+        var recovery = prepareStagedFallback();
+        assertThatThrownBy(() -> fileStorageService.stageStoreImage(file, FileStoragePaths.storeThumbnail(1L, 12L)))
+                .isInstanceOf(FileException.class).hasMessageContaining("위치 정보");
+        org.mockito.Mockito.verifyNoInteractions(recovery, s3Client);
+    }
+
     private FileStorageService fileStorageService;
     private S3Client s3Client;
 

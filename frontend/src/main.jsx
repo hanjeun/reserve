@@ -4,6 +4,8 @@ import * as Sentry from '@sentry/react'
 import './index.css'
 import App from './App.jsx'
 import { preloadInitialPage } from './components/layout/publicPageLoader'
+import { markStartup } from './utils/startupTiming'
+import { clearLegacyLocationQuery } from './utils/locationQuery'
 import { initTheme } from './hooks/useTheme'
 import { installChunkReloadHandler } from './utils/chunkReload'
 import { scheduleSessionReplay } from './utils/sessionReplay'
@@ -12,6 +14,9 @@ import { telemetryPrivacy, tracePropagationTargets } from './utils/telemetryPriv
 
 // React 렌더보다 먼저 <html>에 디자인 설정을 반영한다.
 // 렌더 이후에 하면 라이트로 한 번 그려졌다가 다크로 바뀌는 번쩍임(FOUC)이 생긴다.
+markStartup('entry')
+clearLegacyLocationQuery()
+window.addEventListener('popstate', clearLegacyLocationQuery)
 initTheme()
 
 Sentry.init({
@@ -63,3 +68,4 @@ createRoot(document.getElementById('root')).render(
 const cancelReplay = scheduleSessionReplay()
 const hot = import.meta.hot
 hot?.dispose(cancelReplay)
+hot?.dispose(() => window.removeEventListener('popstate', clearLegacyLocationQuery))

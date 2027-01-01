@@ -67,6 +67,7 @@ public class PaymentService {
     private final PaymentReconciliationIssueService reconciliationIssueService;
     private final PlatformTransactionManager transactionManager;
     private final EntityManager entityManager;
+    private final CheckoutChannelPolicy checkoutChannels;
 
     private <T> T inTransaction(Supplier<T> operation) {
         return new TransactionTemplate(transactionManager).execute(ignored -> operation.get());
@@ -479,6 +480,12 @@ public class PaymentService {
         if (!portonePayment.isPaid()) {
             payment.failPayment("결제 상태 이상: " + portonePayment.getStatus());
             throw new PaymentException("결제가 완료되지 않았어요.", HttpStatus.BAD_REQUEST);
+        }
+
+        if (!checkoutChannels.allows(portonePayment)) {
+            recordIssue("PAID", PaymentReconciliationIssue.IssueType.PAID_STATE_CONFLICT,
+                    payment, "UNVERIFIED_CHECKOUT_CHANNEL");
+            throw new PaymentException("결제 수단 확인이 필요해요. 다시 결제하지 말고 고객센터에 문의해주세요.", HttpStatus.CONFLICT);
         }
 
         // V2에서 pgTxId = imp_uid에 해당하는 PG사 거래번호

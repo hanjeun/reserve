@@ -7,6 +7,7 @@ import ch.qos.logback.core.spi.FilterReply;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** 로그와 오류 전송에 같은 기준을 적용한다. 원문을 잘라 보내도 나머지 필드로 위치를 복원할 수 있다. */
@@ -34,11 +35,15 @@ public final class LocationLogFilter extends Filter<ILoggingEvent> {
     private static final Pattern SEPARATOR = Pattern.compile("(?<!\\\\)\\\\++([\"/])");
 
     static boolean sensitive(String value) {
+        return sensitive(value, ignored -> false);
+    }
+
+    public static boolean sensitive(String value, Predicate<String> extra) {
         if (value == null || value.isEmpty()) return false;
         for (int pass = 0; pass <= 2; pass++) {
             // 중첩 JSON의 필드 경계와 경로 구분자를 복원해요.
             if (value.indexOf('\\') >= 0) value = SEPARATOR.matcher(value).replaceAll("$1");
-            if (COORDINATE.matcher(value).find()) return true;
+            if (COORDINATE.matcher(value).find() || extra.test(value)) return true;
             // 이름이 분명한 식별자 목록·용량·SVG 경로만 숫자쌍 검사에서 제외해요.
             if (PAIR.matcher(value).find() && PAIR.matcher(NON_LOCATION.matcher(value).replaceAll("_")).find()) return true;
             if (!ENCODED.matcher(value).find() && !UNICODE.matcher(value).find()) return false;

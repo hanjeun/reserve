@@ -648,7 +648,7 @@ describe('app discovery home', () => {
         expect(locationRequest).toHaveBeenCalledTimes(1);
         expect(locationRequest).toHaveBeenCalledWith({ showError: true });
         expect(setLiveLocation).toHaveBeenCalledWith(position);
-        expect(navigate).toHaveBeenCalledWith('/stores?view=cards&region=all&domain=all&sort=distance&lat=37.321&lng=126.813&page=1');
+        expect(navigate).toHaveBeenCalledWith('/stores?view=cards&region=all&domain=all&sort=distance&page=1', { state: { distanceKey: expect.any(String) } });
     });
 
     it('keeps the selected region and saved list view on the first distance URL', async () => {
@@ -659,7 +659,7 @@ describe('app discovery home', () => {
 
         await user.click(screen.getByRole('button', { name: '현재 위치로' }));
 
-        expect(navigate).toHaveBeenCalledWith('/stores?view=list&region=%EC%84%9C%EC%9A%B8+%EC%A2%85%EB%A1%9C%EA%B5%AC&domain=all&sort=distance&lat=37.321&lng=126.813&page=1');
+        expect(navigate).toHaveBeenCalledWith('/stores?view=list&region=%EC%84%9C%EC%9A%B8+%EC%A2%85%EB%A1%9C%EA%B5%AC&domain=all&sort=distance&page=1', { state: { distanceKey: expect.any(String) } });
     });
 
     it('stays on home when location is unavailable and no saved address exists', async () => {
@@ -684,7 +684,7 @@ describe('app discovery home', () => {
 
         expect(locationRequest).toHaveBeenCalledWith({ showError: false });
         expect(messageInfo).toHaveBeenCalledWith('마이페이지에 등록된 위치 기준으로 정렬할게요.');
-        expect(navigate).toHaveBeenCalledWith('/stores?view=cards&region=all&domain=all&sort=distance&lat=37.581&lng=126.979&page=1');
+        expect(navigate).toHaveBeenCalledWith('/stores?view=cards&region=all&domain=all&sort=distance&page=1', { state: { distanceKey: expect.any(String) } });
         expect(setLiveLocation).not.toHaveBeenCalled();
     });
 

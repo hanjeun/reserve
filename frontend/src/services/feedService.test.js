@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import feedService from './feedService';
 import api from '../api/axios';
+import { photoFixture } from './fixtures/publicPhoto';
 
 vi.mock('../api/axios', () => ({ default: { put: vi.fn(), delete: vi.fn() } }));
 
@@ -18,7 +19,7 @@ describe('public profile avatar transport', () => {
     });
 
     it('uploads multipart image to the profile-avatar endpoint without overriding its boundary', async () => {
-        const file = new File(['photo fixture'], 'profile.png', { type: 'image/png' });
+        const file = photoFixture();
         api.put.mockResolvedValue({ avatarSource: 'CUSTOM' });
 
         await expect(feedService.uploadProfileAvatar(file)).resolves.toEqual({ avatarSource: 'CUSTOM' });

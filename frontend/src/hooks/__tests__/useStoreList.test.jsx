@@ -8,6 +8,12 @@ import useStoreImageHint from '../useStoreImageHint';
 import { storeKeys } from '../queryKeys';
 import storeService from '../../services/storeService';
 import { DISCOVERY_REGION_STORAGE_KEY, saveDiscoveryRegion } from '../../utils/discoveryRegion';
+import { rememberDistanceSort } from '../../utils/distanceSort';
+
+function distanceEntry(search, lat, lng) {
+    const { distanceKey } = rememberDistanceSort({ sort: 'distance', lat, lng });
+    return { pathname: '/stores', search, state: { distanceKey } };
+}
 
 vi.mock('../../services/storeService', () => ({ default: { getStores: vi.fn() } }));
 
@@ -83,7 +89,7 @@ describe('공개 가게 서버 페이지네이션', () => {
 
     it('URL에 지역이 없으면 같은 탭의 선택을 복원하고 검색·페이지·좌표를 유지한다', async () => {
         saveDiscoveryRegion('경기 안산시');
-        const { result } = renderList('/stores?keyword=공방&page=2&sort=distance&lat=37.321&lng=126.813&domain=OTHER');
+        const { result } = renderList(distanceEntry('?keyword=공방&page=2&sort=distance&domain=OTHER', '37.321', '126.813'));
         await waitFor(() => expect(result.current.loading).toBe(false));
         expect(storeService.getStores).toHaveBeenLastCalledWith({
             keyword: '공방', page: 1, size: 12, sort: 'distance', lat: '37.321', lng: '126.813',
@@ -117,15 +123,16 @@ describe('공개 가게 서버 페이지네이션', () => {
 
     it('복원한 지역을 전체로 바꾸면 페이지를 초기화하고 전체 선택을 다시 복원한다', async () => {
         saveDiscoveryRegion('경기 안산시');
-        const first = renderList('/stores?keyword=공방&page=2&sort=distance&lat=37.321&lng=126.813');
+        const first = renderList(distanceEntry('?keyword=공방&page=2&sort=distance', '37.321', '126.813'));
         await waitFor(() => expect(first.result.current.loading).toBe(false));
         act(() => first.result.current.setSearchParams({ region: '' }));
         await waitFor(() => expect(first.result.current.searchParams.region).toBe(''));
         await waitFor(() => expect(first.result.current.loading).toBe(false));
         expect(routeParams().get('page')).toBe('1');
         expect(routeParams().get('keyword')).toBe('공방');
-        expect(routeParams().get('lat')).toBe('37.321');
-        expect(routeParams().get('lng')).toBe('126.813');
+        expect(routeParams().has('lat')).toBe(false);
+        expect(routeParams().has('lng')).toBe(false);
+        expect(storeService.getStores.mock.calls.at(-1)[0]).toMatchObject({ lat: '37.321', lng: '126.813' });
         expect(storeService.getStores.mock.calls.at(-1)[0]).not.toHaveProperty('region');
         expect(sessionStorage.getItem(DISCOVERY_REGION_STORAGE_KEY)).toBe('');
         first.unmount();
@@ -149,17 +156,24 @@ describe('공개 가게 서버 페이지네이션', () => {
 
     it.each([
         { keyword: '새 검색' }, { domain: 'BEAUTY' }, { region: '서울 종로구' }, { sort: 'reviews' },
-        { lat: '37.8' }, { lng: '127.8' },
+        { latitude: '37.8', longitude: '127' }, { latitude: '37', longitude: '127.8' },
     ])('필터 변경 %j과 page reset을 한 URL 갱신으로 반영한다', async patch => {
         storeService.getStores.mockImplementation(async ({ page }) => serverPage(page, 60));
-        const { result } = renderList('/stores?page=3&keyword=기존&domain=DINING&sort=distance&lat=37&lng=127&keep=yes');
+        const { result } = renderList(distanceEntry('?page=3&keyword=기존&domain=DINING&sort=distance&keep=yes', '37', '127'));
         await waitFor(() => expect(result.current.stores[0]?.id).toBe(25));
-        act(() => result.current.setSearchParams(patch));
+        const next = patch.latitude ? rememberDistanceSort({ sort: 'distance', lat: patch.latitude, lng: patch.longitude }) : patch;
+        act(() => result.current.setSearchParams(next));
         await waitFor(() => expect(result.current.stores[0]?.id).toBe(1));
         expect(result.current.page).toBe(1);
         expect(routeParams().get('page')).toBe('1');
         expect(routeParams().get('keep')).toBe('yes');
-        for (const [key, value] of Object.entries(patch)) expect(routeParams().get(key)).toBe(value);
+        if (patch.latitude) {
+            expect(storeService.getStores.mock.calls.at(-1)[0]).toMatchObject({ lat: patch.latitude, lng: patch.longitude });
+            expect([...routeParams().keys()]).not.toEqual(expect.arrayContaining(['lat', 'lng']));
+            expect(routeParams().has('distanceKey')).toBe(false);
+        } else {
+            for (const [key, value] of Object.entries(patch)) expect(routeParams().get(key)).toBe(value);
+        }
         expect(storeService.getStores.mock.calls.at(-1)[0].page).toBe(0);
     });
 
@@ -182,7 +196,7 @@ describe('공개 가게 서버 페이지네이션', () => {
 
     it('오래된 목록의 건수로 재조회 중인 페이지를 되돌리지 않아요', async () => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-        const key = storeKeys.list({ keyword: '', sort: 'recommended', lat: null, lng: null,
+        const key = storeKeys.list({ keyword: '', sort: 'recommended', distanceKey: undefined,
             domain: '', region: '', page: 2, size: 12 });
         client.setQueryData(key, serverPage(2, 0), { updatedAt: 1 });
         let finish;

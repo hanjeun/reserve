@@ -53,7 +53,7 @@ describe('TEST 가상 정산 요청', () => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         render(<MemoryRouter><QueryClientProvider client={client}><TestSettlementTab /></QueryClientProvider></MemoryRouter>);
         expect(await screen.findByRole('navigation', { name: '정산 내역 페이지' })).toBeVisible();
-        fireEvent.click(screen.getByTitle('2'));
+        fireEvent.click(within(screen.getByRole('navigation', { name: '정산 내역 페이지' })).getByText('2'));
         await waitFor(() => expect(fixture.get).toHaveBeenCalledWith('/api/business/settlements', expect.objectContaining({
             params: { storeId: 9, page: 1, month: expect.stringMatching(/^\d{4}-\d{2}$/) },
         })));

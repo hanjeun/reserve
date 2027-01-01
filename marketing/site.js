@@ -9,8 +9,12 @@ import { installMarketingBackdrop } from './src/backdrop';
 import { installMarketingTooltips } from './src/tooltips';
 import { installMarketingViewport } from './src/viewport';
 import { getSeasonEffect } from '../frontend/src/components/common/seasonal-preview/seasonEffect';
+import { watchCopyrightYear } from '../frontend/src/utils/copyrightYear';
 
 document.documentElement.classList.add('js');
+// 소개 페이지는 빌드 시 만든 푸터를 브라우저에서 다시 렌더링하지 않아요.
+const yearLabel = document.querySelector('[data-copyright-year]');
+if (yearLabel) watchCopyrightYear(year => { yearLabel.textContent = year; });
 const theme = window.matchMedia('(prefers-color-scheme: dark)');
 const updateTheme = () => { document.documentElement.dataset.theme = theme.matches ? 'dark' : 'light'; };
 updateTheme();

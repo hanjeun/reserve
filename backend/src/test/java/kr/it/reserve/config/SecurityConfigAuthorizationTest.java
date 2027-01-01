@@ -13,6 +13,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -195,6 +196,37 @@ class SecurityConfigAuthorizationTest {
     void publicStoreListIsAccessibleWithoutAuth() throws Exception {
         mockMvc.perform(get("/api/stores"))
                 .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()));
+    }
+
+    @Test
+    void distanceReadUsesOnlyTheJsonBodyAndKeepsCookieOriginProtection() throws Exception {
+        for (String prefix : new String[]{"/api", "/api/v1"}) {
+            String endpoint = prefix + "/stores/distance";
+            String body = "{\"lat\":1.125,\"lng\":2.25,\"page\":0,\"size\":12}";
+            mockMvc.perform(post(endpoint).contentType("application/json").content(body))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.data.content").isArray())
+                    .andExpect(jsonPath("$.data.lat").doesNotExist())
+                    .andExpect(jsonPath("$.data.lng").doesNotExist());
+            mockMvc.perform(post(endpoint).contentType("application/json").content(body)
+                            .cookie(new jakarta.servlet.http.Cookie("access_token", "invalid-test-token")))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(post(endpoint).contentType("application/json").content(body).queryParam("lat", "1"))
+                    .andExpect(status().isBadRequest());
+            for (String invalid : List.of("{}", "{\"lat\":1}", "{\"lat\":91,\"lng\":2}", "{\"lat\":1,\"lng\":181}")) {
+                mockMvc.perform(post(endpoint).contentType("application/json").content(invalid))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(header().string("Cache-Control", "no-store"));
+            }
+            mockMvc.perform(get(prefix + "/stores").queryParam("sort", "distance")
+                            .queryParam("lat", "old-tab-value").queryParam("lng", "2"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.message").value("페이지를 새로고침하고 거리순을 다시 선택해주세요."));
+            mockMvc.perform(post(prefix + "/stores").contentType("application/json").content(body))
+                    .andExpect(status().isUnauthorized());
+        }
     }
 
     @Test

@@ -1,4 +1,5 @@
 import api from '../api/axios';
+import { publicPhotoForm } from '../utils/publicPhotoForm';
 import { API_ENDPOINTS } from '../constants';
 import type { Id, Page } from './index';
 
@@ -16,7 +17,7 @@ type CancellationQuote = { mode: 'CANCEL_ONLY' | 'CHECK_PAYMENT' | 'FULL_REFUND'
 
 const adService = {
     /** 광고 신청 + 결제 준비 — FormData (배너는 이미지 포함) */
-    createAd: (formData: FormData) => api.post<AdPayment>(API_ENDPOINTS.ADVERTISEMENT.CREATE, formData, {
+    createAd: async (formData: FormData) => api.post<AdPayment>(API_ENDPOINTS.ADVERTISEMENT.CREATE, await publicPhotoForm(formData), {
         headers: { 'Content-Type': 'multipart/form-data' },
     }),
     /* 기존 광고의 결제 대기·실패 상태에서 재결제를 준비한다. */
@@ -29,7 +30,7 @@ const adService = {
     // 종료 상태 광고는 서버에서 소프트 삭제해 목록에서 숨긴다.
     removeAd: (id: Id) => api.delete<void>(API_ENDPOINTS.ADVERTISEMENT.REMOVE(id)),
     /** 배너 광고 콘텐츠(제목/설명/이미지) 수정 — FormData(이미지는 새로 올릴 때만 포함) */
-    updateAd: (id: Id, formData: FormData) => api.patch<Advertisement>(API_ENDPOINTS.ADVERTISEMENT.UPDATE(id), formData, {
+    updateAd: async (id: Id, formData: FormData) => api.patch<Advertisement>(API_ENDPOINTS.ADVERTISEMENT.UPDATE(id), await publicPhotoForm(formData), {
         headers: { 'Content-Type': 'multipart/form-data' },
     }),
     getActiveAds: (adType: string) => api.get<Advertisement[]>(API_ENDPOINTS.ADVERTISEMENT.ACTIVE, { params: { type: adType } }),

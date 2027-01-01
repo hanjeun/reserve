@@ -64,19 +64,21 @@ const ReviewList = ({
     const targetReviewId = focusReviewId ?? (autoOpenWrite ? completedReservation?.reviewId : null);
     const storeQueryKey = reviewKeys.byStore(storeId);
     const pageScope = `${storeId}:${targetReviewId ?? ''}:${reviewNavigationKey ?? ''}`;
-    const page = pageSelection?.scope === pageScope ? pageSelection.page : 1;
+    const selection = pageSelection?.scope === pageScope ? pageSelection : null;
+    const page = selection?.page ?? 1;
+    const cursor = selection?.cursor;
     const firstQueryKey = targetReviewId == null ? storeQueryKey : [...storeQueryKey, 'focused', targetReviewId];
     const { data: loadedReviews, isLoading: loading, isError, error, isFetching, refetch,
         hasNextPage } = useInfiniteQuery({
         // 리뷰 작성·편집·반응이 갱신하는 가게별 pages 캐시를 공유한다.
-        queryKey: page === 1 ? firstQueryKey : [...reviewKeys.storePages(storeId), page],
+        queryKey: page === 1 ? firstQueryKey : [...reviewKeys.storePages(storeId), page, cursor],
         queryFn: async ({ signal, pageParam }) => {
             const data = await reviewService.getReviewsByStore(storeId, signal, {
                 limit: REVIEW_PAGE_SIZE, ...(pageParam ?? (page === 1 ? { focusId: targetReviewId } : { page: page - 1 })),
             });
             return Array.isArray(data) ? { content: data, next: null } : data ?? { content: NO_REVIEWS, next: null };
         },
-        initialPageParam: null,
+        initialPageParam: cursor ?? null,
         getNextPageParam: page => page.next ?? undefined,
         enabled: !!storeId,
     });
@@ -196,7 +198,11 @@ const ReviewList = ({
             {paginationTotal > REVIEW_PAGE_SIZE && <nav className="reserve-feed-pagination" aria-label="리뷰 페이지">
                 <Pagination current={page} pageSize={REVIEW_PAGE_SIZE} total={paginationTotal} showSizeChanger={false}
                     size={isPC ? 'default' : 'small'} showLessItems={!isPC} onChange={next => {
-                        setPageSelection({ scope: pageScope, page: next });
+                        // 작성·삭제로 마지막 행이 달라진 경우에는 이전 커서로 리뷰를 건너뛰지 않는다.
+                        const boundary = loadedReviews?.pages[0]?.next;
+                        const adjacent = next === page + 1 && !isFetching && !isError
+                            && boundary?.beforeDate && boundary.beforeId != null && boundary.beforeId === reviews.at(-1)?.id;
+                        setPageSelection({ scope: pageScope, page: next, cursor: adjacent ? boundary : null });
                         section.current?.scrollIntoView?.({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
                     }} />
             </nav>}

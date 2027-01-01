@@ -28,7 +28,7 @@ vi.mock('react-router-dom', async () => {
 
 vi.mock('../../services', () => ({
     storeService: { getStores: vi.fn(), getRegions: vi.fn() },
-    tourismService: { getRegionPhotos: vi.fn(), getCachedRegionPhotos: () => [] },
+    tourismService: { getRegionPhotos: vi.fn(), getCachedRegionPhotos: vi.fn(() => []) },
 }));
 
 vi.mock('../../hooks/useGeolocation', () => ({
@@ -127,6 +127,7 @@ describe('app discovery home', () => {
         window.scrollTo = vi.fn();
         storeService.getStores.mockReset();
         storeService.getRegions.mockReset();
+        tourismService.getCachedRegionPhotos.mockClear();
         tourismService.getRegionPhotos.mockReset();
         tourismService.getRegionPhotos.mockResolvedValue([]);
         storeService.getStores.mockResolvedValue({
@@ -142,6 +143,24 @@ describe('app discovery home', () => {
         visibilityByElement.clear();
         sessionStorage.removeItem(viewStorageKey('/stores'));
         vi.unstubAllGlobals();
+    });
+
+    it('추천 목록은 한 번만 구독하고 지역 사진은 지역 선택창을 처음 열 때 준비해요', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        renderHome(['/'], client);
+        const nationwide = storeKeys.list({ page: 0, size: 4, sort: 'rating' });
+        expect(client.getQueryCache().find({ queryKey: nationwide }).getObserversCount()).toBe(1);
+        const section = screen.getByRole('region', { name: '지역별 BEST' });
+        act(() => visibilityByElement.get(section)([{ isIntersecting: true }]));
+        expect(await within(section).findByRole('list', { name: '서울 가게' })).toBeVisible();
+        expect(tourismService.getCachedRegionPhotos).not.toHaveBeenCalled();
+        expect(tourismService.getRegionPhotos).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: '전체 지역' }));
+        expect(await screen.findByRole('dialog')).toBeVisible();
+        expect(tourismService.getCachedRegionPhotos).toHaveBeenCalledWith(['경기', '서울']);
+        expect(tourismService.getRegionPhotos).toHaveBeenCalledTimes(1);
+        expect(storeService.getRegions).toHaveBeenCalledTimes(1);
     });
 
     it('지역별 BEST는 가까워질 때 읽고 선택한 지역의 조회 결과를 재사용해요', async () => {

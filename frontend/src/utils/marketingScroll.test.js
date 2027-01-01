@@ -23,9 +23,10 @@ const frame = time => {
     pending.forEach(callback => callback(time));
 };
 const swipe = (type, point) => {
-    const event = new Event(type, { bubbles: true });
-    Object.defineProperty(event, type === 'touchstart' ? 'touches' : 'changedTouches', { value: [point] });
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, type === 'touchend' ? 'changedTouches' : 'touches', { value: [point] });
     main().dispatchEvent(event);
+    return event;
 };
 
 beforeEach(() => {
@@ -271,6 +272,22 @@ it('cancels an unfinished transition on keyboard input, viewport changes and pag
         expect(callbacks.size).toBe(0);
         expect(document.documentElement).not.toHaveClass('marketing-scrolling');
     }
+});
+
+it('스와이프 중 시작한 다음 제목의 타이핑은 진행 중인 이동을 끊지 않아요', () => {
+    main().children[1].innerHTML = '<h2 data-marketing-section-title data-typing-state="pending">가게 운영</h2>';
+    const heading = main().querySelector('h2');
+    heading.getBoundingClientRect = () => ({ top: 800 - position, bottom: 880 - position, height: 80 });
+    swipe('touchstart', { clientX: 30, clientY: 600 });
+    position = 380;
+    heading.dataset.typingState = 'typing';
+    expect(swipe('touchmove', { clientX: 32, clientY: 220 }).defaultPrevented).toBe(false);
+    swipe('touchend', { clientX: 32, clientY: 210 });
+    position = 700;
+    swipe('touchstart', { clientX: 30, clientY: 440 });
+    expect(swipe('touchmove', { clientX: 30, clientY: 340 }).defaultPrevented).toBe(true);
+    heading.dataset.typingState = 'complete';
+    expect(swipe('touchmove', { clientX: 30, clientY: 220 }).defaultPrevented).toBe(false);
 });
 
 it('leaves touch inertia and snapping native after cancelling a wheel transition', () => {

@@ -62,6 +62,8 @@ class LocationTelemetryTest {
     @ParameterizedTest
     @ValueSource(strings = {"entX", "entY", "storeLatitude", "currentLng", "rnMgtSn", "JUSO_COORD_API_KEY",
             "/api/address/store-search", "/stores?sort=distance", "q=%256Cat%253Dprivate",
+            "l%E2%80%8Bat=private", "ent%25EF%25BC%25B9=private", "\\uff4c\\uff4e\\uff47=private",
+            "lat\u200bprivate", "ｓｏｒｔ＝ｄｉｓｔａｎｃｅ",
             "/api/v1/address/store-search", "\\/api\\/v2\\/address\\/search", "{\"sort\":\"distance\"}",
             "JUSO_ADDRESS_API_KEY", "addrLinkApi", "roadAddrPart1", "jibunAddr", "admCd", "udrtYn",
             "buldMnnm", "buldSlno", "ent_x", "EPSG:5179", "eastMetres", "northMetres", "kilometres",

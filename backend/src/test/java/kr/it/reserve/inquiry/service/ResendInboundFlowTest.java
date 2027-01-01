@@ -11,6 +11,7 @@ import kr.it.reserve.email.service.EmailService;
 import kr.it.reserve.file.entity.SupportMailPhoto;
 import kr.it.reserve.file.repository.SupportMailPhotoRepository;
 import kr.it.reserve.file.service.MailAttachment;
+import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.global.error.InquiryException;
 import kr.it.reserve.global.ratelimit.RateLimiter;
 import kr.it.reserve.global.ratelimit.ResourceLimitException;
@@ -510,7 +511,8 @@ class ResendInboundFlowTest {
         mvc.perform(post("/api/admin/mail/preview").with(actor(Role.ADMIN)).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content(request)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.html").value(org.hamcrest.Matchers.containsString("합성 &lt;b&gt;본문&lt;/b&gt;")))
-                .andExpect(jsonPath("$.data.html").value(org.hamcrest.Matchers.containsString("RESERVE. All rights reserved.")));
+                .andExpect(jsonPath("$.data.html").value(org.hamcrest.Matchers.containsString(
+                        "© " + ServiceTime.today().getYear() + " RESERVE")));
         assertThat(sentMail.count()).isEqualTo(before);
         verifyNoInteractions(mailSender, client);
         verify(resourceLimits, never()).adminMail(anyLong());

@@ -36,7 +36,7 @@ class BusinessLicensePhotoTest {
     @InjectMocks BusinessVerificationService service;
 
     @ParameterizedTest
-    @CsvSource({"360,180,108,54", "200,400,54,108", "22,30,22,30"})
+    @CsvSource({"360,180,320,160", "200,400,160,320", "450,450,320,320", "22,30,22,30"})
     void keepsAspectAndServesUnmodifiedOriginalWithoutCaching(int width, int height, int smallWidth, int smallHeight) throws Exception {
         var buffer = new ByteArrayOutputStream();
         var source = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);

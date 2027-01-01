@@ -35,6 +35,12 @@ it('기존 링크의 좌표만 제거하고 화면 상태와 해시를 유지한
     expect(history.state).toEqual({ view: 'cards' });
 });
 
+it('공유 중 다시 인코딩된 위치 키와 전각·숨은 문자가 섞인 키를 정리한다', () => {
+    history.replaceState(null, '', '/stores/?sort=distance&%256cat=0&l%E2%80%8Bng=0&ＬＯＮ=0&%25256cat=0&％６cng=0&keyword=latte&ref%25=local#list');
+    clearLegacyLocationQuery();
+    expect(location.search + location.hash).toBe('?sort=rating&keyword=latte&ref%25=local#list');
+});
+
 it('위치를 다시 고르거나 계정이 바뀌면 이전 위치에 접근할 수 없다', () => {
     const position = { sort: 'distance', lat: '1', lng: '2' };
     const first = rememberDistanceSort(position);

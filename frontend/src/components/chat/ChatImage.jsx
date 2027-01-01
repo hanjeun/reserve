@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { readFreshThreadThumbnail, requestChatImageBlob } from '../../utils/chatImageRequests';
 import { chatParticipantImageId } from '../../utils/chatImageCache';
 import { isAnnouncementImagePath } from '../../utils/chatImageTransfer';
+import { thumbnailSize } from '../../utils/imageDimensions';
 import useChatImageVisibility from '../../hooks/useChatImageVisibility';
 import useImagePreview from '../../hooks/useImagePreview';
 import useMessage from '../../hooks/useMessage';
@@ -13,7 +14,6 @@ import { SpinIndicator } from '../common/Loading';
 import { PictureOutlined } from '../common/icons';
 
 const RETRY_DELAYS_MS = [500, 1500];
-const THUMBNAIL_DISPLAY_EDGE = 112;
 const canRetry = error => {
     if (error?.isSessionExpired || error?.isStaleSession || error?.code === 'CHAT_IMAGE_INVALID'
         || error?.code === 'ERR_CANCELED' || error?.name === 'AbortError') return false;
@@ -172,10 +172,9 @@ export default function ChatImage({ url, thumbnailUrl, roomId, width, height, co
     const current = previewOnly ? localPreview : result?.scope === scope ? result : null;
     const pictureWidth = current?.width || localPreview?.width || width;
     const pictureHeight = current?.height || localPreview?.height || height;
-    const ratio = pictureWidth > 0 && pictureHeight > 0 ? pictureWidth / pictureHeight : 1;
     const aspectRatio = pictureWidth > 0 && pictureHeight > 0 ? `${pictureWidth} / ${pictureHeight}` : '1';
     const frame = compact
-        ? { width: THUMBNAIL_DISPLAY_EDGE * Math.min(1, ratio), height: THUMBNAIL_DISPLAY_EDGE * Math.min(1, 1 / ratio) }
+        ? thumbnailSize(pictureWidth, pictureHeight)
         : { width: 240, aspectRatio };
     const loaded = current?.loaded === true;
     const fallback = Boolean(current?.error && !current.denied && thumbnailUrl);

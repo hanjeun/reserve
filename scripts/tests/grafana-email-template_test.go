@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+	_ "time/tzdata"
 )
 
 const rejectedURLMarker = "#ZgotmplZ"
@@ -64,9 +66,22 @@ func render(t *testing.T, data message) string {
 
 func execute(t *testing.T, data message) (string, error) {
 	t.Helper()
+	return executeAt(t, data, time.Now())
+}
+
+func executeAt(t *testing.T, data message, now time.Time) (string, error) {
+	t.Helper()
 	_, source, _, _ := runtime.Caller(0)
 	path := filepath.Join(filepath.Dir(source), "..", "..", "grafana", "emails", "ng_alert_notification.html")
 	functions := template.FuncMap{
+		"now": func() time.Time { return now },
+		"dateInZone": func(layout string, instant time.Time, zone string) (string, error) {
+			location, err := time.LoadLocation(zone)
+			if err != nil {
+				return "", err
+			}
+			return instant.In(location).Format(layout), nil
+		},
 		"splitList": strings.Split,
 		"fail":      func(reason string) (string, error) { return "", errors.New(reason) },
 		"regexMatch": func(pattern, value string) bool {
@@ -101,6 +116,24 @@ func execute(t *testing.T, data message) (string, error) {
 		return "", err
 	}
 	return out.String(), nil
+}
+
+func TestCopyrightUsesSeoulYearAtRenderTime(t *testing.T) {
+	midnight := time.Date(2026, 12, 31, 15, 0, 0, 0, time.UTC)
+	for instant, want := range map[time.Time]string{
+		midnight.Add(-time.Second): "© 2026 RESERVE",
+		midnight:                   "© 2027 RESERVE",
+		midnight.AddDate(1, 0, 0):  "© 2028 RESERVE",
+	} {
+		for _, content := range []string{"", "entY=private"} {
+			data := sampleMessage()
+			data.Message = content
+			body, err := executeAt(t, data, instant)
+			if err != nil || strings.Count(body, want+"<") != 1 || strings.Contains(body, "private") {
+				t.Fatalf("unexpected mail footer at %v, want %q, error %v", instant, want, err)
+			}
+		}
+	}
 }
 
 func TestStopsBeforeGrafanaSendsSeparateSubjectOrImage(t *testing.T) {

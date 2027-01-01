@@ -96,8 +96,18 @@ describe('useModalScrollLock', () => {
         expect(document.body.style.position).toBe('relative');
         expect(document.body.style.top).toBe('13px');
         expect(move(document.body, 0, -70).defaultPrevented).toBe(true);
+        const wheel = (target, ctrlKey = false) => target.dispatchEvent(new WheelEvent('wheel', {
+            bubbles: true, cancelable: true, deltaY: 60, ctrlKey,
+        }));
+        expect(wheel(document.body)).toBe(false);
+        expect(wheel(document.body, true)).toBe(true);
+        const content = scrollable(notice);
+        expect(wheel(content)).toBe(true);
+        content.scrollTop = 380;
+        expect(wheel(content)).toBe(false);
         notice.remove();
         await flush();
+        expect(wheel(document.body)).toBe(true);
         expect(document.documentElement).not.toHaveAttribute('data-reserve-modal-open');
         expect(window.scrollTo).not.toHaveBeenCalled();
     });

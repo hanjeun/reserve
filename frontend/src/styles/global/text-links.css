@@ -27,12 +27,14 @@ button.reserve-search-recent-clear:enabled:not([aria-disabled="true"]):is(:hover
     text-decoration: none;
 }
 
-/* 목록의 가게명은 인증 아이콘 유무와 관계없이 제목 색을 따른다. */
-.reserve-reservation-row a.reserve-booking-store-link.reserve-text-link {
+/* 예약·웨이팅의 가게명은 방문 여부와 관계없이 제목 색을 따라요. */
+.reserve-reservation-row a.reserve-booking-store-link.reserve-text-link,
+.reserve-reservation-summary-card a.reserve-booking-store-link.reserve-text-link {
     color: inherit;
 }
 
-.reserve-reservation-row a.reserve-booking-store-link.reserve-text-link:hover {
+.reserve-reservation-row a.reserve-booking-store-link.reserve-text-link:hover,
+.reserve-reservation-summary-card a.reserve-booking-store-link.reserve-text-link:hover {
     color: var(--c-text-secondary);
     text-decoration: none;
 }

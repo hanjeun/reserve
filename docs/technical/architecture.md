@@ -4,11 +4,11 @@
 
 ![RESERVE 아키텍처](../images/RESERVE_Architecture.png)
 
-운영 앱은 Lightsail 안의 MySQL을 사용해요. 도면 하단의 실선은 서울 기본 VPC에 속한 인터넷 게이트웨이와 가용 영역별 퍼블릭 서브넷을 나타내요. 점선은 전환 예정인 RDS 접근 경로예요. AWS Budgets는 계정 사용 요금을 예산과 비교해 기준에 도달하면 알려줘요.
+운영 앱은 Lightsail 안의 MySQL을 사용해요. 도면 하단에는 서울 기본 VPC의 퍼블릭 서브넷 네 개와 DB 전용 사설 서브넷 두 개를 구분해 표시해요. 앱 서버에서 RDS 후보까지 사설 경로가 연결돼 있고, 운영 데이터는 아직 기존 MySQL에만 기록해요. AWS Budgets는 계정 사용 요금을 예산과 비교해 기준에 도달하면 알려줘요.
 
 - reserve.it.kr는 서비스 소개, app.reserve.it.kr는 예약·계정·관리 화면을 제공해요.
-- Lightsail에서는 Nginx, Spring Boot, Redis, MySQL, Alloy, Loki, Grafana가 각각 독립 컨테이너로 실행돼요. 평소에는 Spring Boot의 Blue와 Green 중 한쪽만 실행하고, 교체 배포 중에는 두 버전이 잠시 함께 떠요.
-- Nginx가 HTTPS 연결을 받고 화면 파일과 API 요청을 나눠 전달해요.
+- Lightsail에서는 평소 Nginx, Spring Boot, Redis, MySQL, Alloy, Loki, Grafana 컨테이너 7개가 실행돼요. Spring Boot는 Blue(8080)와 Green(8081) 중 한쪽만 기동해요.
+- Nginx가 HTTPS 연결을 받고 화면 파일과 API 요청을 나눠 전달해요. 도면의 두 화살표는 API를 보낼 수 있는 두 경로예요. 교체 배포 중에는 두 앱이 함께 떠서 컨테이너가 잠시 8개가 돼요. 새 앱의 상태를 확인한 뒤 Nginx의 연결 대상을 바꾸고, 전환 검증이 끝나면 이전 앱 컨테이너를 제거해요.
 - API 서버는 예약·결제·회원 권한을 확인하고 데이터를 처리해요.
 
 ## 데이터 저장
@@ -80,7 +80,9 @@ GitHub Actions가 검사와 빌드를 수행해요. Lightsail의 Blue/Green 컨�
 
 ### RDS MySQL 연결과 전환
 
-현재 Lightsail과 서울 기본 VPC의 피어링은 연결 전이에요. RDS를 사용하려면 [Lightsail 피어링](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html)과 서로 다른 가용 영역에 둔 [사설 서브넷 두 개](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html)를 준비해요. DB는 공개하지 않고 앱에서만 접근하도록 제한해요.
+서울 [Lightsail과 기본 VPC를 피어링](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html)했어요. [DB 서브넷 그룹](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html)은 서로 다른 가용 영역의 사설 서브넷 두 개를 사용해요. 전용 라우팅 테이블에는 VPC 내부 경로와 피어링 경로만 있어요. DB 보안 그룹은 앱 서버 한 대의 사설 주소에서 들어오는 MySQL 연결만 허용해요. 서버 교체 시에는 사설 주소와 허용 규칙을 함께 확인해요.
+
+전환 후보는 단일 가용 영역의 RDS for MySQL 8.4예요. 공개 접근을 차단하고 저장소 암호화, [TLS 필수 설정](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/mysql-ssl-connections.require-ssl.html), 삭제 보호와 서울 리전 내 7일 자동 백업을 사용해요. [Secrets Manager에서 관리하는 관리자 암호](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-secrets-manager.html)는 앱에서 사용하지 않아요. 사설 서브넷이 두 개여도 단일 AZ 구성에는 자동 승격할 대기 DB가 없어요.
 
 - [전용 앱 설정](../../infra/aws/rds-client.properties)과 [Compose 오버레이](../../infra/compose/docker-compose-rds.yml)는 자동으로 활성화되지 않아요. blue와 green 정의를 먼저 병합하고 마지막에 오버레이를 읽어 승인된 색상만 시작해요. `RESERVE_RDS_HOST`에는 실제 DB 엔드포인트, `DB_APP_PASSWORD`에는 제한 계정 `reserve_app`의 암호를 넣어요. [RDS 루트 CA](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)로 만든 PKCS12의 절대 경로와 암호는 `RESERVE_RDS_TRUST_PATH`, `RESERVE_RDS_TRUST_PASSWORD`로 주입해요. 두 색상이 함께 떠 있는 동안 연결 합계와 관리자용 여유를 확인해요.
 - [독립 복원](backup.md), 제한 계정 스키마 검증, 예약·결제 상태와 미처리 아웃박스 대조 후 쓰기와 작업자를 멈추고 최종 차이를 반영해요. 한 번에 한 DB만 쓰도록 유지해요. 첫 쓰기 전에는 기존 연결로 돌아갈 수 있어요. 전환 뒤 쓰기가 있으면 다시 멈추고 변경분과 외부 전송 결과를 대조한 다음 복구해요.

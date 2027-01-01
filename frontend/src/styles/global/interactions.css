@@ -511,6 +511,11 @@
     --preview-btn-hover: rgba(229, 232, 235, 0.28);
 }
 
+/* 사진과 마스크, 도구가 접힌 브라우저 바 아래까지 같은 영역을 사용해요. */
+@supports (-webkit-touch-callout: none) {
+    .ant-image-preview { min-height: 100dvh; }
+}
+
 /* 첫 포털의 시작 프레임을 제공하고 배경 페이드를 사진 확대보다 먼저 마친다. */
 .ant-image-preview-fade { transition: opacity 0.18s ease-out; }
 .ant-image-preview-fade-appear,

@@ -9,7 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/hanjeun/reserve?style=flat-square&label=release&color=2F80ED)](https://github.com/hanjeun/reserve/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/hanjeun/reserve/CI.yml?branch=main&style=flat-square&label=CI)](https://github.com/hanjeun/reserve/actions/workflows/CI.yml)
 [![CD](https://img.shields.io/github/actions/workflow/status/hanjeun/reserve/CD.yml?branch=main&style=flat-square&label=CD)](https://github.com/hanjeun/reserve/actions/workflows/CD.yml)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1.2-6DB33F?style=flat-square&logo=springboot&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1.3-6DB33F?style=flat-square&logo=springboot&logoColor=white)
 ![Java](https://img.shields.io/badge/Java-21-007396?style=flat-square&logo=openjdk&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=flat-square&logo=mysql&logoColor=white)
@@ -55,7 +55,7 @@ RESERVE는 가게 탐색부터 예약·웨이팅·결제·문의까지 제공하
 
 | 영역 | 기술 |
 |---|---|
-| **Backend** | Spring Boot 4.1.2 · Java 21 · Spring Security · JWT · OAuth2 |
+| **Backend** | Spring Boot 4.1.3 · Java 21 · Spring Security · JWT · OAuth2 |
 | **Frontend** | React 19 · Vite · Ant Design 6 · TanStack Query 5 · Zustand · Recharts |
 | **Database** | MySQL 8.0 · Redis 8.2 · Qdrant |
 | **Infra** | AWS Lightsail · Docker · Nginx · GitHub Actions · S3 + CloudFront |

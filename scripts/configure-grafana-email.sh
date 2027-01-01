@@ -83,9 +83,24 @@ state = {}
 for table in ('alert_rule', 'alert_configuration', 'ngalert_configuration'):
     rows = db.execute('select * from ' + table + ' order by id').fetchall()
     state[table] = [[value.hex() if isinstance(value, bytes) else value for value in row] for row in rows]
-uids = {row[0] for row in db.execute('select uid from alert_rule')}
-assert len(uids) == 9 or (len(uids) == 10 and 'reserve-app-log-heartbeat' in uids), 'Expected 9 base rules with at most the known heartbeat watch; aborting without changing routing.'
-assert len(state['alert_configuration']) == 1
+# 직접 등록한 백업 경보는 UID가 달라요. 중지한 정기 백업 경보도 보존 대상이에요.
+base = {
+    'RESERVE · 메일 발송 실패', 'RESERVE · 지표 수집 중단', 'RESERVE · ERROR 급증',
+    'RESERVE · 로그인 실패 급증', 'RESERVE · 결제 운영 큐 미결', 'RESERVE · OAuth 연동 해제 미결',
+    'RESERVE · 미결 환불', 'RESERVE · S3 삭제 outbox 실패', 'RESERVE · 정기 백업 부재',
+}
+heartbeat = 'RESERVE · 앱 로그 수집 확인'
+watched = base | {heartbeat}
+release = watched | {'RESERVE · 릴리스 백업 실패', 'RESERVE · 릴리스 백업 지연'}
+rules = db.execute('select org_id, uid, title from alert_rule').fetchall()
+titles = {title for _, _, title in rules}
+uids = {uid for _, uid, _ in rules}
+if (titles not in (base, watched, release) or len(titles) != len(rules) or len(uids) != len(rules)
+        or any(org != 1 or not uid or (title == heartbeat) != (uid == 'reserve-app-log-heartbeat')
+               for org, uid, title in rules)):
+    raise SystemExit('Unexpected Grafana alert rules; aborting without changing routing.')
+if len(state['alert_configuration']) != 1:
+    raise SystemExit('Expected one Grafana alert configuration; aborting without changing routing.')
 print(hashlib.sha256(json.dumps(state, sort_keys=True, separators=(',', ':')).encode()).hexdigest())
 db.rollback()
 db.close()

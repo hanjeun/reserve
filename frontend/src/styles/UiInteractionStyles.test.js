@@ -17,6 +17,26 @@ const findRule = (root, selector, media) => {
 };
 
 describe('scoped UI interaction styles', () => {
+    it('shares the title and hover colors for booking cards and rows even after visiting the store', () => {
+        const links = parse('text-links.css');
+        const link = ' a.reserve-booking-store-link.reserve-text-link';
+        const shared = suffix => {
+            const card = findRule(links, '.reserve-reservation-summary-card' + link + suffix);
+            expect(card).toBe(findRule(links, '.reserve-reservation-row' + link + suffix));
+            return declarations(card);
+        };
+        expect(shared('').color).toBe('inherit');
+        expect(shared(':hover')).toMatchObject({ color: 'var(--c-text-secondary)', 'text-decoration': 'none' });
+        expect(declarations(findRule(parse('store-listing-toolbar.css'), '.reserve-reservation-summary-card-trigger')).color)
+            .toBe('var(--c-text-primary)');
+    });
+
+    it('sizes the whole WebKit photo preview including its mask and toolbar to the dynamic viewport', () => {
+        const root = findRule(parse('interactions.css'), '.ant-image-preview', '(-webkit-touch-callout: none)');
+        expect(root.parent.name).toBe('supports');
+        expect(declarations(root)['min-height']).toBe('100dvh');
+    });
+
     it('모바일 플랜 시트는 바닥까지 이어지고 버튼이 있는 영역만 하단 안전 여백을 맡아요', () => {
         const css = parse('modal-sheet.css');
         const mobile = selector => declarations(findRule(css, selector, '(max-width: 575px)'));
@@ -299,9 +319,11 @@ describe('scoped UI interaction styles', () => {
         expect(findRule(buttons, pressedCard)).toBeUndefined();
         expect(declarations(findRule(buttons, '.reserve-reservation-summary-card-heading'))['z-index']).toBe('1');
         expect(normalRule(`${pressedLead} > ${reservationContent} > span`)).toBeUndefined();
-        expect(buttons.nodes.find(node => node.type === 'rule' && node.selectors.includes(reservationCard)).selectors).toContain(cardPressedSelector);
+        expect(normalRule(pressedCard)).toBeUndefined();
         expect(normalRule(reservationDetail + ':active')).toBeUndefined();
-        expect(declarations(normalRule(reservationPressedContent))).toMatchObject({ transform: 'translateY(1px)', opacity: '0.92' });
+        const detailPress = normalRule(reservationPressedContent);
+        expect(detailPress.selectors).toEqual([reservationPressedContent, reservationCard]);
+        expect(declarations(detailPress)).toMatchObject({ transform: 'translateX(4px) scale(0.97)', opacity: '0.88' });
         expect(declarations(normalRule(`.reserve-reservation-row--priced ${reservationContent}`))).toMatchObject({
             display: 'grid', 'grid-template-columns': 'var(--reserve-store-list-image-size) minmax(0, 1fr)',
             flex: '1 1 0', 'min-width': '0', 'align-items': 'center', gap: 'inherit',
@@ -309,14 +331,16 @@ describe('scoped UI interaction styles', () => {
         const pricedReservation = '.reserve-reservation-row--priced';
         const waitingRow = '.reserve-myreservation-row > .reserve-reservation-row:not(.reserve-reservation-row--priced)';
         const storedMotion = '(prefers-reduced-motion: no-preference)';
-        expect(declarations(findRule(surfaces, `${pricedReservation} ${reservationPressedContent}`, storedMotion))).toMatchObject(card);
+        expect(normalRule('.reserve-reservation-summary-card-details')).toBe(normalRule(`${reservationDetail} > span`));
         expect(declarations(normalRule(`${reservationDetail} > span`))).toMatchObject({
             'transform-origin': 'left center', transition: 'transform 0.12s ease, opacity 0.12s ease',
         });
         expect(findRule(surfaces, `${pricedReservation} ${pressedLead} > ${reservationContent}`, storedMotion)).toBeUndefined();
         expect(findRule(surfaces, `${pricedReservation} ${pressedLead} > ${reservationContent} > span`, storedMotion)).toBeUndefined();
         expect(findRule(surfaces, `${pricedReservation} ${pressedLead} + .reserve-reservation-row-side`, storedMotion)).toBeUndefined();
-        expect(declarations(findRule(surfaces, `${waitingRow} ${reservationPressedContent}`, storedMotion))).toMatchObject(card);
+        for (const row of [pricedReservation, waitingRow]) {
+            expect(findRule(surfaces, `${row} ${reservationPressedContent}`)).toBeUndefined();
+        }
         expect(findRule(surfaces, '.reserve-reservation-row:has(.reserve-tap-card__trigger:active)')).toBeUndefined();
         expect(declarations(findRule(surfaces, reservationLead + ':has(' + reservationDetail + ':focus-visible)')).outline)
             .toBe('var(--reserve-focus-ring)');
@@ -339,7 +363,10 @@ describe('scoped UI interaction styles', () => {
         expect(normalRule(actionRow + ':active')).toBe(normalRule(link + ':active'));
         expect(findRule(surfaces, reservationPressedContent, '(min-width: 768px)')).toBeUndefined();
         expect(declarations(findRule(surfaces, actionRow + ':active', '(prefers-reduced-motion: reduce)')).transform).toBe('none');
-        expect(declarations(findRule(buttons, reservationCard, '(prefers-reduced-motion: reduce)')).transform).toBe('none');
+        expect(declarations(findRule(surfaces, reservationCard, '(prefers-reduced-motion: reduce)')).transform).toBe('none');
+        for (const target of [`${reservationDetail} > span`, '.reserve-reservation-summary-card-details']) {
+            expect(declarations(findRule(surfaces, target, '(prefers-reduced-motion: reduce)')).transition).toBe('none');
+        }
         expect(declarations(findRule(surfaces, reservationPressedContent, '(prefers-reduced-motion: reduce)')).transform).toBe('none');
         expect(findRule(surfaces, '.reserve-store-card-shell:has(.reserve-store-card-hit:active)')).toBeUndefined();
         expect(declarations(findRule(buttons, cardSelector, '(prefers-reduced-motion: reduce)')).transition).toBe('none');

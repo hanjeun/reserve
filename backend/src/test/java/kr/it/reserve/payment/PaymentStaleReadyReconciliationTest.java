@@ -12,6 +12,7 @@ import kr.it.reserve.payment.dto.StaleReadyReconciliationResponse;
 import kr.it.reserve.payment.entity.Payment;
 import kr.it.reserve.payment.entity.PaymentReconciliationIssue;
 import kr.it.reserve.payment.repository.PaymentRepository;
+import kr.it.reserve.payment.service.CheckoutChannelPolicy;
 import kr.it.reserve.payment.service.PaymentReconciliationIssueService;
 import kr.it.reserve.payment.service.PaymentService;
 import kr.it.reserve.payment.service.PortoneService;
@@ -27,6 +28,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
@@ -50,6 +52,8 @@ class PaymentStaleReadyReconciliationTest {
     @Mock private ReservationRepository reservationRepository;
     @Mock private MemberRepository memberRepository;
     @Mock private PortoneService portoneService;
+    @Spy private CheckoutChannelPolicy checkoutChannels = new CheckoutChannelPolicy(
+            "CARD=channel-key-00000000-0000-4000-8000-000000000001");
     @Mock private RefundLedgerService refundLedgerService;
     @Mock private PaymentReconciliationIssueService reconciliationIssueService;
 
@@ -207,7 +211,8 @@ class PaymentStaleReadyReconciliationTest {
                       "paymentId": "order-stale-ready",
                       "status": "%s",
                       "amount": {"total": %d},
-                      "method": {"type": "Card"},
+                      "method": {"type": "PaymentMethodCard"},
+                      "channel": {"type":"LIVE","key":"channel-key-00000000-0000-4000-8000-000000000001"},
                       "pgTxId": "pg-stale-ready"
                     }
                     """.formatted(status, amount), PortoneV2PaymentResponse.class);

@@ -41,7 +41,7 @@ function fixture(run, { externalTabs = false, modern = false } = {}) {
         write('node_modules/@rc-component/image/package.json', JSON.stringify({ version: '1.10.0' }));
         write('node_modules/@rc-component/notification/package.json', JSON.stringify({ version: '2.1.1' }));
         write('node_modules/@rc-component/form/package.json', JSON.stringify({ version: '1.8.6' }));
-        write('node_modules/@react-router/dev/package.json', JSON.stringify({ version: '7.18.5' }));
+        write('node_modules/@react-router/dev/package.json', JSON.stringify({ version: modern ? '7.18.8' : '7.18.5' }));
         const files = [
             write(`${tabsRoot}/es/TabNavList/OperationNode.js`, tabSource(false, modern)),
             write(`${tabsRoot}/lib/TabNavList/OperationNode.js`, tabSource(true, modern)),

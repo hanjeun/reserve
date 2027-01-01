@@ -58,6 +58,13 @@ const SVG_PATH = /(?:^|[^a-z0-9])d["']?\s*[:=]\s*["']m[mlhvcsqtaze.,+\d\s-]+["']
 const ID_LIST = /(?:^|[^a-z0-9])(?:(?:user|order|payment|store|reservation|request)_?)?ids?["']?(?:\s*[:=]\s*|\s+)\[?["']?\d{1,12}(?:["']?\s*,\s*["']?\d{1,12}){1,64}(?![\d.])/gi;
 const CAPACITY = /(?:^|[^a-z0-9])(?:[a-z_]{0,32}bytes|memory|heap|메모리|바이트)["']?(?:\s*[:=]\s*|\s+)["']?\d{1,12}\s*\/\s*\d{1,12}(?![\d.])|(?:^|[^\d.])\d{1,12}\s*\/\s*\d{1,12}\s*(?:bytes?|[kmgt]i?b|바이트)(?![a-z0-9])/gi;
 
+function containsLocation(text: string) {
+    if (ADDRESS.test(text) || DISTANCE.test(text) || LOCATION.test(text)) return true;
+    if (!LOCATION_PAIR.test(text)) return false;
+    const numbers = text.replace(SVG_PATH, '_').replace(ID_LIST, '_').replace(CAPACITY, '_');
+    return LOCATION_PAIR.test(numbers);
+}
+
 // URL·오류 문자열·중첩 필드를 같은 기준으로 검사한다. 해석할 수 없는 자료는 전송하지 않는다.
 function hasLocation(value: unknown): boolean {
     if (value == null) return false;
@@ -65,11 +72,11 @@ function hasLocation(value: unknown): boolean {
         let text = typeof value === 'string' ? value : JSON.stringify(value);
         for (let pass = 0; pass <= 2; pass++) {
             if (text.includes('\\')) text = text.replace(/\\+/g, '\\').replace(/\\(["/])/g, '$1');
-            if (ADDRESS.test(text) || DISTANCE.test(text) || LOCATION.test(text)) return true;
-            if (LOCATION_PAIR.test(text)) {
-                const numbers = text.replace(SVG_PATH, '_').replace(ID_LIST, '_').replace(CAPACITY, '_');
-                if (LOCATION_PAIR.test(numbers)) return true;
-            }
+            if (containsLocation(text)) return true;
+            // 원본 기록을 변경하지 않고 디코딩할 때마다 새로 드러난 위치 키도 확인해요.
+            const normalized = text.normalize('NFKC').replace(/\p{Cf}/gu, '');
+            if (normalized !== text && containsLocation(normalized)) return true;
+            text = normalized;
             if (!/%[\da-f]{2}|\\u[\da-f]{4}/i.test(text)) return false;
             if (pass === 2) return true;
             text = decodeURIComponent(text.replace(/%(?![\da-f]{2})/gi, '%25'))

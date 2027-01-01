@@ -4,7 +4,10 @@
 
 ![RESERVE 아키텍처](../images/RESERVE_Architecture.png)
 
+운영 앱은 Lightsail 안의 MySQL을 사용해요. 도면 하단의 실선은 서울 기본 VPC에 속한 인터넷 게이트웨이와 가용 영역별 퍼블릭 서브넷을 나타내요. 점선은 전환 예정인 RDS 접근 경로예요. AWS Budgets는 계정 사용 요금을 예산과 비교해 기준에 도달하면 알려줘요.
+
 - reserve.it.kr는 서비스 소개, app.reserve.it.kr는 예약·계정·관리 화면을 제공해요.
+- Lightsail에서는 Nginx, Spring Boot, Redis, MySQL, Alloy, Loki, Grafana가 각각 독립 컨테이너로 실행돼요. 평소에는 Spring Boot의 Blue와 Green 중 한쪽만 실행하고, 교체 배포 중에는 두 버전이 잠시 함께 떠요.
 - Nginx가 HTTPS 연결을 받고 화면 파일과 API 요청을 나눠 전달해요.
 - API 서버는 예약·결제·회원 권한을 확인하고 데이터를 처리해요.
 
@@ -74,6 +77,13 @@ DB에는 리프레시 토큰 원문 대신 해시와 재구성에 필요한 비�
 ## 배포
 
 GitHub Actions가 검사와 빌드를 수행해요. Lightsail의 Blue/Green 컨테이너 중 새 버전을 준비한 뒤, Nginx가 화면과 API를 함께 전환해요. 전환에 실패하면 호환성을 확인한 이전 버전으로 돌아가요.
+
+### RDS MySQL 연결과 전환
+
+현재 Lightsail과 서울 기본 VPC의 피어링은 연결 전이에요. RDS를 사용하려면 [Lightsail 피어링](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html)과 서로 다른 가용 영역에 둔 [사설 서브넷 두 개](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html)를 준비해요. DB는 공개하지 않고 앱에서만 접근하도록 제한해요.
+
+- [전용 앱 설정](../../infra/aws/rds-client.properties)과 [Compose 오버레이](../../infra/compose/docker-compose-rds.yml)는 자동으로 활성화되지 않아요. blue와 green 정의를 먼저 병합하고 마지막에 오버레이를 읽어 승인된 색상만 시작해요. `RESERVE_RDS_HOST`에는 실제 DB 엔드포인트, `DB_APP_PASSWORD`에는 제한 계정 `reserve_app`의 암호를 넣어요. [RDS 루트 CA](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)로 만든 PKCS12의 절대 경로와 암호는 `RESERVE_RDS_TRUST_PATH`, `RESERVE_RDS_TRUST_PASSWORD`로 주입해요. 두 색상이 함께 떠 있는 동안 연결 합계와 관리자용 여유를 확인해요.
+- [독립 복원](backup.md), 제한 계정 스키마 검증, 예약·결제 상태와 미처리 아웃박스 대조 후 쓰기와 작업자를 멈추고 최종 차이를 반영해요. 한 번에 한 DB만 쓰도록 유지해요. 첫 쓰기 전에는 기존 연결로 돌아갈 수 있어요. 전환 뒤 쓰기가 있으면 다시 멈추고 변경분과 외부 전송 결과를 대조한 다음 복구해요.
 
 ## 외부 서비스
 

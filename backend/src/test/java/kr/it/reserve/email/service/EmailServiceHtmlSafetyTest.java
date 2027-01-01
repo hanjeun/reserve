@@ -25,10 +25,9 @@ class EmailServiceHtmlSafetyTest {
         try (var clock = mockStatic(ServiceTime.class)) {
             for (var day : List.of(LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 1))) {
                 clock.when(ServiceTime::today).thenReturn(day);
-                String copyright = "© " + day.getYear() + " RESERVE.";
-                assertThat(service.buildInquiryAlertContent("회원", "", "문의", "제목", "내용"))
-                        .contains(copyright + "</div>");
+                String copyright = "© " + day.getYear() + " RESERVE";
                 var messages = List.<String>of(
+                        service.buildInquiryAlertContent("회원", "", "문의", "제목", "내용"),
                         mailbox.buildReplyHtml("답변"),
                         ReflectionTestUtils.invokeMethod(service, "buildLoginMethodChangedContent"),
                         ReflectionTestUtils.invokeMethod(service, "buildReservationStatusContent",
@@ -39,7 +38,10 @@ class EmailServiceHtmlSafetyTest {
                                 "회원", "가게", "상태", "#000000", "제목", "안내", "사유"),
                         ReflectionTestUtils.invokeMethod(service, "buildAccountCodeEmailContent", "code", "제목", "안내"),
                         ReflectionTestUtils.invokeMethod(service, "buildVerificationEmailContent", "code"));
-                assertThat(messages).allSatisfy(html -> assertThat(html).contains(copyright + " All rights reserved."));
+                assertThat(messages).allSatisfy(html -> assertThat(html)
+                        .containsOnlyOnce(copyright)
+                        .containsPattern(copyright + "\\s*</div>")
+                        .doesNotContain("All rights reserved"));
             }
         }
     }

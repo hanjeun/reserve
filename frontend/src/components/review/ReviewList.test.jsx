@@ -41,6 +41,42 @@ describe('review read states', () => {
         auth.isLoggedIn = false;
     });
 
+    it('다음 장은 서버의 시각과 ID로 이어 읽고 이전 장은 번호로 이동해요', async () => {
+        const cursor = { beforeId: 71, beforeDate: '2026-10-01T12:00:00.123456' };
+        const secondCursor = { ...cursor, beforeId: 61 };
+        const review = id => ({ id, title: `리뷰 제목 ${id}`, rating: 5 });
+        reviewService.getReviewsByStore
+            .mockResolvedValueOnce({ content: [review(71)], next: cursor })
+            .mockResolvedValueOnce({ content: [review(61)], next: secondCursor })
+            .mockResolvedValueOnce({ content: [review(51)], next: null })
+            .mockResolvedValueOnce({ content: [review(62)], next: secondCursor });
+        renderReviews({ ratingSummary: { reviewCount: 30, rating: 5 } });
+        const pages = await screen.findByRole('navigation', { name: '리뷰 페이지' });
+        for (const [number, id, params] of [[2, 61, cursor], [3, 51, secondCursor], [2, 62, { page: 1 }]]) {
+            fireEvent.click(within(pages).getByText(String(number)));
+            expect(await screen.findByText(`리뷰 제목 ${id}`)).toBeInTheDocument();
+            expect(reviewService.getReviewsByStore).toHaveBeenLastCalledWith(12, expect.any(AbortSignal), { limit: 10, ...params });
+        }
+        expect(reviewService.getReviewsByStore).toHaveBeenCalledTimes(4);
+    });
+
+    it('작성 후 캐시의 마지막 리뷰가 달라지면 오래된 커서를 쓰지 않아요', async () => {
+        const cursor = { beforeId: 51, beforeDate: '2026-10-01T12:00:00' };
+        const row = { id: 51, title: '마지막 리뷰', rating: 5 };
+        reviewService.getReviewsByStore
+            .mockResolvedValueOnce({ content: [row], next: cursor })
+            .mockResolvedValueOnce({ content: [row], next: null });
+        const { client } = renderReviews({ ratingSummary: { reviewCount: 11, rating: 5 } });
+        await screen.findByText('마지막 리뷰');
+        act(() => client.setQueryData(reviewKeys.byStore(12), {
+            pages: [{ content: [{ ...row, id: 52, title: '추가 리뷰' }], next: cursor }], pageParams: [null],
+        }));
+        await screen.findByText('추가 리뷰');
+        fireEvent.click(within(screen.getByRole('navigation', { name: '리뷰 페이지' })).getByText('2'));
+        expect(await screen.findByText('마지막 리뷰')).toBeInTheDocument();
+        expect(reviewService.getReviewsByStore).toHaveBeenLastCalledWith(12, expect.any(AbortSignal), { limit: 10, page: 1 });
+    });
+
     it('jumps to a numbered review page on demand and keeps the store-wide rating', async () => {
         const cursor = { beforeId: 51, beforeDate: '2026-10-01T12:00:00' };
         let finish;

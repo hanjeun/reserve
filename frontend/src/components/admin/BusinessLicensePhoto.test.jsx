@@ -44,6 +44,19 @@ it('작은 사진을 먼저 읽고 원본은 클릭할 때 한 번만 읽어 상
     expect(fixture.revoke).toHaveBeenCalledWith('blob:fixture-2');
 });
 
+it.each([[320, 160, 112, 56], [160, 320, 56, 112], [320, 320, 112, 112]])(
+    '등록증 %i × %i 미리보기는 대화 사진의 긴 변과 원본 비율을 유지해요',
+    async (naturalWidth, naturalHeight, width, height) => {
+        api.get.mockResolvedValueOnce(image());
+        render(<BusinessLicensePhoto id={17} />);
+        const small = await screen.findByAltText('사업자등록증');
+        Object.defineProperties(small, { naturalWidth: { value: naturalWidth }, naturalHeight: { value: naturalHeight } });
+        fireEvent.load(small);
+        expect(openButton()).toHaveStyle({ width: width + 'px', height: height + 'px' });
+        expect(api.get).toHaveBeenCalledTimes(1);
+    }
+);
+
 it('신청이나 로그인 세션이 바뀌면 이전 사진을 열지 않아요', async () => {
     let resolve;
     api.get.mockResolvedValueOnce(image()).mockReturnValueOnce(new Promise(done => { resolve = done; })).mockResolvedValue(image());

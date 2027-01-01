@@ -1,3 +1,4 @@
+{{ define "reserve.copyright" }}© {{ dateInZone "2006" (now) "Asia/Seoul" }} RESERVE{{ end }}
 {{ define "reserve.alert" }}
 {{ $name := or .Labels.alertname "" }}
 {{ $nameParts := splitList "RESERVE · " $name }}
@@ -56,7 +57,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
   <title>{{ Subject .Subject .TemplateData "RESERVE 운영 알림" }}</title>
-</head><body>Grafana에서 운영 알림을 확인해 주세요.</body></html>
+</head><body>Grafana에서 운영 알림을 확인해 주세요.<footer>{{ template "reserve.copyright" . }}</footer></body></html>
 {{ else }}
 <!doctype html>
 <html lang="ko">
@@ -112,7 +113,7 @@
         {{ end }}
         <tr><td class="content-padding foot" style="padding:0 32px 44px;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #f2f4f6;">
-            <tr><td style="padding:20px 0 0;color:#8b95a1;font-size:13px;line-height:20px;">© RESERVE</td>
+            <tr><td style="padding:20px 0 0;color:#8b95a1;font-size:13px;line-height:20px;">{{ template "reserve.copyright" . }}</td>
               {{ if .AlertPageUrl }}<td align="right" style="padding:20px 0 0;">
                 <a class="footer-link" href="{{ .AlertPageUrl }}" style="display:inline-block;color:#8b95a1;font-size:13px;font-weight:600;line-height:20px;text-decoration:none;border-bottom:1px solid transparent;">전체 알림 보기</a>
               </td>{{ end }}

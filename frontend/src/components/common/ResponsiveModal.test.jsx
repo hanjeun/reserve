@@ -111,6 +111,7 @@ describe('ResponsiveModal focus and viewport boundary', () => {
         const lock = renderHook(useModalScrollLock);
         expect(document.documentElement.dataset.reserveModalOpen).toBe('true');
         expect(document.body.style.position).not.toBe('fixed');
+        expect(document.head.querySelector('style[rc-util-key^="rc-util-locker-"]')).toBeNull();
         expect(root.querySelector('.ant-modal-mask')).toBeInTheDocument();
         await waitFor(() => expect(height()).toBe('688px'));
         Object.assign(viewport, { height: 778, offsetTop: -22 });
@@ -125,6 +126,28 @@ describe('ResponsiveModal focus and viewport boundary', () => {
         view.unmount();
         await waitFor(() => expect(document.documentElement.dataset.reserveModalOpen).toBeUndefined());
         lock.unmount();
+    });
+
+    it('사진 선택 후 마지막 resize가 빠져도 바가 접힌 높이를 복구하고 확대 중에는 유지해요', async () => {
+        const viewport = Object.assign(new EventTarget(), { height: 688, offsetTop: 0, scale: 1 });
+        vi.stubGlobal('visualViewport', viewport);
+        render(<ResponsiveModal open title="문의하기" mobileSize="form" footer={null}>
+            <input type="file" aria-label="사진" />
+        </ResponsiveModal>);
+        const root = screen.getByRole('dialog').closest('.ant-modal-root');
+        const size = () => ['height', 'top'].map(key => root.style.getPropertyValue(`--reserve-modal-viewport-${key}`));
+        await waitFor(() => expect(size()).toEqual(['688px', '0px']));
+        fireEvent.change(screen.getByLabelText('사진'));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        Object.assign(viewport, { height: 778, offsetTop: -22 });
+        await waitFor(() => expect(size()).toEqual(['778px', '-22px']));
+        Object.assign(viewport, { height: 389, scale: 2 });
+        viewport.dispatchEvent(new Event('resize'));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        expect(size()).toEqual(['778px', '-22px']);
+        Object.assign(viewport, { height: 700, scale: 1, offsetTop: 0 });
+        fireEvent(window, new Event('pageshow'));
+        await waitFor(() => expect(size()).toEqual(['700px', '0px']));
     });
 
     it('keeps an opted-out decision modal centered and honors its explicit motion', async () => {

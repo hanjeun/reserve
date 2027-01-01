@@ -289,12 +289,16 @@ describe('scoped UI interaction styles', () => {
         const cardPressedSelector = '.reserve-card:has(.reserve-store-card-hit:active)';
         const card = declarations(buttons.nodes.find(node => node.type === 'rule' && node.selectors.includes(cardPressedSelector)));
         expect(card).toMatchObject({ transform: 'scale(0.98)', opacity: '0.88' });
-        const reservationCard = '.reserve-reservation-summary-card:has(.reserve-tap-card__trigger:active)';
+        const pressedCard = '.reserve-reservation-summary-card:has(.reserve-tap-card__trigger:active)';
+        const reservationCard = `${pressedCard} .reserve-reservation-summary-card-details`;
         const reservationDetail = '.reserve-reservation-row-detail';
         const reservationLead = '.reserve-reservation-row-lead';
         const pressedLead = `${reservationLead}:has(${reservationDetail}:active)`;
         const reservationContent = '.reserve-reservation-row-detail-content';
-        const reservationPressedContent = `${pressedLead} > ${reservationContent} > span`;
+        const reservationPressedContent = `${reservationDetail}:active > span`;
+        expect(findRule(buttons, pressedCard)).toBeUndefined();
+        expect(declarations(findRule(buttons, '.reserve-reservation-summary-card-heading'))['z-index']).toBe('1');
+        expect(normalRule(`${pressedLead} > ${reservationContent} > span`)).toBeUndefined();
         expect(buttons.nodes.find(node => node.type === 'rule' && node.selectors.includes(reservationCard)).selectors).toContain(cardPressedSelector);
         expect(normalRule(reservationDetail + ':active')).toBeUndefined();
         expect(declarations(normalRule(reservationPressedContent))).toMatchObject({ transform: 'translateY(1px)', opacity: '0.92' });
@@ -305,11 +309,12 @@ describe('scoped UI interaction styles', () => {
         const pricedReservation = '.reserve-reservation-row--priced';
         const waitingRow = '.reserve-myreservation-row > .reserve-reservation-row:not(.reserve-reservation-row--priced)';
         const storedMotion = '(prefers-reduced-motion: no-preference)';
-        expect(declarations(findRule(surfaces, `${pricedReservation} ${reservationPressedContent}`, storedMotion))).toMatchObject({ transform: 'none', opacity: '1' });
-        expect(declarations(findRule(surfaces, `${pricedReservation} ${reservationContent}`, storedMotion))).toMatchObject({
+        expect(declarations(findRule(surfaces, `${pricedReservation} ${reservationPressedContent}`, storedMotion))).toMatchObject(card);
+        expect(declarations(normalRule(`${reservationDetail} > span`))).toMatchObject({
             'transform-origin': 'left center', transition: 'transform 0.12s ease, opacity 0.12s ease',
         });
-        expect(declarations(findRule(surfaces, `${pricedReservation} ${pressedLead} > ${reservationContent}`, storedMotion))).toMatchObject(card);
+        expect(findRule(surfaces, `${pricedReservation} ${pressedLead} > ${reservationContent}`, storedMotion)).toBeUndefined();
+        expect(findRule(surfaces, `${pricedReservation} ${pressedLead} > ${reservationContent} > span`, storedMotion)).toBeUndefined();
         expect(findRule(surfaces, `${pricedReservation} ${pressedLead} + .reserve-reservation-row-side`, storedMotion)).toBeUndefined();
         expect(declarations(findRule(surfaces, `${waitingRow} ${reservationPressedContent}`, storedMotion))).toMatchObject(card);
         expect(findRule(surfaces, '.reserve-reservation-row:has(.reserve-tap-card__trigger:active)')).toBeUndefined();
@@ -377,6 +382,9 @@ describe('scoped UI interaction styles', () => {
         const mobile = '(max-width: 767.98px)';
         expect(declarations(findRule(css, '.reserve-app-layout--messages', mobile))).toMatchObject({ height: '100dvh', 'min-height': '0' });
         expect(declarations(findRule(css, '.reserve-app-layout--messages > .ant-layout-content', mobile))).toMatchObject({ flex: '1', 'min-height': '0', overflow: 'hidden' });
+        for (const layer of ['.reserve-route-skeleton--messages', '.reserve-route-skeleton--messages > [aria-hidden="true"]']) {
+            expect(declarations(findRule(css, layer, mobile))).toMatchObject({ height: '100%', 'min-height': '0' });
+        }
         expect(declarations(findRule(css, '.reserve-messenger--page', mobile))).toMatchObject({ height: '100%', 'min-height': '0' });
         expect(declarations(findRule(css, '.reserve-messenger-footer')).padding).toContain('env(safe-area-inset-bottom, 0px)');
     });

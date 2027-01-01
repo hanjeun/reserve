@@ -173,15 +173,19 @@ export function installMarketingScroll(document, motion, leavePreview = () => {}
     const touchStart = event => {
         settle();
         const touch = event.touches.length === 1 ? event.touches[0] : null;
-        touchPoint = touch ? { x: touch.clientX, y: touch.clientY } : null;
+        touchPoint = touch ? { x: touch.clientX, y: touch.clientY, hold: forwardPending() } : null;
     };
     const touchMove = event => {
         const touch = event.touches.length === 1 ? event.touches[0] : null;
         if (!touch || !touchPoint) { touchPoint = null; return; }
         const delta = touchPoint.y - touch.clientY, sideways = touchPoint.x - touch.clientX;
-        touchPoint = { x: touch.clientX, y: touch.clientY };
-        if (!motion.matches && !isMarketingPreviewEditing(document) && event.cancelable && delta > 0 && Math.abs(delta) > Math.abs(sideways)
-            && !nativeScroll(event.target, 1) && forwardPending()) event.preventDefault();
+        touchPoint.x = touch.clientX;
+        touchPoint.y = touch.clientY;
+        // 이동 중 새로 등장한 제목은 이미 시작한 스와이프를 가로채지 않는다.
+        if (!touchPoint.hold || motion.matches || isMarketingPreviewEditing(document)) return;
+        if (!forwardPending()) touchPoint.hold = false;
+        if (touchPoint.hold && event.cancelable && delta > 0 && Math.abs(delta) > Math.abs(sideways)
+            && !nativeScroll(event.target, 1)) event.preventDefault();
     };
     const touchEnd = () => { touchPoint = null; };
     const touchCancel = () => { touchEnd(); settle(); };

@@ -19,7 +19,7 @@ export function useListSearchParams(): [URLSearchParams, Update] {
         if (preview || !active) return;
         const next = typeof change === 'function' ? change(new URLSearchParams(params)) : change;
         const search = orderListQueryParams(pathname, next).toString();
-        if (search === params.toString()) return;
+        if (search === params.toString() && (options?.state === undefined || options.state === state)) return;
         navigate({ pathname, search, hash }, { state, ...options });
     }, [active, hash, navigate, params, pathname, preview, state]);
     return [params, update];
@@ -36,8 +36,8 @@ export default function useListQueryNormalization(searchParams: URLSearchParams,
     const normalized = useMemo(() => {
         const next = new URLSearchParams(search);
         Object.entries(JSON.parse(selectionsKey)).forEach(([key, value]) => next.set(key, String(writeQuerySelection(key, value))));
-        return normalizeListQueryParams(pathname, next);
-    }, [pathname, search, selectionsKey]);
+        return normalizeListQueryParams(pathname, next, state?.distanceKey);
+    }, [pathname, search, selectionsKey, state?.distanceKey]);
     useEffect(() => {
         if (preview || !active || normalized.toString() === search) return;
         navigate({ pathname, search: normalized.size ? `?${normalized}` : '', hash }, { replace: true, state });

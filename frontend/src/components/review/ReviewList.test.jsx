@@ -330,7 +330,7 @@ describe('review read states', () => {
                 await waitFor(() => expect(article).toHaveFocus());
                 expect(scroll).toHaveBeenCalledExactlyOnceWith({ behavior, block: 'start' });
                 expect(scroll.mock.contexts[0]).toBe(article);
-                const pageLink = within(screen.getByRole('navigation', { name: '리뷰 페이지' })).getByTitle('2');
+                const pageLink = within(screen.getByRole('navigation', { name: '리뷰 페이지' })).getByText('2').closest('[tabindex="0"]');
                 pageLink.focus();
                 reviewService.getReviewsByStore.mockResolvedValueOnce({ ...page, content: [...page.content] });
                 await act(async () => { await client.invalidateQueries({ queryKey: reviewKeys.byStore(12) }); });

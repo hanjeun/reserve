@@ -40,7 +40,7 @@ class PaymentCheckoutReturnTest {
     private final EntityManager entityManager = mock(EntityManager.class);
     private final PaymentService payments = new PaymentService(rows, reservations, members, pg,
             mock(RefundLedgerService.class), mock(RefundAttemptRepository.class), issues,
-            mock(PlatformTransactionManager.class), entityManager);
+            mock(PlatformTransactionManager.class), entityManager, new CheckoutChannelPolicy(""));
     private final PaymentCheckoutReturnService returns = new PaymentCheckoutReturnService(statuses, payments, pg);
     private final Member member = Member.builder().id(1L).build();
     private final Store store = Store.builder().id(3L).allowLatePayment(false).autoApprovalEnabled(false).build();

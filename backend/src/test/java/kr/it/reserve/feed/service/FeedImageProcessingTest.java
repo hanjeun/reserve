@@ -1,6 +1,7 @@
 package kr.it.reserve.feed.service;
 
 import kr.it.reserve.file.util.ImageFileValidator;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -10,6 +11,8 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.util.zip.CRC32;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -20,6 +23,24 @@ import static org.mockito.Mockito.mockStatic;
 
 @Timeout(20)
 class FeedImageProcessingTest {
+    @Test
+    void pngRotationBecomesPixelsBeforeEncryptedMediaStorage() throws Exception {
+        var raw = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(8, 6, BufferedImage.TYPE_INT_ARGB), "png", raw);
+        byte[] png = raw.toByteArray();
+        var chunk = ByteBuffer.allocate(38).putInt(26).putInt(0x65584966)
+                .putShort((short) 0x4d4d).putShort((short) 42).putInt(8).putShort((short) 1)
+                .putShort((short) 0x112).putShort((short) 3).putInt(1).putShort((short) 6).putShort((short) 0).putInt(0);
+        CRC32 crc = new CRC32();
+        crc.update(chunk.array(), 4, 30);
+        chunk.putInt((int) crc.getValue());
+        var input = ByteBuffer.allocate(png.length + 38).put(png, 0, 33).put(chunk.array()).put(png, 33, png.length - 33);
+        var result = FeedImageNormalizer.inspect(new MockMultipartFile("image", "test.png", "image/png", input.array()));
+        assertThat(result.width()).isEqualTo(6);
+        assertThat(result.height()).isEqualTo(8);
+        assertThat(ImageFileValidator.inspect(result.bytes(), "image/png", "saved.png").displayOrientation()).isOne();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"decode", "encode"})
     void normalizationKeepsTheGlobalSlotThroughItsSecondDecodeAndEncoding(String phase) throws Exception {

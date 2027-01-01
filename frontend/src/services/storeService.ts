@@ -1,4 +1,6 @@
 import api from '../api/axios';
+import { distanceSortParams } from '../utils/distanceSort';
+import { publicPhotoForm } from '../utils/publicPhotoForm';
 import { API_ENDPOINTS } from '../constants';
 import type { Id, Page, PageParams } from './index';
 import type { WaitingIntake } from './waitingService';
@@ -22,7 +24,7 @@ export type Store = {
     maxAdvanceBookingDays?: number | null; bookingOpening?: BookingOpening | null; createdAt: string; ownerId?: number | null;
     verifiedBusiness: boolean; status: string; suspendedUntil?: string | null; suspendReason?: string | null;
 };
-type StoreQuery = PageParams & { keyword?: string; sort?: string; lat?: number; lng?: number; domain?: string; region?: string };
+type StoreQuery = PageParams & { keyword?: string; sort?: string; lat?: number | string; lng?: number | string; domain?: string; region?: string };
 export type Region = { name: string; count: number; areas: { name: string; count: number }[] };
 type ClosureReadiness = {
     unresolvedReservations: number; activeAdvertisements: number; unresolvedRefunds: number;
@@ -40,12 +42,22 @@ type Statistics = {
 type ComparisonRow = { storePublicId: string; storeName: string; reservations: number; completed: number };
 
 const storeService = {
-    createStore: (formData: FormData) => api.post<Store>(API_ENDPOINTS.STORE.CREATE, formData),
-    updateStore: (storeId: Id, formData: FormData) => api.put<Store>(API_ENDPOINTS.STORE.UPDATE(storeId), formData),
+    createStore: async (formData: FormData) => api.post<Store>(API_ENDPOINTS.STORE.CREATE, await publicPhotoForm(formData)),
+    updateStore: async (storeId: Id, formData: FormData) => api.put<Store>(API_ENDPOINTS.STORE.UPDATE(storeId), await publicPhotoForm(formData)),
     deleteStore: (storeId: Id) => api.delete<void>(API_ENDPOINTS.STORE.DELETE(storeId)),
     getActiveReservationsCount: (storeId: Id) => api.get<number>(API_ENDPOINTS.STORE.ACTIVE_RESERVATIONS_COUNT(storeId)),
     getClosureReadiness: (storeId: Id) => api.get<ClosureReadiness>(API_ENDPOINTS.STORE.CLOSURE_READINESS(storeId)),
-    getStores: (params: StoreQuery = {}, signal?: AbortSignal) => api.get<Page<Store> | Store[]>(API_ENDPOINTS.STORE.LIST, { params, ...(signal ? { signal } : {}) }),
+    getStores: ({ keyword, sort, domain, region, page, size, lat, lng }: StoreQuery = {}, signal?: AbortSignal) => {
+        const filters = { keyword, domain, region, page, size };
+        if (sort === 'distance') {
+            const position = distanceSortParams({ latitude: lat, longitude: lng });
+            if (!position) return Promise.reject(new Error('위치를 확인하고 거리순을 다시 선택해주세요.'));
+            return api.post<Page<Store>>(API_ENDPOINTS.STORE.LIST + '/distance', {
+                ...filters, lat: Number(position.lat), lng: Number(position.lng),
+            }, { signal, headers: { 'Cache-Control': 'no-store' } });
+        }
+        return api.get<Page<Store> | Store[]>(API_ENDPOINTS.STORE.LIST, { params: { ...filters, sort }, ...(signal ? { signal } : {}) });
+    },
     getRegions: () => api.get<Region[]>(API_ENDPOINTS.STORE.REGIONS),
     getStoreById: (storeId: Id) => api.get<Store>(API_ENDPOINTS.STORE.DETAIL(storeId)),
     getStoreForEdit: (storeId: Id) => api.get<Store>(API_ENDPOINTS.STORE.EDIT(storeId)),

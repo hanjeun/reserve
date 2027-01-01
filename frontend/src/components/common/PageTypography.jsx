@@ -1,16 +1,18 @@
 import PropTypes from 'prop-types';
-import { Typography } from 'antd';
 import SkeletonText from './SkeletonText';
 
-/* 페이지 제목의 반응형 크기만 공유하고 섹션·카드 제목과 구분한다. */
+// 첫 골격에서는 편집·복사 기능이 딸린 Typography 대신 본문과 같은 태그와 공통 스타일을 사용해요.
 export function PageTitle({ className = '', level = 2, children, loading = false, ...props }) {
-    return <Typography.Title {...props} level={level}
-        className={['reserve-page-title', className].filter(Boolean).join(' ')}><SkeletonText loading={loading}>{children}</SkeletonText></Typography.Title>;
+    const Heading = [1, 2, 3, 4, 5].includes(level) ? `h${level}` : 'h2';
+    return <Heading {...props} className={['ant-typography reserve-page-title', className].filter(Boolean).join(' ')}>
+        <SkeletonText loading={loading}>{children}</SkeletonText>
+    </Heading>;
 }
 
 export function PageDescription({ className = '', children, loading = false, ...props }) {
-    return <Typography.Paragraph {...props}
-        className={['reserve-page-description', className].filter(Boolean).join(' ')}><SkeletonText loading={loading}>{children}</SkeletonText></Typography.Paragraph>;
+    return <div {...props} className={['ant-typography reserve-page-description', className].filter(Boolean).join(' ')}>
+        <SkeletonText loading={loading}>{children}</SkeletonText>
+    </div>;
 }
 
 export function SkeletonPageTitle({ children, ...props }) {

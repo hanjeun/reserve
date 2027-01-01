@@ -29,7 +29,8 @@ final class PublicReadRateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return limiter == null || !("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()));
+        return limiter == null || !("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod())
+                || ("POST".equals(request.getMethod()) && "/api/stores/distance".equals(ServiceAdmissionRoutes.path(request))));
     }
 
     @Override
@@ -38,7 +39,7 @@ final class PublicReadRateLimitFilter extends OncePerRequestFilter {
         // 입장 필터가 검사한 같은 경로를 사용해 v1과 기존 주소가 한도를 공유한다.
         String path = ServiceAdmissionRoutes.path(request);
         RateLimiter.Policy policy = switch (path) {
-            case "/api/stores", "/api/stores/regions", "/api/feed/posts", "/api/feed/regions",
+            case "/api/stores", "/api/stores/regions", "/api/stores/distance", "/api/feed/posts", "/api/feed/regions",
                  "/api/waiting/stores", "/api/promotions/public" -> RateLimiter.Policy.PUBLIC_DIRECTORY_READ;
             case "/api/reservations/availability", "/api/reservations/calendar", "/api/holidays" ->
                     RateLimiter.Policy.PUBLIC_AVAILABILITY_READ;

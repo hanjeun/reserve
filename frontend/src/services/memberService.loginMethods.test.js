@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import api from '../api/axios';
 import { advanceSession } from '../api/sessionScope';
 import memberService from './memberService';
+import { photoFixture } from './fixtures/publicPhoto';
 
 const previousAdapter = api.defaults.adapter;
 const previousBase = api.defaults.baseURL;
@@ -32,7 +33,7 @@ it.each(['legacy', 'v1'])('binds each profile change to the member shown on scre
     await memberService.updateMember(7, { emailNotificationEnabled: false });
     await memberService.updateMarketingConsent(7, true);
     await memberService.updateLocation(7, { latitude: 0, longitude: 0 });
-    await memberService.uploadProfileImage(7, new Blob(['fixture']));
+    await memberService.uploadProfileImage(7, photoFixture());
     await memberService.deleteProfileImage(7);
     const root = version === 'v1' ? '/api/v1/member' : '/api/member';
     expect(requests.map(config => [config.method, new URL(api.getUri(config)).pathname])).toEqual([

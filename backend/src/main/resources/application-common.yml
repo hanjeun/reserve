@@ -117,6 +117,7 @@ mail:
 # 포트원 설정
 portone:
   pg-provider: ${PORTONE_PG_PROVIDER:kakaopay}
+  live-checkout-methods: ${PORTONE_LIVE_CHECKOUT_METHODS:}
 
 # CORS 허용 출처는 환경별 설정에만 둬 공통 설정이 로컬 출처를 덮어쓰지 않게 한다.
 

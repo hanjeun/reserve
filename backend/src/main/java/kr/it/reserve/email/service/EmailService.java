@@ -1,6 +1,7 @@
 package kr.it.reserve.email.service;
 
 import kr.it.reserve.global.error.EmailException;
+import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.file.service.SupportMailPhotos;
 import kr.it.reserve.file.util.ImageFileValidator.ValidatedImage;
 import jakarta.mail.MessagingException;
@@ -131,7 +132,7 @@ public class EmailService {
             + "    <div style=\"background:#f2f4f6;border-radius:16px;padding:24px;margin-bottom:28px;\">"
             + "      <p style=\"font-size:15px;color:#191f28;line-height:1.8;margin:0;\">본인이 변경하지 않았다면 계정 접근을 확인하고 RESERVE에 문의해주세요.</p>"
             + "    </div>"
-            + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;\">© 2026 RESERVE. All rights reserved.</div>"
+            + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;\">© " + ServiceTime.today().getYear() + " RESERVE. All rights reserved.</div>"
             + "  </div>"
             + "</div></body></html>";
     }
@@ -269,7 +270,7 @@ public class EmailService {
             + reasonRow
             + "      </table>"
             + "    </div>"
-            + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;\">© 2026 RESERVE. All rights reserved.</div>"
+            + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;\">© " + ServiceTime.today().getYear() + " RESERVE. All rights reserved.</div>"
             + "  </div>"
             + "</div></body></html>";
     }
@@ -302,7 +303,7 @@ public class EmailService {
             + "        <tr><td style=\"color:#8b95a1;padding:8px 0;\">인원</td><td style=\"color:#191f28;font-weight:600;\">" + guestCount + "명</td></tr>"
             + "      </table>"
             + "    </div>"
-            + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;\">© 2026 RESERVE. All rights reserved.</div>"
+            + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;\">© " + ServiceTime.today().getYear() + " RESERVE. All rights reserved.</div>"
             + "  </div>"
             + "</div></body></html>";
     }
@@ -415,7 +416,7 @@ public class EmailService {
             + "    <div style=\"background:#f2f4f6;border-radius:16px;padding:24px;margin-bottom:20px;\">"
             + "      <p style=\"font-family:" + FONT_FAMILY + ";font-size:15px;font-weight:500;color:#191f28;line-height:1.8;white-space:pre-wrap;margin:0;\">" + safeContent + "</p>"
             + "    </div>"
-            + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;\">관리자 패널에서 답변을 등록해주세요. © 2026 RESERVE.</div>"
+            + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;\">관리자 패널에서 답변을 등록해주세요. © " + ServiceTime.today().getYear() + " RESERVE.</div>"
             + "  </div>"
             + "</div></body></html>";
     }
@@ -452,7 +453,7 @@ public class EmailService {
             + "      </table>"
             + "    </div>"
             + reasonBlock
-            + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;\">© 2026 RESERVE. All rights reserved.</div>"
+            + "    <div style=\"font-size:13px;color:#b0b8c1;border-top:1px solid #f2f4f6;padding-top:20px;\">© " + ServiceTime.today().getYear() + " RESERVE. All rights reserved.</div>"
             + "  </div>"
             + "</div></body></html>";
     }
@@ -510,7 +511,7 @@ public class EmailService {
             + "      </div>"
             + "      <div style=\"font-size:13px;color:#b0b8c1;line-height:1.6;border-top:1px solid #f2f4f6;padding-top:24px;\">"
             + "        본인이 요청하지 않은 경우 이 이메일을 무시하세요.<br/>"
-            + "        © 2026 RESERVE. All rights reserved."
+            + "        © " + ServiceTime.today().getYear() + " RESERVE. All rights reserved."
             + "      </div>"
             + "    </div>"
             + "  </div>"
@@ -541,7 +542,7 @@ public class EmailService {
                     : loginMethod ? "        본 메일은 기존 계정의 이메일 로그인 설정을 위한 본인 확인 메일이에요.<br/>"
                     : "        본 메일은 회원가입을 위한 본인 확인 메일이에요.<br/>")
             + "        인증 코드는 <span style=\"color:#8b95a1;\">5분간</span> 유효해요.<br/><br/>"
-            + "        © 2026 RESERVE. All rights reserved."
+            + "        © " + ServiceTime.today().getYear() + " RESERVE. All rights reserved."
             + "      </div>"
             + "    </div>"
             + "  </div>"

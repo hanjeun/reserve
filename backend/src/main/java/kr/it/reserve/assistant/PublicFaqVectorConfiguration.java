@@ -96,8 +96,14 @@ class PublicFaqVectorConfiguration {
                 .apiKey(apiKey).timeout(Duration.ofSeconds(5)).maxRetries(0).build();
         var provider = OpenAiEmbeddingModel.builder().metadataMode(MetadataMode.NONE).options(options).build();
         return new EmbeddingModel() {
-            @Override public EmbeddingResponse call(EmbeddingRequest request) { return provider.call(request); }
-            @Override public float[] embed(Document document) { return provider.embed(document); }
+            @Override public EmbeddingResponse call(EmbeddingRequest request) {
+                request.getInstructions().forEach(AiLocationGuard::requireSafe);
+                return provider.call(request);
+            }
+            @Override public float[] embed(Document document) {
+                AiLocationGuard.requireSafe(document.getText());
+                return provider.embed(document);
+            }
             // 스키마와 관측 정보는 설정된 차원을 사용해 공급사 호출을 만들지 않는다.
             @Override public int dimensions() { return DIMENSIONS; }
         };

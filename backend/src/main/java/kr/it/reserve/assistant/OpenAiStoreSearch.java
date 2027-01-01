@@ -19,6 +19,7 @@ import org.springframework.web.client.RestClientException;
 
 import java.net.http.HttpClient;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -136,8 +137,11 @@ final class OpenAiStoreSearch {
         if (stream != null) body.put("stream", true);
         if (noTools) body.put("tool_choice", "none");
         try {
+            // 질문 외에 공개 자료·도구 정의까지 조립한 실제 전송 바이트를 검사해요.
+            byte[] payload = requestJson.writeValueAsBytes(body);
+            AiLocationGuard.requireSafe(new String(payload, StandardCharsets.UTF_8));
             return client.post().uri("/v1/responses").accept(stream == null ? MediaType.APPLICATION_JSON : MediaType.TEXT_EVENT_STREAM)
-                    .body(requestJson.writeValueAsBytes(body)).exchange((request, response) -> {
+                    .body(payload).exchange((request, response) -> {
                 var status = response.getStatusCode();
                 if (!status.is2xxSuccessful()) {
                     var reason = switch (status.value()) {

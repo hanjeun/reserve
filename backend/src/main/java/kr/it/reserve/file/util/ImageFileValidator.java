@@ -9,6 +9,7 @@ import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -56,6 +57,27 @@ public final class ImageFileValidator {
 
     public static ValidatedImage inspect(MultipartFile file) {
         return withProcessingSlot(() -> inspectBytes(readBytes(file), file.getContentType(), file.getOriginalFilename()));
+    }
+
+    /** 원본 검사와 공개용 데이터 생성을 같은 슬롯에서 마친 뒤에만 저장을 시작해요. */
+    public static ValidatedImage inspectPublic(MultipartFile file) {
+        return withProcessingSlot(() -> {
+            ValidatedImage image = inspectBytes(readBytes(file), file.getContentType(), file.getOriginalFilename());
+            byte[] bytes = image.bytes();
+            ByteArrayOutputStream out = new ByteArrayOutputStream(bytes.length);
+            byte[] clean = switch (image.contentType()) {
+                case "image/jpeg" -> PublicImageMetadata.jpeg(bytes, out);
+                case "image/png" -> PublicImageMetadata.png(bytes, out);
+                case "image/webp" -> PublicImageMetadata.webp(bytes, out);
+                case "image/gif" -> {
+                    validateGifFrames(bytes, out);
+                    yield out.toByteArray();
+                }
+                default -> throw PublicImageMetadata.unsafe();
+            };
+            if (clean.length > MAX_FILE_BYTES) throw PublicImageMetadata.unsafe();
+            return new ValidatedImage(clean, image.contentType(), image.extension(), image.width(), image.height());
+        });
     }
 
     public static ValidatedImage inspect(byte[] bytes, String contentType, String filename) {
@@ -163,7 +185,7 @@ public final class ImageFileValidator {
     }
 
     private static Dimensions readStandardDimensions(byte[] bytes) {
-        if (asciiEquals(bytes, 0, "GIF87a") || asciiEquals(bytes, 0, "GIF89a")) validateGifFrames(bytes);
+        if (asciiEquals(bytes, 0, "GIF87a") || asciiEquals(bytes, 0, "GIF89a")) validateGifFrames(bytes, null);
         try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) throw unsupported("디코딩할 수 없는 이미지예요.");
@@ -180,21 +202,26 @@ public final class ImageFileValidator {
     }
 
     /** 첫 프레임을 디코딩하기 전에 전체 블록 경계를 상수 메모리로 검사한다. */
-    private static void validateGifFrames(byte[] bytes) {
+    private static void validateGifFrames(byte[] bytes, ByteArrayOutputStream clean) {
         if (bytes.length < 13) throw unsupported(INVALID_IMAGE_MESSAGE);
         int width = gifWord(bytes, 6), height = gifWord(bytes, 8);
         validateDimensions(new Dimensions(width, height));
         int offset = 13 + gifColorTableSize(bytes[10]);
+        if (offset > bytes.length) throw unsupported(INVALID_IMAGE_MESSAGE);
+        if (clean != null) clean.write(bytes, 0, offset);
         int frames = 0;
         while (offset < bytes.length) {
+            int start = offset;
             int block = bytes[offset++] & 0xff;
             if (block == 0x3b) {
                 if (frames == 0 || offset != bytes.length) throw unsupported(INVALID_IMAGE_MESSAGE);
+                if (clean != null) clean.write(block);
                 return;
             }
             if (block == 0x21) {
                 if (offset >= bytes.length) throw unsupported(INVALID_IMAGE_MESSAGE);
                 offset = gifSubBlocks(bytes, offset + 1);
+                if (clean != null && !PublicImageMetadata.keepGifExtension(bytes, start, offset)) continue;
             } else if (block == 0x2c) {
                 if (offset + 9 > bytes.length) throw unsupported(INVALID_IMAGE_MESSAGE);
                 int left = gifWord(bytes, offset), top = gifWord(bytes, offset + 2);
@@ -206,6 +233,7 @@ public final class ImageFileValidator {
                 offset = gifSubBlocks(bytes, offset + 1);
                 frames++;
             } else { throw unsupported(INVALID_IMAGE_MESSAGE); }
+            if (clean != null) clean.write(bytes, start, offset - start);
         }
         throw unsupported(INVALID_IMAGE_MESSAGE);
     }
@@ -420,6 +448,10 @@ public final class ImageFileValidator {
             String extension,
             int width,
             int height) {
+        public int displayOrientation() {
+            return PublicImageMetadata.displayOrientation(this);
+        }
+
         @Override
         public boolean equals(Object other) {
             return this == other || other instanceof ValidatedImage(var imageBytes, var imageContentType, var imageExtension, var imageWidth, var imageHeight)

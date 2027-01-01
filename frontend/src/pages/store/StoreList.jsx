@@ -131,7 +131,7 @@ const StoreList = ({ rowImageLoading }) => {
 
     const applyFilters = changes => {
         if (changes.sort === 'distance') return sortByDistance(changes.domain);
-        setSearchParams(changes.sort ? { ...changes, lat: null, lng: null } : changes);
+        setSearchParams(changes);
     };
 
     // 결과 영역: 로딩 → 오류 → 빈 목록 → 목록 순으로 하나만 그린다.

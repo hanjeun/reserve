@@ -1,4 +1,5 @@
 import api from '../api/axios';
+import { publicPhotoForm } from '../utils/publicPhotoForm';
 import type { Id, MemberBadges, Page, PageParams } from './index';
 import type { Comment, InteractionStatus } from './feedInteractionService';
 import type { Review, ReviewPhoto } from './reviewService';
@@ -77,24 +78,24 @@ export default {
     authorStores: (id: string, params: PageParams & { store?: string }, signal?: AbortSignal) => publicRead<Page<ProfileStore>>(`/api/profiles/${encodeURIComponent(id)}/stores`, params, signal),
     authorReviews: (id: string, params: PageParams, signal?: AbortSignal) => publicRead<Page<ProfileReview>>(`/api/profiles/${encodeURIComponent(id)}/reviews`, params, signal),
     myProfile: (signal?: AbortSignal) => api.get<Profile>('/api/feed/me/profile', { signal }),
-    saveProfile: (values: ProfileWrite, image?: Blob | null) => {
+    saveProfile: async (values: ProfileWrite, image?: Blob | null) => {
         if (!image) return api.put<Profile>('/api/feed/me/profile', values);
         const body = new FormData();
         body.append('profile', new Blob([JSON.stringify(values)], { type: 'application/json' }));
         body.append('image', image);
-        return api.put<Profile>('/api/feed/me/profile', body);
+        return api.put<Profile>('/api/feed/me/profile', await publicPhotoForm(body));
     },
-    uploadProfileAvatar: (file: Blob) => {
+    uploadProfileAvatar: async (file: Blob) => {
         const form = new FormData();
         form.append('image', file);
-        return api.put<Profile>('/api/feed/me/profile/avatar', form);
+        return api.put<Profile>('/api/feed/me/profile/avatar', await publicPhotoForm(form));
     },
     deleteProfileAvatar: () => api.delete<Profile>('/api/feed/me/profile/avatar'),
     myPosts: (params: PageParams & { drafts?: boolean }, signal?: AbortSignal) => api.get<Page<Post>>('/api/feed/me/posts', { params, signal }),
-    upload: (file: Blob) => {
+    upload: async (file: Blob) => {
         const form = new FormData();
         form.append('file', file);
-        return api.post<FeedImage>('/api/feed/media', form);
+        return api.post<FeedImage>('/api/feed/media', await publicPhotoForm(form));
     },
     create: (values: PostWrite) => api.post<Post>('/api/feed/posts', values),
     update: (id: Id, values: PostWrite) => api.put<Post>(`/api/feed/posts/${id}`, values),

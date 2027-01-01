@@ -24,6 +24,7 @@ import useRouteSeo from './hooks/useRouteSeo';
 import useReducedMotion from './hooks/useReducedMotion';
 import { installRecentSearchPrivacyBoundary } from './utils/recentSearches';
 import { lazyPage, lazyPublicPage, preloadInitialPage } from './components/layout/publicPageLoader';
+import { markStartup } from './utils/startupTiming';
 
 // 페이지는 처음 방문할 때 청크를 요청하고 공통 앱 셸은 정적으로 가져온다.
 
@@ -135,6 +136,11 @@ function appLayoutClassName(pathname) {
     return 'reserve-app-layout';
 }
 
+function FirstRouteCommit() {
+    useEffect(() => { markStartup('route.commit'); }, []);
+    return null;
+}
+
 function AppContent() {
     const location = useLocation();
     const { pathname, search } = location;
@@ -155,9 +161,11 @@ function AppContent() {
 
     useEffect(() => {
         const initAuth = async () => {
+            markStartup('session.start');
             try {
                 await initializeAuth();
             } finally {
+                markStartup('session.end');
                 setLoading(false);
             }
         };
@@ -343,6 +351,7 @@ function AppRoutes() {
                     {/* 위 어디에도 맞지 않는 주소. robots noindex 는 useRouteSeo 가 경로 기준으로 붙인다. */}
                     <Route path="*" element={<NotFound />} />
                 </Routes>
+                <FirstRouteCommit />
                 {mobileDiscovery && <DiscoveryNeighborPreload />}
                 </Suspense>
                 </RouteErrorBoundary>

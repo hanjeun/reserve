@@ -14,6 +14,7 @@ import kr.it.reserve.global.common.ServiceTime;
 import kr.it.reserve.global.error.AdvertisementException;
 import kr.it.reserve.payment.dto.PortoneV2CancelResponse;
 import kr.it.reserve.payment.dto.PortoneV2PaymentResponse;
+import kr.it.reserve.payment.service.CheckoutChannelPolicy;
 import kr.it.reserve.store.repository.StoreRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -45,6 +46,7 @@ public class AdPaymentLedgerService {
     private final AdvertisementRepository ads;
     private final StoreRepository stores;
     private final AdPaymentOrderTerms orderTerms;
+    private final CheckoutChannelPolicy checkoutChannels;
 
     public record Claim(String merchantUid, String token) {}
     public record RefundCommand(String merchantUid, String token, int amount, String key) {}
@@ -269,6 +271,11 @@ public class AdPaymentLedgerService {
         if (isUndeliverablePaidAd(ad, currentAttempt)) {
             attempt.requireReview("PAID_WITHOUT_DELIVERABLE_AD");
             if (currentAttempt && ad.getStatus() != AdStatus.SUSPENDED) ad.setStatus(AdStatus.REVIEW_REQUIRED);
+            return null;
+        }
+        if (attempt.getState() != State.PAID && !checkoutChannels.allows(pg)) {
+            attempt.requireReview("UNVERIFIED_CHECKOUT_CHANNEL");
+            if (ad.getStatus() == AdStatus.PENDING_PAYMENT) ad.setStatus(AdStatus.REVIEW_REQUIRED);
             return null;
         }
         attempt.reviewed(State.PAID, null);

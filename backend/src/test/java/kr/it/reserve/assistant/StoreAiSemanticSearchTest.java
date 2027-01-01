@@ -29,6 +29,17 @@ class StoreAiSemanticSearchTest {
     }
 
     @Test
+    void externalSearchRejectsCoordinatesBeforeAcquiringQuotaForAnyBatch() {
+        String raw = "000000 0000000";
+        var privateSource = new ReplySource(raw, "위치 안내", null);
+        assertThat(search.find(8L, 31L, raw, List.of(firstStore))).isNull();
+        assertThat(search.find(8L, 31L, "주차 가능해요?", List.of(firstStore, privateSource))).isNull();
+        verifyNoInteractions(embeddings);
+        verify(limits, never()).acquire(anyLong(), any());
+        verify(limits, never()).reserveProvider(anyLong(), any());
+    }
+
+    @Test
     void onlyCurrentQuestionsAreEmbeddedAndCachedPerStore() {
         var firstQuestion = List.of("강아지와 방문", "반려견 동반");
         var nextQuestion = List.of("강아지랑 같이 가도 돼요?");

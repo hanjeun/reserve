@@ -39,7 +39,8 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /** 실제 커밋 경계를 쓰는 H2 통합 검사. 외부 PG는 전부 mock이며 실결제/운영 데이터는 사용하지 않는다. */
-@SpringBootTest(properties = "reserve.ad-payment.checkout-terms-enabled=true")
+@SpringBootTest(properties = {"reserve.ad-payment.checkout-terms-enabled=true",
+        "portone.live-checkout-methods=CARD=channel-key-00000000-0000-4000-8000-000000000001"})
 class AdPaymentLifecycleTest {
     @Autowired EntityManager em;
     @Autowired PlatformTransactionManager transactionManager;
@@ -82,8 +83,24 @@ class AdPaymentLifecycleTest {
 
     private PortoneV2PaymentResponse payment(String id, String state, long cancelled) throws Exception {
         return json.readValue("{\"id\":\"" + id + "\",\"status\":\"" + state
-                + "\",\"currency\":\"KRW\",\"amount\":{\"total\":1000,\"cancelled\":" + cancelled + "}}",
+                + "\",\"currency\":\"KRW\",\"amount\":{\"total\":1000,\"cancelled\":" + cancelled + "},"
+                + "\"channel\":{\"type\":\"LIVE\",\"key\":\"channel-key-00000000-0000-4000-8000-000000000001\"},"
+                + "\"method\":{\"type\":\"PaymentMethodCard\"}}",
                 PortoneV2PaymentResponse.class);
+    }
+
+    @Test void unverifiedPaymentStaysInReviewWithoutStartingAnAdOrIssuingARefund() throws Exception {
+        var observed = json.readValue("""
+                {"id":"%s","status":"PAID","currency":"KRW","amount":{"total":1000,"cancelled":0},
+                 "channel":{"type":"TEST","key":"channel-key-00000000-0000-4000-8000-000000000001"},
+                 "method":{"type":"PaymentMethodCard"}}
+                """.formatted(uid), PortoneV2PaymentResponse.class);
+        when(pg.getPaymentInfo(uid)).thenReturn(observed);
+        payments.reconcile(uid, ownerId);
+        assertThat(adStatus()).isEqualTo(AdStatus.REVIEW_REQUIRED);
+        assertThat(attempt().getState()).isEqualTo(AdPaymentAttempt.State.REVIEW_REQUIRED);
+        assertThat(attempt().getIssueCode()).isEqualTo("UNVERIFIED_CHECKOUT_CHANNEL");
+        verify(pg, never()).cancelPayment(anyString(), any(), anyString(), anyString());
     }
 
     @Test

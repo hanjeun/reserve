@@ -3,7 +3,8 @@ import { SERVICE_DOMAIN_OPTIONS } from '../constants/categories';
 import { MY_ACTIVITY_TABS } from '../constants/myActivity';
 import { REGION_OPTIONS } from '../constants/regions';
 import { RESERVATION_SORT_OPTIONS, RESERVATION_STATUS_FILTER_OPTIONS } from '../constants/status';
-import { distanceSortParams } from './distanceSort';
+import { readDistanceSort } from './distanceSort';
+import { isLocationQuery } from './locationQuery';
 import { DEFAULT_PAGE_SIZE } from '../constants/pagination';
 import { STORE_LIST_PAGE_SIZE } from '../constants/storeListPageSize';
 import { WAITING_STORE_STATUSES, WAITING_STORE_SORTS } from '../components/waiting/waitingDirectoryFilters';
@@ -49,7 +50,7 @@ const schemas = {
         waitingSort: new Set(['recent', 'oldest']), waitingPage: isWaitingPage,
         notification: isPositiveQueryNumber },
     '/stores': { view: VIEW_MODES, keyword: null, region: isRegion, domain: domains, sort: publicSorts,
-        lat: null, lng: null, page: value => isPositiveQueryNumber(value, lastQueryPage(STORE_LIST_PAGE_SIZE)) },
+        page: value => isPositiveQueryNumber(value, lastQueryPage(STORE_LIST_PAGE_SIZE)) },
     '/waiting': { view: VIEW_MODES, keyword: value => value.length <= 100, region: isRegion, status: valuesOf(WAITING_STORE_STATUSES),
         sort: valuesOf(WAITING_STORE_SORTS), page: isWaitingPage },
     '/benefits': { newsType: new Set(['ALL', ...STORE_NEWS_TYPES.map(option => option.value)]),
@@ -96,13 +97,17 @@ export function orderListQueryParams(pathname, params) {
         for (const value of params.getAll(key)) ordered.append(key, value);
     }
     for (const [key, value] of params) {
+        if (schema === schemas['/stores'] && isLocationQuery(key)) continue;
         if (!Object.hasOwn(schema, key)) ordered.append(key, value);
     }
     return ordered;
 }
 
-/* 잘못된 목록 옵션은 정상 페이지를 오류로 바꾸지 않고 정규화한다. */
-export function normalizeListQueryParams(pathname, searchParams) {
+/**
+ * 잘못된 목록 옵션은 정상 페이지를 오류로 바꾸지 않고 정규화한다.
+ * @param {string} [distanceKey] 현재 탭에서 선택한 위치의 임시 식별자
+ */
+export function normalizeListQueryParams(pathname, searchParams, distanceKey) {
     const next = new URLSearchParams(searchParams);
     const normalizedPath = normalizedListPath(pathname);
     const path = listSchemaPath(normalizedPath);
@@ -126,6 +131,9 @@ export function normalizeListQueryParams(pathname, searchParams) {
             : { status: 'ALL', sort: 'recent' });
     }
     if (path === '/feed' && !['mine', 'drafts'].includes(next.get('view'))) defaultValues.region = 'all';
+    // 기존 위치 링크와 다른 탭의 공유 링크는 위치를 복원하지 않고 별점순으로 연다.
+    if (path === '/stores' && next.get('sort') === 'distance'
+        && (!readDistanceSort(distanceKey) || [...next.keys()].some(isLocationQuery))) next.set('sort', 'rating');
     for (const key of new Set(next.keys())) {
         if (!isAttribution(key) && !Object.hasOwn(schema, key)) next.delete(key);
     }
@@ -145,19 +153,6 @@ export function normalizeListQueryParams(pathname, searchParams) {
             && (rule == null || (rule instanceof Set ? rule.has(value) : rule(value))));
         if (!valid) next.delete(key);
         else next.set(key, writeQuerySelection(key, value)); // 지원하는 옵션마다 값 하나만 유지한다.
-    }
-    if (path === '/stores') {
-        const distance = next.get('sort') === 'distance';
-        const location = distance && distanceSortParams({ latitude: next.get('lat'), longitude: next.get('lng') });
-        if (location) {
-            next.set('lat', location.lat);
-            next.set('lng', location.lng);
-        } else {
-            // 좌표가 없는 거리순 링크는 서버가 실제로 적용하는 별점순과 맞춰요.
-            if (distance) next.set('sort', 'rating');
-            next.delete('lat');
-            next.delete('lng');
-        }
     }
     for (const [key, value] of Object.entries(defaultValues)) {
         if (!next.has(key)) next.set(key, writeQuerySelection(key, value));

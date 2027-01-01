@@ -1,3 +1,5 @@
+import { currentSession } from '../api/sessionScope';
+
 type Coordinate = number | string | null | undefined;
 type Location = { latitude?: Coordinate; longitude?: Coordinate };
 type DistanceSort = { sort: 'distance'; lat: string; lng: string };
@@ -14,10 +16,7 @@ export const hasDistanceCoordinates = (latitude: unknown, longitude: unknown) =>
     isCoordinate(latitude, -90, 90) && isCoordinate(longitude, -180, 180)
 );
 
-/**
- * 거리순은 홈과 가게 목록 모두 같은 URL 계약을 사용한다.
- * 좌표는 3자리로 고정해 주소창·쿼리 캐시·서버 정렬 기준이 불필요하게 흔들리지 않게 한다.
- */
+// 홈과 가게 목록이 요청 본문에 넣는 위치는 소수점 세 자리까지만 사용한다.
 export const distanceSortParams = (location?: Location | null): DistanceSort | null => {
     if (!location || !hasDistanceCoordinates(location.latitude, location.longitude)) return null;
 
@@ -27,3 +26,16 @@ export const distanceSortParams = (location?: Location | null): DistanceSort | n
         lng: String(roundCoordinate(location.longitude)),
     };
 };
+
+// 이동 기록과 조회 키에는 무작위 식별자만 남기고 탭 안에서 마지막으로 선택한 위치만 기억한다.
+let selection: { key: string; params: DistanceSort } | undefined;
+const clearSelection = () => { selection = undefined; };
+
+export function rememberDistanceSort(params: DistanceSort) {
+    const { signal } = currentSession();
+    signal.addEventListener('abort', clearSelection, { once: true });
+    selection = { key: crypto.randomUUID(), params };
+    return { sort: params.sort, distanceKey: selection.key };
+}
+
+export const readDistanceSort = (key: unknown) => selection && selection.key === key ? selection.params : undefined;

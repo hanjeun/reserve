@@ -529,6 +529,7 @@ class LocalAiAssistantController {
 
     private TurnResult providerAnswer(Turn turn, Request request, LocalAiActiveTurns.Active active,
                                       LocalAiNdjson events, LocalAiAvailability.NamedBooking named) {
+        AiLocationGuard.requireSafe(turn);
         var previous = PublicFaqQuery.modelHistory(turn.previous(), mcp.help());
         var evidence = mcp.help().forQuestion(turn.question(), previous);
         boolean verifyFirst = PublicHelp.requiresVerification(turn.question(), previous, evidence);
@@ -586,6 +587,7 @@ class LocalAiAssistantController {
                                        LocalAiNdjson events, PublicFaqQuery question) {
         var cached = faqVectors.cached(question.text());
         if (cached.isPresent()) return localFaq(turn, request, active, "cache", cached);
+        if (!faqVectors.onDevice()) AiLocationGuard.requireSafe(question.text());
         Runnable heartbeat = () -> { if (events != null) events.heartbeat(); };
         if (!faqVectors.ready() && !active.callModel(faqVectors::recoverReadiness, heartbeat)) {
             return localFaq(turn, request, active, "unavailable", Optional.empty());

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "purpose": "README screenshots from the public site and the local preview with sample stores.",
+  "purpose": "README screenshots from the public site and local previews with sample data.",
   "files": [
     {
       "path": "home.jpg",
@@ -69,16 +69,94 @@
     },
     {
       "path": "grafana.jpg",
-      "bytes": 81948,
-      "sha256": "2beb1a52e1306db8f70de327f9b8ddbda528caa9834dc2d2c9bf19ed784e955f",
-      "source": "https://grafana.reserve.it.kr/d/reserve-hardware/reserve-ec849c-ebb284-ec9e90-ec9b90",
-      "capturedAt": "2026-10-26T07:19:52.025Z",
+      "bytes": 142923,
+      "sha256": "2d14231096a34ab3a05c47aa71f6f5e84c39477c99412d07382580dbd3856ff3",
+      "source": "/d/reserve-hardware",
+      "capturedAt": "2027-01-02T10:50:40.530Z",
       "viewport": {
         "width": 1536,
         "height": 730
       },
       "mimeType": "image/jpeg",
-      "generator": "Chrome browser capture"
+      "generator": "Playwright Chromium, local Grafana with sample metrics"
+    },
+    {
+      "path": "home-dark.jpg",
+      "bytes": 134158,
+      "sha256": "e4d9daa93ff5ad89097d60aeed362d40760f808c2d46ee2b6a6167961a9c2461",
+      "source": "/?region=all",
+      "capturedAt": "2027-01-02T10:54:47.792Z",
+      "viewport": {
+        "width": 1521,
+        "height": 722
+      },
+      "mimeType": "image/jpeg",
+      "generator": "Playwright Chromium, local build with sample data"
+    },
+    {
+      "path": "stores-dark.png",
+      "bytes": 70440,
+      "sha256": "64df9472a091a1156845c815b7496d7b03635de762e190fa1e2ae71c45660b5d",
+      "source": "/stores?view=list",
+      "capturedAt": "2027-01-02T10:54:51.946Z",
+      "viewport": {
+        "width": 1600,
+        "height": 900
+      },
+      "mimeType": "image/png",
+      "generator": "Playwright Chromium, local build with sample data"
+    },
+    {
+      "path": "store-detail-dark.png",
+      "bytes": 109352,
+      "sha256": "76b73e7425ab7340634dcde4ae0c60655f57771c79c65bbe6f65c02922ed0e9c",
+      "source": "/store/00000000-0000-4000-8000-000000000081",
+      "capturedAt": "2027-01-02T10:56:07.599Z",
+      "viewport": {
+        "width": 1600,
+        "height": 900
+      },
+      "mimeType": "image/png",
+      "generator": "Playwright Chromium, local build with sample data"
+    },
+    {
+      "path": "business-dark.jpg",
+      "bytes": 96797,
+      "sha256": "4a7ff00e7a24e20deae7a0e61aefcf5a38c9ffb422c039aa538fb380f3470170",
+      "source": "/business?tab=analytics",
+      "capturedAt": "2027-01-02T10:48:21.825Z",
+      "viewport": {
+        "width": 1440,
+        "height": 846
+      },
+      "mimeType": "image/jpeg",
+      "generator": "Playwright Chromium, local build with sample data"
+    },
+    {
+      "path": "admin-dark.png",
+      "bytes": 77968,
+      "sha256": "1827ecab1d36bd22e598354156891272dbbf66ec9f7072df0cf97d3d0a8e5ba0",
+      "source": "/admin?tab=dashboard",
+      "capturedAt": "2027-01-02T10:48:24.921Z",
+      "viewport": {
+        "width": 1920,
+        "height": 912
+      },
+      "mimeType": "image/png",
+      "generator": "Playwright Chromium, local build with sample data"
+    },
+    {
+      "path": "grafana-dark.jpg",
+      "bytes": 139129,
+      "sha256": "5bac9ee4c70fabc197a5dd335ab21174107a84a0612decc259d33ba6a3b78bce",
+      "source": "/d/reserve-hardware",
+      "capturedAt": "2027-01-02T10:50:46.214Z",
+      "viewport": {
+        "width": 1536,
+        "height": 730
+      },
+      "mimeType": "image/jpeg",
+      "generator": "Playwright Chromium, local Grafana with sample metrics"
     }
   ]
 }

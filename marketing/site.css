@@ -72,6 +72,11 @@ html:not(.js) .reveal{opacity:1;transform:translateY(0)}
 .marketing-phone-status{position:relative;left:-1px;width:100%;height:7.0938%;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Pretendard Variable",sans-serif;padding-inline:6%;box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;font-size:17px;line-height:22px;color:#000}
 .marketing-phone-status>strong{position:relative;top:.75px;width:28%;text-align:center;font-weight:590;flex-shrink:0}.marketing-phone-levels{box-sizing:border-box;padding-top:1px;padding-right:1px;display:flex;align-items:center;justify-content:center;width:28%;height:22px;gap:7px}.marketing-phone-levels>img{display:block;max-width:28%;flex-shrink:1}
 .marketing-phone-home{position:absolute;bottom:9px;left:50%;width:136px;height:5px;transform:translateX(-50%);border-radius:4px;background:var(--c-text-primary)}
+.marketing-phone[data-galaxy] .marketing-phone-screen{border-radius:7.214% / 3.318%}
+.marketing-phone[data-galaxy] .marketing-phone-status{left:0;padding-bottom:4.7%}
+.marketing-phone[data-galaxy] .marketing-phone-status>strong{text-align:left}
+.marketing-phone[data-galaxy] .marketing-phone-levels{justify-content:flex-end}
+.marketing-phone[data-galaxy] .marketing-phone-levels>img:nth-child(2){order:-1}
 .marketing-phone-demo{height:780px;display:flex;flex-direction:column;font-size:var(--demo-font);font-family:'Pretendard Variable',sans-serif}
 .marketing-phone-demo [hidden]{display:none!important}
 .marketing-demo-header{display:flex;align-items:center;gap:8px;min-height:64px;flex-shrink:0;padding:0 18px;border-bottom:1px solid var(--c-gray-100)}

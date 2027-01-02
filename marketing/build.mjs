@@ -116,6 +116,9 @@ await copyFile(resolve(root, '../frontend/node_modules/pretendard/dist/LICENSE.t
 await copyFile(resolve(root, '../frontend/public/fonts/SUITE-Variable.woff2'), resolve(output, 'fonts/SUITE-Variable.woff2'));
 await copyFile(resolve(root, '../frontend/public/fonts/SUITE-LICENSE.txt'), resolve(output, 'fonts/SUITE-LICENSE.txt'));
 for (const file of ['og-image.png', 'icons/favicon.svg', 'icons/R_logo.png']) await copyFile(resolve(root, '../frontend/public', file), resolve(output, file));
+for (const device of ['iphone18-pro.png', 'galaxy-s26-ultra.png']) {
+    await copyFile(resolve(root, '../frontend/src/assets/store-preview', device), resolve(output, 'marketing-images/device', device));
+}
 for (const file of ['pilates.jpg', 'hair.jpg', 'device/iphone16-pro.png', 'device/cellular.svg', 'device/wifi.svg', 'device/battery.svg',
     ...new Set(Object.values(PREVIEW_POSTER_IMAGES))]) {
     await copyFile(resolve(root, 'images', file), resolve(output, 'marketing-images', file));

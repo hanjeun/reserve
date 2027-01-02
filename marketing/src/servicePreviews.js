@@ -1,3 +1,5 @@
+import { isAndroidPhone } from '../../frontend/src/utils/previewDevice';
+
 const PREVIEW_TIMEOUT_MS = 8000;
 const SCROLL_SETTLE_MS = 100;
 const PAINT_WINDOW_MS = 350;
@@ -11,6 +13,15 @@ export function installServicePreviews(document, setEditing) {
     let scrollTimer, touching = false;
     let prefetched, cancelPaint;
     const screens = frames.map(frame => frame.closest('.marketing-phone-screen')).filter(Boolean);
+    if (isAndroidPhone(view.navigator)) {
+        for (const screen of screens) {
+            const phone = screen.closest('.marketing-phone');
+            const shell = phone?.querySelector('.marketing-phone-hardware');
+            if (!shell) continue;
+            phone.dataset.galaxy = 'true';
+            shell.src = '/marketing-images/device/galaxy-s26-ultra.png';
+        }
+    }
     const sizes = new Map();
     const reduced = view.matchMedia?.('(prefers-reduced-motion: reduce)');
     const resizeScreen = (screen, width, height) => {

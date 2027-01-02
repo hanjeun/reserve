@@ -9,7 +9,7 @@ import process from 'node:process';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { README_IMAGE_FILENAMES, readmeImageDimensions } from './readme-image-paths.mjs';
+import { README_DARK_IMAGE_FILENAMES, README_IMAGE_FILENAMES, readmeImageDimensions } from './readme-image-paths.mjs';
 import { normalizePublicId } from '../src/utils/publicAddress.js';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +20,9 @@ const AUTH_DIR = path.join(FRONTEND_DIR, '.readme-capture');
 const AUTH_FILE = path.join(AUTH_DIR, 'auth.json');
 const BASE_URL = (process.env.README_BASE_URL || 'https://app.reserve.it.kr').replace(/(?<!\/)\/+$/, '');
 const VIEWPORT = { width: 1600, height: 900 };
+const THEME = (process.argv.find(arg => arg.startsWith('--theme=')) ?? '--theme=light').slice('--theme='.length);
+if (!['light', 'dark'].includes(THEME)) throw new Error('--theme=light 또는 --theme=dark를 선택해 주세요.');
+const filenames = THEME === 'dark' ? README_DARK_IMAGE_FILENAMES : README_IMAGE_FILENAMES;
 const CDP_URL = `http://127.0.0.1:${process.env.README_CDP_PORT || 9222}`;
 const GRAFANA_URL = process.env.README_GRAFANA_URL || 'https://grafana.reserve.it.kr/d/reserve-hardware';
 // 로그인 상태 파일에는 RESERVE·Grafana 쿠키만 남긴다(같은 Chrome 의 Google 등 다른 사이트 쿠키는 버린다).
@@ -139,7 +142,7 @@ async function maskPersonalText(page) {
 function newCaptureContext(browser, auth) {
     return browser.newContext({
         viewport: VIEWPORT,
-        colorScheme: 'light',
+        colorScheme: THEME,
         locale: 'ko-KR',
         timezoneId: 'Asia/Seoul',
         reducedMotion: 'reduce',
@@ -151,7 +154,17 @@ function newCaptureContext(browser, auth) {
 async function capture(context, { name, pathname, url, auth, grafana }) {
     const page = await context.newPage();
     try {
+        // 한 테마만 갱신해도 README에서 전환할 때 화면 비율이 유지돼요.
+        const otherTheme = THEME === 'dark' ? README_IMAGE_FILENAMES : README_DARK_IMAGE_FILENAMES;
+        const paired = path.join(OUTPUT_DIR, otherTheme[name]);
+        if (existsSync(paired)) await page.setViewportSize(readmeImageDimensions(await readFile(paired)));
         const target = url ?? `${BASE_URL}${pathname}`;
+        if (!grafana) {
+            // 인증 상태에 저장된 테마보다 캡처 옵션을 우선해요.
+            await page.addInitScript(({ origin, theme }) => {
+                if (location.origin === origin) localStorage.setItem('reserve:theme', theme);
+            }, { origin: new URL(BASE_URL).origin, theme: THEME });
+        }
         console.log(`Capturing ${name} (${target})...`);
         const response = await page.goto(target, { waitUntil: 'domcontentloaded' });
         if (!response?.ok()) throw new Error('화면이 정상 응답하지 않았어요.');
@@ -160,10 +173,12 @@ async function capture(context, { name, pathname, url, auth, grafana }) {
             console.warn(`  ! ${name}: 로그인 화면으로 돌아갔습니다(로그인 만료·권한 없음). 이 화면은 건너뜁니다 — 기존 ${name}.png 는 그대로 남습니다.`);
             return null;
         }
+        if (!grafana && await page.locator('html').getAttribute('data-theme') !== THEME) {
+            throw new Error('선택한 테마가 적용되지 않아 기존 화면을 유지해요.');
+        }
         await maskPersonalText(page);
         await page.evaluate(() => window.scrollTo(0, 0));
-        // README 는 여섯 화면을 같은 크기 격자로 보여 준다 — Grafana 도 자르지 않고 같은 1600×900 으로 찍는다.
-        const image = await page.screenshot({ fullPage: false, type: README_IMAGE_FILENAMES[name].endsWith('.jpg') ? 'jpeg' : 'png' });
+        const image = await page.screenshot({ fullPage: false, type: filenames[name].endsWith('.jpg') ? 'jpeg' : 'png' });
         return (await saveImage(name, image)) ? name : null;
     } catch (error) {
         // 개별 캡처가 실패해도 회전된 토큰의 상태 저장까지 진행한다.
@@ -184,7 +199,7 @@ async function landedOnLogin(page) {
 // 잠긴 파일은 임시 파일 교체로 저장하고 제한적으로 재시도한다.
 
 async function saveImage(name, image) {
-    const filename = README_IMAGE_FILENAMES[name];
+    const filename = filenames[name];
     const target = path.join(OUTPUT_DIR, filename);
     const temp = path.join(OUTPUT_DIR, `.${filename}.tmp`);
     await writeFile(temp, image);
@@ -207,11 +222,11 @@ async function saveImage(name, image) {
 async function writeManifest(captured) {
     const manifestPath = path.join(OUTPUT_DIR, 'screenshots.json');
     const previous = existsSync(manifestPath) ? JSON.parse(await readFile(manifestPath, 'utf8')) : { files: [] };
-    const canonical = new Set(Object.values(README_IMAGE_FILENAMES));
+    const canonical = new Set([...Object.values(README_IMAGE_FILENAMES), ...Object.values(README_DARK_IMAGE_FILENAMES)]);
     const files = new Map((previous.files ?? []).filter(file => canonical.has(file.path))
         .map(file => [file.path, { ...file, viewport: file.viewport ?? previous.viewport }]));
     const entries = await Promise.all(captured.map(async name => {
-        const filename = README_IMAGE_FILENAMES[name];
+        const filename = filenames[name];
         const contents = await readFile(path.join(OUTPUT_DIR, filename));
         return [filename, {
             path: filename,
@@ -227,7 +242,7 @@ async function writeManifest(captured) {
     for (const [filename, entry] of entries) files.set(filename, entry);
     const manifest = {
         schemaVersion: 3,
-        purpose: 'README screenshots captured from a real site.',
+        purpose: 'README screenshots from the public site and local previews with sample data.',
         generators: ['frontend/scripts/capture-readme-live.mjs'],
         files: [...files.values()],
     };
@@ -288,8 +303,7 @@ async function main() {
     const authScenes = [
         { name: 'business', pathname: '/business?tab=analytics', auth: true },
         { name: 'admin', pathname: '/admin?tab=dashboard', auth: true },
-        // kiosk: Grafana 메뉴를 숨긴다. theme=light: README 의 다른 화면과 톤을 맞춘다.
-        { name: 'monitoring', url: `${GRAFANA_URL}?orgId=1&kiosk&theme=light`, auth: true, grafana: true },
+        { name: 'monitoring', url: `${GRAFANA_URL}?orgId=1&kiosk&theme=${THEME}`, auth: true, grafana: true },
     ].filter(wanted);
     const unknown = ONLY.filter(name => ![...publicScenes, ...authScenes].some(scene => scene.name === name));
     if (unknown.length) throw new Error(`--only 에 모르는 화면이 있습니다: ${unknown.join(', ')} (home, stores, store-detail, business, admin, monitoring)`);

@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import galaxyHardware from '../../assets/store-preview/galaxy-s26-ultra.png';
+import iphoneHardware from '../../assets/store-preview/iphone18-pro.png';
 import StoreDetailPreview from './StoreDetailPreview';
 
 vi.mock('../../pages/store/StoreDetail', () => ({
@@ -57,6 +59,7 @@ it('uses the available desktop width and keeps the same iframe when switching to
     expect(frame).toHaveAttribute('height', '780');
     expect(frameDocument.documentElement).toHaveAttribute('data-store-preview-device', 'mobile');
     expect(view.container.querySelector('.reserve-onboarding-phone-hardware')).toHaveAttribute('width', '450');
+    expect(view.container.querySelector('.reserve-onboarding-phone-hardware')).toHaveAttribute('src', iphoneHardware);
     expect(view.container.querySelector('.reserve-onboarding-preview-stage')).toHaveStyle({ width: '312px' });
     expect(frameDocument.body.querySelector('[inert] header')).toHaveTextContent('RESERVE');
     expect(frameDocument.body).not.toHaveTextContent('수정');
@@ -80,6 +83,21 @@ it.each(['mobile', 'pc'])('zooms a touch preview in both directions around the t
     tap(frameDocument.body, 620, fittedPoint);
     expect(host).toHaveAttribute('data-zoomed', 'false');
     expect(frameDocument.scrollingElement.scrollTop).toBeCloseTo(initialScroll);
+});
+
+it('Android 휴대폰에서는 같은 미리보기 창을 유지하고 모바일 외형만 갤럭시로 바꿔요', () => {
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Mobile Safari/537.36');
+    const { view, frame, renderPreview } = openPreview('mobile', 360, true);
+    const hardware = () => view.container.querySelector('[data-galaxy] .reserve-onboarding-phone-hardware');
+    expect(hardware()).toHaveAttribute('src', galaxyHardware);
+    expect(frame).toHaveAttribute('width', '402');
+    expect(frame).toHaveAttribute('height', '780');
+    view.rerender(renderPreview('pc'));
+    expect(hardware()).toBeNull();
+    expect(screen.getByTitle('PC 가게 상세 미리보기')).toBe(frame);
+    view.rerender(renderPreview('mobile'));
+    expect(hardware()).toBeInTheDocument();
+    expect(screen.getByTitle('모바일 가게 상세 미리보기')).toBe(frame);
 });
 
 it('leaves drags, multi-touch, mouse input and controls to the preview', () => {

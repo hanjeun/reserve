@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { README_IMAGE_FILENAMES, readmeImageDimensions } from './readme-image-paths.mjs';
+import { README_DARK_IMAGE_FILENAMES, README_IMAGE_FILENAMES, readmeImageDimensions } from './readme-image-paths.mjs';
 
 const repositoryUrl = new URL('../../', import.meta.url);
 const readText = relativePath => readFileSync(new URL(relativePath, repositoryUrl), 'utf8');
 
 test('README screenshots match their manifest, image format and actual viewport', () => {
     const manifest = JSON.parse(readText('docs/images/screenshots.json'));
-    assert.deepEqual(manifest.files.map(file => file.path).sort(), Object.values(README_IMAGE_FILENAMES).sort());
+    const filenames = [...Object.values(README_IMAGE_FILENAMES), ...Object.values(README_DARK_IMAGE_FILENAMES)];
+    assert.equal(new Set(filenames).size, 12);
+    assert.deepEqual(manifest.files.map(file => file.path).sort(), filenames.sort());
     for (const file of manifest.files) {
         const image = readFileSync(new URL(`docs/images/${file.path}`, repositoryUrl));
         assert.equal(image.byteLength, file.bytes, file.path);
@@ -29,10 +31,38 @@ test('README uses canonical screenshots and the current promotional and architec
     assert.ok(!readme.includes('docs/images/title-light.svg'));
     assert.ok(!readme.includes('docs/images/title-dark.svg'));
     assert.ok(!readme.includes('readme-v2.6/'));
-    const architecture = readFileSync(new URL('docs/images/RESERVE_Architecture.png', repositoryUrl));
-    assert.equal(createHash('sha256').update(architecture).digest('hex'), 'dad66e1cde305263858a8aac65b899cd5b40bfacce074974edc40198be85d699');
-    assert.equal(architecture.readUInt32BE(16), 2048);
-    assert.equal(architecture.readUInt32BE(20), 940);
+    for (const [file, hash] of [
+        ['RESERVE_Architecture.png', 'd9fce8f8882f849bd7359d15a8fd3696ec0d1817ff06908d78c1477098c6652c'],
+        ['RESERVE_Architecture-dark.png', 'af7db4bafb77abfc63576609bb2c82dd396d0279147a77194c3bf33cf0146a6f'],
+    ]) {
+        const architecture = readFileSync(new URL('docs/images/' + file, repositoryUrl));
+        assert.equal(createHash('sha256').update(architecture).digest('hex'), hash);
+        assert.deepEqual(readmeImageDimensions(architecture), { width: 2048, height: 1256 });
+    }
+});
+
+test('each README picture pairs dark and light assets with a readable fallback', () => {
+    const pictures = readText('README.md').match(/<picture>[\s\S]*?<\/picture>/g);
+    const pairs = [
+        ['frontend/public/og-image.png', 'docs/images/og-image-dark.png'],
+        ['docs/images/RESERVE_Architecture.png', 'docs/images/RESERVE_Architecture-dark.png'],
+        ...Object.entries(README_IMAGE_FILENAMES).map(([name, file]) =>
+            ['docs/images/' + file, 'docs/images/' + README_DARK_IMAGE_FILENAMES[name]]),
+    ];
+    assert.equal(pictures.length, pairs.length);
+    for (const [light, dark] of pairs) {
+        const picture = pictures.find(block => block.includes(`<img src="${light}"`));
+        assert.ok(picture, light);
+        assert.ok(picture.includes(`media="(prefers-color-scheme: dark)" srcset="${dark}"`), dark);
+        assert.ok(picture.includes(`media="(prefers-color-scheme: light)" srcset="${light}"`), light);
+        assert.match(picture, /<img [^>]*alt="[^"]+"/);
+        const [a, b] = [light, dark].map(file => readFileSync(new URL(file, repositoryUrl)));
+        assert.ok(!a.equals(b), dark);
+        assert.deepEqual(readmeImageDimensions(b), readmeImageDimensions(a), dark);
+    }
+    const architectureDoc = readText('docs/technical/architecture.md');
+    assert.ok(architectureDoc.includes('srcset="../images/RESERVE_Architecture-dark.png"'));
+    assert.ok(architectureDoc.includes('src="../images/RESERVE_Architecture.png"'));
 });
 
 test('sharing uses one versioned image on both sites and keeps the messenger cover separate', () => {
@@ -59,7 +89,9 @@ test('sharing uses one versioned image on both sites and keeps the messenger cov
 test('the capture tool uses the shared filename mapping and no deleted generator', () => {
     const source = readText('frontend/scripts/capture-readme-live.mjs');
     assert.ok(source.includes("from './readme-image-paths.mjs'"));
-    assert.ok(source.includes('README_IMAGE_FILENAMES[name]'));
+    assert.ok(source.includes("THEME === 'dark' ? README_DARK_IMAGE_FILENAMES : README_IMAGE_FILENAMES"));
+    assert.ok(source.includes('filenames[name]'));
+    assert.ok(source.includes('...Object.values(README_DARK_IMAGE_FILENAMES)'));
     assert.ok(!source.includes('readme-v2.6'));
     assert.equal(README_IMAGE_FILENAMES.monitoring, 'grafana.jpg');
 });

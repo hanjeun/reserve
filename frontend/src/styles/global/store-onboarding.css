@@ -61,6 +61,11 @@
     transform: translateX(-50%); border-radius: 4px; background: var(--c-text-primary); pointer-events: none;
 }
 .reserve-onboarding-phone-hardware { position: absolute; inset: 0; display: block; pointer-events: none; }
+.reserve-onboarding-preview-device[data-galaxy] .reserve-onboarding-preview-window { border-radius: 29px; }
+.reserve-onboarding-preview-device[data-galaxy] .reserve-onboarding-phone-status { left: 0; padding-block: 10px 30px; }
+.reserve-onboarding-preview-device[data-galaxy] .reserve-onboarding-phone-status strong { text-align: left; }
+.reserve-onboarding-preview-device[data-galaxy] .reserve-onboarding-phone-status span { justify-content: flex-end; }
+.reserve-onboarding-preview-device[data-galaxy] .reserve-onboarding-phone-status img:nth-child(2) { order: -1; }
 :root[data-store-preview-device="mobile"] { scrollbar-width: none; scrollbar-gutter: auto; }
 :root[data-store-preview-zoom] { touch-action: manipulation; }
 :root[data-store-preview-photo-open] { overflow: hidden; overscroll-behavior: contain; }

@@ -248,7 +248,7 @@ jobs:
           python3 -m unittest discover -s scripts/tests -p 'ip_protection_test.py'
           python3 -B scripts/tests/ubuntu-security_test.py
           python3 -B scripts/tests/deployment_database_test.py
-          node --test scripts/tests/rds.test.mjs
+          node --test scripts/tests/rds.test.mjs scripts/tests/edge.test.mjs
           bash -n scripts/scan-container-security.sh
           bash -n scripts/compose.sh
           bash -n scripts/backup-mysql.sh

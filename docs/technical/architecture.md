@@ -14,7 +14,6 @@
 - `cdn.reserve.it.kr`는 S3의 공개 이미지를 전달하는 CloudFront 배포예요. 서버에서 객체를 읽고 쓰는 경로는 Spring Boot와 S3 사이에 있어요.
 - 앱과 소개 사이트는 CloudFront에서 응답을 캐시하지 않아요. 연결된 AWS WAF 관리형 규칙은 일치 건수만 집계해요. [앱 앞단 프록시](#앱-앞단-프록시)에서는 원본 접근과 좌표정보의 국내 처리 조건을 확인해요.
 - Lightsail에서는 평소 Nginx, Spring Boot, Redis, MySQL, Alloy, Loki, Grafana 컨테이너 7개가 실행돼요. Spring Boot는 Blue(8080)와 Green(8081) 중 한쪽만 기동해요.
-- Lightsail에서는 평소 Nginx, Spring Boot, Redis, MySQL, Alloy, Loki, Grafana 컨테이너 7개가 실행돼요. Spring Boot는 Blue(8080)와 Green(8081) 중 한쪽만 기동해요.
 - Nginx가 HTTPS 연결을 받고 화면 파일과 API 요청을 나눠 전달해요. 도면의 두 화살표는 API를 보낼 수 있는 두 경로예요. 교체 배포 중에는 두 앱이 함께 떠서 컨테이너가 잠시 8개가 돼요. 새 앱의 상태를 확인한 뒤 Nginx의 연결 대상을 바꾸고, 전환 검증이 끝나면 이전 앱 컨테이너를 제거해요.
 - API 서버는 예약·결제·회원 권한을 확인하고 데이터를 처리해요.
 

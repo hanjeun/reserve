@@ -2274,12 +2274,16 @@ a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:e
     .reserve-reservation-row-main { --reserve-reservation-meta-space: 132px; }
     .reserve-reservation-row-meta { --reserve-reservation-meta-font: 12px; }
 }
-/* 상세 버튼을 움직이면 행 전체를 덮는 가상 요소도 줄어들어, 버튼 안의 글자만 움직여요. */
-.reserve-reservation-row-detail > span { transition: transform 0.12s ease, opacity 0.12s ease; transform-origin: left center; }
-.reserve-reservation-row-detail:active > span { transform: translateY(1px); opacity: 0.92; }
-@media (prefers-reduced-motion: no-preference) {
-    .reserve-myreservation-row > .reserve-reservation-row:not(.reserve-reservation-row--priced) .reserve-reservation-row-detail:active > span,
-    .reserve-reservation-row--priced .reserve-reservation-row-detail:active > span { transform: scale(0.98); opacity: 0.88; }
+/* 상세 버튼의 클릭 면은 유지하고 짧은 번호도 일정한 거리만큼 안쪽으로 움직여요. */
+.reserve-reservation-row-detail > span,
+.reserve-reservation-summary-card-details {
+    transition: transform 0.12s ease, opacity 0.12s ease;
+    transform-origin: left center;
+}
+.reserve-reservation-row-detail:active > span,
+.reserve-reservation-summary-card:has(.reserve-tap-card__trigger:active) .reserve-reservation-summary-card-details {
+    transform: translateX(4px) scale(0.97);
+    opacity: 0.88;
 }
 .reserve-reservation-row-detail:focus-visible { outline: none; }
 .reserve-reservation-row-lead:has(.reserve-reservation-row-detail:focus-visible) { outline: var(--reserve-focus-ring); outline-offset: 3px; }
@@ -2580,8 +2584,11 @@ button.reserve-store-card-hit:disabled { pointer-events: none; }
 [data-theme='dark'] .reserve-info-hint-popup { --reserve-info-hint-background: #ffffff; --reserve-info-hint-foreground: #1a1f27; }
 .reserve-info-hint-content { display: flex; flex-direction: column; gap: 2px; max-width: min(240px, calc(100vw - 48px)); color: inherit; font-size: 12px; font-weight: 400; line-height: 20px; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
-    a.reserve-store-list-row-link[href], button.reserve-store-list-row-link:enabled, .reserve-reservation-row-detail > span { transition: none; }
-    a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:enabled:active, .reserve-reservation-row-detail:active > span { transform: none; }
+    a.reserve-store-list-row-link[href], button.reserve-store-list-row-link:enabled,
+    .reserve-reservation-row-detail > span, .reserve-reservation-summary-card-details { transition: none; }
+    a.reserve-store-list-row-link[href]:active, button.reserve-store-list-row-link:enabled:active,
+    .reserve-reservation-row-detail:active > span,
+    .reserve-reservation-summary-card:has(.reserve-tap-card__trigger:active) .reserve-reservation-summary-card-details { transform: none; }
 }
 @media (min-width: 768px) {
     .reserve-store-list-rows, .reserve-reservation-row, .reserve-reservation-row-skeleton {

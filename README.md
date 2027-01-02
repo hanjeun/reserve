@@ -1,6 +1,12 @@
 <div align="center">
 
-<a href="https://reserve.it.kr"><img src="frontend/public/og-image.png" alt="RESERVE — 가게 탐색과 예약" width="760" /></a>
+<a href="https://reserve.it.kr">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/og-image-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="frontend/public/og-image.png" />
+    <img src="frontend/public/og-image.png" alt="RESERVE — 가게 탐색과 예약" width="760" />
+  </picture>
+</a>
 
 [**서비스 바로가기**](https://app.reserve.it.kr)
 
@@ -9,7 +15,7 @@
 [![Release](https://img.shields.io/github/v/release/hanjeun/reserve?style=flat-square&label=release&color=2F80ED)](https://github.com/hanjeun/reserve/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/hanjeun/reserve/CI.yml?branch=main&style=flat-square&label=CI)](https://github.com/hanjeun/reserve/actions/workflows/CI.yml)
 [![CD](https://img.shields.io/github/actions/workflow/status/hanjeun/reserve/CD.yml?branch=main&style=flat-square&label=CD)](https://github.com/hanjeun/reserve/actions/workflows/CD.yml)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1.2-6DB33F?style=flat-square&logo=springboot&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1.3-6DB33F?style=flat-square&logo=springboot&logoColor=white)
 ![Java](https://img.shields.io/badge/Java-21-007396?style=flat-square&logo=openjdk&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=flat-square&logo=mysql&logoColor=white)
@@ -25,19 +31,19 @@ RESERVE는 가게 탐색부터 예약·웨이팅·결제·문의까지 제공하
 
 ## 화면
 
-예약 서비스([app.reserve.it.kr](https://app.reserve.it.kr))의 화면 예시예요.
+[예약 서비스](https://app.reserve.it.kr)의 화면 예시예요. 가게와 통계, 모니터링 화면에는 예시 데이터를 사용했어요.
 
 | 홈 | 가게 목록 |
 |---|---|
-| ![홈](docs/images/home.jpg) | ![가게 목록](docs/images/stores.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.jpg" /><source media="(prefers-color-scheme: light)" srcset="docs/images/home.jpg" /><img src="docs/images/home.jpg" alt="홈" /></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/stores-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/images/stores.png" /><img src="docs/images/stores.png" alt="가게 목록" /></picture> |
 
 | 가게 상세 | 사업자 패널 |
 |---|---|
-| ![가게 상세](docs/images/store-detail.png) | ![사업자 패널](docs/images/business.jpg) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/store-detail-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/images/store-detail.png" /><img src="docs/images/store-detail.png" alt="가게 상세" /></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/business-dark.jpg" /><source media="(prefers-color-scheme: light)" srcset="docs/images/business.jpg" /><img src="docs/images/business.jpg" alt="사업자 패널" /></picture> |
 
 | 관리자 패널 | 모니터링 |
 |---|---|
-| ![관리자 패널](docs/images/admin.png) | ![Grafana 모니터링](docs/images/grafana.jpg) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/admin-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/images/admin.png" /><img src="docs/images/admin.png" alt="관리자 패널" /></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/grafana-dark.jpg" /><source media="(prefers-color-scheme: light)" srcset="docs/images/grafana.jpg" /><img src="docs/images/grafana.jpg" alt="Grafana 모니터링" /></picture> |
 
 ## 주요 기능
 
@@ -55,10 +61,10 @@ RESERVE는 가게 탐색부터 예약·웨이팅·결제·문의까지 제공하
 
 | 영역 | 기술 |
 |---|---|
-| **Backend** | Spring Boot 4.1.2 · Java 21 · Spring Security · JWT · OAuth2 |
+| **Backend** | Spring Boot 4.1.3 · Java 21 · Spring Security · JWT · OAuth2 |
 | **Frontend** | React 19 · Vite · Ant Design 6 · TanStack Query 5 · Zustand · Recharts |
 | **Database** | MySQL 8.0 · Redis 8.2 · Qdrant |
-| **Infra** | AWS Lightsail · Docker · Nginx · GitHub Actions · S3 + CloudFront |
+| **Infra** | AWS Lightsail · Route 53 · S3 · CloudFront · AWS WAF · Docker · Nginx · GitHub Actions |
 | **결제 · 메일** | 포트원 V2 · Resend |
 | **모니터링** | Grafana · Loki · Alloy · Sentry · UptimeRobot |
 | **품질** | JUnit · Vitest · Playwright · ESLint · CodeQL · SonarCloud(수동 정적 분석) |
@@ -66,7 +72,11 @@ RESERVE는 가게 탐색부터 예약·웨이팅·결제·문의까지 제공하
 ## 아키텍처
 
 <p align="center">
-  <img src="docs/images/RESERVE_Architecture.png" alt="RESERVE 아키텍처" width="100%" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/RESERVE_Architecture-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/RESERVE_Architecture.png" />
+    <img src="docs/images/RESERVE_Architecture.png" alt="RESERVE 아키텍처" width="100%" />
+  </picture>
 </p>
 
 ## 문서

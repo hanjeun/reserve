@@ -99,6 +99,21 @@ jobs:
       - name: Prepare split host configuration
         if: vars.RESERVE_DOMAIN_SPLIT == 'true'
         run: node scripts/prepare-domain-split.mjs --output nginx/default.conf
+      - name: Prepare approved edge configuration
+        if: vars.RESERVE_EDGE_PROVIDER != ''
+        env:
+          RESERVE_EDGE_PROVIDER: ${{ vars.RESERVE_EDGE_PROVIDER }}
+        run: |
+          set -euo pipefail
+          case "$RESERVE_EDGE_PROVIDER" in
+            cloudfront) ranges=https://ip-ranges.amazonaws.com/ip-ranges.json ;;
+            cloudflare) ranges=https://api.cloudflare.com/client/v4/ips ;;
+            *) echo "Unsupported edge provider"; exit 1 ;;
+          esac
+          curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 16777216 \
+            "$ranges" -o "$RUNNER_TEMP/edge-ranges.json"
+          node scripts/prepare-edge.mjs "$RESERVE_EDGE_PROVIDER" nginx/default.conf "$RUNNER_TEMP/edge-ranges.json" nginx/edge.conf --lightsail
+          mv nginx/edge.conf nginx/default.conf
       - name: Download marketing release
         if: vars.RESERVE_DOMAIN_SPLIT == 'true'
         env:
@@ -765,6 +780,21 @@ jobs:
             test -f "$RELEASE_DIR/index.html"
             test -f "$NGINX_TEMPLATE"
 
+            # 원본의 신뢰 대역이나 인증 정책 전환은 앱 배포와 분리해요.
+            edge_policy() {
+              awk '
+                $1 == "geo" && $3 == "$reserve_edge_peer" { in_geo=1 }
+                in_geo || /reserve_edge_|reserve-edge-auth[.]map|set_real_ip_from|real_ip_header|real_ip_recursive|proxy_set_header X-Reserve-Origin/ { print }
+                in_geo && $1 == "}" { in_geo=0 }
+              ' | sha256sum
+            }
+            CURRENT_EDGE=$(sudo docker exec nginxserver cat /etc/nginx/conf.d/default.conf | edge_policy)
+            CANDIDATE_EDGE=$(edge_policy < "$NGINX_TEMPLATE")
+            if [ "$CURRENT_EDGE" != "$CANDIDATE_EDGE" ]; then
+              echo "Edge policy change requires a separate verified cutover"
+              exit 1
+            fi
+
             # 후보와 복구 이미지가 모두 같은 계약을 지원해야 경로를 전환한다.
             LIVE_ROUTING=$(sudo docker exec nginxserver cat /etc/nginx/conf.d/service-env.inc | tr -d '\r\n')
             if [ "$LIVE_ROUTING" != "set \$service_url $CURRENT_UPSTREAM;" ]; then
@@ -902,32 +932,55 @@ jobs:
             cleanup() { rm -rf "$SMOKE_DIR"; }
             trap cleanup EXIT
 
+            APP_ROUTE=(--resolve "$PUBLIC_HOST:443:127.0.0.1")
+            MARKETING_ROUTE=(--resolve reserve.it.kr:443:127.0.0.1)
+            EDGE_HOSTS=$(sudo docker exec nginxserver cat /etc/nginx/conf.d/default.conf \
+              | awk '/if [(][$]reserve_edge_authenticated = 0[)]/ { n++ } END { print n+0 }')
+            if [ "$EDGE_HOSTS" -gt 0 ]; then
+              # 우회용 예외를 두지 않고 원본 직접 접근 거부와 CDN을 통한 정상 응답을 따로 확인해요.
+              check_direct_denied() {
+                local status
+                status=$(curl --silent --show-error --noproxy '*' --max-time 20 --resolve "$1:443:127.0.0.1" \
+                  --output /dev/null --write-out '%{http_code}' "https://$1/release-id.txt")
+                test "$status" = 403
+              }
+              check_direct_denied "$PUBLIC_HOST"
+              if [ "$RESERVE_DOMAIN_SPLIT" = true ]; then
+                test "$EDGE_HOSTS" = 2
+                check_direct_denied reserve.it.kr
+              else
+                test "$EDGE_HOSTS" = 1
+              fi
+              APP_ROUTE=()
+              MARKETING_ROUTE=()
+            fi
+
             curl --fail --silent --show-error --max-time 20 \
-              --resolve "$PUBLIC_HOST:443:127.0.0.1" \
+              "${APP_ROUTE[@]}" \
               "https://$PUBLIC_HOST/" -o "$SMOKE_DIR/index.html"
             grep -q '<div id="root">' "$SMOKE_DIR/index.html"
 
             curl --fail --silent --show-error --max-time 20 \
-              --resolve "$PUBLIC_HOST:443:127.0.0.1" \
+              "${APP_ROUTE[@]}" \
               "https://$PUBLIC_HOST/release-id.txt" -o "$SMOKE_DIR/release-id.txt"
             test "$(tr -d '\r\n' < "$SMOKE_DIR/release-id.txt")" = "$FRONTEND_RELEASE"
 
             ASSET_PATH=$(grep -oE '/assets/[^" ]+\.(js|css)' "$RELEASE_DIR/index.html" | sed -n '1p')
             test -n "$ASSET_PATH"
             curl --fail --silent --show-error --max-time 20 \
-              --resolve "$PUBLIC_HOST:443:127.0.0.1" \
+              "${APP_ROUTE[@]}" \
               "https://$PUBLIC_HOST$ASSET_PATH" -o "$SMOKE_DIR/asset"
             test -s "$SMOKE_DIR/asset"
 
             curl --fail --silent --show-error --max-time 20 \
-              --resolve "$PUBLIC_HOST:443:127.0.0.1" \
+              "${APP_ROUTE[@]}" \
               "https://$PUBLIC_HOST/api/stores?page=0&size=1" -o "$SMOKE_DIR/stores.json"
             jq -e '.success == true and (.data.content | type == "array")' "$SMOKE_DIR/stores.json" >/dev/null
             if [ "$RESERVE_DOMAIN_SPLIT" = true ]; then
-              curl --fail --silent --show-error --max-time 20 --resolve reserve.it.kr:443:127.0.0.1 \
+              curl --fail --silent --show-error --max-time 20 "${MARKETING_ROUTE[@]}" \
                 https://reserve.it.kr/release-id.txt -o "$SMOKE_DIR/marketing-release.txt"
               test "$(tr -d '\r\n' < "$SMOKE_DIR/marketing-release.txt")" = "$FRONTEND_RELEASE"
-              curl --fail --silent --show-error --max-time 20 --resolve reserve.it.kr:443:127.0.0.1 \
+              curl --fail --silent --show-error --max-time 20 "${MARKETING_ROUTE[@]}" \
                 https://reserve.it.kr/ -o "$SMOKE_DIR/marketing.html"
               grep -q 'id="section-0"' "$SMOKE_DIR/marketing.html"
               grep -q 'id="mobile-section-0"' "$SMOKE_DIR/marketing.html"

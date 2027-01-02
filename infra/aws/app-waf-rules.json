@@ -66,19 +66,83 @@
         "EvaluationWindowSec": 300,
         "AggregateKeyType": "IP",
         "ScopeDownStatement": {
-          "RegexMatchStatement": {
-            "FieldToMatch": {
-              "UriPath": {}
-            },
-            "RegexString": "^/api/(v1/)?auth/login/?$",
-            "TextTransformations": [
+          "OrStatement": {
+            "Statements": [
               {
-                "Priority": 0,
-                "Type": "URL_DECODE"
+                "ByteMatchStatement": {
+                  "FieldToMatch": {
+                    "UriPath": {}
+                  },
+                  "PositionalConstraint": "EXACTLY",
+                  "SearchString": "/api/auth/login",
+                  "TextTransformations": [
+                    {
+                      "Priority": 0,
+                      "Type": "URL_DECODE"
+                    },
+                    {
+                      "Priority": 1,
+                      "Type": "NORMALIZE_PATH"
+                    }
+                  ]
+                }
               },
               {
-                "Priority": 1,
-                "Type": "NORMALIZE_PATH"
+                "ByteMatchStatement": {
+                  "FieldToMatch": {
+                    "UriPath": {}
+                  },
+                  "PositionalConstraint": "EXACTLY",
+                  "SearchString": "/api/auth/login/",
+                  "TextTransformations": [
+                    {
+                      "Priority": 0,
+                      "Type": "URL_DECODE"
+                    },
+                    {
+                      "Priority": 1,
+                      "Type": "NORMALIZE_PATH"
+                    }
+                  ]
+                }
+              },
+              {
+                "ByteMatchStatement": {
+                  "FieldToMatch": {
+                    "UriPath": {}
+                  },
+                  "PositionalConstraint": "EXACTLY",
+                  "SearchString": "/api/v1/auth/login",
+                  "TextTransformations": [
+                    {
+                      "Priority": 0,
+                      "Type": "URL_DECODE"
+                    },
+                    {
+                      "Priority": 1,
+                      "Type": "NORMALIZE_PATH"
+                    }
+                  ]
+                }
+              },
+              {
+                "ByteMatchStatement": {
+                  "FieldToMatch": {
+                    "UriPath": {}
+                  },
+                  "PositionalConstraint": "EXACTLY",
+                  "SearchString": "/api/v1/auth/login/",
+                  "TextTransformations": [
+                    {
+                      "Priority": 0,
+                      "Type": "URL_DECODE"
+                    },
+                    {
+                      "Priority": 1,
+                      "Type": "NORMALIZE_PATH"
+                    }
+                  ]
+                }
               }
             ]
           }

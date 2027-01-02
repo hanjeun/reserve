@@ -1,4 +1,4 @@
-import { imageDimensions } from './imageDimensions';
+import { imageDimensions, storePhotoSize } from './imageDimensions';
 import { isLegacyStoreId, normalizeStorePublicId } from './storePublicAddress';
 
 const IMAGE_HOSTS = new Set(['cdn.reserve.it.kr', 'reserve.it.kr', 'app.reserve.it.kr']);
@@ -65,7 +65,9 @@ export const storeGalleryImages = (store: Gallery) => {
     if (store.detailImageUrls?.length) {
         return store.detailImageUrls.map(url => {
             const meta = store.detailImageMeta?.find(image => image?.url === url);
-            return { url, ...imageDimensions(meta) };
+            // 상세 크기가 없는 사진도 대표 사진과 주소가 같으면 로딩 전부터 원래 높이를 확보해요.
+            const size = imageDimensions(meta) ?? (url === store.mainImageUrl ? storePhotoSize(store) : null);
+            return { url, ...size };
         });
     }
     return [{ url: store.mainImageUrl, ...imageDimensions({ width: store.mainImageWidth, height: store.mainImageHeight }) }];

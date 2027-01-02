@@ -10,7 +10,9 @@ import Header from '../layout/Header';
 import { StoreDetailPCLayout, StoreDetailMobileLayout } from '../../pages/store/StoreDetail';
 import { breakpoints } from '../../styles/tokens';
 import { storeGalleryImages } from '../../utils/storeImages';
-import phoneHardware from '../../assets/store-preview/iphone16-pro.png';
+import phoneHardware from '../../assets/store-preview/iphone18-pro.png';
+import galaxyHardware from '../../assets/store-preview/galaxy-s26-ultra.png';
+import { isAndroidPhone } from '../../utils/previewDevice';
 import cellular from '../../assets/store-preview/cellular.svg';
 import wifi from '../../assets/store-preview/wifi.svg';
 import battery from '../../assets/store-preview/battery.svg';
@@ -92,6 +94,7 @@ const syncPreviewStyles = (frameDocument, copies) => {
 /* 실제 상세 레이아웃·CSS를 공유하고 등록 입력은 비활성 예약 폼과 분리한다. */
 export default function StoreDetailPreview({ store, device = 'mobile', onDeviceChange, infoContent }) {
     const [form] = Form.useForm();
+    const galaxy = device === 'mobile' && isAndroidPhone();
     const [frameDocument, setFrameDocument] = useState(null);
     const [{ width: availableWidth, touch }, setViewport] = useState({ width: breakpoints.pc, touch: false });
     const [zoomedDevice, setZoomedDevice] = useState(null);
@@ -207,7 +210,7 @@ export default function StoreDetailPreview({ store, device = 'mobile', onDeviceC
                 }
             }}>
             <div ref={stage} className="reserve-onboarding-preview-stage" style={{ width: frameWidth * scale, height: frameHeight * scale }}>
-                <div className="reserve-onboarding-preview-device" data-device={device}
+                <div className="reserve-onboarding-preview-device" data-device={device} data-galaxy={galaxy || undefined}
                     style={{ width: frameWidth, height: frameHeight, transform: `scale(${scale})` }}>
                     <div className="reserve-onboarding-preview-window">
                         {mobile && <div className="reserve-onboarding-phone-status" aria-hidden="true">
@@ -219,7 +222,7 @@ export default function StoreDetailPreview({ store, device = 'mobile', onDeviceC
                             width={mobile ? PHONE_SCREEN_WIDTH : frameWidth} height={mobile ? PHONE_CONTENT_HEIGHT : PREVIEW_HEIGHT} />
                         {mobile && <span className="reserve-onboarding-phone-home" aria-hidden="true" />}
                     </div>
-                    {mobile && <img className="reserve-onboarding-phone-hardware" src={phoneHardware} width={PHONE_WIDTH} height={PHONE_HEIGHT}
+                    {mobile && <img className="reserve-onboarding-phone-hardware" src={galaxy ? galaxyHardware : phoneHardware} width={PHONE_WIDTH} height={PHONE_HEIGHT}
                         alt="" aria-hidden="true" decoding="async" />}
                 </div>
             </div>

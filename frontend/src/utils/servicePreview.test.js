@@ -8,9 +8,43 @@ import { installPreviewEditing, isPreviewMessage, loadPreviewFont, onPreviewCont
 import { PREVIEW_POSTER_IMAGES, PREVIEW_STORE_PUBLIC_ID, resolvePreviewLocation } from '../../../marketing/service-preview/navigation';
 import { SECTIONS } from '../../../marketing/src/home/Home.constants';
 import { installServicePreviews } from '../../../marketing/src/servicePreviews';
+import { isAndroidPhone } from './previewDevice';
 
 const NOVEMBER_NOW = Date.parse('2026-11-09T00:00:00Z');
 const busyDate = '2026-11-10';
+
+it.each([
+    [{ userAgentData: { platform: 'Android', mobile: true } }, true],
+    [{ userAgent: 'Mozilla/5.0 (Linux; Android 10; K) Chrome/136.0.0.0 Mobile Safari/537.36' }, true],
+    [{ userAgent: 'Android 14 Mobile SamsungBrowser/28.0' }, true],
+    [{ userAgent: 'Android 14 Tablet' }, false],
+    [{ userAgentData: { platform: 'Android', mobile: false }, userAgent: 'Android Mobile' }, false],
+    [{ userAgent: 'iPhone Mobile Safari' }, false],
+    [{ userAgent: 'Windows NT 10.0' }, false],
+    [{}, false],
+])('휴대폰 미리보기의 Android 구분 %j', (browser, expected) => {
+    expect(isAndroidPhone(browser)).toBe(expected);
+});
+
+it('Android에서 소개 시연의 외형만 교체하고 프레임과 격리를 유지해요', () => {
+    const ua = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Android Mobile');
+    const phone = document.createElement('div');
+    phone.className = 'marketing-phone';
+    phone.innerHTML = '<div class="marketing-phone-screen"><iframe sandbox="allow-scripts allow-forms" data-service-preview data-preview-src="about:blank"></iframe></div><img class="marketing-phone-hardware" src="/marketing-images/device/iphone18-pro.png">';
+    document.body.append(phone);
+    const frame = phone.querySelector('iframe');
+    const previews = installServicePreviews(document, vi.fn());
+    try {
+        expect(phone.dataset.galaxy).toBe('true');
+        expect(phone.querySelector('img').getAttribute('src')).toBe('/marketing-images/device/galaxy-s26-ultra.png');
+        expect(phone.querySelector('iframe')).toBe(frame);
+        expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
+    } finally {
+        previews.dispose();
+        phone.remove();
+        ua.mockRestore();
+    }
+});
 
 it('예시 데이터 조회가 멈추거나 다시 시작되면 첫 화면 준비 신호를 기다려요', () => {
     vi.useFakeTimers();

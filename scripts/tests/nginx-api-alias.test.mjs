@@ -16,16 +16,26 @@ test('login rate observations cover exactly the legacy and versioned API paths',
     assert.equal(rule.VisibilityConfig.SampledRequestsEnabled, false);
     const rate = rule.Statement.RateBasedStatement;
     assert.equal(rate.AggregateKeyType, 'IP');
-    const login = rate.ScopeDownStatement.RegexMatchStatement;
-    assert.deepEqual(login.FieldToMatch, { UriPath: {} });
-    const paths = new RegExp(login.RegexString);
+    assert.equal(rate.Limit, 120);
+    assert.equal(rate.EvaluationWindowSec, 300);
+    assert.deepEqual(Object.keys(rate.ScopeDownStatement), ['OrStatement']);
+    const matches = rate.ScopeDownStatement.OrStatement.Statements;
+    assert.equal(matches.length, 4);
+    const paths = matches.map(({ ByteMatchStatement: match }) => {
+        assert.deepEqual(match.FieldToMatch, { UriPath: {} });
+        assert.equal(match.PositionalConstraint, 'EXACTLY');
+        assert.deepEqual(match.TextTransformations, [
+            { Priority: 0, Type: 'URL_DECODE' }, { Priority: 1, Type: 'NORMALIZE_PATH' },
+        ]);
+        return match.SearchString;
+    });
     for (const prefix of ['/api/', '/api/v1/']) {
-        assert.match(prefix + 'auth/login', paths);
-        assert.match(prefix + 'auth/login/', paths);
-        assert.doesNotMatch(prefix + 'auth/login/mfa', paths);
-        assert.doesNotMatch(prefix + 'auth/login-extra', paths);
+        assert.ok(paths.includes(prefix + 'auth/login'));
+        assert.ok(paths.includes(prefix + 'auth/login/'));
+        assert.ok(!paths.includes(prefix + 'auth/login/mfa'));
+        assert.ok(!paths.includes(prefix + 'auth/login-extra'));
     }
-    assert.doesNotMatch('/other/api/auth/login', paths);
+    assert.ok(!paths.includes('/other/api/auth/login'));
 });
 
 test('real nginx applies the same CSP size and shared rate limits through both API aliases',

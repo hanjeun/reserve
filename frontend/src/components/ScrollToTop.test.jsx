@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import ScrollToTop from './ScrollToTop';
 
 let top;
@@ -8,6 +8,20 @@ let contentHeight;
 const scrollDescriptor = Object.getOwnPropertyDescriptor(window, 'scrollY');
 const heightDescriptor = Object.getOwnPropertyDescriptor(document.documentElement, 'scrollHeight');
 const linkedReview = '/store/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee?reviewId=73';
+const sources = {
+    예약: '/my-reservations?view=list&page=2&status=confirmed',
+    카드: '/my-reservations?view=cards&page=3',
+    웨이팅: '/my-reservations?tab=waiting&view=list&waitingPage=2',
+    사업자: '/business?tab=reservations',
+    프로필: '/profile?tab=stores',
+    내가게: '/my-stores?view=cards',
+    알림: '/feed/notifications',
+    관리자: '/admin',
+    임시저장: '/drafts',
+    소식: '/benefits/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    게시물: '/feed/posts/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    예약안내: '/reservation-notice/42',
+};
 
 function Navigation() {
     const navigate = useNavigate();
@@ -30,7 +44,13 @@ function Navigation() {
         <button onClick={() => navigate('/my-page')}>다른 화면</button>
         <button onClick={() => navigate('/stores?keyword=swipe')}>탐색 탭</button>
         <button onClick={() => navigate('/stores?keyword=swipe', { state: { reserveRouteMotion: 'swipe-settled' } })}>탐색으로 넘기기</button>
-        <main className="ant-layout-content">본문</main>
+        {Object.entries(sources).map(([name, path]) => <button key={name} onClick={() => navigate(path)}>{name}</button>)}
+        <button onClick={() => navigate(sources.게시물 + '#comments')}>댓글 바로가기</button>
+        <main className="ant-layout-content">
+            {location.pathname === '/my-reservations' && <div data-list-item-id="reservation:42">
+                <Link to={linkedReview.split('?')[0]} className="reserve-booking-store-link"><strong>가게명</strong></Link>
+            </div>}
+        </main>
     </>;
 }
 
@@ -42,7 +62,7 @@ const leaveStore = () => {
     expect(screen.getByLabelText('현재 경로')).toHaveTextContent('/messages?storeId=42');
 };
 
-describe('return scroll after messages or search', () => {
+describe('history scroll restoration', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         top = 0;
@@ -59,12 +79,143 @@ describe('return scroll after messages or search', () => {
         cleanup();
         vi.clearAllTimers();
         vi.useRealTimers();
+        delete document.documentElement.dataset.reserveModalOpen;
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
         if (scrollDescriptor) Object.defineProperty(window, 'scrollY', scrollDescriptor);
         else delete window.scrollY;
         if (heightDescriptor) Object.defineProperty(document.documentElement, 'scrollHeight', heightDescriptor);
         else delete document.documentElement.scrollHeight;
+    });
+
+    it.each(Object.entries(sources))('returns to the same %s entry immediately without scrolling down from the top', (name, path) => {
+        fireEvent.click(screen.getByText(name));
+        top = 1320;
+        fireEvent.scroll(window);
+        fireEvent.click(screen.getByText('일반 가게 상세'));
+        expect(top).toBe(0);
+        window.scrollTo.mockClear();
+        fireEvent.click(screen.getByText('이전'));
+        expect(screen.getByLabelText('현재 경로')).toHaveTextContent(path);
+        expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 1320, left: 0, behavior: 'instant' });
+    });
+
+    it('keeps the underlying list position when the waiting detail dialog locks the page', () => {
+        fireEvent.click(screen.getByText('웨이팅'));
+        top = 790;
+        fireEvent.scroll(window);
+        document.documentElement.dataset.reserveModalOpen = 'true';
+        top = 0;
+        fireEvent.scroll(window);
+        fireEvent.click(screen.getByText('일반 가게 상세'));
+        delete document.documentElement.dataset.reserveModalOpen;
+        fireEvent.click(screen.getByText('이전'));
+        expect(top).toBe(790);
+    });
+
+    it('leaves explicit comment anchors to the post and never reuses a store trip for a profile visit', async () => {
+        const go = name => fireEvent.click(screen.getByText(name));
+        go('댓글 바로가기');
+        top = 650;
+        fireEvent.scroll(window);
+        go('일반 가게 상세');
+        go('이전');
+        await settle();
+        expect(top).toBe(0);
+        go('게시물');
+        top = 400;
+        fireEvent.scroll(window);
+        go('일반 가게 상세');
+        go('이전');
+        expect(top).toBe(400);
+        go('프로필');
+        go('이전');
+        await settle();
+        expect(top).toBe(0);
+    });
+
+    it('distinguishes two visits to the same reservation URL and leaves in-place view changes alone', () => {
+        const go = name => fireEvent.click(screen.getByText(name));
+        go('예약');
+        top = 850;
+        fireEvent.scroll(window);
+        go('가게명');
+        go('예약');
+        expect(top).toBe(0);
+        top = 320;
+        fireEvent.scroll(window);
+        go('이전');
+        go('이전');
+        expect(top).toBe(850);
+        go('다음');
+        go('다음');
+        expect(top).toBe(320);
+        window.scrollTo.mockClear();
+        go('카드');
+        expect(window.scrollTo).not.toHaveBeenCalled();
+    });
+
+    it('tracks the clicked title across delayed card image resizing until the user takes control', () => {
+        let resize;
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { resize = callback; }
+            observe() {}
+            disconnect() { resize = undefined; }
+        });
+        let titleTop = 1550;
+        vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(() => titleTop);
+        vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}]);
+        fireEvent.click(screen.getByText('카드'));
+        top = 1200;
+        fireEvent.scroll(window);
+        fireEvent.click(screen.getByText('가게명'));
+        expect(top).toBe(0);
+        titleTop = 1710;
+        fireEvent.click(screen.getByText('이전'));
+        expect(top).toBe(1360);
+        titleTop = 1500;
+        resize();
+        expect(top).toBe(1150);
+        fireEvent.pointerDown(document.body);
+        expect(resize).toBeUndefined();
+    });
+
+    it('shows the last reservation immediately when the browser toolbar collapses on return', () => {
+        vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(1400);
+        vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}]);
+        fireEvent.click(screen.getByText('예약'));
+        top = 1100;
+        fireEvent.scroll(window);
+        fireEvent.click(screen.getByText('가게명'));
+        contentHeight = window.innerHeight + 1010;
+        fireEvent.click(screen.getByText('이전'));
+        expect(top).toBe(1010);
+    });
+
+    it('waits for a visible reservation skeleton to clear, and cancels on touch during a short reload', async () => {
+        fireEvent.click(screen.getByText('예약'));
+        top = 1270;
+        fireEvent.scroll(window);
+        fireEvent.click(screen.getByText('가게명'));
+        const skeleton = document.createElement('div');
+        skeleton.className = 'reserve-route-skeleton';
+        skeleton.getClientRects = () => [{}];
+        screen.getByRole('main').append(skeleton);
+        fireEvent.click(screen.getByText('이전'));
+        await settle();
+        expect(top).toBe(0);
+        skeleton.remove();
+        await settle();
+        expect(top).toBe(1270);
+        fireEvent.click(screen.getByText('가게명'));
+        contentHeight = 900;
+        fireEvent.click(screen.getByText('이전'));
+        fireEvent.touchStart(window);
+        top = 75;
+        fireEvent.scroll(window);
+        contentHeight = 5000;
+        await settle();
+        expect(top).toBe(75);
     });
 
     it('restores the store position after closing messages through history', async () => {

@@ -27,7 +27,7 @@ export default function MarketingPhone({ scene, label }) {
                     <div className="marketing-phone-home" aria-hidden="true" />
                 </div>
             </div>
-            <img className="marketing-phone-hardware" src="/marketing-images/device/iphone16-pro.png" alt="" width="450" height="920" decoding="async" aria-hidden="true" />
+            <img className="marketing-phone-hardware" src="/marketing-images/device/iphone18-pro.png" alt="" width="450" height="920" decoding="async" aria-hidden="true" />
         </div>
     </figure>;
 }

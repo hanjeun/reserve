@@ -2,13 +2,19 @@
 
 ## 서비스 구성
 
-![RESERVE 아키텍처](../images/RESERVE_Architecture.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/RESERVE_Architecture-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="../images/RESERVE_Architecture.png" />
+  <img src="../images/RESERVE_Architecture.png" alt="RESERVE 아키텍처" width="100%" />
+</picture>
 
-운영 앱은 Lightsail 안의 MySQL을 사용해요. 도면 하단의 실선은 서울 기본 VPC에 속한 인터넷 게이트웨이와 가용 영역별 퍼블릭 서브넷을 나타내요. 점선은 전환 예정인 RDS 접근 경로예요. AWS Budgets는 계정 사용 요금을 예산과 비교해 기준에 도달하면 알려줘요.
+운영 앱은 Lightsail 안의 MySQL을 사용해요. 도면 하단에는 서울 기본 VPC의 퍼블릭 서브넷 네 개와 DB 전용 사설 서브넷 두 개를 구분해 표시해요. 앱 서버에서 RDS 후보까지 사설 경로가 연결돼 있고, 운영 데이터는 아직 기존 MySQL에만 기록해요. AWS Budgets는 계정 사용 요금을 예산과 비교해 기준에 도달하면 알려줘요.
 
-- reserve.it.kr는 서비스 소개, app.reserve.it.kr는 예약·계정·관리 화면을 제공해요.
-- Lightsail에서는 Nginx, Spring Boot, Redis, MySQL, Alloy, Loki, Grafana가 각각 독립 컨테이너로 실행돼요. 평소에는 Spring Boot의 Blue와 Green 중 한쪽만 실행하고, 교체 배포 중에는 두 버전이 잠시 함께 떠요.
-- Nginx가 HTTPS 연결을 받고 화면 파일과 API 요청을 나눠 전달해요.
+- `reserve.it.kr`와 `www.reserve.it.kr`는 서비스 소개, `app.reserve.it.kr`는 예약·계정·관리 화면을 제공해요. 세 도메인의 Route 53 A 별칭은 같은 CloudFront 배포를 가리켜요. CloudFront는 원래 요청의 호스트를 유지한 채 Lightsail의 Nginx로 HTTPS 요청을 보내요. 브라우저는 전달받은 파일로 React를 실행해요.
+- `cdn.reserve.it.kr`는 S3의 공개 이미지를 전달하는 CloudFront 배포예요. 서버에서 객체를 읽고 쓰는 경로는 Spring Boot와 S3 사이에 있어요.
+- 앱과 소개 사이트는 CloudFront에서 응답을 캐시하지 않아요. 연결된 AWS WAF 관리형 규칙은 일치 건수만 집계해요. [앱 앞단 프록시](#앱-앞단-프록시)에서는 원본 접근과 좌표정보의 국내 처리 조건을 확인해요.
+- Lightsail에서는 평소 Nginx, Spring Boot, Redis, MySQL, Alloy, Loki, Grafana 컨테이너 7개가 실행돼요. Spring Boot는 Blue(8080)와 Green(8081) 중 한쪽만 기동해요.
+- Nginx가 HTTPS 연결을 받고 화면 파일과 API 요청을 나눠 전달해요. 도면의 두 화살표는 API를 보낼 수 있는 두 경로예요. 교체 배포 중에는 두 앱이 함께 떠서 컨테이너가 잠시 8개가 돼요. 새 앱의 상태를 확인한 뒤 Nginx의 연결 대상을 바꾸고, 전환 검증이 끝나면 이전 앱 컨테이너를 제거해요.
 - API 서버는 예약·결제·회원 권한을 확인하고 데이터를 처리해요.
 
 ## 데이터 저장
@@ -18,7 +24,7 @@
 | MySQL | 회원·가게·예약·결제·메시지의 원본 데이터 |
 | Redis | 여러 서버가 함께 쓰는 요청 제한·변경 알림 중계와 선택적 예약 입장 대기 |
 | S3 | 사진·첨부파일 저장 |
-| CloudFront | 공개 이미지의 빠른 전송 |
+| CloudFront | 공개 이미지 캐시와 앱·소개 사이트의 HTTPS 요청 전달 |
 
 Redis 알림은 원본 데이터를 대신하지 않아요. 브라우저는 서버가 보내는 갱신 알림(SSE)을 받으면 API에서 최신 데이터를 다시 읽어요. SSE 연결 한도에 걸리면 스트림 시작 전에 본문 없는 429와 Retry-After를 반환해요. 탭으로 돌아와도 예정된 재연결 시각을 지키고 그동안 주기 조회를 사용해요.
 
@@ -78,9 +84,25 @@ DB에는 리프레시 토큰 원문 대신 해시와 재구성에 필요한 비�
 
 GitHub Actions가 검사와 빌드를 수행해요. Lightsail의 Blue/Green 컨테이너 중 새 버전을 준비한 뒤, Nginx가 화면과 API를 함께 전환해요. 전환에 실패하면 호환성을 확인한 이전 버전으로 돌아가요.
 
+### 앱 앞단 프록시
+
+`cdn.reserve.it.kr`는 공개 이미지 전용이에요. `app.reserve.it.kr`·`reserve.it.kr`·`www.reserve.it.kr`는 모두 `/api/`를 받으므로 같은 CloudFront 배포에 세 도메인을 별칭으로 등록해요. 원본 주소는 배포로 되돌아가지 않는 별도 이름을 써요. 원본을 제한하기 전에 세 도메인의 DNS와 두 HTTPS 서버의 인증서를 함께 확인해요.
+
+[설정 생성기](../../scripts/prepare-edge.mjs)는 완성된 HTTPS 구성과 제공자 하나를 사용해요. Lightsail에서는 도메인 분리를 마친 HTTPS 구성을 입력하고 `node scripts/prepare-edge.mjs cloudfront nginx/default.conf ip-ranges.json 새경로 --lightsail`로 후보만 만들어요. CloudFront는 [원본 연결 전용 대역](https://ip-ranges.amazonaws.com/ip-ranges.json), `cloudflare`는 [Cloudflare 주소 목록](https://api.cloudflare.com/client/v4/ips)을 사용해요. 주소 목록은 공식 HTTPS 원본에서 새로 받아 변경분을 검토해요.
+
+- CloudFront는 외부 요청의 `X-Reserve-Origin`을 서비스 전용 난수로 덮어써요. Nginx는 연결 주소와 이 헤더를 함께 검증한 뒤 헤더를 제거하고 앱으로 전달해요. Grafana는 별도 정책을 사용해요.
+- 기본 검증 파일은 `/run/secrets/reserve-edge-auth.map`이에요. Lightsail의 CloudFront 구성은 기존 읽기 전용 마운트 안에서 인증서와 분리한 `/etc/letsencrypt/reserve-origin/reserve-edge-auth.map`을 사용해요. root만 읽을 수 있도록 설정하고 충분히 긴 영숫자 난수 한 개에 대소문자까지 정확히 일치할 때만 값 1을 반환해요. 파일 내용과 요청 헤더를 로그·저장소에 남기지 않아요.
+- CloudFront가 HTTP를 HTTPS로 리디렉션하므로 두 HTTPS 서버에서도 원본 요청을 검증한 뒤 [HTTP-01 인증 파일](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)을 기존 Certbot 경로에서 읽어요. 전환 전 세 도메인에서 `/.well-known/acme-challenge/` 아래의 검증 파일은 원문을, 없는 파일은 404를 반환하는지 확인해요.
+- 행안부 좌표와 변환값은 해외 CDN·WAF 경로에 보내지 않아요. 캐시를 끄거나 같은 도메인에서 원본만 바꾸면 요청이 이미 CDN을 지나므로, 해당 자료를 다루는 통신은 국내 처리 경로를 먼저 확인해요. 방문자가 거리순 요청에 보낸 위치는 행안부 제공 자료와 구분해 검토해요.
+- CloudFront는 기본 동작에 관리형 [CachingDisabled](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html), [AllViewer](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-origin-request-policies.html)와 모든 앱 메서드를 적용해요. 원본 검증값은 [원본 사용자 지정 헤더](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/add-origin-custom-headers.html)에서 덮어써요. 오류 캐시 최소 시간을 0으로 지정하고 앱의 인증 쿠키·헤더·쿼리 전달을 확인해요. [WAF 규칙](../../infra/aws/app-waf-rules.json)은 기존 정책과 우선순위·플랜을 대조해 병합할 집계 전용 예시예요. 표본을 저장하지 않아요. 차단 전에는 공유 IP와 로그인·첨부·결제 콜백의 오탐을 확인해요.
+- 로그인 집계는 `/api/auth/login`과 `/api/v1/auth/login`의 끝 슬래시 유무를 포함한 네 경로만 하나의 IP별 한도로 묶어요. [정액제의 기능과 규칙 수](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html)를 확인하고 원본 직접 요청의 거부와 CDN을 거친 로그인·OAuth·SSE·업로드·결제 알림을 검증해요. 복구 시에는 원본의 직접 접속을 먼저 허용하고 세 도메인의 기존 DNS 레코드를 복원해요. CloudFront를 거치는 요청이 남아 있는 동안 검증 헤더는 계속 제거해요.
+- 일반 배포는 현재의 원본 보호 방식을 유지해요. 첫 도입은 DNS·원본·전용 헤더를 별도로 전환한 뒤 저장소 변수 `RESERVE_EDGE_PROVIDER`에 `cloudfront` 또는 `cloudflare`를 지정해요. 배포 후보는 공식 주소 목록으로 생성해요. 제공자·신뢰 대역·인증 정책이 바뀌면 자동 전환을 중단하고 차이를 검토해요. 배포 후에는 원본 직접 요청의 403 응답과 CDN을 경유한 홈·릴리스 번호·정적 파일·API 응답을 확인해요.
+
 ### RDS MySQL 연결과 전환
 
-현재 Lightsail과 서울 기본 VPC의 피어링은 연결 전이에요. RDS를 사용하려면 [Lightsail 피어링](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html)과 서로 다른 가용 영역에 둔 [사설 서브넷 두 개](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html)를 준비해요. DB는 공개하지 않고 앱에서만 접근하도록 제한해요.
+서울 [Lightsail과 기본 VPC를 피어링](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html)했어요. [DB 서브넷 그룹](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html)은 서로 다른 가용 영역의 사설 서브넷 두 개를 사용해요. 전용 라우팅 테이블에는 VPC 내부 경로와 피어링 경로만 있어요. DB 보안 그룹은 앱 서버 한 대의 사설 주소에서 들어오는 MySQL 연결만 허용해요. 서버 교체 시에는 사설 주소와 허용 규칙을 함께 확인해요.
+
+전환 후보는 단일 가용 영역의 RDS for MySQL 8.4예요. 공개 접근을 차단하고 저장소 암호화, [TLS 필수 설정](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/mysql-ssl-connections.require-ssl.html), 삭제 보호와 서울 리전 내 7일 자동 백업을 사용해요. [Secrets Manager에서 관리하는 관리자 암호](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-secrets-manager.html)는 앱에서 사용하지 않아요. 사설 서브넷이 두 개여도 단일 AZ 구성에는 자동 승격할 대기 DB가 없어요.
 
 - [전용 앱 설정](../../infra/aws/rds-client.properties)과 [Compose 오버레이](../../infra/compose/docker-compose-rds.yml)는 자동으로 활성화되지 않아요. blue와 green 정의를 먼저 병합하고 마지막에 오버레이를 읽어 승인된 색상만 시작해요. `RESERVE_RDS_HOST`에는 실제 DB 엔드포인트, `DB_APP_PASSWORD`에는 제한 계정 `reserve_app`의 암호를 넣어요. [RDS 루트 CA](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)로 만든 PKCS12의 절대 경로와 암호는 `RESERVE_RDS_TRUST_PATH`, `RESERVE_RDS_TRUST_PASSWORD`로 주입해요. 두 색상이 함께 떠 있는 동안 연결 합계와 관리자용 여유를 확인해요.
 - [독립 복원](backup.md), 제한 계정 스키마 검증, 예약·결제 상태와 미처리 아웃박스 대조 후 쓰기와 작업자를 멈추고 최종 차이를 반영해요. 한 번에 한 DB만 쓰도록 유지해요. 첫 쓰기 전에는 기존 연결로 돌아갈 수 있어요. 전환 뒤 쓰기가 있으면 다시 멈추고 변경분과 외부 전송 결과를 대조한 다음 복구해요.

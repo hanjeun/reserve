@@ -19,7 +19,7 @@ dependencyLocking {
 group = 'kr.it.reserve'
 // 프론트 package.json과 릴리스 버전을 맞춘다.
 
-version = '2.31.7'
+version = '2.31.8'
 description = 'We are reserve'
 
 java {

@@ -8,6 +8,10 @@ export const README_IMAGE_FILENAMES = Object.freeze({
     monitoring: 'grafana.jpg',
 });
 
+export const README_DARK_IMAGE_FILENAMES = Object.freeze(Object.fromEntries(
+    Object.entries(README_IMAGE_FILENAMES).map(([name, file]) => [name, file.replace(/\.(jpg|png)$/, '-dark.$1')]),
+));
+
 export function readmeImageDimensions(bytes) {
     if (bytes.length >= 24 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') {
         return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };

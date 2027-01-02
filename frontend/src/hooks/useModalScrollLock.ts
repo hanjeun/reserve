@@ -29,6 +29,7 @@ export default function useModalScrollLock() {
     useEffect(() => {
         const body = document.body;
         const html = document.documentElement;
+        const webKit = globalThis.CSS?.supports?.('-webkit-touch-callout', 'none');
         let saved: { x: number; y: number; page: string; styles: [property: string, value: string, priority: string][] | null } | null = null;
         let touch: { x: number; y: number } | null = null;
         let dialogs: Element[] = [];
@@ -58,9 +59,9 @@ export default function useModalScrollLock() {
                 saved = { x: window.scrollX, y: Math.max(0, window.scrollY), page: pageIdentity(), styles: null };
                 html.dataset.reserveModalOpen = 'true';
             }
-            // iOS 시트는 배경을 문서 흐름에 두고 입력 경계만 잠근다.
+            // iOS에서 body를 고정하면 접힌 브라우저 도구 막대 높이만큼 빈칸이 남을 수 있어요.
             if (saved.styles) return;
-            if (dialogs.every(dialog => dialog.closest(KEEP_PAGE_LAYOUT))) {
+            if (dialogs.every(dialog => dialog.closest(KEEP_PAGE_LAYOUT) || (webKit && dialog.matches('.ant-image-preview')))) {
                 document.addEventListener('wheel', onWheel, active);
                 return;
             }

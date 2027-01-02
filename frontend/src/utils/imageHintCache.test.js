@@ -40,6 +40,15 @@ describe('public store photo hints', () => {
         expect(JSON.parse(sessionStorage.getItem('reserve:storeImageHints'))[41].url).toBe(SECOND);
     });
 
+    it('uses main dimensions only for the exact same detail photo without its own size', () => {
+        const store = { ...STORE, detailImageUrls: [MAIN, SECOND] };
+        expect(cache.extractImageHint(store)).toEqual({ width: 960, height: 640 });
+        expect(cache.extractImageHint({ ...store, detailImageMeta: [{ url: MAIN, width: 400, height: 600 }] }))
+            .toEqual({ width: 400, height: 600 });
+        expect(cache.extractImageHint({ ...store, detailImageUrls: [MAIN + '?version=2'] })).toBeNull();
+        expect(cache.extractImageHint({ ...store, mainImageHeight: 0 })).toBeNull();
+    });
+
     it('invalidates the previous photo when a replacement has missing or mismatched metadata', () => {
         cache.rememberImageHints(STORE);
         cache.rememberImageHints({ ...STORE, detailImageUrls: [FIRST], detailImageMeta: [{ url: SECOND, width: 600, height: 800 }] });

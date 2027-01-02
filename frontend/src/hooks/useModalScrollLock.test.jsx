@@ -51,6 +51,7 @@ describe('useModalScrollLock', () => {
         else document.body.setAttribute('style', originalStyles);
         window.history.replaceState(null, '', originalUrl);
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
     });
 
     it('locks an already open dialog and restores position and owned styles after the last one closes', async () => {
@@ -170,10 +171,34 @@ describe('useModalScrollLock', () => {
     it('preserves pinch gestures and image-preview panning', () => {
         const dialog = addDialog('ant-image-preview');
         const { unmount } = renderHook(() => useModalScrollLock());
+        expect(document.body.style.position).toBe('fixed');
         expect(move(dialog, 70, 0).defaultPrevented).toBe(false);
         dispatchTouch(dialog, 'touchstart', [[100, 100], [200, 100]]);
         expect(dispatchTouch(dialog, 'touchmove', [[80, 100], [220, 100]]).defaultPrevented).toBe(false);
         unmount();
+    });
+
+    it('keeps the WebKit preview in flow, blocks the background and restores any scroll drift on close', async () => {
+        vi.stubGlobal('CSS', { supports: (name, value) => name === '-webkit-touch-callout' && value === 'none' });
+        document.body.style.position = 'relative';
+        renderHook(() => useModalScrollLock());
+        const preview = addDialog('ant-image-preview reserve-image-preview');
+        const image = document.createElement('img');
+        preview.append(image);
+        await flush();
+        expect(document.documentElement).toHaveAttribute('data-reserve-modal-open');
+        expect(document.body.style.position).toBe('relative');
+        expect(document.body.style.top).toBe('');
+        expect(move(document.body, 0, -70).defaultPrevented).toBe(true);
+        expect(move(image, 70, 0).defaultPrevented).toBe(false);
+        dispatchTouch(image, 'touchstart', [[100, 100], [200, 100]]);
+        expect(dispatchTouch(image, 'touchmove', [[80, 100], [220, 100]]).defaultPrevented).toBe(false);
+        vi.spyOn(window, 'scrollY', 'get').mockReturnValue(0);
+        preview.remove();
+        await flush();
+        expect(window.scrollTo).toHaveBeenCalledWith({ left: 0, top: 640, behavior: 'instant' });
+        expect(move(document.body, 0, -70).defaultPrevented).toBe(false);
+        expect(document.documentElement).not.toHaveAttribute('data-reserve-modal-open');
     });
 
     it('does not restore a previous page scroll after navigation', async () => {
